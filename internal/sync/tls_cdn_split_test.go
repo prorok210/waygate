@@ -11,7 +11,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestNodeConfigPreviewSubscriptionPreviewsAndLiveSubTLSCDNSplit(t *testing.T) {
@@ -31,11 +31,11 @@ func TestNodeConfigPreviewSubscriptionPreviewsAndLiveSubTLSCDNSplit(t *testing.T
 		CoreConfigJSON:       "{}",
 		ConfigMode:           core.ConfigModeManaged,
 		PublicIPv4:           "203.0.113.31",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "dl.example.com",
 		CoverTLSPort:         9443,
-		ClientTransport:      xray.ClientTransportXHTTP,
-		TransitTransport:     xray.TransitTransportXHTTP,
+		ClientTransport:      topology.ClientTransportXHTTP,
+		TransitTransport:     topology.TransitTransportXHTTP,
 		RealityPrivateKeyEnc: encPriv,
 		RealityPublicKey:     pub,
 		RealityShortID:       sid,
@@ -52,8 +52,8 @@ func TestNodeConfigPreviewSubscriptionPreviewsAndLiveSubTLSCDNSplit(t *testing.T
 		ConfigMode:       core.ConfigModeManaged,
 		PublicIPv4:       "198.51.100.32",
 		PublicDomain:     "origin.example.com",
-		ClientTransport:  xray.ClientTransportXHTTP,
-		TransitTransport: xray.TransitTransportXHTTP,
+		ClientTransport:  topology.ClientTransportXHTTP,
+		TransitTransport: topology.TransitTransportXHTTP,
 		Enabled:          true,
 	}
 	require.NoError(t, st.CreateNode(ctx, tlsNode))
@@ -105,7 +105,7 @@ func TestNodeConfigPreviewSubscriptionPreviewsAndLiveSubTLSCDNSplit(t *testing.T
 		CoreConfigJSON:  "{}",
 		ConfigMode:      core.ConfigModeManaged,
 		PublicIPv4:      "198.51.100.33",
-		ClientTransport: xray.ClientTransportXHTTP,
+		ClientTransport: topology.ClientTransportXHTTP,
 		Enabled:         true,
 	}
 	require.NoError(t, st.CreateNode(ctx, noDomainNode))
@@ -137,10 +137,10 @@ func TestNodeConfigPreviewSubscriptionPreviewsAndLiveSubTLSCDNSplit(t *testing.T
 	chain := &store.Chain{
 		Name:       "cdn-chain",
 		Label:      "CDN Edge",
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64Ptr(tlsNode.ID), TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64Ptr(tlsNode.ID), TransitFamily: topology.TransitFamilyIPv4},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, chain))
@@ -157,7 +157,7 @@ func TestNodeConfigPreviewSubscriptionPreviewsAndLiveSubTLSCDNSplit(t *testing.T
 		XrayEmail: "cdn-alice/main",
 		SubToken:  testSubToken(t),
 		VLESSUUID: testUUID(t),
-		Status:    xray.UserStatusActive,
+		Status:    topology.UserStatusActive,
 	})
 	require.NoError(t, st.SetSubscriptionChains(ctx, subRec.ID, []store.SubscriptionChain{
 		{SubscriptionID: subRec.ID, ChainID: chain.ID, ClientUUID: subRec.VLESSUUID},

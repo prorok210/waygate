@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -188,6 +189,7 @@ func TestAlertEngineDurationGraceDedupAndRecovery(t *testing.T) {
 	notifier := &recordingNotifier{}
 	engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = engine.Close(context.Background()) })
 
 	ctx := context.Background()
 	highSnap := []NodeSnapshot{{NodeID: 1, NodeName: "exit-1", Reachable: true, XrayUp: true, TransitOK: true, IPHealthy: true, CPUPct: 92.5}}
@@ -230,6 +232,7 @@ func TestAlertEngineDurationGraceDedupAndRecovery(t *testing.T) {
 	require.Len(t, trans, 1)
 	assert.Equal(t, AlertStateFiring, trans[0].State)
 	assert.Equal(t, int64(10), trans[0].RuleID)
+	require.NoError(t, engine.Flush(ctx))
 	require.Len(t, notifier.Events(), 1)
 	assert.Equal(t, AlertStateFiring, notifier.Events()[0].State)
 
@@ -238,15 +241,18 @@ func TestAlertEngineDurationGraceDedupAndRecovery(t *testing.T) {
 	trans, err = engine.Evaluate(ctx, highSnap)
 	require.NoError(t, err)
 	assert.Empty(t, trans)
+	require.NoError(t, engine.Flush(ctx))
 	assert.Len(t, notifier.Events(), 1)
 
 	// Simulate process restart: a fresh AlertEngine sharing the same AlertStore must ALSO deduplicate.
 	restarted, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = restarted.Close(context.Background()) })
 	now = now.Add(30 * time.Second)
 	trans, err = restarted.Evaluate(ctx, highSnap)
 	require.NoError(t, err)
 	assert.Empty(t, trans)
+	require.NoError(t, restarted.Flush(ctx))
 	assert.Len(t, notifier.Events(), 1)
 
 	// t=200s: condition clears -> MUST transition to resolved and send resolved notification.
@@ -259,6 +265,7 @@ func TestAlertEngineDurationGraceDedupAndRecovery(t *testing.T) {
 	assert.True(t, trans[0].FiredAt.Equal(firedAt))
 	require.NotNil(t, trans[0].ResolvedAt)
 	assert.True(t, trans[0].ResolvedAt.Equal(resolvedAt))
+	require.NoError(t, restarted.Flush(ctx))
 	notified := notifier.Events()
 	require.Len(t, notified, 2)
 	assert.Equal(t, AlertStateResolved, notified[1].State)
@@ -287,6 +294,7 @@ func TestAlertEngineMuteSuppression(t *testing.T) {
 
 	engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = engine.Close(context.Background()) })
 
 	ctx := context.Background()
 	high := []NodeSnapshot{{NodeID: 2, NodeName: "relay-1", Reachable: true, DiskUsedPct: 95}}
@@ -407,6 +415,7 @@ func TestAlertEngineAllMetricsAndOperators(t *testing.T) {
 
 			engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
 			require.NoError(t, err)
+			t.Cleanup(func() { _ = engine.Close(context.Background()) })
 
 			// Healthy snapshot must not fire.
 			trans, err := engine.Evaluate(context.Background(), []NodeSnapshot{tc.healthy})
@@ -491,13 +500,31 @@ func TestAlertEngineStoreAndNotifierErrorsWithMocks(t *testing.T) {
 			return ev.ID == 42 && ev.State == AlertStateFiring
 		})).Return(notifyErr).Once()
 
-		engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
+		var gotNotifyErr error
+		var notifyErrMu sync.Mutex
+		engine, err := NewAlertEngine(
+			store,
+			notifier,
+			WithClock(func() time.Time { return now }),
+			WithOnNotifyError(func(nerr error) {
+				notifyErrMu.Lock()
+				gotNotifyErr = nerr
+				notifyErrMu.Unlock()
+			}),
+		)
 		require.NoError(t, err)
+		t.Cleanup(func() { _ = engine.Close(context.Background()) })
 
 		trans, err := engine.Evaluate(context.Background(), []NodeSnapshot{{NodeID: 1, NodeName: "exit-1", Reachable: true, CPUPct: 95}})
-		require.ErrorIs(t, err, notifyErr)
+		require.NoError(t, err, "Evaluate must not block or fail on async notifier delivery errors")
 		require.Len(t, trans, 1)
 		assert.Equal(t, int64(42), trans[0].ID)
+
+		require.NoError(t, engine.Flush(context.Background()))
+		notifyErrMu.Lock()
+		reported := gotNotifyErr
+		notifyErrMu.Unlock()
+		require.ErrorIs(t, reported, notifyErr)
 	})
 }
 
@@ -511,6 +538,7 @@ func TestAlertEngineConcurrentRaceSafety(t *testing.T) {
 	notifier := &recordingNotifier{}
 	engine, err := NewAlertEngine(store, notifier)
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = engine.Close(context.Background()) })
 
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
@@ -525,6 +553,7 @@ func TestAlertEngineConcurrentRaceSafety(t *testing.T) {
 
 	// Serialization inside Evaluate must prevent duplicate firing events for the same (rule, node).
 	assert.Len(t, store.AllEvents(), 1)
+	require.NoError(t, engine.Flush(context.Background()))
 	assert.Len(t, notifier.Events(), 1)
 }
 
@@ -546,6 +575,7 @@ func TestAlertEngineDisabledRuleResolvesOpenFiringEvents(t *testing.T) {
 	notifier := &recordingNotifier{}
 	engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = engine.Close(context.Background()) })
 
 	ctx := context.Background()
 	snaps := []NodeSnapshot{
@@ -578,6 +608,7 @@ func TestAlertEngineDisabledRuleResolvesOpenFiringEvents(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, activeAfter)
 	// Notifications: 2 firing + 2 resolved.
+	require.NoError(t, engine.Flush(ctx))
 	assert.Len(t, notifier.Events(), 4)
 }
 
@@ -613,8 +644,10 @@ func TestAlertEngineReleasesMutexBeforeSendingNotifications(t *testing.T) {
 	}
 	engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = engine.Close(context.Background()) })
 
 	ctx := context.Background()
+	// First Evaluate must return immediately without waiting for slow/blocked SendAlert.
 	firstDone := make(chan error, 1)
 	go func() {
 		_, err := engine.Evaluate(ctx, []NodeSnapshot{{NodeID: 1, NodeName: "exit-1", Reachable: false}})
@@ -622,12 +655,21 @@ func TestAlertEngineReleasesMutexBeforeSendingNotifications(t *testing.T) {
 	}()
 
 	select {
-	case <-notifier.entered:
+	case err := <-firstDone:
+		require.NoError(t, err)
 	case <-time.After(2 * time.Second):
-		require.FailNow(t, "timed out waiting for SendAlert to start")
+		close(notifier.release)
+		require.FailNow(t, "AlertEngine.Evaluate blocked on notifier.SendAlert instead of dispatching asynchronously")
 	}
 
-	// While SendAlert is blocked, a second concurrent Evaluate MUST acquire e.mu and complete immediately!
+	select {
+	case <-notifier.entered:
+	case <-time.After(2 * time.Second):
+		close(notifier.release)
+		require.FailNow(t, "timed out waiting for async SendAlert worker to start")
+	}
+
+	// While SendAlert is blocked on the worker, a second concurrent Evaluate MUST acquire e.mu and complete immediately!
 	secondDone := make(chan error, 1)
 	go func() {
 		_, err := engine.Evaluate(ctx, []NodeSnapshot{{NodeID: 1, NodeName: "exit-1", Reachable: false}})
@@ -643,7 +685,7 @@ func TestAlertEngineReleasesMutexBeforeSendingNotifications(t *testing.T) {
 	}
 
 	close(notifier.release)
-	require.NoError(t, <-firstDone)
+	require.NoError(t, engine.Close(ctx))
 }
 
 func TestAlertEngineAutoResolvesAbsentNodesAndPrunesBreachSince(t *testing.T) {
@@ -674,6 +716,7 @@ func TestAlertEngineAutoResolvesAbsentNodesAndPrunesBreachSince(t *testing.T) {
 	notifier := &recordingNotifier{}
 	engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = engine.Close(context.Background()) })
 
 	ctx := context.Background()
 	// Both nodes are enabled: both trigger ruleImmediate (fires immediately) and start grace window on ruleGrace.
@@ -771,6 +814,7 @@ func TestCollectorAutoResolvesAlertWhenNodeDisabled(t *testing.T) {
 	notifier := &recordingNotifier{}
 	alerts, err := NewAlertEngine(alertStore, notifier, WithClock(func() time.Time { return now }))
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = alerts.Close(context.Background()) })
 	col, err := NewCollector(CollectorConfig{Clock: func() time.Time { return now }}, fetcher, samples, nil, alerts)
 	require.NoError(t, err)
 
@@ -791,6 +835,7 @@ func TestCollectorAutoResolvesAlertWhenNodeDisabled(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, active)
 
+	require.NoError(t, alerts.Flush(context.Background()))
 	events := notifier.Events()
 	require.Len(t, events, 2)
 	assert.Equal(t, AlertStateFiring, events[0].State)
@@ -830,6 +875,7 @@ func TestAlertEngineFlexibleMutesAndUntilResolved(t *testing.T) {
 		require.Len(t, trans, 4)
 
 		// Only (r1, node 2) should notify!
+		require.NoError(t, engine.Flush(context.Background()))
 		notified := notifier.Events()
 		require.Len(t, notified, 1)
 		assert.Equal(t, int64(1), notified[0].RuleID)
@@ -845,6 +891,7 @@ func TestAlertEngineFlexibleMutesAndUntilResolved(t *testing.T) {
 		trans, err = engine.Evaluate(context.Background(), okSnaps)
 		require.NoError(t, err)
 		require.Len(t, trans, 4)
+		require.NoError(t, engine.Flush(context.Background()))
 		assert.Len(t, notifier.Events(), 5)
 	})
 
@@ -895,6 +942,7 @@ func TestAlertEngineFlexibleMutesAndUntilResolved(t *testing.T) {
 			{NodeID: 2, NodeName: "n2", Reachable: true},
 		})
 		require.NoError(t, err)
+		require.NoError(t, engine.Flush(ctx))
 		require.Len(t, notifier.Events(), 1)
 	})
 
@@ -1005,6 +1053,7 @@ func TestAlertEngineMuteStoreWithMocksAndDefaultSevenMetrics(t *testing.T) {
 
 		engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }), WithAlertMuteStore(muteStore))
 		require.NoError(t, err)
+		t.Cleanup(func() { _ = engine.Close(context.Background()) })
 
 		trans, err := engine.Evaluate(context.Background(), []NodeSnapshot{{NodeID: 3, NodeName: "n3", Reachable: true, CPUPct: 20}})
 		require.ErrorIs(t, err, clearErr)
@@ -1117,4 +1166,190 @@ func TestAlertEngineMuteStoreWithMocksAndDefaultSevenMetrics(t *testing.T) {
 		require.Len(t, trans2, 1)
 		assert.Equal(t, AlertStateResolved, trans2[0].State)
 	})
+}
+
+type ctxAwareBlockingNotifier struct {
+	entered chan struct{}
+	release chan struct{}
+	mu      sync.Mutex
+	sent    []AlertEvent
+}
+
+func (n *ctxAwareBlockingNotifier) SendAlert(ctx context.Context, ev AlertEvent) error {
+	select {
+	case n.entered <- struct{}{}:
+	default:
+	}
+	select {
+	case <-n.release:
+		n.mu.Lock()
+		n.sent = append(n.sent, ev)
+		n.mu.Unlock()
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (n *ctxAwareBlockingNotifier) SentCount() int {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return len(n.sent)
+}
+
+func TestAlertEngineAsyncWorkerNonBlockingBackpressureAndShutdownDrain(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+
+	t.Run("non_blocking_evaluate_backpressure_and_drain", func(t *testing.T) {
+		t.Parallel()
+		rules := []AlertRule{
+			{ID: 1, Name: "CPU", Metric: MetricCPUPct, Operator: OpGT, Threshold: 80, Severity: SeverityWarning, Enabled: true},
+			{ID: 2, Name: "RAM", Metric: MetricMemUsedPct, Operator: OpGT, Threshold: 80, Severity: SeverityWarning, Enabled: true},
+			{ID: 3, Name: "Disk", Metric: MetricDiskUsedPct, Operator: OpGT, Threshold: 80, Severity: SeverityWarning, Enabled: true},
+			{ID: 4, Name: "Load", Metric: MetricLoad1, Operator: OpGT, Threshold: 5, Severity: SeverityWarning, Enabled: true},
+		}
+		store := newMemAlertStore(rules...)
+		notifier := &ctxAwareBlockingNotifier{
+			entered: make(chan struct{}, 1),
+			release: make(chan struct{}),
+		}
+		var dropped atomic.Int32
+		engine, err := NewAlertEngine(
+			store,
+			notifier,
+			WithClock(func() time.Time { return now }),
+			WithNotifyQueueSize(1),
+			WithOnNotifyError(func(nerr error) {
+				if nerr != nil {
+					dropped.Add(1)
+				}
+			}),
+		)
+		require.NoError(t, err)
+
+		// Fire 4 alerts at once with queue capacity 1 while worker blocks on alert #1:
+		// Evaluate MUST return immediately without stalling on Telegram I/O.
+		start := time.Now()
+		trans, evalErr := engine.Evaluate(context.Background(), []NodeSnapshot{{
+			NodeID:        1,
+			NodeName:      "edge-1",
+			Reachable:     true,
+			CPUPct:        95,
+			MemUsedBytes:  95,
+			MemTotalBytes: 100,
+			DiskUsedPct:   95,
+			Load1:         9.0,
+		}})
+		require.NoError(t, evalErr)
+		require.Len(t, trans, 4)
+		assert.Less(t, time.Since(start), 250*time.Millisecond, "Evaluate must never stall on slow notifier I/O")
+
+		select {
+		case <-notifier.entered:
+		case <-time.After(2 * time.Second):
+			close(notifier.release)
+			require.FailNow(t, "worker never started delivering first alert")
+		}
+
+		// Queue capacity 1 + 1 in-flight means at least 2 of the 4 burst events dropped with callback.
+		assert.GreaterOrEqual(t, dropped.Load(), int32(2), "bounded queue must drop excess events and invoke onNotifyError")
+
+		// Release worker and verify Close drains all accepted alerts cleanly.
+		close(notifier.release)
+		require.NoError(t, engine.Close(context.Background()))
+		assert.GreaterOrEqual(t, notifier.SentCount(), 1)
+		// Calling Close a second time is idempotent.
+		require.NoError(t, engine.Close(context.Background()))
+	})
+
+	t.Run("close_cancels_stuck_in_flight_send_on_shutdown_timeout", func(t *testing.T) {
+		t.Parallel()
+		store := newMemAlertStore(AlertRule{
+			ID: 1, Name: "Node Down", Metric: MetricNodeDown, Operator: OpEQ, Threshold: 1, Severity: SeverityCritical, Enabled: true,
+		})
+		notifier := &ctxAwareBlockingNotifier{
+			entered: make(chan struct{}, 1),
+			release: make(chan struct{}),
+		}
+		engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
+		require.NoError(t, err)
+
+		_, err = engine.Evaluate(context.Background(), []NodeSnapshot{{NodeID: 1, NodeName: "edge-1", Reachable: false}})
+		require.NoError(t, err)
+
+		select {
+		case <-notifier.entered:
+		case <-time.After(2 * time.Second):
+			require.FailNow(t, "worker never started in-flight SendAlert")
+		}
+
+		shutCtx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+		defer cancel()
+		err = engine.Close(shutCtx)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+	})
+
+	t.Run("close_stops_dispatching_remaining_queued_items_after_cancel", func(t *testing.T) {
+		t.Parallel()
+		rules := []AlertRule{
+			{ID: 1, Name: "CPU", Metric: MetricCPUPct, Operator: OpGT, Threshold: 80, Severity: SeverityWarning, Enabled: true},
+			{ID: 2, Name: "RAM", Metric: MetricMemUsedPct, Operator: OpGT, Threshold: 80, Severity: SeverityWarning, Enabled: true},
+			{ID: 3, Name: "Disk", Metric: MetricDiskUsedPct, Operator: OpGT, Threshold: 80, Severity: SeverityWarning, Enabled: true},
+		}
+		store := newMemAlertStore(rules...)
+		var sendCalls atomic.Int32
+		entered := make(chan struct{}, 1)
+		notifier := &countingBlockingNotifier{
+			entered: entered,
+			calls:   &sendCalls,
+		}
+		engine, err := NewAlertEngine(
+			store,
+			notifier,
+			WithClock(func() time.Time { return now }),
+			WithNotifyQueueSize(8),
+		)
+		require.NoError(t, err)
+
+		// Queue 3 alerts; alert #1 blocks until workerCtx cancels.
+		_, err = engine.Evaluate(context.Background(), []NodeSnapshot{{
+			NodeID:        1,
+			NodeName:      "edge-1",
+			Reachable:     true,
+			CPUPct:        95,
+			MemUsedBytes:  95,
+			MemTotalBytes: 100,
+			DiskUsedPct:   95,
+		}})
+		require.NoError(t, err)
+
+		select {
+		case <-entered:
+		case <-time.After(2 * time.Second):
+			require.FailNow(t, "worker never started alert #1")
+		}
+
+		shutCtx, cancel := context.WithTimeout(context.Background(), 40*time.Millisecond)
+		defer cancel()
+		err = engine.Close(shutCtx)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		assert.Equal(t, int32(1), sendCalls.Load(), "remaining queued alerts must not be dispatched after Close cancels workerCtx")
+	})
+}
+
+type countingBlockingNotifier struct {
+	entered chan struct{}
+	calls   *atomic.Int32
+}
+
+func (n *countingBlockingNotifier) SendAlert(ctx context.Context, _ AlertEvent) error {
+	n.calls.Add(1)
+	select {
+	case n.entered <- struct{}{}:
+	default:
+	}
+	<-ctx.Done()
+	return ctx.Err()
 }

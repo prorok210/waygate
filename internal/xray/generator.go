@@ -95,7 +95,7 @@ func MarshalDeterministic(cfg *Config) ([]byte, error) {
 
 // GenerateNodeConfig builds, validates, and deterministically serializes the Xray JSON
 // configuration for the named node, returning the JSON bytes and its SHA-256 ConfigHash.
-func GenerateNodeConfig(state ClusterState, nodeName string) ([]byte, string, error) {
+func GenerateNodeConfig(state topology.ClusterState, nodeName string) ([]byte, string, error) {
 	cfg, err := BuildNodeConfig(state, nodeName)
 	if err != nil {
 		return nil, "", err
@@ -108,17 +108,17 @@ func GenerateNodeConfig(state ClusterState, nodeName string) ([]byte, string, er
 }
 
 // BuildNodeConfig builds the Xray Config for nodeName using the universal node & chain compiler.
-func BuildNodeConfig(state ClusterState, nodeName string) (*Config, error) {
+func BuildNodeConfig(state topology.ClusterState, nodeName string) (*Config, error) {
 	return buildGraphNodeConfig(state, nodeName)
 }
 
-func BuildInboundUsers(state ClusterState, nodeName string) ([]InboundUserList, error) {
+func BuildInboundUsers(state topology.ClusterState, nodeName string) ([]topology.InboundUserList, error) {
 	return topology.BuildGraphInboundUsers(state, nodeName)
 }
 
 func assembleConfig(inbounds []InboundConfig, outbounds []json.RawMessage, rules []RoutingRule, domainStrategy string) *Config {
 	if domainStrategy == "" {
-		domainStrategy = DomainStrategyIPOnDemand
+		domainStrategy = topology.DomainStrategyIPOnDemand
 	}
 	return &Config{
 		Log: LogConfig{LogLevel: "warning"},
@@ -165,7 +165,7 @@ type vlessInboundOptions struct {
 	tag                 string
 	listen              string
 	port                int
-	clients             []VLESSClient
+	clients             []topology.VLESSClient
 	transport           string
 	securityMode        string
 	dest                string
@@ -181,20 +181,20 @@ type vlessInboundOptions struct {
 	xhttpPath           string
 	xhttpHost           string
 	xPadding            string
-	xmux                *XHTTPXMuxSettings
+	xmux                *topology.XHTTPXMuxSettings
 	wsPath              string
 	wsHost              string
 	grpcServiceName     string
 	httpUpgradePath     string
 	httpUpgradeHost     string
-	sockopt             *SockoptSettings
+	sockopt             *topology.SockoptSettings
 	sniffing            *SniffingConfig
 }
 
 func buildVLESSInboundWithOptions(opts vlessInboundOptions) InboundConfig {
 	clients := opts.clients
 	if clients == nil {
-		clients = []VLESSClient{}
+		clients = []topology.VLESSClient{}
 	}
 	stream := buildVLESSInboundStreamSettings(opts)
 	return InboundConfig{
@@ -214,7 +214,7 @@ func buildVLESSInboundWithOptions(opts vlessInboundOptions) InboundConfig {
 func buildVLESSInboundStreamSettings(opts vlessInboundOptions) *StreamSettings {
 	secMode := opts.securityMode
 	if secMode == "" {
-		secMode = SecurityModeReality
+		secMode = topology.SecurityModeReality
 	}
 	stream := &StreamSettings{
 		Network:  "xhttp",
@@ -222,7 +222,7 @@ func buildVLESSInboundStreamSettings(opts vlessInboundOptions) *StreamSettings {
 		Sockopt:  opts.sockopt,
 	}
 	switch secMode {
-	case SecurityModeTLS:
+	case topology.SecurityModeTLS:
 		tlsCfg := &TLSServerSettings{
 			ServerName:       opts.tlsSNI,
 			MinVersion:       "1.3",
@@ -238,7 +238,7 @@ func buildVLESSInboundStreamSettings(opts vlessInboundOptions) *StreamSettings {
 			tlsCfg.ALPN = append([]string(nil), opts.tlsALPN...)
 		}
 		stream.TLSSettings = tlsCfg
-	case SecurityModeNone:
+	case topology.SecurityModeNone:
 		// Plaintext loopback inbound behind external reverse proxy / CDN TLS terminator.
 	default:
 		shortIDs := opts.shortIDs
@@ -247,7 +247,7 @@ func buildVLESSInboundStreamSettings(opts vlessInboundOptions) *StreamSettings {
 		} else {
 			shortIDs = append([]string(nil), shortIDs...)
 		}
-		stream.Security = SecurityModeReality
+		stream.Security = topology.SecurityModeReality
 		stream.RealitySettings = &RealityServerSettings{
 			Show:        false,
 			Dest:        opts.dest,
@@ -263,27 +263,27 @@ func buildVLESSInboundStreamSettings(opts vlessInboundOptions) *StreamSettings {
 
 func applyVLESSInboundTransport(stream *StreamSettings, opts vlessInboundOptions) {
 	switch opts.transport {
-	case ClientTransportVision:
+	case topology.ClientTransportVision:
 		stream.Network = "tcp"
-	case ClientTransportWS:
+	case topology.ClientTransportWS:
 		stream.Network = "ws"
 		wsPath := opts.wsPath
 		if wsPath == "" {
-			wsPath = DefaultWSPath
+			wsPath = topology.DefaultWSPath
 		}
 		stream.WSSettings = &WSSettings{Path: wsPath, Host: opts.wsHost}
-	case ClientTransportGRPC:
+	case topology.ClientTransportGRPC:
 		stream.Network = "grpc"
 		svc := opts.grpcServiceName
 		if svc == "" {
-			svc = DefaultGRPCServiceName
+			svc = topology.DefaultGRPCServiceName
 		}
 		stream.GRPCSettings = &GRPCSettings{ServiceName: svc}
-	case ClientTransportHTTPUpgrade:
+	case topology.ClientTransportHTTPUpgrade:
 		stream.Network = "httpupgrade"
 		hp := opts.httpUpgradePath
 		if hp == "" {
-			hp = DefaultHTTPUpgradePath
+			hp = topology.DefaultHTTPUpgradePath
 		}
 		stream.HTTPUpgradeSettings = &HTTPUpgradeSettings{Path: hp, Host: opts.httpUpgradeHost}
 	default:
@@ -315,11 +315,11 @@ func cloneSniffingConfig(s *SniffingConfig) *SniffingConfig {
 	}
 }
 
-func mergeSockoptKeepAlive(base *SockoptSettings, dialerTag string, keepAlive int) *SockoptSettings {
+func mergeSockoptKeepAlive(base *topology.SockoptSettings, dialerTag string, keepAlive int) *topology.SockoptSettings {
 	if base == nil && dialerTag == "" && keepAlive <= 0 {
 		return nil
 	}
-	var cp SockoptSettings
+	var cp topology.SockoptSettings
 	if base != nil {
 		cp = *base
 	}
@@ -334,7 +334,7 @@ func mergeSockoptKeepAlive(base *SockoptSettings, dialerTag string, keepAlive in
 
 func marshalFreedomOutbound(tag string) (json.RawMessage, error) {
 	type freedomStreamSettings struct {
-		Sockopt SockoptSettings `json:"sockopt"`
+		Sockopt topology.SockoptSettings `json:"sockopt"`
 	}
 	obj := struct {
 		Tag            string                `json:"tag"`
@@ -345,7 +345,7 @@ func marshalFreedomOutbound(tag string) (json.RawMessage, error) {
 		Tag:      tag,
 		Protocol: "freedom",
 		StreamSettings: freedomStreamSettings{
-			Sockopt: SockoptSettings{
+			Sockopt: topology.SockoptSettings{
 				DomainStrategy: "UseIP",
 			},
 		},
@@ -388,7 +388,7 @@ type transitOutboundOptions struct {
 	xhttpPath        string
 	xhttpHost        string
 	xPadding         string
-	xmux             *XHTTPXMuxSettings
+	xmux             *topology.XHTTPXMuxSettings
 	dialerTag        string
 	domainStrategy   string
 	tcpKeepAlive     int
@@ -452,8 +452,8 @@ func buildTransitOutboundStream(opts transitOutboundOptions) (*OutboundStreamSet
 }
 
 func applyTransitOutboundSecurity(stream *OutboundStreamSettings, opts transitOutboundOptions) {
-	if opts.securityMode == SecurityModeTLS || opts.securityMode == SecurityModeNone {
-		stream.Security = SecurityModeTLS
+	if opts.securityMode == topology.SecurityModeTLS || opts.securityMode == topology.SecurityModeNone {
+		stream.Security = topology.SecurityModeTLS
 		tlsCfg := &TLSClientSettings{
 			ServerName:  opts.tlsSNI,
 			Fingerprint: opts.fp,
@@ -466,9 +466,9 @@ func applyTransitOutboundSecurity(stream *OutboundStreamSettings, opts transitOu
 	}
 	spx := opts.spx
 	if spx == "" {
-		spx = DefaultSpiderX
+		spx = topology.DefaultSpiderX
 	}
-	stream.Security = SecurityModeReality
+	stream.Security = topology.SecurityModeReality
 	stream.RealitySettings = &RealityClientSettings{
 		Show:        false,
 		Fingerprint: opts.fp,
@@ -480,34 +480,34 @@ func applyTransitOutboundSecurity(stream *OutboundStreamSettings, opts transitOu
 }
 
 func applyTransitOutboundTransport(stream *OutboundStreamSettings, opts transitOutboundOptions) string {
-	var baseSockopt *SockoptSettings
+	var baseSockopt *topology.SockoptSettings
 	if opts.domainStrategy != "" {
-		baseSockopt = &SockoptSettings{DomainStrategy: opts.domainStrategy}
+		baseSockopt = &topology.SockoptSettings{DomainStrategy: opts.domainStrategy}
 	}
 	switch opts.transitTransport {
-	case TransitTransportVision:
+	case topology.TransitTransportVision:
 		stream.Network = "tcp"
 		stream.Sockopt = mergeSockoptKeepAlive(baseSockopt, opts.dialerTag, 0)
-		return VLESSFlowVision
-	case TransitTransportWS:
+		return topology.VLESSFlowVision
+	case topology.TransitTransportWS:
 		stream.Network = "ws"
 		stream.WSSettings = &WSSettings{
-			Path: topology.FirstNonEmpty(opts.wsPath, DefaultWSPath),
+			Path: topology.FirstNonEmpty(opts.wsPath, topology.DefaultWSPath),
 			Host: opts.wsHost,
 		}
 		stream.Sockopt = mergeSockoptKeepAlive(baseSockopt, opts.dialerTag, opts.tcpKeepAlive)
 		return ""
-	case TransitTransportGRPC:
+	case topology.TransitTransportGRPC:
 		stream.Network = "grpc"
 		stream.GRPCSettings = &GRPCSettings{
-			ServiceName: topology.FirstNonEmpty(opts.grpcServiceName, DefaultGRPCServiceName),
+			ServiceName: topology.FirstNonEmpty(opts.grpcServiceName, topology.DefaultGRPCServiceName),
 		}
 		stream.Sockopt = mergeSockoptKeepAlive(baseSockopt, opts.dialerTag, opts.tcpKeepAlive)
 		return ""
-	case TransitTransportHTTPUpgrade:
+	case topology.TransitTransportHTTPUpgrade:
 		stream.Network = "httpupgrade"
 		stream.HTTPUpgradeSettings = &HTTPUpgradeSettings{
-			Path: topology.FirstNonEmpty(opts.httpUpgradePath, DefaultHTTPUpgradePath),
+			Path: topology.FirstNonEmpty(opts.httpUpgradePath, topology.DefaultHTTPUpgradePath),
 			Host: opts.httpUpgradeHost,
 		}
 		stream.Sockopt = mergeSockoptKeepAlive(baseSockopt, opts.dialerTag, opts.tcpKeepAlive)

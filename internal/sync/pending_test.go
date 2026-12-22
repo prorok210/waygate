@@ -1,8 +1,10 @@
 package sync
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"net/netip"
 	"strings"
 	"sync"
@@ -17,8 +19,8 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 type orderedCoreFactory struct {
@@ -72,7 +74,7 @@ func TestPendingChangesMixedCoresValidateAndApplyFlow(t *testing.T) {
 		AgentAddr:            "10.250.0.20:9223",
 		PublicIPv4:           "192.0.2.20",
 		CoreType:             core.CoreTypeSingbox,
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "relay.example.com",
 		CoverTLSPort:         9443,
 		RealityPrivateKeyEnc: privREnc,
@@ -85,10 +87,10 @@ func TestPendingChangesMixedCoresValidateAndApplyFlow(t *testing.T) {
 		AgentAddr:            "10.250.0.30:9223",
 		PublicIPv4:           "198.51.100.30",
 		CoreType:             core.CoreTypeXray,
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "exit.example.com",
 		CoverTLSPort:         9443,
-		TransitTransport:     xray.TransitTransportVision,
+		TransitTransport:     topology.TransitTransportVision,
 		RealityPrivateKeyEnc: privEEnc,
 		RealityPublicKey:     pubE,
 		RealityShortID:       sidE,
@@ -101,12 +103,12 @@ func TestPendingChangesMixedCoresValidateAndApplyFlow(t *testing.T) {
 	ch := &store.Chain{
 		Name:       "ha-sb-xray",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &relay.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
-			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &relay.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, ch))
@@ -249,10 +251,10 @@ func TestPendingChangesMixedCoresValidateAndApplyFlow(t *testing.T) {
 	badChain := &store.Chain{
 		Name:       "bad-chain",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &badPort.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &badPort.ID, TransitFamily: topology.TransitFamilyIPv4},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, badChain))
@@ -618,7 +620,7 @@ func TestPendingChangesDoesNotBlockOnSyncMuOrSlowDNS(t *testing.T) {
 		PublicIPv4:           "198.51.100.66",
 		CoreType:             core.CoreTypeXray,
 		ConfigMode:           core.ConfigModeManaged,
-		RealityMode:          xray.RealityModeExternal,
+		RealityMode:          topology.RealityModeExternal,
 		RealitySNI:           "slow-decoy.example.com",
 		RealityDest:          "slow-decoy.example.com:443",
 		RealityPrivateKeyEnc: privEnc,
@@ -638,7 +640,7 @@ func TestPendingChangesDoesNotBlockOnSyncMuOrSlowDNS(t *testing.T) {
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "nonblock-chain",
 		EntryPort:  8443,
-		EgressMode: xray.ChainModeGateway,
+		EgressMode: topology.ChainModeGateway,
 		GatewayID:  &gw.ID,
 		Enabled:    true,
 		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID}},
@@ -694,7 +696,7 @@ func TestPendingChangesConsumesCachedDNSAndHandlesIPv6ExternalDest(t *testing.T)
 		PublicIPv4:           "198.51.100.67",
 		CoreType:             core.CoreTypeXray,
 		ConfigMode:           core.ConfigModeManaged,
-		RealityMode:          xray.RealityModeExternal,
+		RealityMode:          topology.RealityModeExternal,
 		RealitySNI:           "ipv6-decoy.example.com",
 		RealityDest:          "[2001:db8::1]:443",
 		RealityPrivateKeyEnc: privEnc,
@@ -751,7 +753,7 @@ func TestPendingChangesConsumesCachedDNSAndHandlesIPv6ExternalDest(t *testing.T)
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "cached-ssrf-chain",
 		EntryPort:  8443,
-		EgressMode: xray.ChainModeGateway,
+		EgressMode: topology.ChainModeGateway,
 		GatewayID:  &gw.ID,
 		Enabled:    true,
 		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &ipv6Node.ID}},
@@ -769,4 +771,166 @@ func TestPendingChangesConsumesCachedDNSAndHandlesIPv6ExternalDest(t *testing.T)
 	dnsMu.Lock()
 	assert.Empty(t, queriedHosts, "PendingChanges cache hit must not invoke live DNS resolver")
 	dnsMu.Unlock()
+}
+
+func TestApplyPendingChangesReturnsFullPerNodeReportAndAggregatedErrors(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	// 3 independent branches in reverse topological DAG waves:
+	// Wave 0: [exit-ok, exit-fail-1, exit-fail-2]
+	// Wave 1: [entry-ok (depends on exit-ok), entry-skipped (depends on exit-fail-1)]
+	exitOK := seedChainNode(t, st, box, "exit-ok", "127.0.0.1:29601", "198.51.100.101", "", "10.250.0.101", false)
+	entryOK := seedChainNode(t, st, box, "entry-ok", "127.0.0.1:29602", "198.51.100.102", "", "10.250.0.102", false)
+	exitFail1 := seedChainNode(t, st, box, "exit-fail-1", "127.0.0.1:29603", "198.51.100.103", "", "10.250.0.103", false)
+	entrySkipped := seedChainNode(t, st, box, "entry-skipped", "127.0.0.1:29604", "198.51.100.104", "", "10.250.0.104", false)
+	exitFail2 := seedChainNode(t, st, box, "exit-fail-2", "127.0.0.1:29605", "198.51.100.105", "", "10.250.0.105", false)
+
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name: "ok-branch", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryOK.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitOK.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}))
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name: "fail-branch", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entrySkipped.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exitFail1.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}))
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name: "fail-solo", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &exitFail2.ID, TransitFamily: topology.TransitFamilyIPv4},
+		},
+	}))
+
+	errFail1 := errors.New("exit-fail-1 agent unreachable")
+	errFail2 := errors.New("exit-fail-2 tls handshake failed")
+
+	factory := NewMockAgentClientFactory(t)
+	clients := map[int64]*MockAgentClient{
+		exitOK.ID:       NewMockAgentClient(t),
+		entryOK.ID:      NewMockAgentClient(t),
+		exitFail1.ID:    NewMockAgentClient(t),
+		entrySkipped.ID: NewMockAgentClient(t),
+		exitFail2.ID:    NewMockAgentClient(t),
+	}
+	factory.EXPECT().ClientForNode(mock.Anything).RunAndReturn(func(n store.Node) (AgentClient, error) {
+		return clients[n.ID], nil
+	})
+
+	clients[exitOK.ID].EXPECT().ApplyConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+		return &proto.ApplyConfigResponse{Applied: true, ConfigHash: req.ExpectedHash, XrayVersion: "25.5.1"}, nil
+	}).Once()
+	clients[entryOK.ID].EXPECT().ApplyConfig(mock.Anything, mock.Anything).RunAndReturn(func(_ context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+		return &proto.ApplyConfigResponse{Applied: true, ConfigHash: req.ExpectedHash, XrayVersion: "25.5.1"}, nil
+	}).Once()
+	clients[exitFail1.ID].EXPECT().ApplyConfig(mock.Anything, mock.Anything).Return(nil, errFail1).Once()
+	clients[exitFail2.ID].EXPECT().ApplyConfig(mock.Anything, mock.Anything).Return(nil, errFail2).Once()
+	// entrySkipped MUST NOT be touched because its downstream exit-fail-1 failed.
+
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelDebug}))
+
+	syncer, err := NewClusterSyncer(SyncerConfig{Store: st, Box: box, ClientFactory: factory, Logger: logger})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	res, applyErr := syncer.ApplyPendingChanges(ctx)
+	require.Error(t, applyErr)
+	require.ErrorIs(t, applyErr, errFail1, "aggregated error must preserve exit-fail-1 failure")
+	require.ErrorIs(t, applyErr, errFail2, "aggregated error must preserve exit-fail-2 failure")
+	var recErr *ReconcileError
+	require.ErrorAs(t, applyErr, &recErr, "aggregated error must still satisfy errors.As(*ReconcileError)")
+
+	loggedOutput := logBuf.String()
+	assert.Contains(t, loggedOutput, "exit-fail-1", "failApplyReconcile must log every ReconcileError in joined wave failures")
+	assert.Contains(t, loggedOutput, "exit-fail-2", "failApplyReconcile must log non-first ReconcileError entries too")
+
+	require.NotNil(t, res, "ApplyPendingChanges must return full per-node report even on partial wave failure")
+	assert.Equal(t, []int64{exitOK.ID, entryOK.ID}, res.AppliedNodes)
+	assert.Equal(t, 2, res.AppliedCount)
+	assert.ElementsMatch(t, []int64{exitFail1.ID, exitFail2.ID}, res.FailedNodes)
+	assert.Equal(t, []int64{entrySkipped.ID}, res.SkippedNodes)
+
+	require.NotNil(t, res.Pending)
+	assert.True(t, res.Pending.HasPending)
+	assert.Equal(t, 3, res.Pending.PendingCount)
+}
+
+func TestValidateClusterSnapshotInTxFailsClosedOnDNSCacheMiss(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	var mu sync.Mutex
+	var resolveCalls int
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: NewMockAgentClientFactory(t),
+		Clock: func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return now
+		},
+		ResolveIPs: func(_ context.Context, _ string) ([]netip.Addr, error) {
+			mu.Lock()
+			resolveCalls++
+			mu.Unlock()
+			return []netip.Addr{netip.MustParseAddr("203.0.113.40")}, nil
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	node := seedChainNode(t, st, box, "tx-dns-node", "127.0.0.1:29701", "198.51.100.141", "", "10.250.0.141", false)
+	node.RealityMode = topology.RealityModeExternal
+	node.RealitySNI = "uncached-dest.example.com"
+	node.RealityDest = "uncached-dest.example.com:443"
+	require.NoError(t, st.UpdateNode(ctx, node))
+
+	gw := seedTestGateway(t, st, box, "tx-dns-gw", "socks5://u:p@uncached-gw.example.com:1080")
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name: "tx-dns-chain", EntryPort: 8443, EgressMode: topology.ChainModeGateway, GatewayID: &gw.ID, Enabled: true,
+		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID}},
+	}))
+
+	snap, err := st.LoadClusterSnapshot(ctx)
+	require.NoError(t, err)
+
+	// 1. Cold cache: ValidateClusterSnapshotInTx MUST fail closed with ErrDNSCacheMiss
+	// without issuing live DNS lookups inside the transaction.
+	err = syncer.ValidateClusterSnapshotInTx(ctx, snap)
+	require.ErrorIs(t, err, ErrDNSCacheMiss)
+	mu.Lock()
+	assert.Zero(t, resolveCalls, "ValidateClusterSnapshotInTx must never perform live DNS I/O")
+	mu.Unlock()
+
+	// 2. Warm only the external REALITY dest, leaving the gateway uncached: MUST still fail closed with ErrDNSCacheMiss.
+	_, err = syncer.dnsCache.ResolveFresh(ctx, "uncached-dest.example.com")
+	require.NoError(t, err)
+	err = syncer.ValidateClusterSnapshotInTx(ctx, snap)
+	require.ErrorIs(t, err, ErrDNSCacheMiss)
+
+	// 3. PrevalidateClusterSnapshotDNS warms both hosts -> ValidateClusterSnapshotInTx succeeds with zero live DNS.
+	require.NoError(t, syncer.PrevalidateClusterSnapshotDNS(ctx, snap))
+	mu.Lock()
+	callsBeforeTx := resolveCalls
+	mu.Unlock()
+
+	require.NoError(t, syncer.ValidateClusterSnapshotInTx(ctx, snap))
+	mu.Lock()
+	assert.Equal(t, callsBeforeTx, resolveCalls, "cached ValidateClusterSnapshotInTx must not issue network DNS")
+	now = now.Add(10 * time.Minute)
+	mu.Unlock()
+
+	// 4. After TTL expiry, ValidateClusterSnapshotInTx fails closed again with ErrDNSCacheMiss.
+	err = syncer.ValidateClusterSnapshotInTx(ctx, snap)
+	require.ErrorIs(t, err, ErrDNSCacheMiss)
 }

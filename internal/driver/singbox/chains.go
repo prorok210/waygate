@@ -3,7 +3,6 @@ package singbox
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"net"
 	"net/netip"
@@ -12,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/prorok210/waygate/internal/topology"
+	"github.com/prorok210/waygate/internal/upstream"
 )
 
 // CompiledNodePlan holds the validated topology, client groups, users, transit listeners,
@@ -116,10 +116,10 @@ type NextHopOutboundPlan struct {
 	Fingerprint              string
 }
 
-// GatewayOutboundPlan holds a canonicalized external gateway outbound attached to a chain hop or egress.
+// GatewayOutboundPlan holds a canonicalized external gateway config attached to a chain hop or egress.
 type GatewayOutboundPlan struct {
-	Tag             string
-	GatewayOutbound json.RawMessage
+	Tag           string
+	GatewayConfig *upstream.NormalizedConfig
 }
 
 // BalancerPlan describes a urltest balancer between primary and fallback
@@ -346,7 +346,7 @@ func singboxDownstreamSignature(c topology.CompiledChain, nextHopIdx int) (strin
 	for j := nextHopIdx + 1; j < len(c.Hops); j++ {
 		h := c.Hops[j]
 		if h.Kind == topology.ChainHopKindGateway {
-			canonical, err := topology.CanonicalizeUpstreamOutbound("gw", h.GatewayOutbound)
+			canonical, err := h.GatewayConfig.CanonicalJSON()
 			if err != nil {
 				return "", err
 			}
@@ -363,7 +363,7 @@ func singboxDownstreamSignature(c topology.CompiledChain, nextHopIdx int) (strin
 	}
 	switch c.Cfg.EgressMode {
 	case topology.ChainModeGateway:
-		canonical, err := topology.CanonicalizeUpstreamOutbound("egress", c.Cfg.GatewayOutbound)
+		canonical, err := c.Cfg.GatewayConfig.CanonicalJSON()
 		if err != nil {
 			return "", err
 		}
@@ -819,7 +819,7 @@ func (a *singboxPlanAccumulator) ensureChainTarget(c topology.CompiledChain, cur
 		nextHop := c.Hops[curHopOrder+1]
 		if nextHop.Kind == topology.ChainHopKindGateway {
 			tag := fmt.Sprintf("gw-c%d-h%d", c.Cfg.ID, nextHop.HopOrder)
-			return a.addGatewayOutbound(tag, nextHop.GatewayOutbound)
+			return a.addGatewayOutbound(tag, nextHop.GatewayConfig)
 		}
 		nextVN := a.compiled.NodesByID[nextHop.NodeID]
 		if topology.HopUsesBalancer(nextHop) {
@@ -836,24 +836,24 @@ func (a *singboxPlanAccumulator) ensureChainTarget(c topology.CompiledChain, cur
 		return nil
 	case topology.ChainModeGateway:
 		tag := fmt.Sprintf("egress-c%d", c.Cfg.ID)
-		return a.addGatewayOutbound(tag, c.Cfg.GatewayOutbound)
+		return a.addGatewayOutbound(tag, c.Cfg.GatewayConfig)
 	default:
 		return fmt.Errorf("xray: unsupported egress_mode %q", c.Cfg.EgressMode)
 	}
 }
 
-func (a *singboxPlanAccumulator) addGatewayOutbound(tag string, raw json.RawMessage) error {
+func (a *singboxPlanAccumulator) addGatewayOutbound(tag string, cfg *upstream.NormalizedConfig) error {
 	if _, dup := a.seenOut[tag]; dup {
 		return nil
 	}
-	canonical, err := topology.CanonicalizeUpstreamOutbound(tag, raw)
+	norm, err := cfg.Validate(upstream.ValidateOptions{})
 	if err != nil {
 		return err
 	}
 	a.seenOut[tag] = struct{}{}
 	a.plan.GatewayOutbounds = append(a.plan.GatewayOutbounds, GatewayOutboundPlan{
-		Tag:             tag,
-		GatewayOutbound: canonical,
+		Tag:           tag,
+		GatewayConfig: norm,
 	})
 	return nil
 }

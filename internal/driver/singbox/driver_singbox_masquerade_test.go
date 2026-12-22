@@ -19,11 +19,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/xray"
-
 	"github.com/prorok210/waygate/internal/core"
 	_ "github.com/prorok210/waygate/internal/driver"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestSingboxDriverRenderMasqueradeVariants(t *testing.T) {
@@ -96,14 +95,14 @@ func TestSingboxDriverRenderMasqueradeVariants(t *testing.T) {
 			norm, err := drv.NormalizeCoreConfig(cfgJSON)
 			require.NoError(t, err)
 
-			state := xray.ClusterState{
-				Nodes: []xray.NodeConfig{{
+			state := topology.ClusterState{
+				Nodes: []topology.NodeConfig{{
 					ID:                1,
 					Name:              "sb-1",
 					Enabled:           true,
 					CoreType:          core.CoreTypeSingbox,
 					PublicIPv4:        "198.51.100.10",
-					RealityMode:       xray.RealityModeExternal,
+					RealityMode:       topology.RealityModeExternal,
 					RealitySNI:        "cdn.example.com",
 					RealityDest:       "cdn.example.com:443",
 					RealityPrivateKey: priv,
@@ -111,13 +110,13 @@ func TestSingboxDriverRenderMasqueradeVariants(t *testing.T) {
 					RealityShortID:    "a1b2c3d4",
 					CoreConfigJSON:    norm,
 				}},
-				Chains: []xray.ChainConfig{{
-					ID: 1, Name: "c-hy2", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "hy2-443",
-					Hops: []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1}},
+				Chains: []topology.ChainConfig{{
+					ID: 1, Name: "c-hy2", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "hy2-443",
+					Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}},
 				}},
-				Bindings: []xray.SubscriptionBinding{{
+				Bindings: []topology.SubscriptionBinding{{
 					ChainID: 1, ClientUUID: "11111111-2222-4333-8444-555555555555",
-					XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true,
+					XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true,
 				}},
 			}
 
@@ -187,21 +186,21 @@ func TestSingboxCheckMasqueradeVariants(t *testing.T) {
 					"masquerade": ` + tc.masquerade + `
 				}]
 			}`
-			state := xray.ClusterState{
-				Nodes: []xray.NodeConfig{{
+			state := topology.ClusterState{
+				Nodes: []topology.NodeConfig{{
 					ID: 1, Name: "sb-1", Enabled: true, CoreType: core.CoreTypeSingbox,
-					PublicIPv4: "198.51.100.10", RealityMode: xray.RealityModeExternal,
+					PublicIPv4: "198.51.100.10", RealityMode: topology.RealityModeExternal,
 					RealitySNI: "cdn.example.com", RealityDest: "cdn.example.com:443",
 					RealityPrivateKey: priv, RealityPublicKey: pub, RealityShortID: "a1b2c3d4",
 					CoreConfigJSON: cfgJSON,
 				}},
-				Chains: []xray.ChainConfig{{
-					ID: 1, Name: "c-hy2", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "hy2-443",
-					Hops: []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1}},
+				Chains: []topology.ChainConfig{{
+					ID: 1, Name: "c-hy2", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "hy2-443",
+					Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1}},
 				}},
-				Bindings: []xray.SubscriptionBinding{{
+				Bindings: []topology.SubscriptionBinding{{
 					ChainID: 1, ClientUUID: "11111111-2222-4333-8444-555555555555",
-					XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true,
+					XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true,
 				}},
 			}
 			rendered, err := drv.Render(core.RenderContext{State: state, NodeName: "sb-1"})

@@ -7,11 +7,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/xray"
-
 	"github.com/prorok210/waygate/internal/core"
 	_ "github.com/prorok210/waygate/internal/driver"
 	driverhaproxy "github.com/prorok210/waygate/internal/driver/haproxy"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestHAProxyDriverPureL4AndAutoSNIRouting(t *testing.T) {
@@ -21,13 +20,13 @@ func TestHAProxyDriverPureL4AndAutoSNIRouting(t *testing.T) {
 	xr2 := testXrayNode(t, 3, "xr-de-2", "203.0.113.30", "2001:db8::30", "10.250.0.3")
 
 	// 1. Single chain + default "auto" -> pure L4 without tcp-request inspect-delay.
-	singleState := xray.ClusterState{
-		Nodes: []xray.NodeConfig{ha, xr1},
-		Chains: []xray.ChainConfig{{
-			ID: 10, Name: "ru-nl", EgressMode: xray.ChainModeDirect, Enabled: true,
-			Hops: []xray.ChainHopConfig{
+	singleState := topology.ClusterState{
+		Nodes: []topology.NodeConfig{ha, xr1},
+		Chains: []topology.ChainConfig{{
+			ID: 10, Name: "ru-nl", EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{
 				{HopOrder: 0, NodeID: ha.ID},
-				{HopOrder: 1, NodeID: xr1.ID, TransitFamily: xray.TransitFamilyWG0},
+				{HopOrder: 1, NodeID: xr1.ID, TransitFamily: topology.TransitFamilyWG0},
 			},
 		}},
 	}
@@ -47,7 +46,7 @@ func TestHAProxyDriverPureL4AndAutoSNIRouting(t *testing.T) {
 	haAlways := ha
 	haAlways.CoreConfigJSON = `{"sni_routing_mode":"always"}`
 	resAlways, err := drv.Render(core.RenderContext{
-		State:    xray.ClusterState{Nodes: []xray.NodeConfig{haAlways, xr1}, Chains: singleState.Chains},
+		State:    topology.ClusterState{Nodes: []topology.NodeConfig{haAlways, xr1}, Chains: singleState.Chains},
 		NodeName: haAlways.Name,
 	})
 	require.NoError(t, err)
@@ -57,28 +56,28 @@ func TestHAProxyDriverPureL4AndAutoSNIRouting(t *testing.T) {
 	assert.Contains(t, cfgAlways, "use_backend bk_chain_10 if { req.ssl_sni -i xr-nl-1.example.com }")
 
 	// 3. Multiple chains sharing (ha, port 443) + IPv6/IPv4/wg0 backends + separate port 8443.
-	multiState := xray.ClusterState{
-		Nodes: []xray.NodeConfig{ha, xr1, xr2},
-		Chains: []xray.ChainConfig{
+	multiState := topology.ClusterState{
+		Nodes: []topology.NodeConfig{ha, xr1, xr2},
+		Chains: []topology.ChainConfig{
 			{
-				ID: 1, Name: "c-v4", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
-				Hops: []xray.ChainHopConfig{
+				ID: 1, Name: "c-v4", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: ha.ID},
-					{HopOrder: 1, NodeID: xr1.ID, TransitFamily: xray.TransitFamilyIPv4},
+					{HopOrder: 1, NodeID: xr1.ID, TransitFamily: topology.TransitFamilyIPv4},
 				},
 			},
 			{
-				ID: 2, Name: "c-v6", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
-				Hops: []xray.ChainHopConfig{
+				ID: 2, Name: "c-v6", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: ha.ID},
-					{HopOrder: 1, NodeID: xr2.ID, TransitFamily: xray.TransitFamilyIPv6},
+					{HopOrder: 1, NodeID: xr2.ID, TransitFamily: topology.TransitFamilyIPv6},
 				},
 			},
 			{
-				ID: 3, Name: "c-8443", EntryPort: 8443, EgressMode: xray.ChainModeDirect, Enabled: true,
-				Hops: []xray.ChainHopConfig{
+				ID: 3, Name: "c-8443", EntryPort: 8443, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: ha.ID},
-					{HopOrder: 1, NodeID: xr1.ID, TransitFamily: xray.TransitFamilyWG0},
+					{HopOrder: 1, NodeID: xr1.ID, TransitFamily: topology.TransitFamilyWG0},
 				},
 			},
 		},
@@ -101,7 +100,7 @@ func TestHAProxyDriverPureL4AndAutoSNIRouting(t *testing.T) {
 
 	// Unused HAProxy emits global + defaults only.
 	resUnused, err := drv.Render(core.RenderContext{
-		State:    xray.ClusterState{Nodes: []xray.NodeConfig{ha}},
+		State:    topology.ClusterState{Nodes: []topology.NodeConfig{ha}},
 		NodeName: ha.Name,
 	})
 	require.NoError(t, err)
@@ -117,16 +116,16 @@ func TestHAProxyDriverFailClosedConflictsAndInjection(t *testing.T) {
 	xr2.RealitySNI = "XR-1.EXAMPLE.COM"
 
 	_, err := drv.Render(core.RenderContext{
-		State: xray.ClusterState{
-			Nodes: []xray.NodeConfig{ha, xr1, xr2},
-			Chains: []xray.ChainConfig{
+		State: topology.ClusterState{
+			Nodes: []topology.NodeConfig{ha, xr1, xr2},
+			Chains: []topology.ChainConfig{
 				{
-					ID: 1, Name: "c1", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
-					Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: ha.ID}, {HopOrder: 1, NodeID: xr1.ID}},
+					ID: 1, Name: "c1", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: ha.ID}, {HopOrder: 1, NodeID: xr1.ID}},
 				},
 				{
-					ID: 2, Name: "c2", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
-					Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: ha.ID}, {HopOrder: 1, NodeID: xr2.ID}},
+					ID: 2, Name: "c2", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: ha.ID}, {HopOrder: 1, NodeID: xr2.ID}},
 				},
 			},
 		},
@@ -140,11 +139,11 @@ func TestHAProxyDriverFailClosedConflictsAndInjection(t *testing.T) {
 	xrNoProxy := testXrayNode(t, 2, "xr-no-pp", "198.51.100.20", "", "")
 	xrNoProxy.CoreConfigJSON = `{"sockopt":{"accept_proxy_protocol":false}}`
 	_, err = drv.Render(core.RenderContext{
-		State: xray.ClusterState{
-			Nodes: []xray.NodeConfig{haProxyV2, xrNoProxy},
-			Chains: []xray.ChainConfig{{
-				ID: 1, Name: "pv2-mismatch", EgressMode: xray.ChainModeDirect, Enabled: true,
-				Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: haProxyV2.ID}, {HopOrder: 1, NodeID: xrNoProxy.ID}},
+		State: topology.ClusterState{
+			Nodes: []topology.NodeConfig{haProxyV2, xrNoProxy},
+			Chains: []topology.ChainConfig{{
+				ID: 1, Name: "pv2-mismatch", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: haProxyV2.ID}, {HopOrder: 1, NodeID: xrNoProxy.ID}},
 			}},
 		},
 		NodeName: haProxyV2.Name,
@@ -156,11 +155,11 @@ func TestHAProxyDriverFailClosedConflictsAndInjection(t *testing.T) {
 	xrCompat := testXrayNode(t, 2, "xr-ok-pp", "198.51.100.20", "", "")
 	xrCompat.CoreConfigJSON = `{"sockopt":{"accept_proxy_protocol":true}}`
 	resPV2, err := drv.Render(core.RenderContext{
-		State: xray.ClusterState{
-			Nodes: []xray.NodeConfig{haProxyV2, xrCompat},
-			Chains: []xray.ChainConfig{{
-				ID: 1, Name: "pv2-ok", EgressMode: xray.ChainModeDirect, Enabled: true,
-				Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: haProxyV2.ID}, {HopOrder: 1, NodeID: xrCompat.ID}},
+		State: topology.ClusterState{
+			Nodes: []topology.NodeConfig{haProxyV2, xrCompat},
+			Chains: []topology.ChainConfig{{
+				ID: 1, Name: "pv2-ok", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: haProxyV2.ID}, {HopOrder: 1, NodeID: xrCompat.ID}},
 			}},
 		},
 		NodeName: haProxyV2.Name,
@@ -183,11 +182,11 @@ func TestHAProxyDriverTemplateAndRawModes(t *testing.T) {
 	ha.ConfigMode = core.ConfigModeTemplate
 	ha.ConfigTemplate = `{"maxconn":8192,"nbthread":4,"retries":3,"balance":"leastconn","option_redispatch":true,"tcplog":true}`
 	resTmpl, err := drv.Render(core.RenderContext{
-		State: xray.ClusterState{
-			Nodes: []xray.NodeConfig{ha, xr},
-			Chains: []xray.ChainConfig{{
-				ID: 1, Name: "c1", EgressMode: xray.ChainModeDirect, Enabled: true,
-				Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: ha.ID}, {HopOrder: 1, NodeID: xr.ID}},
+		State: topology.ClusterState{
+			Nodes: []topology.NodeConfig{ha, xr},
+			Chains: []topology.ChainConfig{{
+				ID: 1, Name: "c1", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: ha.ID}, {HopOrder: 1, NodeID: xr.ID}},
 			}},
 		},
 		NodeName: ha.Name,
@@ -211,7 +210,7 @@ func TestHAProxyDriverTemplateAndRawModes(t *testing.T) {
 	rawNode.ConfigMode = core.ConfigModeRaw
 	rawNode.ConfigTemplate = "global\n    maxconn 2048\ndefaults\n    mode tcp\nfrontend ft_443\n    bind 0.0.0.0:443\n    default_backend bk_1\nbackend bk_1\n    server s1 198.51.100.20:443\n"
 	rawRes, err := drv.Render(core.RenderContext{
-		State:    xray.ClusterState{Nodes: []xray.NodeConfig{rawNode}},
+		State:    topology.ClusterState{Nodes: []topology.NodeConfig{rawNode}},
 		NodeName: rawNode.Name,
 	})
 	require.NoError(t, err)
@@ -238,11 +237,11 @@ func TestHAProxyDriverRenderMirrorsSNIRouting(t *testing.T) {
 	xr := testXrayNode(t, 2, "xr-exit", "198.51.100.20", "", "10.250.0.2")
 
 	// 1. Single chain + haproxy_sni mirrors forces SNI inspection on :443 and emits waygate_sub_mirror.
-	singleChainState := xray.ClusterState{
-		Nodes: []xray.NodeConfig{ha, xr},
-		Chains: []xray.ChainConfig{{
-			ID: 1, Name: "c1", EgressMode: xray.ChainModeDirect, Enabled: true,
-			Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: ha.ID}, {HopOrder: 1, NodeID: xr.ID}},
+	singleChainState := topology.ClusterState{
+		Nodes: []topology.NodeConfig{ha, xr},
+		Chains: []topology.ChainConfig{{
+			ID: 1, Name: "c1", EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: ha.ID}, {HopOrder: 1, NodeID: xr.ID}},
 		}},
 	}
 	resWithChain, err := drv.Render(core.RenderContext{
@@ -267,7 +266,7 @@ func TestHAProxyDriverRenderMirrorsSNIRouting(t *testing.T) {
 
 	// 2. Zero chains + haproxy_sni mirrors renders ft_port_443 + waygate_sub_mirror without default_backend.
 	resNoChain, err := drv.Render(core.RenderContext{
-		State:    xray.ClusterState{Nodes: []xray.NodeConfig{ha}},
+		State:    topology.ClusterState{Nodes: []topology.NodeConfig{ha}},
 		NodeName: ha.Name,
 		HAProxyMirrorsByNodeID: map[int64]core.HAProxyMirrorConfig{
 			ha.ID: {Domains: []string{"sub-only.example.com"}},
@@ -294,7 +293,7 @@ func TestHAProxyDriverRenderMirrorsSNIRouting(t *testing.T) {
 	// 4. sni_routing_mode=off rejects haproxy_sni mirrors fail-closed.
 	haOff := testHAProxyNode("ha-off", "", "10.250.0.1", `{"sni_routing_mode":"off"}`)
 	_, err = drv.Render(core.RenderContext{
-		State:    xray.ClusterState{Nodes: []xray.NodeConfig{haOff}},
+		State:    topology.ClusterState{Nodes: []topology.NodeConfig{haOff}},
 		NodeName: haOff.Name,
 		HAProxyMirrorsByNodeID: map[int64]core.HAProxyMirrorConfig{
 			haOff.ID: {Domains: []string{"sub.example.com"}},

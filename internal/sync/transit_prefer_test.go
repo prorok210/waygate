@@ -14,7 +14,7 @@ import (
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestPreferTransitHonestDegradedAndAlerts(t *testing.T) {
@@ -29,11 +29,11 @@ func TestPreferTransitHonestDegradedAndAlerts(t *testing.T) {
 		Name:       "pref-v6",
 		Label:      "Prefer V6",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: "11111111-1111-4111-8111-111111111111"},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, ch))
@@ -102,15 +102,15 @@ func TestPreferTransitHonestDegradedAndAlerts(t *testing.T) {
 	assert.False(t, snapDown.TransitDegraded)
 
 	// 4. Dual-stack inbound checks for prefer transit and L4 prefer listeners.
-	assert.True(t, hasTransitInboundForFamily([]string{"transit"}, xray.TransitFamilyIPv6Prefer))
-	assert.True(t, hasTransitInboundForFamily([]string{"transit-v4", "transit-v6"}, xray.TransitFamilyIPv6Prefer))
-	assert.False(t, hasTransitInboundForFamily([]string{"transit-v4"}, xray.TransitFamilyIPv6Prefer))
-	assert.False(t, hasTransitInboundForFamily([]string{"transit-v6"}, xray.TransitFamilyIPv4Prefer))
+	assert.True(t, hasTransitInboundForFamily([]string{"transit"}, topology.TransitFamilyIPv6Prefer))
+	assert.True(t, hasTransitInboundForFamily([]string{"transit-v4", "transit-v6"}, topology.TransitFamilyIPv6Prefer))
+	assert.False(t, hasTransitInboundForFamily([]string{"transit-v4"}, topology.TransitFamilyIPv6Prefer))
+	assert.False(t, hasTransitInboundForFamily([]string{"transit-v6"}, topology.TransitFamilyIPv4Prefer))
 
-	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4"}, *exit, 0, xray.TransitFamilyIPv6Prefer))
-	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4-v4", "client-l4-v6"}, *exit, 0, xray.TransitFamilyIPv4Prefer))
-	assert.False(t, hasL4ClientInboundForHop([]string{"client-l4-v4"}, *exit, 0, xray.TransitFamilyIPv6Prefer))
-	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4-p8443"}, *exit, 8443, xray.TransitFamilyIPv6Prefer))
+	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4"}, *exit, 0, topology.TransitFamilyIPv6Prefer))
+	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4-v4", "client-l4-v6"}, *exit, 0, topology.TransitFamilyIPv4Prefer))
+	assert.False(t, hasL4ClientInboundForHop([]string{"client-l4-v4"}, *exit, 0, topology.TransitFamilyIPv6Prefer))
+	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4-p8443"}, *exit, 8443, topology.TransitFamilyIPv6Prefer))
 }
 
 func TestPreferL4HAProxyProbeTargetBuildsFallback(t *testing.T) {
@@ -123,10 +123,10 @@ func TestPreferL4HAProxyProbeTargetBuildsFallback(t *testing.T) {
 		PublicIPv4: "198.51.100.20", PublicIPv6: "2001:db8::20", RealitySNI: "xr.example.com", Enabled: true,
 	}
 	ch := store.Chain{
-		ID: 1, Name: "ha-pref", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
+		ID: 1, Name: "ha-pref", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &ha.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &xr.ID, TransitFamily: xray.TransitFamilyIPv4Prefer, TransitUUID: "22222222-2222-4222-8222-222222222222"},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &ha.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &xr.ID, TransitFamily: topology.TransitFamilyIPv4Prefer, TransitUUID: "22222222-2222-4222-8222-222222222222"},
 		},
 	}
 
@@ -136,8 +136,8 @@ func TestPreferL4HAProxyProbeTargetBuildsFallback(t *testing.T) {
 	assert.Equal(t, "198.51.100.20", targets[0].IP)
 	assert.Equal(t, 443, targets[0].Port)
 	assert.Equal(t, proto.TransitProbeModeTCP, targets[0].Mode)
-	assert.Equal(t, xray.TransitFamilyIPv4, targets[0].PrimaryFamily)
-	assert.Equal(t, xray.TransitFamilyIPv6, targets[0].FallbackFamily)
+	assert.Equal(t, topology.TransitFamilyIPv4, targets[0].PrimaryFamily)
+	assert.Equal(t, topology.TransitFamilyIPv6, targets[0].FallbackFamily)
 	require.NotNil(t, targets[0].Fallback)
 	assert.Equal(t, "2001:db8::20", targets[0].Fallback.IP)
 	assert.Equal(t, 443, targets[0].Fallback.Port)
@@ -146,11 +146,11 @@ func TestPreferL4HAProxyProbeTargetBuildsFallback(t *testing.T) {
 	// Verify gateway dialer chains propagate to both primary and fallback Xray probe targets.
 	gwID := int64(5)
 	chGW := store.Chain{
-		ID: 2, Name: "xr-gw-pref", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
+		ID: 2, Name: "xr-gw-pref", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &xr.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gwID, TransitFamily: xray.TransitFamilyAuto},
-			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &ha.ID, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: "33333333-3333-4333-8333-333333333333"},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &xr.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gwID, TransitFamily: topology.TransitFamilyAuto},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &ha.ID, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: "33333333-3333-4333-8333-333333333333"},
 		},
 	}
 	haAsXray := ha
@@ -170,10 +170,10 @@ func TestPreferL4HAProxyProbeTargetBuildsFallback(t *testing.T) {
 	assert.Equal(t, []json.RawMessage{gwRaw}, gwTargets[0].Fallback.DialerChain)
 
 	// Dual-stack client-l4 listeners satisfy ipv4, ipv6, and prefer L4 hop checks.
-	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4"}, xr, 443, xray.TransitFamilyIPv4))
-	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4"}, xr, 443, xray.TransitFamilyIPv6))
-	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4"}, xr, 443, xray.TransitFamilyIPv6Prefer))
-	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4-p8443"}, xr, 8443, xray.TransitFamilyIPv4))
-	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4-p8443"}, xr, 8443, xray.TransitFamilyIPv6))
-	assert.False(t, hasL4ClientInboundForHop([]string{"client-l4"}, xr, 443, xray.TransitFamilyWG0))
+	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4"}, xr, 443, topology.TransitFamilyIPv4))
+	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4"}, xr, 443, topology.TransitFamilyIPv6))
+	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4"}, xr, 443, topology.TransitFamilyIPv6Prefer))
+	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4-p8443"}, xr, 8443, topology.TransitFamilyIPv4))
+	assert.True(t, hasL4ClientInboundForHop([]string{"client-l4-p8443"}, xr, 8443, topology.TransitFamilyIPv6))
+	assert.False(t, hasL4ClientInboundForHop([]string{"client-l4"}, xr, 443, topology.TransitFamilyWG0))
 }

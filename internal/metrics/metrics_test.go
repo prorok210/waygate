@@ -44,6 +44,7 @@ func TestCertExpiryDaysAlertMetric(t *testing.T) {
 
 	engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = engine.Close(context.Background()) })
 
 	ctx := context.Background()
 
@@ -152,6 +153,7 @@ func TestMirrorAlertMetrics_FiringRecoveryAndUnconfiguredCleanup(t *testing.T) {
 
 	engine, err := NewAlertEngine(store, notifier, WithClock(func() time.Time { return now }))
 	require.NoError(t, err)
+	t.Cleanup(func() { _ = engine.Close(context.Background()) })
 
 	ctx := context.Background()
 	boolTrue, boolFalse := true, false

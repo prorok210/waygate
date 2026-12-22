@@ -30,7 +30,7 @@ import (
 	"github.com/prorok210/waygate/internal/service/cluster"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 type e2eMultiCoreXrayRunner struct {
@@ -442,10 +442,10 @@ func TestAgentFirstLiveMTLSE2EProbeMetricsAndCoreSwitchCycle(t *testing.T) {
 	chain := &store.Chain{
 		Name:       "live-direct",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &created.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &created.ID, TransitFamily: topology.TransitFamilyIPv4},
 		},
 	}
 	require.NoError(t, h.st.CreateChain(ctx, chain))

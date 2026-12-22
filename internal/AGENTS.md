@@ -23,7 +23,7 @@ The Waygate backend implements:
 - `internal/crypto/` — `v2:<kid>` AES-256-GCM envelope encryption with mandatory `(table, column, row_id)` AAD (plus legacy `v1:` read compatibility and dual-key keyring rollover) using `master.key`.
 - `internal/driver/` — default driver registration (`registry.go`) and isolated core drivers (`internal/driver/xray`, `internal/driver/singbox`, `internal/driver/haproxy`) implementing `internal/core` interfaces.
 - `internal/ipmgmt/` — IP reachability health monitoring (`ip_checks`), DNS provider registry, and Cloudflare DNS A/AAAA + ACME DNS-01 TXT sync.
-- `internal/metrics/` — metrics polling scheduler, retention cleanup, and alert rule engine.
+- `internal/metrics/` — metrics polling scheduler (with once-per-cycle topology preloading), retention cleanup, and alert rule engine with bounded async notification dispatch.
 - `internal/notify/` — Telegram alert notifications, read-only bot commands (`/start`, `/help`, `/status`, `/nodes`, `/alerts`), and `From.ID`-verified alert mute callbacks with SSRF protection.
 - `internal/pki/` — internal ECDSA P-256 CA and mTLS certificate issuance, rotation, and status inspection.
 - `internal/proto/` — shared HTTP/JSON DTO contracts between `waygated` and `waygate-agent`.
@@ -33,10 +33,10 @@ The Waygate backend implements:
 - `internal/service/` — control-plane domain services extracted from `cmd/waygated` (`internal/service/chains`, `internal/service/cluster`, `internal/service/subpreview`).
 - `internal/store/` — PostgreSQL (`pgxpool`), advisory-locked versioned SQL migrations (`migrations/`), CRUD repositories with bounded chunked retention, and isolated PG test helper (`storetest/`).
 - `internal/sub/` — isolated read-only Subscription HTTP listener, format renderers (VLESS, sing-box, Clash, Xray JSON, HTML portal, JSON), and per-IP rate limiting.
-- `internal/sync/` — control-plane mTLS agent client (direct + reverse tunnel), per-node lock + wave-parallel DAG cluster reconciler, single-pass `topology.CompileCluster`, separated `observed_config_hash` vs pushed `last_config_hash`, staged apply, managed mirror orchestration (decoupled health vs renewal loops), and thin node TLS cert adapters over `internal/certs`.
-- `internal/topology/` — core-agnostic multi-hop graph IR, validation, subscription endpoint extraction, and single-pass `O(N+C+B)` cluster compiler (imports only stdlib + `internal/proto`).
+- `internal/sync/` — control-plane mTLS agent client (direct + reverse tunnel), per-node lock + wave-parallel DAG cluster reconciler, single-pass `topology.CompileCluster`, separated `observed_config_hash` vs pushed `last_config_hash`, staged apply with full per-node reports, TTL/revision-cached `SubProvider`, managed mirror orchestration (decoupled health vs renewal loops), and thin node TLS cert adapters over `internal/certs`.
+- `internal/topology/` — core-agnostic multi-hop graph IR, HAProxy/L4 edge resolution, transit probe target resolution, validation, subscription endpoint extraction, and single-pass `O(N+C+B)` cluster compiler (imports only stdlib, `internal/proto`, and `internal/upstream`).
 - `internal/tunnel/` — reverse-tunnel TLS 1.3 / `wss://` + inner mTLS + `yamux` registry with certificate revocation checks, isolated control-plane RPC vs per-node/global `SubProxy` stream budgets, and E2E-encrypted one-time node enrollment (`GET`/`POST /agent/enroll`).
-- `internal/upstream/` — URI/WireGuard parser and outbound builder for `external_gateways`.
+- `internal/upstream/` — URI/WireGuard parser, core-agnostic `NormalizedConfig` IR, and Xray outbound builder for `external_gateways`.
 - `internal/version/` — build metadata (`Version`, `Commit`, `BuildDate`).
 - `internal/xray/` — Xray wire JSON configuration generator and REALITY keygen (pure Xray serialization; sing-box lives in `internal/driver/singbox`).
 

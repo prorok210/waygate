@@ -10,7 +10,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestClientInboundsPreviewDryRunGuardsAndUpstreamHAProxyApply(t *testing.T) {
@@ -42,11 +42,11 @@ func TestClientInboundsPreviewDryRunGuardsAndUpstreamHAProxyApply(t *testing.T) 
 		ConfigMode:           core.ConfigModeManaged,
 		PublicIPv4:           "198.51.100.42",
 		WGIP:                 "10.250.0.42",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "primary.example.com",
 		CoverTLSPort:         9443,
-		ClientTransport:      xray.ClientTransportXHTTP,
-		TransitTransport:     xray.TransitTransportXHTTP,
+		ClientTransport:      topology.ClientTransportXHTTP,
+		TransitTransport:     topology.TransitTransportXHTTP,
 		RealityPrivateKeyEnc: encPriv,
 		RealityPublicKey:     pub,
 		RealityShortID:       sid,
@@ -58,11 +58,11 @@ func TestClientInboundsPreviewDryRunGuardsAndUpstreamHAProxyApply(t *testing.T) 
 		Name:             "ha-vision",
 		Label:            "HA Vision",
 		ClientInboundTag: "vision-2443",
-		EgressMode:       xray.ChainModeDirect,
+		EgressMode:       topology.ChainModeDirect,
 		Enabled:          true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &xrayNode.ID, TransitFamily: xray.TransitFamilyWG0, TransitUUID: "22222222-2222-4222-8222-222222222222"},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &xrayNode.ID, TransitFamily: topology.TransitFamilyWG0, TransitUUID: "22222222-2222-4222-8222-222222222222"},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, haChain))
@@ -161,9 +161,9 @@ func TestResolveNodeProbeTargetsAndActiveInboundsCheck(t *testing.T) {
 	}
 	nid := node.ID
 	chains := []store.Chain{
-		{ID: 1, Name: "c-primary", EgressMode: xray.ChainModeDirect, Enabled: true, Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nid}}},
-		{ID: 2, Name: "c-vision", ClientInboundTag: "vision-2443", EgressMode: xray.ChainModeDirect, Enabled: true, Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nid}}},
-		{ID: 3, Name: "c-none", ClientInboundTag: "loop-none", EgressMode: xray.ChainModeDirect, Enabled: true, Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nid}}},
+		{ID: 1, Name: "c-primary", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nid}}},
+		{ID: 2, Name: "c-vision", ClientInboundTag: "vision-2443", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nid}}},
+		{ID: 3, Name: "c-none", ClientInboundTag: "loop-none", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nid}}},
 	}
 
 	targets := ResolveNodeProbeTargets(node, chains, []store.Node{node})
@@ -197,11 +197,11 @@ func TestDisableXrayPrimaryInboundPreviewAndConflict(t *testing.T) {
 		ConfigMode:           core.ConfigModeManaged,
 		PublicIPv4:           "198.51.100.48",
 		WGIP:                 "10.250.0.48",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "zero.example.com",
 		CoverTLSPort:         9443,
-		ClientTransport:      xray.ClientTransportXHTTP,
-		TransitTransport:     xray.TransitTransportXHTTP,
+		ClientTransport:      topology.ClientTransportXHTTP,
+		TransitTransport:     topology.TransitTransportXHTTP,
 		RealityPrivateKeyEnc: encPriv,
 		RealityPublicKey:     pub,
 		RealityShortID:       sid,
@@ -211,7 +211,7 @@ func TestDisableXrayPrimaryInboundPreviewAndConflict(t *testing.T) {
 
 	ch := &store.Chain{
 		Name:       "primary-only",
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &xrayNode.ID}},
 	}

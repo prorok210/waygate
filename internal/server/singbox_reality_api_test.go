@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/core"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestSingboxCoreSpecAndPatchRealitySync(t *testing.T) {
@@ -29,7 +29,7 @@ func TestSingboxCoreSpecAndPatchRealitySync(t *testing.T) {
 			break
 		}
 	}
-	assert.Equal(t, xray.RealityModeSelfSteal, sbSpec.DefaultConfig["reality_mode"])
+	assert.Equal(t, topology.RealityModeSelfSteal, sbSpec.DefaultConfig["reality_mode"])
 	fieldNames := make(map[string]bool, len(sbSpec.Fields))
 	for _, f := range sbSpec.Fields {
 		fieldNames[f.Name] = true
@@ -68,7 +68,7 @@ func TestSingboxCoreSpecAndPatchRealitySync(t *testing.T) {
 	require.Equal(t, http.StatusOK, patchRec.Code, patchRec.Body.String())
 	var patched NodeDTO
 	require.NoError(t, json.Unmarshal(patchRec.Body.Bytes(), &patched))
-	assert.Equal(t, xray.RealityModeExternal, patched.RealityMode)
+	assert.Equal(t, topology.RealityModeExternal, patched.RealityMode)
 	assert.Equal(t, "cdn.example.com", patched.RealitySNI)
 	assert.Equal(t, "cdn.example.com:443", patched.RealityDest)
 	assert.Equal(t, 0, patched.CoverTLSPort)
@@ -89,7 +89,7 @@ func TestSingboxCoreSpecAndPatchRealitySync(t *testing.T) {
 	require.Equal(t, http.StatusOK, clearRec.Code, clearRec.Body.String())
 	var cleared NodeDTO
 	require.NoError(t, json.Unmarshal(clearRec.Body.Bytes(), &cleared))
-	assert.Equal(t, xray.RealityModeSelfSteal, cleared.RealityMode)
+	assert.Equal(t, topology.RealityModeSelfSteal, cleared.RealityMode)
 	assert.Empty(t, cleared.RealitySNI)
 	assert.Empty(t, cleared.RealityDest)
 	assert.Equal(t, 0, cleared.CoverTLSPort)
@@ -103,7 +103,7 @@ func TestSingboxCoreSpecAndPatchRealitySync(t *testing.T) {
 	require.Equal(t, http.StatusOK, setSelfRec.Code, setSelfRec.Body.String())
 	var selfNode NodeDTO
 	require.NoError(t, json.Unmarshal(setSelfRec.Body.Bytes(), &selfNode))
-	assert.Equal(t, xray.RealityModeSelfSteal, selfNode.RealityMode)
+	assert.Equal(t, topology.RealityModeSelfSteal, selfNode.RealityMode)
 	assert.Empty(t, selfNode.RealityDest)
 	assert.Equal(t, 9443, selfNode.CoverTLSPort)
 
@@ -114,7 +114,7 @@ func TestSingboxCoreSpecAndPatchRealitySync(t *testing.T) {
 	require.Equal(t, http.StatusOK, switchExtRec.Code, switchExtRec.Body.String())
 	var extNode NodeDTO
 	require.NoError(t, json.Unmarshal(switchExtRec.Body.Bytes(), &extNode))
-	assert.Equal(t, xray.RealityModeExternal, extNode.RealityMode)
+	assert.Equal(t, topology.RealityModeExternal, extNode.RealityMode)
 	assert.Equal(t, "cdn.example.com:443", extNode.RealityDest)
 	assert.Equal(t, 0, extNode.CoverTLSPort)
 	assert.NotContains(t, string(extNode.CoreConfig), `"cover_tls_port"`)

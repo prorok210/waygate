@@ -7,11 +7,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/xray"
-
 	"github.com/prorok210/waygate/internal/core"
 	_ "github.com/prorok210/waygate/internal/driver"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestSingboxDriverRenderURLTestDefaultsOverridesAndDedup(t *testing.T) {
@@ -19,41 +18,41 @@ func TestSingboxDriverRenderURLTestDefaultsOverridesAndDedup(t *testing.T) {
 	priv1, pub1 := testSingboxKeys(t)
 	priv2, pub2 := testSingboxKeys(t)
 
-	mkCluster := func(entryCoreJSON string) xray.ClusterState {
-		sbEntry := xray.NodeConfig{
+	mkCluster := func(entryCoreJSON string) topology.ClusterState {
+		sbEntry := topology.NodeConfig{
 			ID: 1, Name: "sb-entry", Enabled: true, CoreType: core.CoreTypeSingbox,
 			PublicIPv4: "192.0.2.10", PublicIPv6: "2001:db8::10", WGIP: "10.250.0.1",
-			RealityMode: xray.RealityModeExternal, RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
+			RealityMode: topology.RealityModeExternal, RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
 			RealityPrivateKey: priv1, RealityPublicKey: pub1, RealityShortID: "1122aabb",
 			CoreConfigJSON: entryCoreJSON,
 		}
-		sbExit := xray.NodeConfig{
+		sbExit := topology.NodeConfig{
 			ID: 2, Name: "sb-exit", Enabled: true, CoreType: core.CoreTypeSingbox,
 			PublicIPv4: "198.51.100.20", PublicIPv6: "2001:db8::20", WGIP: "10.250.0.2",
-			RealityMode: xray.RealityModeExternal, RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
+			RealityMode: topology.RealityModeExternal, RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
 			RealityPrivateKey: priv2, RealityPublicKey: pub2, RealityShortID: "3344ccdd",
 		}
-		return xray.ClusterState{
-			Nodes: []xray.NodeConfig{sbEntry, sbExit},
-			Chains: []xray.ChainConfig{
+		return topology.ClusterState{
+			Nodes: []topology.NodeConfig{sbEntry, sbExit},
+			Chains: []topology.ChainConfig{
 				{
-					ID: 1, Name: "anytls-v6p", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "anytls-in",
-					Hops: []xray.ChainHopConfig{
-						{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-						{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+					ID: 1, Name: "anytls-v6p", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "anytls-in",
+					Hops: []topology.ChainHopConfig{
+						{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+						{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: "11111111-1111-4111-8111-111111111111"},
 					},
 				},
 				{
-					ID: 2, Name: "hy2-v6p", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "hy2-in",
-					Hops: []xray.ChainHopConfig{
-						{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-						{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: "22222222-2222-4222-8222-222222222222"},
+					ID: 2, Name: "hy2-v6p", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "hy2-in",
+					Hops: []topology.ChainHopConfig{
+						{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+						{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: "22222222-2222-4222-8222-222222222222"},
 					},
 				},
 			},
-			Bindings: []xray.SubscriptionBinding{
-				{ChainID: 1, ClientUUID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true},
-				{ChainID: 2, ClientUUID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true},
+			Bindings: []topology.SubscriptionBinding{
+				{ChainID: 1, ClientUUID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true},
+				{ChainID: 2, ClientUUID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true},
 			},
 		}
 	}
@@ -79,7 +78,7 @@ func TestSingboxDriverRenderURLTestDefaultsOverridesAndDedup(t *testing.T) {
 	}
 	require.Len(t, urltests, 1, "two chains sharing target/inbound/family/egress must reuse one urltest")
 	require.Len(t, nextHops, 2)
-	assert.Equal(t, xray.DefaultObservatoryProbeURL, urltests[0]["url"])
+	assert.Equal(t, topology.DefaultObservatoryProbeURL, urltests[0]["url"])
 	assert.Equal(t, "60s", urltests[0]["interval"])
 	assert.Equal(t, 100, intVal(urltests[0]["tolerance"]))
 	assert.Equal(t, false, urltests[0]["interrupt_exist_connections"])

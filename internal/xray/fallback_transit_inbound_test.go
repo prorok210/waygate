@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestXrayFallbackTransitInboundBalancerAndSharedExitUUID(t *testing.T) {
@@ -15,16 +17,16 @@ func TestXrayFallbackTransitInboundBalancerAndSharedExitUUID(t *testing.T) {
 	kp, err := GenerateRealityKeypair()
 	require.NoError(t, err)
 
-	entry := NodeConfig{
-		ID: 1, Name: "xr-fb-entry", CoreType: CoreTypeXray, Enabled: true,
+	entry := topology.NodeConfig{
+		ID: 1, Name: "xr-fb-entry", CoreType: topology.CoreTypeXray, Enabled: true,
 		PublicIPv4: "192.0.2.10", PublicIPv6: "2001:db8::10",
-		RealityMode: RealityModeExternal, RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
+		RealityMode: topology.RealityModeExternal, RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
 		RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
 	}
-	exit := NodeConfig{
-		ID: 2, Name: "xr-fb-exit", CoreType: CoreTypeXray, Enabled: true,
+	exit := topology.NodeConfig{
+		ID: 2, Name: "xr-fb-exit", CoreType: topology.CoreTypeXray, Enabled: true,
 		PublicIPv4: "198.51.100.20", PublicIPv6: "2001:db8::20", PublicDomain: "exit.example.com",
-		RealityMode: RealityModeExternal, RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
+		RealityMode: topology.RealityModeExternal, RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
 		RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
 		CoreConfigJSON: `{
 			"transit_port": 8444,
@@ -36,17 +38,17 @@ func TestXrayFallbackTransitInboundBalancerAndSharedExitUUID(t *testing.T) {
 	}
 
 	tuuid := "12345678-1234-4123-8123-1234567890ab"
-	state := ClusterState{
-		Nodes: []NodeConfig{entry, exit},
-		Chains: []ChainConfig{{
-			ID: 7, Name: "xr-fb-chain", Enabled: true, EgressMode: ChainModeDirect,
-			Hops: []ChainHopConfig{
-				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: entry.ID},
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{entry, exit},
+		Chains: []topology.ChainConfig{{
+			ID: 7, Name: "xr-fb-chain", Enabled: true, EgressMode: topology.ChainModeDirect,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: entry.ID},
 				{
 					HopOrder:                  1,
-					Kind:                      ChainHopKindNode,
+					Kind:                      topology.ChainHopKindNode,
 					NodeID:                    exit.ID,
-					TransitFamily:             TransitFamilyIPv4,
+					TransitFamily:             topology.TransitFamilyIPv4,
 					FallbackTransitInboundTag: "ws-cdn",
 					TransitUUID:               tuuid,
 				},
@@ -115,24 +117,24 @@ func TestXrayFallbackTransitInboundBalancerAndSharedExitUUID(t *testing.T) {
 
 	// Routing signature changes when fallback_transit_inbound_tag changes.
 	stateWithoutFB := state
-	stateWithoutFB.Chains = []ChainConfig{{
-		ID: 7, Name: "xr-fb-chain", Enabled: true, EgressMode: ChainModeDirect,
-		Hops: []ChainHopConfig{
-			{HopOrder: 0, Kind: ChainHopKindNode, NodeID: entry.ID},
-			{HopOrder: 1, Kind: ChainHopKindNode, NodeID: exit.ID, TransitFamily: TransitFamilyIPv4, TransitUUID: tuuid},
+	stateWithoutFB.Chains = []topology.ChainConfig{{
+		ID: 7, Name: "xr-fb-chain", Enabled: true, EgressMode: topology.ChainModeDirect,
+		Hops: []topology.ChainHopConfig{
+			{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: entry.ID},
+			{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: exit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: tuuid},
 		},
 	}}
 	// Add a second chain sharing entry port so ComputeNodeChainRoutingSig includes secondary chain.
-	state.Chains = append(state.Chains, ChainConfig{
-		ID: 1, Name: "primary", Enabled: true, EgressMode: ChainModeDirect,
-		Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: entry.ID}},
+	state.Chains = append(state.Chains, topology.ChainConfig{
+		ID: 1, Name: "primary", Enabled: true, EgressMode: topology.ChainModeDirect,
+		Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: entry.ID}},
 	})
-	state.Bindings = []SubscriptionBinding{
-		{ChainID: 7, ClientUUID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", XrayEmail: "u@example.com", Status: UserStatusActive, Enabled: true},
+	state.Bindings = []topology.SubscriptionBinding{
+		{ChainID: 7, ClientUUID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", XrayEmail: "u@example.com", Status: topology.UserStatusActive, Enabled: true},
 	}
 	stateWithoutFB.Chains = append(stateWithoutFB.Chains, state.Chains[1])
 	stateWithoutFB.Bindings = state.Bindings
-	assert.NotEqual(t, ComputeNodeChainRoutingSig(state, entry.Name), ComputeNodeChainRoutingSig(stateWithoutFB, entry.Name))
+	assert.NotEqual(t, topology.ComputeNodeChainRoutingSig(state, entry.Name), topology.ComputeNodeChainRoutingSig(stateWithoutFB, entry.Name))
 }
 
 func TestXrayPreferPlusFallbackTransitInbound(t *testing.T) {
@@ -140,16 +142,16 @@ func TestXrayPreferPlusFallbackTransitInbound(t *testing.T) {
 
 	kp, err := GenerateRealityKeypair()
 	require.NoError(t, err)
-	entry := NodeConfig{
-		ID: 1, Name: "xr-pf-entry", CoreType: CoreTypeXray, Enabled: true,
+	entry := topology.NodeConfig{
+		ID: 1, Name: "xr-pf-entry", CoreType: topology.CoreTypeXray, Enabled: true,
 		PublicIPv4: "192.0.2.10", PublicIPv6: "2001:db8::10",
-		RealityMode: RealityModeExternal, RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
+		RealityMode: topology.RealityModeExternal, RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
 		RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
 	}
-	exit := NodeConfig{
-		ID: 2, Name: "xr-pf-exit", CoreType: CoreTypeXray, Enabled: true,
+	exit := topology.NodeConfig{
+		ID: 2, Name: "xr-pf-exit", CoreType: topology.CoreTypeXray, Enabled: true,
 		PublicIPv4: "198.51.100.20", PublicIPv6: "2001:db8::20", PublicDomain: "exit.example.com",
-		RealityMode: RealityModeExternal, RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
+		RealityMode: topology.RealityModeExternal, RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
 		RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
 		CoreConfigJSON: `{
 			"transit_port": 8444,
@@ -159,17 +161,17 @@ func TestXrayPreferPlusFallbackTransitInbound(t *testing.T) {
 			]
 		}`,
 	}
-	state := ClusterState{
-		Nodes: []NodeConfig{entry, exit},
-		Chains: []ChainConfig{{
-			ID: 8, Name: "xr-pf-chain", Enabled: true, EgressMode: ChainModeDirect,
-			Hops: []ChainHopConfig{
-				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: entry.ID},
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{entry, exit},
+		Chains: []topology.ChainConfig{{
+			ID: 8, Name: "xr-pf-chain", Enabled: true, EgressMode: topology.ChainModeDirect,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: entry.ID},
 				{
 					HopOrder:                  1,
-					Kind:                      ChainHopKindNode,
+					Kind:                      topology.ChainHopKindNode,
 					NodeID:                    exit.ID,
-					TransitFamily:             TransitFamilyIPv6Prefer,
+					TransitFamily:             topology.TransitFamilyIPv6Prefer,
 					FallbackTransitInboundTag: "ws-cdn",
 					TransitUUID:               "22345678-1234-4123-8123-1234567890ab",
 				},

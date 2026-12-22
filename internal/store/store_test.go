@@ -2697,6 +2697,76 @@ func (s *StoreSuite) TestDeleteNodeClearsOrphanedRuleWideUntilResolvedMutes() {
 	s.Require().ErrorIs(err, ErrNotFound)
 }
 
+func (s *StoreSuite) TestUpdateNodePreservesConcurrentAgentRuntimeTelemetry() {
+	node := &Node{
+		Name:          "telemetry-race-node",
+		AgentAddr:     "10.250.0.77:9223",
+		PublicIPv4:    "198.51.100.77",
+		HostLabelBase: "ams",
+		Enabled:       true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, node))
+
+	// Snapshot a stale struct (as an API PATCH handler would load before concurrent metrics/sync writes).
+	stale := *node
+
+	appliedAt := time.Date(2026, 11, 20, 10, 0, 0, 0, time.UTC)
+	seenAt := appliedAt.Add(30 * time.Second)
+	s.Require().NoError(s.store.UpdateNodeAppliedStatus(s.ctx, node.ID, appliedAt, "25.4.0", "applied-hash-v1", "struct-hash-v1", ""))
+	s.Require().NoError(s.store.UpdateNodeAgentRuntimeStatus(s.ctx, node.ID, NodeRuntimeStatus{
+		LastSeenAt:          seenAt,
+		AgentVersion:        "0.9.5",
+		LastCoreVersion:     "25.5.0",
+		ObservedConfigHash:  "observed-hash-v2",
+		InstalledCoresJSON:  `[{"type":"xray","available":true,"version":"25.5.0"}]`,
+		HasInstalledCores:   true,
+		CoreRunning:         true,
+		TrafficStatsMode:    "v2ray_api",
+		HasTrafficStatsMode: true,
+	}))
+	s.Require().NoError(s.store.UpdateNodeLastError(s.ctx, node.ID, "transient probe timeout"))
+
+	// Mutate spec fields on stale copy while deliberately carrying stale/bogus runtime telemetry values.
+	stale.PublicIPv4 = "203.0.113.77"
+	stale.HostLabelBase = "fra"
+	stale.Enabled = false
+	stale.LastSeenAt = nil
+	stale.AgentVersion = "0.1.0"
+	stale.LastCoreVersion = "1.0.0"
+	stale.LastXrayVersion = "1.0.0"
+	stale.LastConfigHash = "stale-applied-hash"
+	stale.ObservedConfigHash = "stale-observed-hash"
+	stale.LastStructuralHash = "stale-struct-hash"
+	stale.InstalledCoresJSON = "[]"
+	stale.CoreRunning = false
+	stale.TrafficStatsMode = "unavailable"
+	stale.LastError = ""
+
+	s.Require().NoError(s.store.UpdateNode(s.ctx, &stale))
+
+	got, err := s.store.GetNodeByID(s.ctx, node.ID)
+	s.Require().NoError(err)
+
+	// Spec updates must be persisted.
+	s.Equal("203.0.113.77", got.PublicIPv4)
+	s.Equal("fra", got.HostLabelBase)
+	s.False(got.Enabled)
+
+	// Concurrent runtime telemetry columns must remain completely intact.
+	s.Require().NotNil(got.LastSeenAt)
+	s.True(got.LastSeenAt.Equal(seenAt), "expected last_seen_at %v, got %v", seenAt, got.LastSeenAt)
+	s.Equal("0.9.5", got.AgentVersion)
+	s.Equal("25.5.0", got.LastCoreVersion)
+	s.Equal("25.5.0", got.LastXrayVersion)
+	s.Equal("applied-hash-v1", got.LastConfigHash)
+	s.Equal("observed-hash-v2", got.ObservedConfigHash)
+	s.Equal("struct-hash-v1", got.LastStructuralHash)
+	s.JSONEq(`[{"type":"xray","available":true,"version":"25.5.0"}]`, got.InstalledCoresJSON)
+	s.True(got.CoreRunning)
+	s.Equal("v2ray_api", got.TrafficStatsMode)
+	s.Equal("transient probe timeout", got.LastError)
+}
+
 func TestMapDBErrorAndSchemaVersionGuards(t *testing.T) {
 	t.Parallel()
 

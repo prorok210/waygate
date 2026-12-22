@@ -13,9 +13,9 @@ import (
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
-	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/prorok210/waygate/internal/service/chains"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestProbeChainFallbackTransitInboundDegradedAndPayloadStall(t *testing.T) {
@@ -71,12 +71,12 @@ func TestProbeChainFallbackTransitInboundDegradedAndPayloadStall(t *testing.T) {
 	}
 
 	ch, err := svc.CreateChain(ctx, "admin", &store.Chain{
-		Name: "fb-adp-chain", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
+		Name: "fb-adp-chain", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
 			{
 				HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID,
-				TransitFamily: xray.TransitFamilyIPv4, FallbackTransitInboundTag: "ws-cdn",
+				TransitFamily: topology.TransitFamilyIPv4, FallbackTransitInboundTag: "ws-cdn",
 				TransitUUID: "99999999-9999-4999-8999-999999999999",
 			},
 		},

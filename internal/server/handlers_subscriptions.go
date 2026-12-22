@@ -12,7 +12,7 @@ import (
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 type createSubscriptionRequest struct {
@@ -382,7 +382,7 @@ func applyPatchSubscriptionQuota(subRec *store.Subscription, req patchSubscripti
 		subRec.LastResetAt = &now
 	}
 	quotaOrExpiryChanged := req.TrafficLimitBytes != nil || req.ExpireAt.Set || req.ResetTraffic
-	if quotaOrExpiryChanged && subRec.Status != xray.UserStatusDisabled {
+	if quotaOrExpiryChanged && subRec.Status != topology.UserStatusDisabled {
 		subRec.Status = reevaluateSubscriptionQuotaStatus(subRec, now)
 	}
 	return nil
@@ -560,7 +560,7 @@ func isEffectiveActiveSubscription(subRec *store.Subscription) bool {
 	if subRec == nil {
 		return false
 	}
-	return subRec.UserStatus == xray.UserStatusActive && subRec.Status == xray.UserStatusActive
+	return subRec.UserStatus == topology.UserStatusActive && subRec.Status == topology.UserStatusActive
 }
 
 func subscriptionPatchAffectsLiveSync(prev store.Subscription, cur *store.Subscription) bool {
@@ -574,16 +574,16 @@ func subscriptionPatchAffectsLiveSync(prev store.Subscription, cur *store.Subscr
 }
 
 func reevaluateSubscriptionQuotaStatus(s *store.Subscription, now time.Time) string {
-	if s.Status == xray.UserStatusDisabled {
-		return xray.UserStatusDisabled
+	if s.Status == topology.UserStatusDisabled {
+		return topology.UserStatusDisabled
 	}
 	if s.ExpireAt != nil && !s.ExpireAt.IsZero() && !now.Before(s.ExpireAt.UTC()) {
-		return xray.UserStatusExpired
+		return topology.UserStatusExpired
 	}
 	if s.TrafficLimitBytes > 0 && s.TrafficUsedBytes >= s.TrafficLimitBytes {
-		return xray.UserStatusLimited
+		return topology.UserStatusLimited
 	}
-	return xray.UserStatusActive
+	return topology.UserStatusActive
 }
 
 func subscriptionAuditMeta(s *store.Subscription) map[string]any {
@@ -725,7 +725,7 @@ func chainEntryPortKey(c store.Chain, nodeByID map[int64]store.Node) (entryPortK
 	}
 	port := c.EntryPort
 	if port == 0 {
-		port = xray.DefaultPublicPort
+		port = topology.DefaultPublicPort
 	}
 	return entryPortKey{nodeID: termNodeID, bucket: "port:" + strconv.Itoa(port)}, true
 }

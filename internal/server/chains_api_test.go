@@ -14,7 +14,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestUniversalNodesValidationAndChainConflicts(t *testing.T) {
@@ -76,11 +76,11 @@ func TestUniversalNodesValidationAndChainConflicts(t *testing.T) {
 	chain := &store.Chain{
 		Name:       "wg-chain",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyWG0, TransitUUID: "11111111-2222-4333-8444-555555555555"},
+			{HopOrder: 0, NodeID: &entry.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exit.ID, TransitFamily: topology.TransitFamilyWG0, TransitUUID: "11111111-2222-4333-8444-555555555555"},
 		},
 	}
 	require.NoError(t, env.st.CreateChain(ctx, chain))
@@ -112,9 +112,9 @@ func TestUniversalNodesValidationAndChainConflicts(t *testing.T) {
 	customPortChain := &store.Chain{
 		Name:       "custom-port-chain",
 		EntryPort:  4443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &entry.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &entry.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, env.st.CreateChain(ctx, customPortChain))
 	rec = env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(entry.ID, 10), map[string]any{
@@ -157,10 +157,10 @@ func TestGatewaysCRUDConflictAndSecretRedaction(t *testing.T) {
 	gwID := gw.ID
 	ch := &store.Chain{
 		Name:       "gw-chain",
-		EgressMode: xray.ChainModeGateway,
+		EgressMode: topology.ChainModeGateway,
 		GatewayID:  &gwID,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &node.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &node.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, env.st.CreateChain(ctx, ch))
 
@@ -197,31 +197,31 @@ func TestSubscriptionChainBindingUUIDAllocation(t *testing.T) {
 		Name:       "c-route-a",
 		Label:      "Route A",
 		EntryPort:  0,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-2222-4333-8444-555555555501"},
+			{HopOrder: 0, NodeID: &n1.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "11111111-2222-4333-8444-555555555501"},
 		},
 	}
 	cRouteB := &store.Chain{
 		Name:       "c-route-b",
 		Label:      "Route B",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-2222-4333-8444-555555555502"},
+			{HopOrder: 0, NodeID: &n1.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "11111111-2222-4333-8444-555555555502"},
 		},
 	}
 	cDirect := &store.Chain{
 		Name:       "c-direct",
 		Label:      "Direct Node",
 		EntryPort:  0,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, env.st.CreateChain(ctx, cRouteA))
 	require.NoError(t, env.st.CreateChain(ctx, cRouteB))
@@ -526,9 +526,9 @@ func TestChainWriteHandlersUseDetachedContextPostCommit(t *testing.T) {
 		ID:         42,
 		Name:       "detached-chain",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 
 	reqCtx, cancelReq := context.WithCancel(context.Background())
@@ -599,7 +599,7 @@ func TestPreferTransitFamilyAPIAndNodeIPRemovalConflict(t *testing.T) {
 	var created ChainDTO
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &created))
 	require.Len(t, created.Hops, 2)
-	assert.Equal(t, xray.TransitFamilyIPv6Prefer, created.Hops[1].TransitFamily)
+	assert.Equal(t, topology.TransitFamilyIPv6Prefer, created.Hops[1].TransitFamily)
 
 	// Removing either public_ipv4 or public_ipv6 on source or target node fails closed with 409 Conflict.
 	for _, tc := range []struct {
@@ -635,8 +635,8 @@ func TestPreferTransitFamilyAPIAndNodeIPRemovalConflict(t *testing.T) {
 			ToKind:         store.ChainHopKindNode,
 			ToNodeID:       &n2.ID,
 			ToNodeName:     &n2.Name,
-			TransitFamily:  xray.TransitFamilyIPv6Prefer,
-			ActiveFamily:   xray.TransitFamilyIPv4,
+			TransitFamily:  topology.TransitFamilyIPv6Prefer,
+			ActiveFamily:   topology.TransitFamilyIPv4,
 			Target:         "198.51.100.92:8444",
 			OK:             true,
 			Degraded:       true,
@@ -660,7 +660,7 @@ func TestPreferTransitFamilyAPIAndNodeIPRemovalConflict(t *testing.T) {
 	assert.True(t, probeResp.Degraded)
 	assert.Equal(t, "degraded", probeResp.Status)
 	require.Len(t, probeResp.Hops, 1)
-	assert.Equal(t, xray.TransitFamilyIPv4, probeResp.Hops[0].ActiveFamily)
+	assert.Equal(t, topology.TransitFamilyIPv4, probeResp.Hops[0].ActiveFamily)
 	require.NotNil(t, probeResp.Hops[0].PrimaryOK)
 	assert.False(t, *probeResp.Hops[0].PrimaryOK)
 	require.NotNil(t, probeResp.Hops[0].FallbackOK)
@@ -767,7 +767,7 @@ func TestChainHop0TransitFamilyValidation(t *testing.T) {
 	mockChains.EXPECT().CreateChain(mock.Anything, "admin", mock.AnythingOfType("*store.Chain")).
 		RunAndReturn(func(callCtx context.Context, _ string, ch *store.Chain) (*store.Chain, error) {
 			assert.Empty(t, ch.Hops[0].TransitFamily)
-			assert.Equal(t, xray.TransitFamilyIPv6Prefer, ch.Hops[1].TransitFamily)
+			assert.Equal(t, topology.TransitFamilyIPv6Prefer, ch.Hops[1].TransitFamily)
 			ch.Hops[1].TransitUUID = "11111111-2222-4333-8444-555555555501"
 			require.NoError(t, env.st.CreateChain(callCtx, ch))
 			return env.st.GetChainByID(callCtx, ch.ID)
@@ -785,7 +785,7 @@ func TestChainHop0TransitFamilyValidation(t *testing.T) {
 	var created ChainDTO
 	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created))
 	require.Len(t, created.Hops, 2)
-	assert.Equal(t, xray.TransitFamilyIPv6Prefer, created.Hops[1].TransitFamily)
+	assert.Equal(t, topology.TransitFamilyIPv6Prefer, created.Hops[1].TransitFamily)
 
 	mockChains.EXPECT().GetChain(mock.Anything, created.ID).
 		RunAndReturn(func(callCtx context.Context, id int64) (*store.Chain, error) {
@@ -833,7 +833,7 @@ func TestChainHop0TransitFamilyValidation(t *testing.T) {
 	var patched ChainDTO
 	require.NoError(t, json.Unmarshal(hopsPatchRec.Body.Bytes(), &patched))
 	require.Len(t, patched.Hops, 2)
-	assert.Equal(t, xray.TransitFamilyIPv4Prefer, patched.Hops[1].TransitFamily)
+	assert.Equal(t, topology.TransitFamilyIPv4Prefer, patched.Hops[1].TransitFamily)
 }
 
 func TestGatewaysSSRFAndUnsupportedSchemeValidation(t *testing.T) {
@@ -871,9 +871,9 @@ func TestSubscriptionAPIInputValidationAndNotFound(t *testing.T) {
 	require.NoError(t, env.st.CreateNode(ctx, node))
 	chain := &store.Chain{
 		Name:       "sub-val-c1",
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &node.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &node.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, env.st.CreateChain(ctx, chain))
 	user := &store.User{Username: "sub-val-user", DisplayName: "Sub Val", Status: "active"}

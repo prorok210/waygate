@@ -21,7 +21,7 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	clustersync "github.com/prorok210/waygate/internal/sync"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 const (
@@ -1033,10 +1033,10 @@ func pageConfigToDTO(cfg sub.PageConfig, fallbackTemplateHTML string) Subscripti
 
 func defaultCoreSettings() CoreSettingsDTO {
 	return CoreSettingsDTO{
-		DefaultFingerprint: xray.DefaultFingerprint,
-		XHTTPPath:          xray.DefaultXHTTPPath,
-		XHTTPMode:          xray.DefaultXHTTPMode,
-		XPaddingBytes:      xray.DefaultXPaddingBytes,
+		DefaultFingerprint: topology.DefaultFingerprint,
+		XHTTPPath:          topology.DefaultXHTTPPath,
+		XHTTPMode:          topology.DefaultXHTTPMode,
+		XPaddingBytes:      topology.DefaultXPaddingBytes,
 	}
 }
 
@@ -1124,10 +1124,10 @@ func (m *RuntimeSettingsManager) UpdateCoreSettings(ctx context.Context, req Upd
 func (m *RuntimeSettingsManager) CurrentCoreDefaults() clustersync.CoreDefaults {
 	if m == nil {
 		return clustersync.CoreDefaults{
-			Fingerprint:   xray.DefaultFingerprint,
-			XHTTPPath:     xray.DefaultXHTTPPath,
-			XHTTPMode:     xray.DefaultXHTTPMode,
-			XPaddingBytes: xray.DefaultXPaddingBytes,
+			Fingerprint:   topology.DefaultFingerprint,
+			XHTTPPath:     topology.DefaultXHTTPPath,
+			XHTTPMode:     topology.DefaultXHTTPMode,
+			XPaddingBytes: topology.DefaultXPaddingBytes,
 		}
 	}
 	m.mu.RLock()
@@ -1142,9 +1142,9 @@ func (m *RuntimeSettingsManager) CurrentCoreDefaults() clustersync.CoreDefaults 
 }
 
 // CurrentXraySubscriptionOptions returns dynamic subscription defaults for SubProvider.
-func (m *RuntimeSettingsManager) CurrentXraySubscriptionOptions() xray.SubscriptionOptions {
+func (m *RuntimeSettingsManager) CurrentXraySubscriptionOptions() topology.SubscriptionOptions {
 	d := m.CurrentCoreDefaults()
-	return xray.SubscriptionOptions{
+	return topology.SubscriptionOptions{
 		Fingerprint:   d.Fingerprint,
 		XHTTPPath:     d.XHTTPPath,
 		XHTTPMode:     d.XHTTPMode,
@@ -1181,22 +1181,22 @@ func validateAndNormalizeCoreSettings(in CoreSettingsDTO) (CoreSettingsDTO, erro
 		XrayJSONTemplate:   in.XrayJSONTemplate,
 	}
 	if out.DefaultFingerprint == "" {
-		out.DefaultFingerprint = xray.DefaultFingerprint
+		out.DefaultFingerprint = topology.DefaultFingerprint
 	}
-	fp, err := xray.NormalizeFingerprint(out.DefaultFingerprint)
+	fp, err := topology.NormalizeFingerprint(out.DefaultFingerprint)
 	if err != nil {
 		return CoreSettingsDTO{}, fmt.Errorf("%w: invalid default_fingerprint: %w", errSettingsValidation, err)
 	}
 	out.DefaultFingerprint = fp
 
 	if out.XHTTPPath == "" {
-		out.XHTTPPath = xray.DefaultXHTTPPath
+		out.XHTTPPath = topology.DefaultXHTTPPath
 	}
 	if !strings.HasPrefix(out.XHTTPPath, "/") || strings.ContainsAny(out.XHTTPPath, " \t\r\n") {
 		return CoreSettingsDTO{}, fmt.Errorf("%w: xhttp_path must start with '/' and contain no whitespace", errSettingsValidation)
 	}
 	if out.XHTTPMode == "" {
-		out.XHTTPMode = xray.DefaultXHTTPMode
+		out.XHTTPMode = topology.DefaultXHTTPMode
 	}
 	switch out.XHTTPMode {
 	case "auto", "packet-up", "stream-up", "stream-one", "multi":
@@ -1204,7 +1204,7 @@ func validateAndNormalizeCoreSettings(in CoreSettingsDTO) (CoreSettingsDTO, erro
 		return CoreSettingsDTO{}, fmt.Errorf("%w: unsupported xhttp_mode %q", errSettingsValidation, out.XHTTPMode)
 	}
 	if out.XPaddingBytes == "" {
-		out.XPaddingBytes = xray.DefaultXPaddingBytes
+		out.XPaddingBytes = topology.DefaultXPaddingBytes
 	}
 
 	probeCfg := core.XrayCoreConfig{
@@ -1260,14 +1260,14 @@ func validateClientTemplateField(kind, tmpl string) error {
 				Encryption:    "none",
 				Security:      sub.SecurityReality,
 				SNI:           "example.com",
-				Fingerprint:   xray.DefaultFingerprint,
+				Fingerprint:   topology.DefaultFingerprint,
 				PublicKey:     "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
 				ShortID:       "01234567",
 				SpiderX:       "/",
 				Transport:     sub.TransportXHTTP,
-				XHTTPPath:     xray.DefaultXHTTPPath,
-				XHTTPMode:     xray.DefaultXHTTPMode,
-				XPaddingBytes: xray.DefaultXPaddingBytes,
+				XHTTPPath:     topology.DefaultXHTTPPath,
+				XHTTPMode:     topology.DefaultXHTTPMode,
+				XPaddingBytes: topology.DefaultXPaddingBytes,
 			},
 		},
 	}

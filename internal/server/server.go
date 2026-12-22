@@ -73,6 +73,7 @@ type Server struct {
 	sseHub               *SSEHub
 	connectedIPs         ConnectedIPProvider
 	latestNodeSnapshot   func(nodeID int64) (metrics.NodeSnapshot, bool)
+	onTopologyChanged    func()
 	latestMetricOverride any
 
 	apiMux        *http.ServeMux
@@ -150,6 +151,7 @@ func New(cfg Config) (*Server, error) {
 		sseHub:               resolveServerSSEHub(cfg.SSEHub, nowFn),
 		connectedIPs:         cfg.ConnectedIPs,
 		latestNodeSnapshot:   cfg.LatestNodeSnapshot,
+		onTopologyChanged:    cfg.OnTopologyChanged,
 		apiMux:               http.NewServeMux(),
 		spa:                  newSPAHandler(fsys),
 	}

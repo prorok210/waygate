@@ -29,6 +29,7 @@ import (
 	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/prorok210/waygate/internal/service/chains"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 type failingReconcilerAgentFactory struct {
@@ -130,7 +131,7 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 		AgentAddr:            node2Ag.addr,
 		PublicIPv4:           "198.51.100.1",
 		WGIP:                 "10.250.0.1",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "node-2.example.com",
 		CoverTLSPort:         9443,
 		DirectPort:           8443,
@@ -145,7 +146,7 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 		AgentAddr:            node1Ag.addr,
 		PublicIPv4:           "203.0.113.2",
 		WGIP:                 "10.250.0.2",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "node-1.example.com",
 		CoverTLSPort:         9443,
 		DirectPort:           8443,
@@ -201,11 +202,11 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 		Name:       "route-wg0",
 		Label:      "WG0 Route",
 		EntryPort:  8445,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, NodeID: &nRelay.ID},
-			{HopOrder: 1, NodeID: &nExit.ID, TransitFamily: xray.TransitFamilyWG0},
+			{HopOrder: 1, NodeID: &nExit.ID, TransitFamily: topology.TransitFamilyWG0},
 		},
 	})
 	require.NoError(t, err)
@@ -216,15 +217,15 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 		Name:       "node2-direct",
 		Label:      "Node2 Direct",
 		EntryPort:  0,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &nExit.ID}},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, xray.ChainModeDirect, exitChain.EgressMode)
+	assert.Equal(t, topology.ChainModeDirect, exitChain.EgressMode)
 
 	// Bind subscription to createdChain so DeleteChain rollback preserves subscription_chains!
-	u := &store.User{Username: "compat-user", Status: xray.UserStatusActive}
+	u := &store.User{Username: "compat-user", Status: topology.UserStatusActive}
 	require.NoError(t, st.CreateUser(ctx, u))
 	subRec := &store.Subscription{
 		UserID:    u.ID,
@@ -232,7 +233,7 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 		XrayEmail: "compat-user/dev",
 		VLESSUUID: "22222222-3333-4444-8555-666666666666",
 		SubToken:  "sub-compat-tok",
-		Status:    xray.UserStatusActive,
+		Status:    topology.UserStatusActive,
 	}
 	require.NoError(t, st.CreateSubscription(ctx, subRec))
 	require.NoError(t, st.SetSubscriptionChains(ctx, subRec.ID, []store.SubscriptionChain{
@@ -240,7 +241,7 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 	}))
 
 	// 3. ProbeChain succeeds on wg0 hop via real TCP probe (not skipped) + gateway mode.
-	createdChain.EgressMode = xray.ChainModeGateway
+	createdChain.EgressMode = topology.ChainModeGateway
 	createdChain.GatewayID = &gw.ID
 	createdChain, err = chSvc.UpdateChain(ctx, "admin", createdChain)
 	require.NoError(t, err)
@@ -353,7 +354,7 @@ func TestDeleteLastChainOneToZeroUniversalNode(t *testing.T) {
 		AgentAddr:            ag1.addr,
 		PublicIPv4:           "198.51.100.11",
 		WGIP:                 "10.250.0.11",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "node-entry.example.com",
 		CoverTLSPort:         9443,
 		DirectPort:           8443,
@@ -367,7 +368,7 @@ func TestDeleteLastChainOneToZeroUniversalNode(t *testing.T) {
 		Name:                 "node-wg0",
 		AgentAddr:            ag2.addr,
 		WGIP:                 "10.250.0.12",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "node-wg0.example.com",
 		CoverTLSPort:         9443,
 		DirectPort:           8443,
@@ -406,16 +407,16 @@ func TestDeleteLastChainOneToZeroUniversalNode(t *testing.T) {
 	ch, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
 		Name:       "only-chain",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, NodeID: &n1.ID},
-			{HopOrder: 1, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyWG0},
+			{HopOrder: 1, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyWG0},
 		},
 	})
 	require.NoError(t, err)
 
-	u := &store.User{Username: "alice", Status: xray.UserStatusActive}
+	u := &store.User{Username: "alice", Status: topology.UserStatusActive}
 	require.NoError(t, st.CreateUser(ctx, u))
 	subRec := &store.Subscription{
 		UserID:    u.ID,
@@ -423,7 +424,7 @@ func TestDeleteLastChainOneToZeroUniversalNode(t *testing.T) {
 		XrayEmail: "alice/phone",
 		VLESSUUID: "11111111-2222-4333-8444-555555555555",
 		SubToken:  "sub-one-to-zero",
-		Status:    xray.UserStatusActive,
+		Status:    topology.UserStatusActive,
 	}
 	require.NoError(t, st.CreateSubscription(ctx, subRec))
 	require.NoError(t, st.SetSubscriptionChains(ctx, subRec.ID, []store.SubscriptionChain{
@@ -478,11 +479,11 @@ func TestDeleteLastChainOneToZeroUniversalNode(t *testing.T) {
 	require.Len(t, cfgAfter2.Inbounds, 1)
 	assert.Equal(t, "api", cfgAfter2.Inbounds[0].Tag)
 
-	rawDisabled1, _, err := xray.GenerateNodeConfig(xray.ClusterState{
-		Nodes: []xray.NodeConfig{{ID: n1.ID, Name: n1.Name, PublicIPv4: n1.PublicIPv4, WGIP: n1.WGIP, Enabled: true}},
-		Chains: []xray.ChainConfig{{
-			ID: 1, Name: "disabled-ref", EgressMode: xray.ChainModeDirect, Enabled: false,
-			Hops: []xray.ChainHopConfig{{HopOrder: 0, NodeID: n1.ID}},
+	rawDisabled1, _, err := xray.GenerateNodeConfig(topology.ClusterState{
+		Nodes: []topology.NodeConfig{{ID: n1.ID, Name: n1.Name, PublicIPv4: n1.PublicIPv4, WGIP: n1.WGIP, Enabled: true}},
+		Chains: []topology.ChainConfig{{
+			ID: 1, Name: "disabled-ref", EgressMode: topology.ChainModeDirect, Enabled: false,
+			Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: n1.ID}},
 		}},
 	}, n1.Name)
 	require.NoError(t, err)

@@ -85,7 +85,7 @@ func indexValidNodesForSub(nodes []NodeConfig) map[int64]CompiledNode {
 		if _, dup := nodesByID[n.ID]; dup {
 			continue
 		}
-		vn, err := validateNodeRecord(n)
+		vn, err := validateNodeRecordWithOptions(n, CompileOptions{})
 		if err != nil {
 			continue
 		}
@@ -103,7 +103,7 @@ func indexActiveChainsForSub(chains []ChainConfig, nodesByID map[int64]CompiledN
 		if c.EgressMode != ChainModeDirect && c.EgressMode != ChainModeGateway {
 			continue
 		}
-		vc, err := validateActiveChain(c, nodesByID, td, false)
+		vc, err := validateActiveChain(c, nodesByID, td, CompileOptions{})
 		if err != nil {
 			continue
 		}

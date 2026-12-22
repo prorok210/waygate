@@ -8,11 +8,11 @@ import (
 
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/sub"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestBuildSubEndpointsFromXray_SingboxMultiprotocol(t *testing.T) {
-	nodeConfigs := []xray.NodeConfig{
+	nodeConfigs := []topology.NodeConfig{
 		{
 			ID:         10,
 			Name:       "sb-edge",
@@ -53,14 +53,14 @@ func TestBuildSubEndpointsFromXray_SingboxMultiprotocol(t *testing.T) {
 			}`,
 		},
 	}
-	chainConfigs := []xray.ChainConfig{
+	chainConfigs := []topology.ChainConfig{
 		{
 			ID:               1,
 			Name:             "Hy2 Chain",
 			Enabled:          true,
 			EgressMode:       "direct",
 			ClientInboundTag: "hy2-main",
-			Hops: []xray.ChainHopConfig{
+			Hops: []topology.ChainHopConfig{
 				{HopOrder: 0, NodeID: 10},
 			},
 		},
@@ -70,18 +70,18 @@ func TestBuildSubEndpointsFromXray_SingboxMultiprotocol(t *testing.T) {
 			Enabled:          true,
 			EgressMode:       "direct",
 			ClientInboundTag: "tuic-main",
-			Hops: []xray.ChainHopConfig{
+			Hops: []topology.ChainHopConfig{
 				{HopOrder: 0, NodeID: 10},
 			},
 		},
 	}
-	bindings := []xray.SubscriptionBinding{
-		{XrayEmail: "u1@waygate.local", SubToken: "tok1", ChainID: 1, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: xray.UserStatusActive, Enabled: true},
-		{XrayEmail: "u1@waygate.local", SubToken: "tok1", ChainID: 2, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: xray.UserStatusActive, Enabled: true},
+	bindings := []topology.SubscriptionBinding{
+		{XrayEmail: "u1@waygate.local", SubToken: "tok1", ChainID: 1, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: topology.UserStatusActive, Enabled: true},
+		{XrayEmail: "u1@waygate.local", SubToken: "tok1", ChainID: 2, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: topology.UserStatusActive, Enabled: true},
 	}
 
-	xrayEps := xray.BuildSubscriptionEndpointsFromChains(nodeConfigs, chainConfigs, bindings, xray.SubscriptionOptions{})
-	subEps := buildSubEndpointsFromXray(xrayEps, chainConfigs, nodeConfigs, xray.SubscriptionOptions{})
+	xrayEps := topology.BuildSubscriptionEndpointsFromChains(nodeConfigs, chainConfigs, bindings, topology.SubscriptionOptions{})
+	subEps := buildSubEndpointsFromXray(xrayEps, chainConfigs, nodeConfigs, topology.SubscriptionOptions{})
 	require.Len(t, subEps, 2)
 
 	assert.Equal(t, sub.ProtocolHysteria2, subEps[0].Protocol)

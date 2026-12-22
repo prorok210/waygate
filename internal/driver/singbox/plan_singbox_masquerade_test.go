@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestParseSingboxMasqueradeValidFormats(t *testing.T) {
@@ -179,7 +179,7 @@ func TestSingboxMasqueradeCloneAndMixedValidation(t *testing.T) {
 
 	inb := &driversingbox.InboundConfig{
 		Tag:        "hy2-443",
-		Protocol:   xray.ClientProtocolHysteria2,
+		Protocol:   topology.ClientProtocolHysteria2,
 		Masquerade: &driversingbox.Masquerade{Raw: "https://example.com", Type: driversingbox.SingboxMasqueradeTypeFile},
 	}
 	err := driversingbox.ValidateSingboxMasqueradeForTest(inb)

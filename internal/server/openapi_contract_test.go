@@ -37,6 +37,7 @@ import (
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 )
@@ -863,9 +864,9 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 		CoreType:           core.CoreTypeNone,
 		CoreConfigJSON:     "{}",
 		ConfigMode:         core.ConfigModeManaged,
-		RealityMode:        xray.RealityModeSelfSteal,
-		ClientTransport:    xray.ClientTransportXHTTP,
-		TransitTransport:   xray.TransitTransportXHTTP,
+		RealityMode:        topology.RealityModeSelfSteal,
+		ClientTransport:    topology.ClientTransportXHTTP,
+		TransitTransport:   topology.TransitTransportXHTTP,
 		InstalledCoresJSON: `[{"type":"xray","available":true,"version":"25.5.1"}]`,
 		Enabled:            true,
 		CreatedAt:          time.Now().UTC(),

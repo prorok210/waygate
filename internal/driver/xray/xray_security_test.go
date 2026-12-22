@@ -12,6 +12,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	_ "github.com/prorok210/waygate/internal/driver"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestXrayDriverSecurityModesAndDownloadValidation(t *testing.T) {
@@ -41,7 +42,7 @@ func TestXrayDriverSecurityModesAndDownloadValidation(t *testing.T) {
 	require.NoError(t, err)
 	var parsed core.XrayCoreConfig
 	require.NoError(t, json.Unmarshal([]byte(norm), &parsed))
-	assert.Equal(t, xray.SecurityModeTLS, parsed.SecurityMode)
+	assert.Equal(t, topology.SecurityModeTLS, parsed.SecurityMode)
 	assert.Equal(t, "origin.example.com", parsed.TLSSNI)
 	assert.Equal(t, []string{"h2", "http/1.1"}, parsed.TLSALPN)
 	assert.Equal(t, "edge.example.com", parsed.CDNHost)
@@ -54,7 +55,7 @@ func TestXrayDriverSecurityModesAndDownloadValidation(t *testing.T) {
 	require.NoError(t, err)
 	var parsedNone core.XrayCoreConfig
 	require.NoError(t, json.Unmarshal([]byte(normNone), &parsedNone))
-	assert.Equal(t, xray.DefaultNoneListenAddr, parsedNone.NoneListenAddr)
+	assert.Equal(t, topology.DefaultNoneListenAddr, parsedNone.NoneListenAddr)
 
 	// 3. Invalid configs fail closed.
 	bad := []string{
@@ -108,11 +109,11 @@ func TestXrayDriverPlaintextLoopbackAndInlineKeyRedaction(t *testing.T) {
 	// Template mode adding an unencrypted VLESS inbound on 0.0.0.0 without explicit security fails closed after merge.
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
-	tmplNode := xray.NodeConfig{
+	tmplNode := topology.NodeConfig{
 		ID:                1,
 		Name:              "tmpl-guard",
 		PublicIPv4:        "198.51.100.55",
-		RealityMode:       xray.RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "tmpl.example.com",
 		CoverTLSPort:      9443,
 		RealityPrivateKey: kp.PrivateKey,
@@ -129,7 +130,7 @@ func TestXrayDriverPlaintextLoopbackAndInlineKeyRedaction(t *testing.T) {
 		Enabled: true,
 	}
 	_, tmplErr := drv.Render(core.RenderContext{
-		State:    xray.ClusterState{Nodes: []xray.NodeConfig{tmplNode}},
+		State:    topology.ClusterState{Nodes: []topology.NodeConfig{tmplNode}},
 		NodeName: tmplNode.Name,
 	})
 	require.ErrorIs(t, tmplErr, core.ErrInvalidTemplate)
@@ -175,17 +176,17 @@ func TestXrayDriverPlaintextLoopbackAndInlineKeyRedaction(t *testing.T) {
 	assert.Contains(t, string(redacted), core.RedactedSecretValue)
 }
 
-func TestResolveChainGraphHAProxyToTLSAndNone(t *testing.T) {
+func TestCompileClusterHAProxyToTLSAndNone(t *testing.T) {
 	reg := core.DefaultRegistry()
 
-	haNode := xray.NodeConfig{
+	haNode := topology.NodeConfig{
 		ID:         1,
 		Name:       "ha-edge",
 		CoreType:   core.CoreTypeHAProxy,
 		PublicIPv4: "198.51.100.1",
 		Enabled:    true,
 	}
-	tlsNode := xray.NodeConfig{
+	tlsNode := topology.NodeConfig{
 		ID:             2,
 		Name:           "xray-tls",
 		CoreType:       core.CoreTypeXray,
@@ -194,23 +195,23 @@ func TestResolveChainGraphHAProxyToTLSAndNone(t *testing.T) {
 		CoreConfigJSON: `{"security_mode":"tls","tls_cert_file":"/etc/ssl/a.crt","tls_key_file":"/etc/ssl/a.key","tls_sni":"tls-sni.example.com"}`,
 		Enabled:        true,
 	}
-	state := xray.ClusterState{
-		Nodes: []xray.NodeConfig{haNode, tlsNode},
-		Chains: []xray.ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{haNode, tlsNode},
+		Chains: []topology.ChainConfig{
 			{
 				ID:         1,
 				Name:       "ha-tls",
-				EgressMode: xray.ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops: []xray.ChainHopConfig{
-					{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv4},
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4},
 				},
 			},
 		},
 	}
 
-	g, err := core.ResolveChainGraph(reg, state)
+	g, err := core.CompileCluster(reg, state, false)
 	require.NoError(t, err)
 	edges := g.HAProxyEdgesByNodeID[1]
 	require.Len(t, edges, 1)
@@ -220,7 +221,7 @@ func TestResolveChainGraphHAProxyToTLSAndNone(t *testing.T) {
 	noneNode := tlsNode
 	noneNode.CoreConfigJSON = `{"security_mode":"none"}`
 	state.Nodes[1] = noneNode
-	_, err = core.ResolveChainGraph(reg, state)
+	_, err = core.CompileCluster(reg, state, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), `security_mode "none"`)
 }

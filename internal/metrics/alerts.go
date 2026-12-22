@@ -10,6 +10,11 @@ import (
 	"time"
 )
 
+const (
+	defaultNotifyQueueSize = 128
+	defaultNotifyTimeout   = 10 * time.Second
+)
+
 type alertKey struct {
 	ruleID int64
 	nodeID int64
@@ -18,6 +23,11 @@ type alertKey struct {
 type pendingNotification struct {
 	kind  string
 	event AlertEvent
+}
+
+type notifyJob struct {
+	item  *pendingNotification
+	flush chan struct{}
 }
 
 // AlertEngineOption configures an AlertEngine.
@@ -39,28 +49,70 @@ func WithAlertMuteStore(ms AlertMuteStore) AlertEngineOption {
 	}
 }
 
+// WithNotifyQueueSize overrides the bounded async notification queue capacity.
+func WithNotifyQueueSize(size int) AlertEngineOption {
+	return func(e *AlertEngine) {
+		if size > 0 {
+			e.notifyQueueSize = size
+		}
+	}
+}
+
+// WithNotifyTimeout overrides the per-notification SendAlert timeout.
+func WithNotifyTimeout(timeout time.Duration) AlertEngineOption {
+	return func(e *AlertEngine) {
+		if timeout > 0 {
+			e.notifyTimeout = timeout
+		}
+	}
+}
+
+// WithOnNotifyError registers an optional callback invoked when async notification
+// delivery fails or drops an event due to queue saturation.
+func WithOnNotifyError(fn func(error)) AlertEngineOption {
+	return func(e *AlertEngine) {
+		e.onNotifyError = fn
+	}
+}
+
 // AlertEngine evaluates AlertRules against node snapshots with grace windows,
-// deduplication, mute suppression, and firing/resolved notifications.
+// deduplication, mute suppression, and asynchronous firing/resolved notifications.
 type AlertEngine struct {
-	store     AlertStore
-	muteStore AlertMuteStore
-	notifier  Notifier
-	now       func() time.Time
+	store           AlertStore
+	muteStore       AlertMuteStore
+	notifier        Notifier
+	now             func() time.Time
+	notifyQueueSize int
+	notifyTimeout   time.Duration
+	onNotifyError   func(error)
 
 	mu          sync.Mutex
 	breachSince map[alertKey]time.Time
+
+	notifyMu     sync.RWMutex
+	notifyCh     chan notifyJob
+	notifyClosed bool
+	closingCh    chan struct{}
+	closeOnce    sync.Once
+	workerCtx    context.Context
+	workerCancel context.CancelFunc
+	workerDone   chan struct{}
 }
 
 // NewAlertEngine constructs an AlertEngine backed by store and optional notifier.
+// When notifier is non-nil, notifications are dispatched asynchronously via a bounded
+// worker goroutine; callers should call Close(ctx) on shutdown to drain queued alerts.
 func NewAlertEngine(store AlertStore, notifier Notifier, opts ...AlertEngineOption) (*AlertEngine, error) {
 	if store == nil {
 		return nil, errors.New("alert store is required")
 	}
 	e := &AlertEngine{
-		store:       store,
-		notifier:    notifier,
-		now:         time.Now,
-		breachSince: make(map[alertKey]time.Time),
+		store:           store,
+		notifier:        notifier,
+		now:             time.Now,
+		notifyQueueSize: defaultNotifyQueueSize,
+		notifyTimeout:   defaultNotifyTimeout,
+		breachSince:     make(map[alertKey]time.Time),
 	}
 	if ms, ok := store.(AlertMuteStore); ok {
 		e.muteStore = ms
@@ -70,13 +122,135 @@ func NewAlertEngine(store AlertStore, notifier Notifier, opts ...AlertEngineOpti
 			opt(e)
 		}
 	}
+	if e.notifier != nil {
+		e.notifyCh = make(chan notifyJob, e.notifyQueueSize)
+		e.closingCh = make(chan struct{})
+		e.workerCtx, e.workerCancel = context.WithCancel(context.Background())
+		e.workerDone = make(chan struct{})
+		go e.runNotifyWorker()
+	}
 	return e, nil
+}
+
+func (e *AlertEngine) runNotifyWorker() {
+	defer close(e.workerDone)
+	for job := range e.notifyCh {
+		if job.flush != nil {
+			close(job.flush)
+			continue
+		}
+		if job.item == nil {
+			continue
+		}
+		if e.workerCtx.Err() != nil {
+			return
+		}
+		sendCtx, cancel := context.WithTimeout(e.workerCtx, e.notifyTimeout)
+		err := e.notifier.SendAlert(sendCtx, job.item.event)
+		cancel()
+		if err != nil && e.onNotifyError != nil {
+			e.onNotifyError(fmt.Errorf("notify %s alert %d: %w", job.item.kind, job.item.event.ID, err))
+		}
+	}
+}
+
+func (e *AlertEngine) enqueueNotifications(notifications []pendingNotification) {
+	e.notifyMu.RLock()
+	defer e.notifyMu.RUnlock()
+	if e.notifyClosed || e.notifyCh == nil {
+		return
+	}
+	for i := range notifications {
+		item := notifications[i]
+		select {
+		case e.notifyCh <- notifyJob{item: &item}:
+		default:
+			if e.onNotifyError != nil {
+				e.onNotifyError(fmt.Errorf("alert notification queue full: dropped %s alert %d", item.kind, item.event.ID))
+			}
+		}
+	}
+}
+
+func (e *AlertEngine) enqueueFlush(ctx context.Context, done chan struct{}) bool {
+	e.notifyMu.RLock()
+	defer e.notifyMu.RUnlock()
+	if e.notifyClosed || e.notifyCh == nil {
+		return false
+	}
+	select {
+	case e.notifyCh <- notifyJob{flush: done}:
+		return true
+	case <-e.closingCh:
+		return false
+	case <-ctx.Done():
+		return false
+	}
+}
+
+// Flush waits until all alert notifications enqueued before this call have finished
+// delivery on the background worker, or until ctx is canceled or the engine closes.
+func (e *AlertEngine) Flush(ctx context.Context) error {
+	if e == nil || e.notifier == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	done := make(chan struct{})
+	if !e.enqueueFlush(ctx, done) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		select {
+		case <-e.workerDone:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	select {
+	case <-done:
+		return nil
+	case <-e.workerDone:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// Close stops accepting new async alert notifications, drains already-queued events
+// cleanly until ctx expires, and cancels any in-flight SendAlert call if ctx expires
+// before stopping the worker goroutine. Safe to call multiple times.
+func (e *AlertEngine) Close(ctx context.Context) error {
+	if e == nil || e.notifier == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	e.closeOnce.Do(func() {
+		close(e.closingCh)
+		e.notifyMu.Lock()
+		e.notifyClosed = true
+		close(e.notifyCh)
+		e.notifyMu.Unlock()
+	})
+	select {
+	case <-e.workerDone:
+		e.workerCancel()
+		return nil
+	case <-ctx.Done():
+		e.workerCancel()
+		<-e.workerDone
+		return ctx.Err()
+	}
 }
 
 // Evaluate checks all enabled rules against snapshots, resolves open firing
 // events for disabled/deleted rules and absent (disabled/removed) nodes, prunes
-// stale breach windows, persists firing/resolved transitions, and delivers
-// notifications outside the engine mutex unless muted.
+// stale breach windows, persists firing/resolved transitions, and enqueues
+// notifications to the bounded async worker unless muted.
 // It returns all events that transitioned during this evaluation pass.
 func (e *AlertEngine) Evaluate(ctx context.Context, snapshots []NodeSnapshot) ([]AlertEvent, error) {
 	if err := ctx.Err(); err != nil {
@@ -88,16 +262,8 @@ func (e *AlertEngine) Evaluate(ctx context.Context, snapshots []NodeSnapshot) ([
 		return nil, fatalErr
 	}
 
-	if e.notifier != nil {
-		for _, item := range notifications {
-			if err := ctx.Err(); err != nil {
-				errs = append(errs, err)
-				break
-			}
-			if err := e.notifier.SendAlert(ctx, item.event); err != nil {
-				errs = append(errs, fmt.Errorf("notify %s alert %d: %w", item.kind, item.event.ID, err))
-			}
-		}
+	if e.notifier != nil && len(notifications) > 0 {
+		e.enqueueNotifications(notifications)
 	}
 
 	return transitions, errors.Join(errs...)

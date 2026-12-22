@@ -18,8 +18,8 @@ import (
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 type resolvedProbeHop struct {
@@ -76,7 +76,7 @@ func (c *Service) ProbeChainWithOptions(ctx context.Context, actor string, id in
 	}
 
 	anchorNode, pendingGWs, gwSegmentFailed := c.probeStepwiseTransitions(ctx, ch.EntryPort, ch.ClientInboundTag, resolved, upCtx.validURL, payloadOpts, res)
-	if ch.EgressMode == xray.ChainModeGateway && upCtx.egressGW != nil {
+	if ch.EgressMode == topology.ChainModeGateway && upCtx.egressGW != nil {
 		c.probeChainEgressGateway(ctx, anchorNode, upCtx.egressGW, upCtx.egressGWOutbound, pendingGWs, gwSegmentFailed, upCtx.validURL, res)
 	}
 
@@ -198,7 +198,7 @@ func (c *Service) prepareChainProbeUpstream(
 		resolved[i].outboundJSON = outboundJSON
 	}
 	upCtx := chainProbeUpstreamContext{validURL: validURL}
-	if ch.EgressMode == xray.ChainModeGateway {
+	if ch.EgressMode == topology.ChainModeGateway {
 		if ch.GatewayID == nil || *ch.GatewayID <= 0 {
 			return chainProbeUpstreamContext{}, fmt.Errorf("%w: gateway_id > 0 is required for gateway chain probe", store.ErrInvalidInput)
 		}
@@ -233,7 +233,7 @@ func (c *Service) loadResolvedProbeHops(ctx context.Context, ch *store.Chain) ([
 	}
 
 	resolved := make([]resolvedProbeHop, len(hops))
-	needsUpstream := ch.EgressMode == xray.ChainModeGateway
+	needsUpstream := ch.EgressMode == topology.ChainModeGateway
 	for i, h := range hops {
 		if h.IsGateway() {
 			needsUpstream = true
@@ -373,7 +373,7 @@ func (c *Service) probeGatewayHopTransition(
 	gwSegmentFailed bool,
 	validURL string,
 ) (server.ChainHopProbeResult, bool) {
-	edge := newTransitionProbeResult(to.hop.HopOrder, from, to, xray.TransitFamilyAuto)
+	edge := newTransitionProbeResult(to.hop.HopOrder, from, to, topology.TransitFamilyAuto)
 	if from.hop.IsGateway() {
 		edge.ViaGatewayID = probeInt64Ptr(from.gw.ID)
 		edge.ViaGatewayName = from.gw.Name
@@ -401,7 +401,7 @@ func (c *Service) probeGatewayHopTransition(
 		return edge, true
 	}
 	edge.Status = "ok"
-	edge.ActiveFamily = xray.TransitFamilyAuto
+	edge.ActiveFamily = topology.TransitFamilyAuto
 	_ = c.Store.UpdateExternalGatewayProbe(ctx, to.gw.ID, gwRes.OK, gwRes.RTTMs, gwRes.EgressIP, gwRes.ProbedAt, gwRes.Error)
 	return edge, false
 }
@@ -417,7 +417,7 @@ func (c *Service) probeGatewayToNodeTransition(
 ) server.ChainHopProbeResult {
 	tf := normalizedNodeTransitFamily(to.hop.TransitFamily)
 	switch {
-	case tf == xray.TransitFamilyWG0:
+	case tf == topology.TransitFamilyWG0:
 		edge := newTransitionProbeResult(to.hop.HopOrder, from, to, tf)
 		edge.ViaGatewayID = probeInt64Ptr(from.gw.ID)
 		edge.ViaGatewayName = from.gw.Name
@@ -468,13 +468,13 @@ func (c *Service) probeSingleTransitEdgeWithDialers(
 ) server.ChainHopProbeResult {
 	isHAProxy := strings.EqualFold(strings.TrimSpace(anchorNode.CoreType), core.CoreTypeHAProxy)
 	fbTag := strings.TrimSpace(to.hop.FallbackTransitInboundTag)
-	if !isHAProxy && tf != xray.TransitFamilyWG0 && fbTag != "" {
-		if xray.IsPreferTransitFamily(tf) {
+	if !isHAProxy && tf != topology.TransitFamilyWG0 && fbTag != "" {
+		if topology.IsPreferTransitFamily(tf) {
 			return c.probePreferWithFallbackInboundEdge(ctx, entryPort, clientInboundTag, hopOrder, anchorNode, from, to, tf, fbTag, dialers, payloadCfg)
 		}
 		return c.probeFallbackTransitInboundEdge(ctx, entryPort, clientInboundTag, hopOrder, anchorNode, from, to, tf, fbTag, dialers, payloadCfg)
 	}
-	if xray.IsPreferTransitFamily(tf) {
+	if topology.IsPreferTransitFamily(tf) {
 		return c.probePreferTransitEdgeWithDialers(ctx, entryPort, clientInboundTag, hopOrder, anchorNode, from, to, tf, dialers, payloadCfg)
 	}
 	edge := newTransitionProbeResult(hopOrder, from, to, tf)
@@ -554,8 +554,8 @@ func (c *Service) probePreferWithFallbackInboundEdge(
 	payloadCfg chainPayloadProbeConfig,
 ) server.ChainHopProbeResult {
 	edge := newTransitionProbeResult(hopOrder, from, to, tf)
-	primaryFam := xray.PrimaryTransitFamily(tf)
-	secondaryFam := xray.FallbackTransitFamily(tf)
+	primaryFam := topology.PrimaryTransitFamily(tf)
+	secondaryFam := topology.FallbackTransitFamily(tf)
 	primaryTag := strings.TrimSpace(to.hop.TransitInboundTag)
 	if desc, ok := resolveEffectiveTransitInboundDescriptor(&anchorNode, to.node, tf, primaryTag); ok && desc.Tag != "" {
 		primaryTag = desc.Tag
@@ -564,7 +564,7 @@ func (c *Service) probePreferWithFallbackInboundEdge(
 
 	primaryP := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, to.hop.TransitInboundTag, primaryFam, dialers, payloadCfg)
 	primaryS := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, to.hop.TransitInboundTag, secondaryFam, dialers, payloadCfg)
-	backup := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, fbTag, xray.TransitFamilyIPv4, dialers, payloadCfg)
+	backup := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, fbTag, topology.TransitFamilyIPv4, dialers, payloadCfg)
 
 	edge.TransitInboundTag = primaryTag
 	edge.FallbackTransitInboundTag = fbTag
@@ -580,7 +580,7 @@ func (c *Service) probePreferWithFallbackInboundEdge(
 			fmt.Sprintf("primary %s failed (%s); using fallback %s", primaryFam, primaryP.errMsg, secondaryFam))
 	case backup.ok:
 		assignFallbackProbeOutcome(&edge, backup)
-		applyDegradedFallbackEdge(&edge, backup, xray.TransitFamilyIPv4, fbTag,
+		applyDegradedFallbackEdge(&edge, backup, topology.TransitFamilyIPv4, fbTag,
 			fmt.Sprintf("primary %s/%s failed (%s); using fallback %s", primaryFam, secondaryFam, primaryP.errMsg, fbTag))
 	default:
 		assignFallbackProbeOutcome(&edge, backup)
@@ -670,8 +670,8 @@ func (c *Service) probePreferTransitEdgeWithDialers(
 	payloadCfg chainPayloadProbeConfig,
 ) server.ChainHopProbeResult {
 	edge := newTransitionProbeResult(hopOrder, from, to, tf)
-	primaryFam := xray.PrimaryTransitFamily(tf)
-	fallbackFam := xray.FallbackTransitFamily(tf)
+	primaryFam := topology.PrimaryTransitFamily(tf)
+	fallbackFam := topology.FallbackTransitFamily(tf)
 
 	primary := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, to.hop.TransitInboundTag, primaryFam, dialers, payloadCfg)
 	fallback := c.probeConcreteTransitTarget(ctx, entryPort, clientInboundTag, anchorNode, to, to.hop.TransitInboundTag, fallbackFam, dialers, payloadCfg)
@@ -787,7 +787,7 @@ func resolveHopProbeEndpointMeta(
 		return effectiveL4TargetPortForInbound(entryPort, clientInboundTag, to.node), nil, true
 	}
 	port := effectiveNodeTransitPort(to.node)
-	if tf == xray.TransitFamilyWG0 {
+	if tf == topology.TransitFamilyWG0 {
 		return port, nil, false
 	}
 	resolved, ok := resolveEffectiveTransitInboundDescriptor(&anchorNode, to.node, tf, inboundTag)
@@ -813,7 +813,7 @@ func resolveTransitProbeTarget(
 
 	var host string
 	switch tf {
-	case xray.TransitFamilyWG0:
+	case topology.TransitFamilyWG0:
 		host = strings.TrimSpace(to.node.WGIP)
 		targetAddr = net.JoinHostPort(host, strconv.Itoa(port))
 		if len(dialers) > 0 {
@@ -823,7 +823,7 @@ func resolveTransitProbeTarget(
 			return proto.ProbeTransitRequest{}, targetAddr, fmt.Sprintf("node %q has no wg_ip for wg0 transit", to.node.Name)
 		}
 		return proto.ProbeTransitRequest{TargetIP: host, Port: port, Mode: proto.TransitProbeModeTCP}, targetAddr, ""
-	case xray.TransitFamilyIPv6:
+	case topology.TransitFamilyIPv6:
 		host = strings.TrimSpace(to.node.PublicIPv6)
 	default:
 		host = strings.TrimSpace(to.node.PublicIPv4)
@@ -850,7 +850,7 @@ func populateTransitProbeTargetHostAndTLS(
 		req.TargetIP = host
 	} else {
 		req.TargetHost = host
-		if tf == xray.TransitFamilyIPv6 || tf == xray.TransitFamilyIPv4 {
+		if tf == topology.TransitFamilyIPv6 || tf == topology.TransitFamilyIPv4 {
 			req.TargetFamily = tf
 		}
 	}
@@ -874,7 +874,7 @@ func overrideTransitProbeHost(targetIP string, tin *core.TransitInboundDescripto
 	if tin.CDNHost != "" {
 		return strings.TrimSpace(tin.CDNHost)
 	}
-	if tin.SecurityMode == xray.SecurityModeNone && strings.TrimSpace(node.PublicDomain) != "" {
+	if tin.SecurityMode == topology.SecurityModeNone && strings.TrimSpace(node.PublicDomain) != "" {
 		return strings.TrimSpace(node.PublicDomain)
 	}
 	return targetIP
@@ -991,7 +991,7 @@ func newTransitionProbeResult(hopOrder int, from, to resolvedProbeHop, tf string
 func normalizedNodeTransitFamily(raw string) string {
 	tf := strings.ToLower(strings.TrimSpace(raw))
 	if tf == "" {
-		return xray.TransitFamilyIPv4
+		return topology.TransitFamilyIPv4
 	}
 	return tf
 }
@@ -1000,13 +1000,13 @@ func effectiveNodeTransitPort(n store.Node) int {
 	if n.TransitPort > 0 {
 		return n.TransitPort
 	}
-	return xray.DefaultTransitPort
+	return topology.DefaultTransitPort
 }
 
 func formatNodeTransitTargetForInbound(n store.Node, tf, tag string) string {
 	portNum := effectiveNodeTransitPort(n)
 	host := ""
-	if tf != xray.TransitFamilyWG0 {
+	if tf != topology.TransitFamilyWG0 {
 		if tin, ok := resolveNodeTransitInboundDescriptor(n, tag); ok {
 			if tin.PublishedPort > 0 {
 				portNum = tin.PublishedPort
@@ -1018,10 +1018,10 @@ func formatNodeTransitTargetForInbound(n store.Node, tf, tag string) string {
 	if host != "" {
 		return net.JoinHostPort(host, port)
 	}
-	switch xray.PrimaryTransitFamily(tf) {
-	case xray.TransitFamilyIPv6:
+	switch topology.PrimaryTransitFamily(tf) {
+	case topology.TransitFamilyIPv6:
 		return net.JoinHostPort(strings.TrimSpace(n.PublicIPv6), port)
-	case xray.TransitFamilyWG0:
+	case topology.TransitFamilyWG0:
 		return net.JoinHostPort(strings.TrimSpace(n.WGIP), port)
 	default:
 		return net.JoinHostPort(strings.TrimSpace(n.PublicIPv4), port)

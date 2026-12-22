@@ -11,11 +11,9 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/core"
-	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
-	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 const (
@@ -512,7 +510,7 @@ func (s *ClusterSyncer) applyUpdatedNodeConfigDetachedLocked(applyCtx context.Co
 	return true
 }
 
-func collectUpstreamPeerNodeIDs(targetNodeID int64, storeNodes []store.Node, chains []xray.ChainConfig) map[int64]struct{} {
+func collectUpstreamPeerNodeIDs(targetNodeID int64, storeNodes []store.Node, chains []topology.ChainConfig) map[int64]struct{} {
 	coreByID := make(map[int64]string, len(storeNodes))
 	enabledByID := make(map[int64]bool, len(storeNodes))
 	for _, n := range storeNodes {
@@ -521,13 +519,13 @@ func collectUpstreamPeerNodeIDs(targetNodeID int64, storeNodes []store.Node, cha
 	}
 	out := make(map[int64]struct{})
 	for _, c := range chains {
-		if !c.Enabled || c.EgressMode == xray.ChainModeBlackhole {
+		if !c.Enabled || c.EgressMode == topology.ChainModeBlackhole {
 			continue
 		}
 		hops := sortedChainHops(c.Hops)
 		targetIdx := -1
 		for i, h := range hops {
-			if h.Kind != xray.ChainHopKindGateway && h.NodeID == targetNodeID {
+			if h.Kind != topology.ChainHopKindGateway && h.NodeID == targetNodeID {
 				targetIdx = i
 				break
 			}
@@ -537,7 +535,7 @@ func collectUpstreamPeerNodeIDs(targetNodeID int64, storeNodes []store.Node, cha
 		}
 		for i := 0; i < targetIdx; i++ {
 			h := hops[i]
-			if h.Kind == xray.ChainHopKindGateway || h.NodeID <= 0 || h.NodeID == targetNodeID {
+			if h.Kind == topology.ChainHopKindGateway || h.NodeID <= 0 || h.NodeID == targetNodeID {
 				continue
 			}
 			if enabledByID[h.NodeID] && coreByID[h.NodeID] != core.CoreTypeNone {
@@ -570,19 +568,19 @@ func (s *ClusterSyncer) buildDryRunWireConfig(prep *preparedCandidate) (string, 
 	for _, c := range synthState.Chains {
 		existingIDs[c.ID] = struct{}{}
 	}
-	mergedChains := append([]xray.ChainConfig(nil), synthState.Chains...)
-	mergedBindings := append([]xray.SubscriptionBinding(nil), synthState.Bindings...)
+	mergedChains := append([]topology.ChainConfig(nil), synthState.Chains...)
+	mergedBindings := append([]topology.SubscriptionBinding(nil), synthState.Bindings...)
 	for _, mc := range matchingChains {
 		if _, exists := existingIDs[mc.ID]; exists {
 			continue
 		}
 		mergedChains = append(mergedChains, mc)
-		mergedBindings = append(mergedBindings, xray.SubscriptionBinding{
+		mergedBindings = append(mergedBindings, topology.SubscriptionBinding{
 			XrayEmail:  "dryrun@waygate.local",
 			SubToken:   "dryrun-token",
 			ChainID:    mc.ID,
 			ClientUUID: samplePreviewClientUUID,
-			Status:     xray.UserStatusActive,
+			Status:     topology.UserStatusActive,
 			Enabled:    true,
 		})
 	}
@@ -599,11 +597,13 @@ func (s *ClusterSyncer) buildDryRunWireConfig(prep *preparedCandidate) (string, 
 			break
 		}
 	}
-	synthGraph, err := core.ResolveChainGraph(reg, synthState)
+	synthCompiled, err := core.CompileClusterWithOptions(reg, synthState, core.CompileOptions{
+		RawModeNodeIDs: collectRawModeNodeIDs(prep.loaded.storeNodes),
+	})
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrConfigValidation, err)
 	}
-	rendered, _, err := renderCandidateWireConfig(prep.driver, synthState, prep.node, synthContexts, synthGraph, prep.loaded.haproxyMirrors, reg)
+	rendered, _, err := renderCandidateWireConfig(prep.driver, synthState, prep.node, synthContexts, synthCompiled, prep.loaded.haproxyMirrors, reg)
 	if err != nil {
 		return "", err
 	}
@@ -670,7 +670,7 @@ func (s *ClusterSyncer) prepareAndRenderCandidate(
 	if err != nil {
 		return nil, err
 	}
-	graph, err := resolveCandidateChainGraph(reg, state, candidateNode.ID, validateChainGraph)
+	compiled, err := compileCandidateCluster(reg, state, candidateNode.ID, validateChainGraph, collectRawModeNodeIDs(mergedNodes))
 	if err != nil {
 		return nil, err
 	}
@@ -679,7 +679,7 @@ func (s *ClusterSyncer) prepareAndRenderCandidate(
 	if err != nil {
 		return nil, fmt.Errorf("sync: list mirrors for candidate render: %w", err)
 	}
-	rendered, legacyHash, err := renderCandidateWireConfig(drv, state, candidateNode, nodeContexts, graph, haproxyMirrors, reg)
+	rendered, legacyHash, err := renderCandidateWireConfig(drv, state, candidateNode, nodeContexts, compiled, haproxyMirrors, reg)
 	if err != nil {
 		return nil, err
 	}
@@ -701,7 +701,7 @@ func (s *ClusterSyncer) prepareAndRenderCandidate(
 			state:          state,
 			storeNodes:     mergedNodes,
 			nodeContexts:   nodeContexts,
-			graph:          graph,
+			compiled:       compiled,
 			haproxyMirrors: haproxyMirrors,
 		},
 		rendered:   rendered,
@@ -768,59 +768,39 @@ func applyCandidateNodeOverrides(
 	candidateNode.ConfigMode = configMode
 	candidateNode.CoreConfigJSON = normCoreJSON
 
-	switch coreType {
-	case core.CoreTypeXray:
-		if err := syncCandidateXrayNode(&candidateNode); err != nil {
-			return store.Node{}, nil, core.CoreSpec{}, nil, err
-		}
-	case core.CoreTypeSingbox:
-		if err := syncCandidateSingboxNode(&candidateNode, rawSubmittedCoreJSON); err != nil {
-			return store.Node{}, nil, core.CoreSpec{}, nil, err
-		}
+	if err := syncCandidateNodeConfig(reg, &candidateNode, rawSubmittedCoreJSON); err != nil {
+		return store.Node{}, nil, core.CoreSpec{}, nil, err
 	}
 	return candidateNode, drv, drv.Spec(), overrideTmpl, nil
 }
 
-func syncCandidateSingboxNode(candidateNode *store.Node, rawSubmittedJSON string) error {
+func syncCandidateNodeConfig(reg *core.Registry, candidateNode *store.Node, rawSubmittedJSON string) error {
 	tempNC := storeNodeToXrayNodeConfig(*candidateNode)
-	sbCfg, sberr := driversingbox.MergeSingboxCoreConfigFromNode(tempNC, rawSubmittedJSON)
-	if sberr != nil {
-		return fmt.Errorf("%w: %w", ErrConfigValidation, sberr)
-	}
-	if err := driversingbox.ApplySingboxCoreConfigToNode(sbCfg, &tempNC); err != nil {
+	if err := core.SyncNodeConfigWithSubmitted(reg, &tempNC, rawSubmittedJSON); err != nil {
 		return fmt.Errorf("%w: %w", ErrConfigValidation, err)
 	}
 	candidateNode.CoreConfigJSON = tempNC.CoreConfigJSON
-	candidateNode.RealityMode = tempNC.RealityMode
-	candidateNode.RealitySNI = tempNC.RealitySNI
-	candidateNode.RealityDest = tempNC.RealityDest
-	candidateNode.CoverTLSPort = tempNC.CoverTLSPort
-	return nil
-}
-
-func syncCandidateXrayNode(candidateNode *store.Node) error {
-	tempNC := storeNodeToXrayNodeConfig(*candidateNode)
-	xCfg, xerr := driverxray.CoreConfigFromNode(tempNC)
-	if xerr != nil {
-		return fmt.Errorf("%w: %w", ErrConfigValidation, xerr)
+	switch candidateNode.CoreType {
+	case core.CoreTypeSingbox:
+		candidateNode.RealityMode = tempNC.RealityMode
+		candidateNode.RealitySNI = tempNC.RealitySNI
+		candidateNode.RealityDest = tempNC.RealityDest
+		candidateNode.CoverTLSPort = tempNC.CoverTLSPort
+	case core.CoreTypeXray:
+		if tempNC.ClientTransport == topology.ClientTransportXHTTP || tempNC.ClientTransport == topology.ClientTransportVision {
+			candidateNode.ClientTransport = tempNC.ClientTransport
+		} else if candidateNode.ClientTransport == "" {
+			candidateNode.ClientTransport = topology.ClientTransportXHTTP
+		}
+		candidateNode.TransitTransport = tempNC.TransitTransport
+		candidateNode.RealityMode = tempNC.RealityMode
+		candidateNode.RealitySNI = tempNC.RealitySNI
+		candidateNode.RealityDest = tempNC.RealityDest
+		candidateNode.CoverTLSPort = tempNC.CoverTLSPort
+		candidateNode.ExitSNIMux = tempNC.ExitSNIMux
+		candidateNode.DirectPort = tempNC.DirectPort
+		candidateNode.TransitPort = tempNC.TransitPort
 	}
-	if err := driverxray.ApplyXrayCoreConfigToNode(xCfg, &tempNC); err != nil {
-		return fmt.Errorf("%w: %w", ErrConfigValidation, err)
-	}
-	candidateNode.CoreConfigJSON = tempNC.CoreConfigJSON
-	if tempNC.ClientTransport == xray.ClientTransportXHTTP || tempNC.ClientTransport == xray.ClientTransportVision {
-		candidateNode.ClientTransport = tempNC.ClientTransport
-	} else if candidateNode.ClientTransport == "" {
-		candidateNode.ClientTransport = xray.ClientTransportXHTTP
-	}
-	candidateNode.TransitTransport = tempNC.TransitTransport
-	candidateNode.RealityMode = tempNC.RealityMode
-	candidateNode.RealitySNI = tempNC.RealitySNI
-	candidateNode.RealityDest = tempNC.RealityDest
-	candidateNode.CoverTLSPort = tempNC.CoverTLSPort
-	candidateNode.ExitSNIMux = tempNC.ExitSNIMux
-	candidateNode.DirectPort = tempNC.DirectPort
-	candidateNode.TransitPort = tempNC.TransitPort
 	return nil
 }
 
@@ -842,7 +822,7 @@ func replaceOrAppendNode(allNodes []store.Node, candidateNode store.Node) []stor
 }
 
 func applyTemplateOverride(
-	nodeConfigs []xray.NodeConfig,
+	nodeConfigs []topology.NodeConfig,
 	nodeContexts map[int64]core.NodeContext,
 	nodeID int64,
 	configMode string,
@@ -865,26 +845,26 @@ func applyTemplateOverride(
 
 func (s *ClusterSyncer) buildCandidateClusterState(
 	ctx context.Context,
-	nodeConfigs []xray.NodeConfig,
+	nodeConfigs []topology.NodeConfig,
 	chains []store.Chain,
 	subs []store.Subscription,
-) (xray.ClusterState, error) {
-	clusterIPs := xray.CollectClusterIPs(nodeConfigs)
+) (topology.ClusterState, error) {
+	clusterIPs := topology.CollectClusterIPs(nodeConfigs)
 	now := s.now().UTC()
 	var (
-		chainConfigs []xray.ChainConfig
-		bindings     []xray.SubscriptionBinding
+		chainConfigs []topology.ChainConfig
+		bindings     []topology.SubscriptionBinding
 		err          error
 	)
 	if len(chains) > 0 {
 		chainConfigs, bindings, err = s.loadGraphChainState(ctx, chains, subs, clusterIPs, true, now)
 		if err != nil {
-			return xray.ClusterState{}, err
+			return topology.ClusterState{}, err
 		}
 	}
 
 	defaults := s.effectiveCoreDefaults()
-	return xray.ClusterState{
+	return topology.ClusterState{
 		Nodes:         nodeConfigs,
 		Chains:        chainConfigs,
 		Bindings:      bindings,
@@ -896,19 +876,21 @@ func (s *ClusterSyncer) buildCandidateClusterState(
 	}, nil
 }
 
-func resolveCandidateChainGraph(
+func compileCandidateCluster(
 	reg *core.Registry,
-	state xray.ClusterState,
+	state topology.ClusterState,
 	candidateNodeID int64,
 	validateChainGraph bool,
-) (*core.ChainGraph, error) {
+	rawModeNodeIDs map[int64]bool,
+) (*topology.CompiledCluster, error) {
+	compileOpts := core.CompileOptions{RawModeNodeIDs: rawModeNodeIDs}
 	if !validateChainGraph {
-		graph, _ := core.ResolveChainGraph(reg, state)
-		return graph, nil
+		compiled, _ := core.CompileClusterWithOptions(reg, state, compileOpts)
+		return compiled, nil
 	}
-	// Temporarily evaluate candidate node as Enabled in graph validation if chains reference it.
+	// Temporarily evaluate candidate node as Enabled in topology validation if chains reference it.
 	graphState := state
-	graphNodes := make([]xray.NodeConfig, len(state.Nodes))
+	graphNodes := make([]topology.NodeConfig, len(state.Nodes))
 	copy(graphNodes, state.Nodes)
 	for i := range graphNodes {
 		if graphNodes[i].ID == candidateNodeID {
@@ -917,19 +899,19 @@ func resolveCandidateChainGraph(
 		}
 	}
 	graphState.Nodes = graphNodes
-	graph, err := core.ResolveChainGraph(reg, graphState)
+	compiled, err := core.CompileClusterWithOptions(reg, graphState, compileOpts)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrConfigConflict, err)
 	}
-	return graph, nil
+	return compiled, nil
 }
 
 func renderCandidateWireConfig(
 	drv core.CoreDriver,
-	state xray.ClusterState,
+	state topology.ClusterState,
 	candidateNode store.Node,
 	nodeContexts map[int64]core.NodeContext,
-	graph *core.ChainGraph,
+	compiled *topology.CompiledCluster,
 	haproxyMirrors map[int64]core.HAProxyMirrorConfig,
 	reg *core.Registry,
 ) (core.RenderedConfig, string, error) {
@@ -937,7 +919,7 @@ func renderCandidateWireConfig(
 		State:                  state,
 		NodeName:               candidateNode.Name,
 		Nodes:                  nodeContexts,
-		Graph:                  graph,
+		Compiled:               compiled,
 		HAProxyMirrorsByNodeID: haproxyMirrors,
 		Registry:               reg,
 	})
@@ -1024,17 +1006,17 @@ func (s *ClusterSyncer) validateCandidatePostDriverChecks(
 	reg *core.Registry,
 	candidateNode store.Node,
 	candidateCtx core.NodeContext,
-	nodeConfigs []xray.NodeConfig,
+	nodeConfigs []topology.NodeConfig,
 	prevNodes []store.Node,
 	mergedNodes []store.Node,
 	chains []store.Chain,
 	validateChainGraph bool,
 ) error {
 	if s.resolveIPs != nil && (candidateNode.CoreType == core.CoreTypeXray || candidateNode.CoreType == core.CoreTypeSingbox) {
-		clusterIPs := xray.CollectClusterIPs(nodeConfigs)
+		clusterIPs := topology.CollectClusterIPs(nodeConfigs)
 		candXrayNode := candidateCtx.NormalizedNode()
-		for _, dest := range xray.CollectNodeExternalRealityDests(candXrayNode) {
-			if err := xray.ValidateExternalDestWithResolver(ctx, dest, clusterIPs, s.resolveIPs); err != nil {
+		for _, dest := range topology.CollectNodeExternalRealityDests(candXrayNode) {
+			if err := topology.ValidateExternalDestWithResolver(ctx, dest, clusterIPs, s.resolveIPs); err != nil {
 				return fmt.Errorf("%w: external reality_dest %q: %w", ErrConfigValidation, dest, err)
 			}
 		}
@@ -1122,7 +1104,7 @@ func validateCandidateClientInboundRefs(
 		if !found {
 			return fmt.Errorf("%w: cannot remove or rename client_inbound %q on node %q while chain %q references it", ErrConfigConflict, tag, candidateNode.Name, ch.Name)
 		}
-		if !desc.Enabled && ch.Enabled && ch.EgressMode != xray.ChainModeBlackhole {
+		if !desc.Enabled && ch.Enabled && ch.EgressMode != topology.ChainModeBlackhole {
 			return fmt.Errorf("%w: cannot disable client_inbound %q on node %q while enabled chain %q references it", ErrConfigConflict, tag, candidateNode.Name, ch.Name)
 		}
 	}

@@ -6,20 +6,19 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/xray"
-
 	"github.com/prorok210/waygate/internal/core"
 	_ "github.com/prorok210/waygate/internal/driver"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestSingboxCoreConfigNodeSyncAndClearing(t *testing.T) {
-	base := xray.NodeConfig{
+	base := topology.NodeConfig{
 		ID:             1,
 		Name:           "sb-node-1",
 		CoreType:       core.CoreTypeSingbox,
 		CoreConfigJSON: `{"log_level":"warn","transit_port":8444}`,
-		RealityMode:    xray.RealityModeSelfSteal,
+		RealityMode:    topology.RealityModeSelfSteal,
 		RealitySNI:     "old.example.com",
 		CoverTLSPort:   9443,
 		Enabled:        true,
@@ -28,7 +27,7 @@ func TestSingboxCoreConfigNodeSyncAndClearing(t *testing.T) {
 	// Snapshot read (CoreConfigFromNode) populates REALITY fields from node.
 	snapCfg, err := driversingbox.CoreConfigFromNode(base)
 	require.NoError(t, err)
-	assert.Equal(t, xray.RealityModeSelfSteal, snapCfg.RealityMode)
+	assert.Equal(t, topology.RealityModeSelfSteal, snapCfg.RealityMode)
 	assert.Equal(t, "old.example.com", snapCfg.RealitySNI)
 	assert.Empty(t, snapCfg.RealityDest)
 	assert.Equal(t, 9443, snapCfg.CoverTLSPort)
@@ -49,7 +48,7 @@ func TestSingboxCoreConfigNodeSyncAndClearing(t *testing.T) {
 	clearCfg, err := driversingbox.MergeSingboxCoreConfigFromNode(clearNode, clearRaw)
 	require.NoError(t, err)
 	require.NoError(t, driversingbox.ApplySingboxCoreConfigToNode(clearCfg, &clearNode))
-	assert.Equal(t, xray.RealityModeSelfSteal, clearNode.RealityMode)
+	assert.Equal(t, topology.RealityModeSelfSteal, clearNode.RealityMode)
 	assert.Empty(t, clearNode.RealitySNI)
 	assert.Equal(t, 0, clearNode.CoverTLSPort)
 	assert.NotContains(t, clearNode.CoreConfigJSON, `"reality_sni"`)
@@ -62,7 +61,7 @@ func TestSingboxCoreConfigNodeSyncAndClearing(t *testing.T) {
 	extCfg, err := driversingbox.MergeSingboxCoreConfigFromNode(extNode, extRaw)
 	require.NoError(t, err)
 	require.NoError(t, driversingbox.ApplySingboxCoreConfigToNode(extCfg, &extNode))
-	assert.Equal(t, xray.RealityModeExternal, extNode.RealityMode)
+	assert.Equal(t, topology.RealityModeExternal, extNode.RealityMode)
 	assert.Equal(t, "cdn.example.com", extNode.RealitySNI)
 	assert.Equal(t, "cdn.example.com:443", extNode.RealityDest)
 	assert.Equal(t, 0, extNode.CoverTLSPort)
@@ -74,14 +73,14 @@ func TestSingboxCoreConfigNodeSyncAndClearing(t *testing.T) {
 	backCfg, err := driversingbox.MergeSingboxCoreConfigFromNode(backNode, backRaw)
 	require.NoError(t, err)
 	require.NoError(t, driversingbox.ApplySingboxCoreConfigToNode(backCfg, &backNode))
-	assert.Equal(t, xray.RealityModeSelfSteal, backNode.RealityMode)
+	assert.Equal(t, topology.RealityModeSelfSteal, backNode.RealityMode)
 	assert.Equal(t, "self.example.com", backNode.RealitySNI)
 	assert.Empty(t, backNode.RealityDest)
 	assert.Equal(t, 9555, backNode.CoverTLSPort)
 
 	// prepareSingboxRenderState syncs CoreTypeSingbox node REALITY fields.
 	_, targetNC, err := driversingbox.PrepareSingboxRenderStateForTest(core.RenderContext{
-		State:    xray.ClusterState{Nodes: []xray.NodeConfig{base}},
+		State:    topology.ClusterState{Nodes: []topology.NodeConfig{base}},
 		NodeName: base.Name,
 	})
 	require.NoError(t, err)

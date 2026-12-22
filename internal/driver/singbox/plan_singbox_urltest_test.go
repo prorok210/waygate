@@ -1,13 +1,14 @@
 package singbox_test
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
+	"github.com/prorok210/waygate/internal/topology"
+	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -59,19 +60,19 @@ func TestSingboxCoreConfigURLTestValidation(t *testing.T) {
 	}
 }
 
-func makeSingboxDualStackNode(t *testing.T, id int64, name, ipv4, ipv6, coreJSON string) xray.NodeConfig {
+func makeSingboxDualStackNode(t *testing.T, id int64, name, ipv4, ipv6, coreJSON string) topology.NodeConfig {
 	t.Helper()
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
-	return xray.NodeConfig{
+	return topology.NodeConfig{
 		ID:                id,
 		Name:              name,
 		Enabled:           true,
-		CoreType:          xray.CoreTypeSingbox,
+		CoreType:          topology.CoreTypeSingbox,
 		PublicIPv4:        ipv4,
 		PublicIPv6:        ipv6,
 		WGIP:              "10.250.0.1",
-		RealityMode:       xray.RealityModeExternal,
+		RealityMode:       topology.RealityModeExternal,
 		RealitySNI:        name + ".example.com",
 		RealityDest:       name + ".example.com:443",
 		RealityPrivateKey: kp.PrivateKey,
@@ -104,38 +105,38 @@ func TestBuildSingboxNodePlanDeduplicatesSharedPreferBalancersDeterministically(
 	uuidC3 := genUUID(t)
 	userUUID := genUUID(t)
 
-	chains := []xray.ChainConfig{
+	chains := []topology.ChainConfig{
 		{
-			ID: 1, Name: "anytls-v6p", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "anytls-in",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: uuidC1},
+			ID: 1, Name: "anytls-v6p", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "anytls-in",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: uuidC1},
 			},
 		},
 		{
-			ID: 2, Name: "hy2-v6p", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "hy2-in",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: uuidC2},
+			ID: 2, Name: "hy2-v6p", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "hy2-in",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: uuidC2},
 			},
 		},
 		{
-			ID: 3, Name: "tuic-v6p", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "tuic-in",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: uuidC3},
+			ID: 3, Name: "tuic-v6p", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "tuic-in",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: uuidC3},
 			},
 		},
 	}
-	bindings := []xray.SubscriptionBinding{
-		{ChainID: 1, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true},
-		{ChainID: 2, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true},
-		{ChainID: 3, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true},
+	bindings := []topology.SubscriptionBinding{
+		{ChainID: 1, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true},
+		{ChainID: 2, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true},
+		{ChainID: 3, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true},
 	}
 
-	planA, err := driversingbox.BuildSingboxNodePlan(xray.ClusterState{Nodes: []xray.NodeConfig{entryA, exitNode}, Chains: chains, Bindings: bindings}, entryA.Name)
+	planA, err := driversingbox.BuildSingboxNodePlan(topology.ClusterState{Nodes: []topology.NodeConfig{entryA, exitNode}, Chains: chains, Bindings: bindings}, entryA.Name)
 	require.NoError(t, err)
-	planB, err := driversingbox.BuildSingboxNodePlan(xray.ClusterState{Nodes: []xray.NodeConfig{entryB, exitNode}, Chains: chains, Bindings: bindings}, entryB.Name)
+	planB, err := driversingbox.BuildSingboxNodePlan(topology.ClusterState{Nodes: []topology.NodeConfig{entryB, exitNode}, Chains: chains, Bindings: bindings}, entryB.Name)
 	require.NoError(t, err)
 
 	// Three chains sharing (target_node=2, transit_inbound="", transit_family=ipv6_prefer, egress=direct)
@@ -187,10 +188,10 @@ func TestBuildSingboxNodePlanIsolatesDistinctPreferBalancers(t *testing.T) {
 	exit2 := makeSingboxDualStackNode(t, 3, "sb-exit-2", "203.0.113.30", "2001:db8::30", `{}`)
 	exit2.WGIP = "10.250.0.3"
 
-	gwA := json.RawMessage(`{"tag":"egress-c4","protocol":"socks","settings":{"servers":[{"address":"203.0.113.90","port":1080}]}}`)
-	// Same gateway endpoint & config with a different raw tag and key order must canonicalize identically to gwA.
-	gwADup := json.RawMessage(`{"protocol":"socks","tag":"egress-c5","settings":{"servers":[{"port":1080,"address":"203.0.113.90"}]}}`)
-	gwB := json.RawMessage(`{"tag":"egress-c6","protocol":"socks","settings":{"servers":[{"address":"203.0.113.91","port":1080}]}}`)
+	gwA := &upstream.NormalizedConfig{Version: 1, Protocol: upstream.ProtocolSOCKS, Host: "203.0.113.90", Port: 1080, SOCKS: &upstream.SOCKSSpec{}}
+	// Same gateway endpoint & config constructed independently must canonicalize identically to gwA.
+	gwADup := &upstream.NormalizedConfig{Protocol: upstream.ProtocolSOCKS, Host: "203.0.113.90", Port: 1080, SOCKS: &upstream.SOCKSSpec{}}
+	gwB := &upstream.NormalizedConfig{Version: 1, Protocol: upstream.ProtocolSOCKS, Host: "203.0.113.91", Port: 1080, SOCKS: &upstream.SOCKSSpec{}}
 
 	uuids := make([]string, 8)
 	for i := range uuids {
@@ -199,73 +200,73 @@ func TestBuildSingboxNodePlanIsolatesDistinctPreferBalancers(t *testing.T) {
 	userUUID := genUUID(t)
 	bobUUID := genUUID(t)
 
-	chains := []xray.ChainConfig{
+	chains := []topology.ChainConfig{
 		// c1 (in-a): exit1, default transit, ipv6_prefer, direct
 		{
-			ID: 1, Name: "c1", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "in-a",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: uuids[0]},
+			ID: 1, Name: "c1", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "in-a",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: uuids[0]},
 			},
 		},
 		// c2 (in-b): exit1, default transit, ipv4_prefer, direct -> distinct family
 		{
-			ID: 2, Name: "c2", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "in-b",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv4Prefer, TransitUUID: uuids[1]},
+			ID: 2, Name: "c2", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "in-b",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4Prefer, TransitUUID: uuids[1]},
 			},
 		},
 		// c3 (in-c): exit1, alt-ws transit, ipv6_prefer, direct -> distinct transit inbound
 		{
-			ID: 3, Name: "c3", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "in-c",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitInboundTag: "alt-ws", TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: uuids[2]},
+			ID: 3, Name: "c3", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "in-c",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitInboundTag: "alt-ws", TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: uuids[2]},
 			},
 		},
 		// c4 (in-d): exit1, default transit, ipv6_prefer, gateway 10 (gwA) -> distinct downstream
 		{
-			ID: 4, Name: "c4", Enabled: true, EgressMode: xray.ChainModeGateway, GatewayID: 10, GatewayOutbound: gwA, ClientInboundTag: "in-d",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: uuids[3]},
+			ID: 4, Name: "c4", Enabled: true, EgressMode: topology.ChainModeGateway, GatewayID: 10, GatewayConfig: gwA, ClientInboundTag: "in-d",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: uuids[3]},
 			},
 		},
 		// c5 (in-e): exit1, default transit, ipv6_prefer, gateway 10 (gwADup) -> shares balancer with c4
 		{
-			ID: 5, Name: "c5", Enabled: true, EgressMode: xray.ChainModeGateway, GatewayID: 10, GatewayOutbound: gwADup, ClientInboundTag: "in-e",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: uuids[4]},
+			ID: 5, Name: "c5", Enabled: true, EgressMode: topology.ChainModeGateway, GatewayID: 10, GatewayConfig: gwADup, ClientInboundTag: "in-e",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: uuids[4]},
 			},
 		},
 		// c6 (in-f): exit1, default transit, ipv6_prefer, gateway 11 (gwB) -> distinct gateway
 		{
-			ID: 6, Name: "c6", Enabled: true, EgressMode: xray.ChainModeGateway, GatewayID: 11, GatewayOutbound: gwB, ClientInboundTag: "in-f",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: uuids[5]},
+			ID: 6, Name: "c6", Enabled: true, EgressMode: topology.ChainModeGateway, GatewayID: 11, GatewayConfig: gwB, ClientInboundTag: "in-f",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: uuids[5]},
 			},
 		},
 		// c7 (in-g): exit2, default transit, ipv6_prefer, direct -> distinct target node
 		{
-			ID: 7, Name: "c7", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "in-g",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 3, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: uuids[6]},
+			ID: 7, Name: "c7", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "in-g",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 3, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: uuids[6]},
 			},
 		},
 		// c8 (in-a secondary user route): shares (exit1, default, ipv6_prefer, direct) with c1 -> reuses c1's balancer.
 		{
-			ID: 8, Name: "c8", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "in-a",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: uuids[7]},
+			ID: 8, Name: "c8", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "in-a",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: uuids[7]},
 			},
 		},
 	}
-	bindings := make([]xray.SubscriptionBinding, 0, len(chains))
+	bindings := make([]topology.SubscriptionBinding, 0, len(chains))
 	for _, c := range chains {
 		email := "alice@example.com"
 		cid := userUUID
@@ -273,20 +274,20 @@ func TestBuildSingboxNodePlanIsolatesDistinctPreferBalancers(t *testing.T) {
 			email = "bob@example.com"
 			cid = bobUUID
 		}
-		bindings = append(bindings, xray.SubscriptionBinding{
-			ChainID: c.ID, ClientUUID: cid, XrayEmail: email, Status: xray.UserStatusActive, Enabled: true,
+		bindings = append(bindings, topology.SubscriptionBinding{
+			ChainID: c.ID, ClientUUID: cid, XrayEmail: email, Status: topology.UserStatusActive, Enabled: true,
 		})
 	}
 	// Disabled and blackhole chains do not affect balancer allocation or canonical UUID choice.
-	chains = append(chains, xray.ChainConfig{
-		ID: 9, Name: "c9-bh", Enabled: true, EgressMode: xray.ChainModeBlackhole, ClientInboundTag: "in-h",
-		Hops: []xray.ChainHopConfig{
-			{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-			{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: genUUID(t)},
+	chains = append(chains, topology.ChainConfig{
+		ID: 9, Name: "c9-bh", Enabled: true, EgressMode: topology.ChainModeBlackhole, ClientInboundTag: "in-h",
+		Hops: []topology.ChainHopConfig{
+			{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+			{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: genUUID(t)},
 		},
 	})
 
-	plan, err := driversingbox.BuildSingboxNodePlan(xray.ClusterState{Nodes: []xray.NodeConfig{entry, exit1, exit2}, Chains: chains, Bindings: bindings}, entry.Name)
+	plan, err := driversingbox.BuildSingboxNodePlan(topology.ClusterState{Nodes: []topology.NodeConfig{entry, exit1, exit2}, Chains: chains, Bindings: bindings}, entry.Name)
 	require.NoError(t, err)
 
 	// Expect 6 distinct balancers: (c1+c8), c2, c3, (c4+c5), c6, c7.
@@ -350,43 +351,43 @@ func TestBuildSingboxNodePlanSharesPreferBalancerAcrossClientTransitAndMultiHopS
 	exitNode.WGIP = "10.250.0.4"
 
 	userUUID := genUUID(t)
-	chains := []xray.ChainConfig{
+	chains := []topology.ChainConfig{
 		// c1: relay -> mid (v6p) -> exit (v4) -> direct (client inbound)
 		{
-			ID: 1, Name: "c1", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "hy2-in",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 2},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 3, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: genUUID(t)},
-				{HopOrder: 2, Kind: xray.ChainHopKindNode, NodeID: 4, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: genUUID(t)},
+			ID: 1, Name: "c1", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "hy2-in",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 2},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 3, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: genUUID(t)},
+				{HopOrder: 2, Kind: topology.ChainHopKindNode, NodeID: 4, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 			},
 		},
 		// c2: up -> relay -> mid (v6p) -> exit (v4) -> direct (transit inbound on relay, same downstream suffix as c1)
 		{
-			ID: 2, Name: "c2", Enabled: true, EgressMode: xray.ChainModeDirect,
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 2, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: genUUID(t)},
-				{HopOrder: 2, Kind: xray.ChainHopKindNode, NodeID: 3, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: genUUID(t)},
-				{HopOrder: 3, Kind: xray.ChainHopKindNode, NodeID: 4, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: genUUID(t)},
+			ID: 2, Name: "c2", Enabled: true, EgressMode: topology.ChainModeDirect,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
+				{HopOrder: 2, Kind: topology.ChainHopKindNode, NodeID: 3, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: genUUID(t)},
+				{HopOrder: 3, Kind: topology.ChainHopKindNode, NodeID: 4, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 			},
 		},
 		// c3: relay -> mid (v6p) -> exit (v6) -> direct (different downstream hop family -> distinct balancer!)
 		{
-			ID: 3, Name: "c3", Enabled: true, EgressMode: xray.ChainModeDirect, ClientInboundTag: "any-in",
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: 2},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: 3, TransitFamily: xray.TransitFamilyIPv6Prefer, TransitUUID: genUUID(t)},
-				{HopOrder: 2, Kind: xray.ChainHopKindNode, NodeID: 4, TransitFamily: xray.TransitFamilyIPv6, TransitUUID: genUUID(t)},
+			ID: 3, Name: "c3", Enabled: true, EgressMode: topology.ChainModeDirect, ClientInboundTag: "any-in",
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 2},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 3, TransitFamily: topology.TransitFamilyIPv6Prefer, TransitUUID: genUUID(t)},
+				{HopOrder: 2, Kind: topology.ChainHopKindNode, NodeID: 4, TransitFamily: topology.TransitFamilyIPv6, TransitUUID: genUUID(t)},
 			},
 		},
 	}
-	bindings := []xray.SubscriptionBinding{
-		{ChainID: 1, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true},
-		{ChainID: 2, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true},
-		{ChainID: 3, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: xray.UserStatusActive, Enabled: true},
+	bindings := []topology.SubscriptionBinding{
+		{ChainID: 1, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true},
+		{ChainID: 2, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true},
+		{ChainID: 3, ClientUUID: userUUID, XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true},
 	}
 
-	plan, err := driversingbox.BuildSingboxNodePlan(xray.ClusterState{Nodes: []xray.NodeConfig{upstream, relay, mid, exitNode}, Chains: chains, Bindings: bindings}, relay.Name)
+	plan, err := driversingbox.BuildSingboxNodePlan(topology.ClusterState{Nodes: []topology.NodeConfig{upstream, relay, mid, exitNode}, Chains: chains, Bindings: bindings}, relay.Name)
 	require.NoError(t, err)
 
 	// c1 (client) and c2 (transit) share one balancer; c3 has a different downstream suffix and gets its own.

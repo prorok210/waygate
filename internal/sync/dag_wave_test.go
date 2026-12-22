@@ -15,7 +15,7 @@ import (
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestDAGWaveParallelismBarrierAndSinglePassCompile(t *testing.T) {
@@ -40,21 +40,21 @@ func TestDAGWaveParallelismBarrierAndSinglePassCompile(t *testing.T) {
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "branch-a",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &entryA.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exitA.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, NodeID: &entryA.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitA.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}))
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "branch-b",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &entryB.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exitB.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, NodeID: &entryB.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitB.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}))
 
@@ -199,21 +199,21 @@ func TestDAGWaveIsolatesFailedDownstreamBranchFromHealthyBranch(t *testing.T) {
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "failing-branch",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &entryA.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exitA.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, NodeID: &entryA.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitA.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}))
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "healthy-branch",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &entryB.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exitB.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, NodeID: &entryB.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitB.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}))
 
@@ -380,4 +380,420 @@ func TestRefCountedNodeLockMutualExclusionEvictAndNoLeak(t *testing.T) {
 	remaining := len(syncer.nodeLocks)
 	syncer.nodeLocksMu.Unlock()
 	assert.Zero(t, remaining, "ref-counted nodeLocks must auto-evict all idle entries with zero leak")
+}
+
+func TestReconcileDriftAndRecoverCorePreserveLastConfigHashAndDetectObservedDrift(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	node := seedChainNode(t, st, box, "obs-drift-node", "127.0.0.1:19450", "198.51.100.50", "", "10.250.0.50", false)
+	now := time.Date(2026, 11, 22, 12, 0, 0, 0, time.UTC)
+
+	factory := NewMockAgentClientFactory(t)
+	client := NewMockAgentClient(t)
+	factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == node.ID })).Return(client, nil).Times(2)
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         func() time.Time { return now },
+	})
+	require.NoError(t, err)
+
+	// Pretend the control plane previously applied a known baseline config.
+	const appliedHash = "applied-baseline-hash"
+	const diskHash = "rolled-back-disk-hash"
+	require.NoError(t, st.UpdateNodeAppliedStatus(ctx, node.ID, now.Add(-time.Minute), "25.4.0", appliedHash, "applied-struct-hash", ""))
+
+	// 1. Running core with drifted disk hash: ReconcileDrift updates observed_config_hash
+	// WITHOUT overwriting last_config_hash (pending CP edits stay visible).
+	client.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{
+		XrayRunning: true,
+		XrayVersion: "25.5.0",
+		ConfigHash:  diskHash,
+	}, nil).Once()
+
+	require.NoError(t, syncer.ReconcileDrift(ctx))
+
+	afterRunning, err := st.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, appliedHash, afterRunning.LastConfigHash, "health drift check must never overwrite last_config_hash")
+	assert.Equal(t, diskHash, afterRunning.ObservedConfigHash)
+
+	// 2. Stopped core with drifted disk hash: recoverStoppedCoreLocked restarts the core
+	// and updates observed_config_hash WITHOUT overwriting last_config_hash.
+	client.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{
+		XrayRunning: false,
+		XrayVersion: "25.5.0",
+		ConfigHash:  diskHash,
+	}, nil).Once()
+	client.EXPECT().RestartXray(mock.Anything).Return(&proto.RestartResponse{
+		Restarted:   true,
+		XrayVersion: "25.5.0",
+	}, nil).Once()
+
+	require.NoError(t, syncer.ReconcileDrift(ctx))
+
+	afterRecover, err := st.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, appliedHash, afterRecover.LastConfigHash, "core recovery with drifted disk hash must preserve last_config_hash")
+	assert.Equal(t, diskHash, afterRecover.ObservedConfigHash)
+	assert.True(t, afterRecover.CoreRunning)
+
+	// 3. Pending & drift classification detect out-of-band disk drift even when LastConfigHash
+	// matches the desired rendered config, while keeping Xray live-user-only drift non-pending.
+	loaded, err := syncer.loadClusterState(ctx, true, 0)
+	require.NoError(t, err)
+	item, err := syncer.renderClusterNodeConfig(loaded, *afterRecover)
+	require.NoError(t, err)
+
+	// Out-of-band disk drift: LastConfigHash & LastStructuralHash match desired, but ObservedConfigHash differs.
+	item.node.LastConfigHash = item.hash
+	item.node.LastStructuralHash = item.structuralHash
+	item.node.ObservedConfigHash = diskHash
+	assert.True(t, syncer.isRenderedNodePending(item), "out-of-band observed_config_hash drift must mark node pending")
+	kind, _ := syncer.classifyTopoNodeMatch(item)
+	assert.Equal(t, topoMatchChanged, kind, "out-of-band observed_config_hash drift must classify as changed")
+
+	// Live-user-only drift on Xray: ObservedConfigHash equals LastConfigHash (old full hash),
+	// LastStructuralHash matches desired structural hash -> NOT pending!
+	item.node.LastConfigHash = "prev-users-full-hash"
+	item.node.ObservedConfigHash = "prev-users-full-hash"
+	item.node.LastStructuralHash = item.structuralHash
+	assert.False(t, syncer.isRenderedNodePending(item), "live-user-only drift with matching observed/last hash must not mark node structurally pending")
+	kind, _ = syncer.classifyTopoNodeMatch(item)
+	assert.Equal(t, topoMatchUserOnlyDrift, kind)
+}
+
+func TestPrepareCyclePreloadsNodesChainsGatewaysOncePerCycle(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	n1 := seedChainNode(t, st, box, "cycle-exit", "127.0.0.1:19501", "198.51.100.81", "", "10.250.0.81", false)
+	n2 := seedChainNode(t, st, box, "cycle-entry", "127.0.0.1:19502", "198.51.100.82", "", "10.250.0.82", false)
+	gw := seedTestGateway(t, st, box, "cycle-gw", "socks5://u:p@203.0.113.88:1080")
+
+	ch := &store.Chain{
+		Name:       "cycle-chain",
+		EntryPort:  8443,
+		EgressMode: topology.ChainModeGateway,
+		GatewayID:  &gw.ID,
+		Enabled:    true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}
+	require.NoError(t, st.CreateChain(ctx, ch))
+
+	now := time.Date(2026, 12, 2, 15, 0, 0, 0, time.UTC)
+	factory := NewMockAgentClientFactory(t)
+	c1 := NewMockAgentClient(t)
+	c2 := NewMockAgentClient(t)
+	factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n1.ID })).Return(c1, nil).Once()
+	factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n2.ID })).Return(c2, nil).Once()
+
+	for _, c := range []*MockAgentClient{c1, c2} {
+		c.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{
+			XrayRunning:    true,
+			XrayVersion:    "25.5.0",
+			ActiveInbounds: []string{"client-p8443-v4", "transit-v4"},
+		}, nil).Once()
+		c.EXPECT().Metrics(mock.Anything).Return(&proto.MetricsResponse{
+			Timestamp: now.Unix(),
+			System:    proto.SystemMetrics{CPUPct: 12.5},
+		}, nil).Once()
+	}
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         func() time.Time { return now },
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	cycleCtx, err := syncer.PrepareCycle(ctx)
+	require.NoError(t, err)
+
+	cycle := collectCycleSnapshotFromContext(cycleCtx)
+	require.NotNil(t, cycle)
+	assert.Len(t, cycle.nodes, 2)
+	assert.Len(t, cycle.chains, 1)
+	assert.Len(t, cycle.gateways, 1)
+
+	// Mutate DB after PrepareCycle: ListNodes and FetchNodeSnapshot using cycleCtx must serve
+	// from the preloaded cycle snapshot instead of re-querying nodes/chains/gateways per node.
+	require.NoError(t, st.DeleteChain(ctx, ch.ID))
+
+	targets, err := syncer.ListNodes(cycleCtx)
+	require.NoError(t, err)
+	require.Len(t, targets, 2)
+
+	for _, target := range targets {
+		snap, ferr := syncer.FetchNodeSnapshot(cycleCtx, target)
+		require.NoError(t, ferr)
+		assert.True(t, snap.Reachable)
+		assert.True(t, snap.XrayUp)
+	}
+}
+
+func TestSubProviderTopologyCacheHitTTLExpiryAndExplicitInvalidation(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+
+	n1 := seedChainNode(t, st, box, "cache-n1", "127.0.0.1:19511", "198.51.100.91", "", "10.250.0.91", false)
+	n2 := seedChainNode(t, st, box, "cache-n2", "127.0.0.1:19512", "198.51.100.92", "", "10.250.0.92", false)
+
+	c1 := &store.Chain{
+		Name: "cache-c1", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID}},
+	}
+	c2 := &store.Chain{
+		Name: "cache-c2", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n2.ID}},
+	}
+	require.NoError(t, st.CreateChain(ctx, c1))
+	require.NoError(t, st.CreateChain(ctx, c2))
+
+	user := &store.User{Username: "cache-user", Status: "active"}
+	require.NoError(t, st.CreateUser(ctx, user))
+	subRec := &store.Subscription{
+		UserID:    user.ID,
+		Name:      "main",
+		XrayEmail: "cache-user/main",
+		VLESSUUID: testUUID(t),
+		SubToken:  "cache-sub-token-01",
+		Status:    "active",
+	}
+	require.NoError(t, st.CreateSubscription(ctx, subRec))
+	require.NoError(t, st.SetSubscriptionChains(ctx, subRec.ID, []store.SubscriptionChain{
+		{ChainID: c1.ID, ClientUUID: subRec.VLESSUUID},
+		{ChainID: c2.ID, ClientUUID: subRec.VLESSUUID},
+	}))
+
+	sp, err := NewSubProvider(SubProviderConfig{
+		Store:            st,
+		SubBaseURL:       "https://sub.example.com",
+		Clock:            clock,
+		TopologyCacheTTL: 30 * time.Second,
+	})
+	require.NoError(t, err)
+
+	// 1. Cold fetch populates topology cache (1 DB load).
+	p1, err := sp.GetProfileByToken(ctx, subRec.SubToken)
+	require.NoError(t, err)
+	require.Len(t, p1.Endpoints, 2)
+	assert.Equal(t, int64(1), sp.TopologyCacheLoads())
+
+	// 2. Repeated fetches within TTL hit the in-memory cache with zero extra DB topology loads.
+	for range 5 {
+		pHit, herr := sp.GetProfileByToken(ctx, subRec.SubToken)
+		require.NoError(t, herr)
+		require.Len(t, pHit.Endpoints, 2)
+	}
+	assert.Equal(t, int64(1), sp.TopologyCacheLoads(), "repeated fetches within TTL must reuse cached topology")
+
+	// 3. Explicit Invalidate bumps revision and forces immediate reload on next fetch.
+	n2.Enabled = false
+	require.NoError(t, st.UpdateNode(ctx, n2))
+	prevRev := sp.TopologyCacheRevision()
+	sp.Invalidate()
+	assert.Greater(t, sp.TopologyCacheRevision(), prevRev)
+
+	pAfterInv, err := sp.GetProfileByToken(ctx, subRec.SubToken)
+	require.NoError(t, err)
+	require.Len(t, pAfterInv.Endpoints, 1)
+	assert.Equal(t, "198.51.100.91", pAfterInv.Endpoints[0].Host)
+	assert.Equal(t, int64(2), sp.TopologyCacheLoads())
+
+	// 4. Advancing clock past TopologyCacheTTL automatically expires cache and reloads fresh DB state.
+	n2.Enabled = true
+	require.NoError(t, st.UpdateNode(ctx, n2))
+	now = now.Add(31 * time.Second)
+	pAfterTTL, err := sp.GetProfileByToken(ctx, subRec.SubToken)
+	require.NoError(t, err)
+	require.Len(t, pAfterTTL.Endpoints, 2)
+	assert.Equal(t, int64(3), sp.TopologyCacheLoads())
+}
+
+func TestRawModeHAProxyUndecryptedCompilesOnDecryptSecretsFalseAndOnlyNodeID(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	// Two managed Xray exits sharing the exact same RealitySNI ("dup-sni.example.com"),
+	// fronted by ONE raw-mode HAProxy node on port 443. In managed HAProxy mode this
+	// duplicate SNI is illegal, but in raw mode the operator supplies custom HAProxy rules.
+	exit1 := seedChainNode(t, st, box, "raw-ha-exit-1", "127.0.0.1:19521", "198.51.100.111", "", "10.250.0.111", false)
+	exit1.RealitySNI = "dup-sni.example.com"
+	require.NoError(t, st.UpdateNode(ctx, exit1))
+
+	exit2 := seedChainNode(t, st, box, "raw-ha-exit-2", "127.0.0.1:19522", "198.51.100.112", "", "10.250.0.112", false)
+	exit2.RealitySNI = "dup-sni.example.com"
+	require.NoError(t, st.UpdateNode(ctx, exit2))
+
+	haNode := &store.Node{
+		Name:       "raw-ha-front",
+		AgentAddr:  "127.0.0.1:19520",
+		PublicIPv4: "198.51.100.110",
+		WGIP:       "10.250.0.110",
+		CoreType:   core.CoreTypeHAProxy,
+		ConfigMode: core.ConfigModeRaw,
+		Enabled:    true,
+	}
+	rawHAProxyCfg := "global\n  maxconn 2048\ndefaults\n  mode tcp\nfrontend ft_custom\n  bind *:443\n  default_backend bk_custom\nbackend bk_custom\n  server s1 198.51.100.111:443\n"
+	require.NoError(t, st.CreateNode(ctx, haNode))
+	encTmpl, err := box.EncryptStringV2(rawHAProxyCfg, store.AADNodeConfigTemplate(haNode.ID))
+	require.NoError(t, err)
+	haNode.ConfigTemplateEnc = encTmpl
+	require.NoError(t, st.UpdateNode(ctx, haNode))
+
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name: "raw-ha-c1", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit1.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}))
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name: "raw-ha-c2", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit2.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}))
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: NewMockAgentClientFactory(t),
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	// 1. Full decrypt compile succeeds.
+	loadedFull, err := syncer.loadClusterState(ctx, true, 0)
+	require.NoError(t, err)
+	require.NotNil(t, loadedFull.compiled)
+
+	// 2. decryptSecrets=false (SyncUsersLive path) must NOT falsely fail HAProxy managed edge checks.
+	loadedNoSecrets, err := syncer.loadClusterState(ctx, false, 0)
+	require.NoError(t, err)
+	require.NotNil(t, loadedNoSecrets.compiled)
+
+	// 3. onlyNodeID=exit1.ID (single-node SyncNode path) leaves haNode undecrypted and must ALSO compile cleanly.
+	loadedSingleNode, err := syncer.loadClusterState(ctx, true, exit1.ID)
+	require.NoError(t, err)
+	require.NotNil(t, loadedSingleNode.compiled)
+
+	// 4. Candidate validation (prepareAndRenderCandidate -> compileCandidateCluster) on peer exit1 succeeds.
+	require.NoError(t, syncer.ValidateNodeCandidateAgainstChains(ctx, *exit1))
+
+	// 5. Preview (PreviewNodeConfig -> compileCandidateCluster) on peer exit1 succeeds.
+	preview, err := syncer.PreviewNodeConfig(ctx, exit1.ID, NodeConfigCandidate{})
+	require.NoError(t, err)
+	require.NotNil(t, preview)
+	assert.NotEmpty(t, preview.RenderedConfig)
+
+	// 6. Dry-run wire config (buildDryRunWireConfig) on an unbound Xray peer triggers synthetic
+	//    inbound compilation (core.CompileClusterWithOptions) and must preserve haNode's raw mode.
+	idleNode := seedChainNode(t, st, box, "raw-ha-idle-xray", "127.0.0.1:19523", "198.51.100.113", "", "10.250.0.113", false)
+	idlePrep, err := syncer.prepareAndRenderCandidate(ctx, *idleNode, nil, true)
+	require.NoError(t, err)
+	_, _, synthInbounds := buildPreviewNodesAndChains(idlePrep)
+	require.NotEmpty(t, synthInbounds, "idle Xray peer must produce synthetic inbounds to exercise buildDryRunWireConfig compile")
+	dryRunWire, err := syncer.buildDryRunWireConfig(idlePrep)
+	require.NoError(t, err)
+	assert.Contains(t, dryRunWire, `"inbounds"`)
+
+	// 7. Core-switch chain compatibility check (checkCoreSwitchChainCompatibility) on active chain
+	//    peer exit1 (switching xray -> singbox) must reach core.CompileClusterWithOptions and succeed
+	//    without failing on the undecrypted raw-mode HAProxy node.
+	require.NoError(t, syncer.checkCoreSwitchChainCompatibility(ctx, *exit1, core.CoreTypeSingbox, syncer.registry))
+}
+
+func TestPushItemRejectedApplyAndHashMismatchPreserveLastConfigHash(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	now := time.Date(2026, 12, 12, 10, 0, 0, 0, time.UTC)
+	node := seedChainNode(t, st, box, "reject-preserve-node", "127.0.0.1:19531", "198.51.100.121", "", "10.250.0.121", false)
+
+	const prevAppliedHash = "previously-applied-hash-v1"
+	require.NoError(t, st.UpdateNodeAppliedStatus(ctx, node.ID, now.Add(-time.Minute), "25.4.0", prevAppliedHash, "prev-struct-v1", ""))
+	require.NoError(t, st.UpdateNodeAgentRuntimeStatus(ctx, node.ID, store.NodeRuntimeStatus{
+		LastSeenAt:         now.Add(-30 * time.Second),
+		LastCoreVersion:    "25.4.0",
+		ObservedConfigHash: prevAppliedHash,
+		CoreRunning:        true,
+	}))
+
+	factory := NewMockAgentClientFactory(t)
+	client := NewMockAgentClient(t)
+	factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == node.ID })).Return(client, nil).Times(2)
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: factory,
+		Clock:         func() time.Time { return now },
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	loaded, err := syncer.loadClusterState(ctx, true, node.ID)
+	require.NoError(t, err)
+	freshNode, err := st.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	item, err := syncer.renderClusterNodeConfig(loaded, *freshNode)
+	require.NoError(t, err)
+
+	// 1. Rejected apply (Applied: false, RolledBack: true): observed_config_hash updates,
+	// last_error records rejection, CoreRunning is preserved, and last_config_hash is untouched!
+	client.EXPECT().ApplyConfig(mock.Anything, mock.Anything).Return(&proto.ApplyConfigResponse{
+		Applied:     false,
+		RolledBack:  true,
+		ConfigHash:  "agent-rolled-back-hash",
+		XrayVersion: "25.5.0",
+		Error:       "xray -test rejected candidate config",
+	}, nil).Once()
+
+	_, _, err = syncer.pushItemWithOptions(ctx, item, false)
+	require.ErrorIs(t, err, ErrConfigApplyFailed)
+
+	afterReject, err := st.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, prevAppliedHash, afterReject.LastConfigHash, "rejected apply must never clobber last_config_hash")
+	assert.Equal(t, "agent-rolled-back-hash", afterReject.ObservedConfigHash)
+	assert.True(t, afterReject.CoreRunning, "rejected apply must preserve core_running state")
+	assert.Contains(t, afterReject.LastError, "xray -test rejected candidate config")
+
+	// 2. Hash mismatch (Applied: true, wrong ConfigHash): observed_config_hash updates,
+	// last_error records mismatch, CoreRunning is preserved, and last_config_hash is untouched!
+	item.node = *afterReject
+	client.EXPECT().ApplyConfig(mock.Anything, mock.Anything).Return(&proto.ApplyConfigResponse{
+		Applied:     true,
+		ConfigHash:  "unexpected-agent-hash",
+		XrayVersion: "25.5.0",
+	}, nil).Once()
+
+	_, _, err = syncer.pushItemWithOptions(ctx, item, false)
+	require.ErrorIs(t, err, ErrConfigApplyFailed)
+
+	afterMismatch, err := st.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, prevAppliedHash, afterMismatch.LastConfigHash, "hash mismatch must never clobber last_config_hash")
+	assert.Equal(t, "unexpected-agent-hash", afterMismatch.ObservedConfigHash)
+	assert.True(t, afterMismatch.CoreRunning, "hash mismatch must preserve core_running state")
+	assert.Equal(t, "agent applied config hash mismatch", afterMismatch.LastError)
 }

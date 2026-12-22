@@ -34,8 +34,8 @@ func (b *graphNodeBuilder) groupTransitEdges() ([]transitEdgeGroup, error) {
 		byTag[tag] = append(byTag[tag], edge)
 		if fbTag := strings.TrimSpace(edge.Hop.FallbackTransitInboundTag); fbTag != "" {
 			fbEdge := edge
-			if IsPreferTransitFamily(fbEdge.Hop.TransitFamily) {
-				fbEdge.Hop.TransitFamily = TransitFamilyIPv4
+			if topology.IsPreferTransitFamily(fbEdge.Hop.TransitFamily) {
+				fbEdge.Hop.TransitFamily = topology.TransitFamilyIPv4
 			}
 			byTag[fbTag] = append(byTag[fbTag], fbEdge)
 		}
@@ -67,7 +67,7 @@ func (b *graphNodeBuilder) groupTransitEdges() ([]transitEdgeGroup, error) {
 		needV4, needV6, needWG0 := topology.InspectTransitFamilies(edges)
 		pfx := "transit"
 		if tag != "" {
-			pfx = NamedTransitInboundWireTagPrefix(tag)
+			pfx = topology.NamedTransitInboundWireTagPrefix(tag)
 		}
 		groups = append(groups, transitEdgeGroup{
 			tag:     tag,
@@ -84,7 +84,7 @@ func (b *graphNodeBuilder) groupTransitEdges() ([]transitEdgeGroup, error) {
 
 func hasPrimaryPublicRealityGroup(groups []transitEdgeGroup) bool {
 	for _, g := range groups {
-		if g.tag == "" && (g.needV4 || g.needV6) && g.inbound.SecurityMode == SecurityModeReality {
+		if g.tag == "" && (g.needV4 || g.needV6) && g.inbound.SecurityMode == topology.SecurityModeReality {
 			return true
 		}
 	}
@@ -100,7 +100,7 @@ func (b *graphNodeBuilder) prepareRealityAndTransitGroups(
 	if err != nil {
 		return "", err
 	}
-	clusterIPs := CollectClusterIPs(b.state.Nodes)
+	clusterIPs := topology.CollectClusterIPs(b.state.Nodes)
 	apiPort := b.compiled.Defaults.APIPort
 
 	for i := range groups {
@@ -113,7 +113,7 @@ func (b *graphNodeBuilder) prepareRealityAndTransitGroups(
 			return "", fmt.Errorf("xray: node %q port %d collision between %s and %s", b.vn.Cfg.Name, g.inbound.Port, prev, g.wirePfx)
 		}
 		b.usedPorts[g.inbound.Port] = g.wirePfx
-		if g.inbound.SecurityMode == SecurityModeReality {
+		if g.inbound.SecurityMode == topology.SecurityModeReality {
 			dest, destErr := topology.ResolveTransitInboundRealityDest(b.vn, g.inbound, clusterIPs)
 			if destErr != nil {
 				return "", destErr
@@ -132,7 +132,7 @@ func (b *graphNodeBuilder) prepareRealityAndTransitGroups(
 
 func (b *graphNodeBuilder) checkTransitGroupCoverPortCollisions(groups []transitEdgeGroup) error {
 	for _, g := range groups {
-		if g.tag == "" || g.inbound.SecurityMode != SecurityModeReality {
+		if g.tag == "" || g.inbound.SecurityMode != topology.SecurityModeReality {
 			continue
 		}
 		for _, other := range groups {
@@ -211,20 +211,20 @@ func (b *graphNodeBuilder) partitionGroupTransitClients(
 	edges []topology.TransitEdge,
 	publicFlow string,
 	seenTransitUUIDs map[string]transitEdgeOwner,
-) (publicClients, wgXHTTPClients, wgTCPClients []VLESSClient, err error) {
-	publicClients = make([]VLESSClient, 0, len(edges))
+) (publicClients, wgXHTTPClients, wgTCPClients []topology.VLESSClient, err error) {
+	publicClients = make([]topology.VLESSClient, 0, len(edges))
 	for _, edge := range edges {
 		owner := transitEdgeOwner{chainID: edge.Chain.Cfg.ID, hopOrder: edge.Hop.HopOrder}
 		if prevOwner, dup := seenTransitUUIDs[edge.Hop.TransitUUID]; dup && prevOwner != owner {
 			return nil, nil, nil, fmt.Errorf("xray: duplicate transit_uuid on node %q", b.vn.Cfg.Name)
 		}
 		seenTransitUUIDs[edge.Hop.TransitUUID] = owner
-		client := VLESSClient{
+		client := topology.VLESSClient{
 			ID:    edge.Hop.TransitUUID,
 			Email: fmt.Sprintf("transit-c%d-h%d", edge.Chain.Cfg.ID, edge.Hop.HopOrder),
 			Level: 0,
 		}
-		if edge.Hop.TransitFamily == TransitFamilyWG0 {
+		if edge.Hop.TransitFamily == topology.TransitFamilyWG0 {
 			if topology.IsSingboxTransitEdge(edge, b.compiled.NodesByID) {
 				wgTCPClients = append(wgTCPClients, client)
 			} else {
@@ -241,7 +241,7 @@ func (b *graphNodeBuilder) partitionGroupTransitClients(
 func (b *graphNodeBuilder) appendResolvedTransitInboundsForGroup(
 	specs []topology.TransitListenerSpec,
 	g transitEdgeGroup,
-	publicClients, wgXHTTPClients, wgTCPClients []VLESSClient,
+	publicClients, wgXHTTPClients, wgTCPClients []topology.VLESSClient,
 ) ([]string, error) {
 	td := b.compiled.Defaults
 	tin := g.inbound
@@ -259,9 +259,9 @@ func (b *graphNodeBuilder) appendResolvedTransitInboundsForGroup(
 			transitTags = append(transitTags, tags...)
 			continue
 		}
-		var transitXMux *XHTTPXMuxSettings
+		var transitXMux *topology.XHTTPXMuxSettings
 		transitSockopt := spec.Sockopt
-		if tin.Transport != TransitTransportVision {
+		if tin.Transport != topology.TransitTransportVision {
 			transitXMux = b.transitXMux
 			if tin.Tag != "" && tin.TransitXMux != nil {
 				transitXMux = tin.TransitXMux

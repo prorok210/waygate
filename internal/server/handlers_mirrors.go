@@ -246,6 +246,7 @@ func (s *Server) handleCreateMirror(w http.ResponseWriter, r *http.Request, ac *
 		s.writeMirrorError(w, err)
 		return
 	}
+	s.notifyTopologyChanged()
 	postCtx, cancelPost := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
 	defer cancelPost()
 	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "mirror.create", "mirror", strconv.FormatInt(created.ID, 10), mirrorAuditMeta(created))
@@ -287,6 +288,7 @@ func (s *Server) handlePatchMirror(w http.ResponseWriter, r *http.Request, ac *a
 		s.writeMirrorError(w, err)
 		return
 	}
+	s.notifyTopologyChanged()
 	postCtx, cancelPost := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
 	defer cancelPost()
 	auditMeta := mirrorAuditMeta(updated)
@@ -346,6 +348,7 @@ func (s *Server) handleDeleteMirror(w http.ResponseWriter, r *http.Request, ac *
 	if delErr != nil {
 		auditMeta["cleanup_warning"] = SanitizeSSEText(delErr.Error(), 240)
 	}
+	s.notifyTopologyChanged()
 	postCtx, cancelPost := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
 	defer cancelPost()
 	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "mirror.delete", "mirror", strconv.FormatInt(id, 10), auditMeta)

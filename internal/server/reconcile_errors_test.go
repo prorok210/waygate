@@ -17,7 +17,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestReconcileFailedDiagnosticsAndLoggingAcrossEndpoints(t *testing.T) {
@@ -62,7 +62,7 @@ func TestReconcileFailedDiagnosticsAndLoggingAcrossEndpoints(t *testing.T) {
 		rec := env.doReq(http.MethodPost, "/api/v1/chains", map[string]any{
 			"name":        "broken-chain",
 			"entry_port":  443,
-			"egress_mode": xray.ChainModeDirect,
+			"egress_mode": topology.ChainModeDirect,
 			"enabled":     true,
 			"hops": []map[string]any{
 				{"hop_order": 0, "kind": "node", "node_id": entryNode.ID},
@@ -96,7 +96,7 @@ func TestReconcileFailedDiagnosticsAndLoggingAcrossEndpoints(t *testing.T) {
 			ID:         11,
 			Name:       "patch-chain",
 			EntryPort:  443,
-			EgressMode: xray.ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
 			Hops: []store.ChainHop{
 				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID},
@@ -332,7 +332,7 @@ func TestOpenAPIContract_ReconcileFailed502Diagnostics(t *testing.T) {
 	rec := h.do(env, http.MethodPost, "/api/v1/chains", map[string]any{
 		"name":        "contract-reconcile-fail",
 		"entry_port":  443,
-		"egress_mode": xray.ChainModeDirect,
+		"egress_mode": topology.ChainModeDirect,
 		"enabled":     true,
 		"hops": []map[string]any{
 			{"hop_order": 0, "kind": "node", "node_id": node.ID},

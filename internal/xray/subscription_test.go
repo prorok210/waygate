@@ -5,15 +5,17 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestBuildSubscriptionEndpointsSingboxQUICOmitsFingerprint(t *testing.T) {
-	node := NodeConfig{
+	node := topology.NodeConfig{
 		ID:           1,
 		Name:         "sb-sub-01",
 		PublicIPv4:   "192.0.2.10",
 		PublicDomain: "edge.example.com",
-		CoreType:     CoreTypeSingbox,
+		CoreType:     topology.CoreTypeSingbox,
 		Fingerprint:  "edge",
 		CoreConfigJSON: `{
 			"client_inbounds": [
@@ -58,32 +60,32 @@ func TestBuildSubscriptionEndpointsSingboxQUICOmitsFingerprint(t *testing.T) {
 		Enabled: true,
 	}
 
-	chains := []ChainConfig{
-		{ID: 1, Name: "c-hy2", ClientInboundTag: "hy2-main", EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
-		{ID: 2, Name: "c-tuic", ClientInboundTag: "tuic-main", EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
-		{ID: 3, Name: "c-anytls", ClientInboundTag: "anytls-main", EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
-		{ID: 4, Name: "c-vless", ClientInboundTag: "vless-tls", EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+	chains := []topology.ChainConfig{
+		{ID: 1, Name: "c-hy2", ClientInboundTag: "hy2-main", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+		{ID: 2, Name: "c-tuic", ClientInboundTag: "tuic-main", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+		{ID: 3, Name: "c-anytls", ClientInboundTag: "anytls-main", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+		{ID: 4, Name: "c-vless", ClientInboundTag: "vless-tls", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
 	}
-	bindings := []SubscriptionBinding{
-		{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 1, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: UserStatusActive, Enabled: true},
-		{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 2, ClientUUID: "22222222-2222-4222-8222-222222222222", Status: UserStatusActive, Enabled: true},
-		{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 3, ClientUUID: "33333333-3333-4333-8333-333333333333", Status: UserStatusActive, Enabled: true},
-		{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 4, ClientUUID: "44444444-4444-4444-8444-444444444444", Status: UserStatusActive, Enabled: true},
+	bindings := []topology.SubscriptionBinding{
+		{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 1, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: topology.UserStatusActive, Enabled: true},
+		{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 2, ClientUUID: "22222222-2222-4222-8222-222222222222", Status: topology.UserStatusActive, Enabled: true},
+		{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 3, ClientUUID: "33333333-3333-4333-8333-333333333333", Status: topology.UserStatusActive, Enabled: true},
+		{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 4, ClientUUID: "44444444-4444-4444-8444-444444444444", Status: topology.UserStatusActive, Enabled: true},
 	}
 
-	eps := BuildSubscriptionEndpointsFromChains([]NodeConfig{node}, chains, bindings, SubscriptionOptions{Fingerprint: "chrome"})
+	eps := topology.BuildSubscriptionEndpointsFromChains([]topology.NodeConfig{node}, chains, bindings, topology.SubscriptionOptions{Fingerprint: "chrome"})
 	require.Len(t, eps, 4)
 
-	byProto := make(map[string]SubscriptionEndpoint, len(eps))
+	byProto := make(map[string]topology.SubscriptionEndpoint, len(eps))
 	for _, ep := range eps {
 		byProto[ep.Protocol] = ep
 	}
-	require.Contains(t, byProto, ClientProtocolHysteria2)
-	require.Contains(t, byProto, ClientProtocolTUIC)
-	require.Contains(t, byProto, ClientProtocolAnyTLS)
-	require.Contains(t, byProto, ClientProtocolVLESS)
-	assert.Empty(t, byProto[ClientProtocolHysteria2].Fingerprint)
-	assert.Empty(t, byProto[ClientProtocolTUIC].Fingerprint)
-	assert.Equal(t, "safari", byProto[ClientProtocolAnyTLS].Fingerprint)
-	assert.Equal(t, "edge", byProto[ClientProtocolVLESS].Fingerprint)
+	require.Contains(t, byProto, topology.ClientProtocolHysteria2)
+	require.Contains(t, byProto, topology.ClientProtocolTUIC)
+	require.Contains(t, byProto, topology.ClientProtocolAnyTLS)
+	require.Contains(t, byProto, topology.ClientProtocolVLESS)
+	assert.Empty(t, byProto[topology.ClientProtocolHysteria2].Fingerprint)
+	assert.Empty(t, byProto[topology.ClientProtocolTUIC].Fingerprint)
+	assert.Equal(t, "safari", byProto[topology.ClientProtocolAnyTLS].Fingerprint)
+	assert.Equal(t, "edge", byProto[topology.ClientProtocolVLESS].Fingerprint)
 }

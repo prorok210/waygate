@@ -42,6 +42,7 @@ import (
 	"github.com/prorok210/waygate/web"
 
 	"github.com/prorok210/waygate/internal/service/cluster"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 var (
@@ -1439,12 +1440,12 @@ func TestResolveNodeProbePortsAndToMonitoredNodeWithChains(t *testing.T) {
 	chains := []store.Chain{
 		// Entry on node1 with entry_port 0 -> 443.
 		{
-			ID: 1, Name: "c-entry-default", EntryPort: 0, EgressMode: xray.ChainModeDirect, Enabled: true,
+			ID: 1, Name: "c-entry-default", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true,
 			Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node1}},
 		},
 		// Entry on node1 with custom port 4443 and node2 as transit hop 1.
 		{
-			ID: 2, Name: "c-entry-4443", EntryPort: 4443, EgressMode: xray.ChainModeDirect, Enabled: true,
+			ID: 2, Name: "c-entry-4443", EntryPort: 4443, EgressMode: topology.ChainModeDirect, Enabled: true,
 			Hops: []store.ChainHop{
 				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node1},
 				{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &node2},
@@ -1452,24 +1453,24 @@ func TestResolveNodeProbePortsAndToMonitoredNodeWithChains(t *testing.T) {
 		},
 		// Duplicate default port 443 and custom port 8445 on node1.
 		{
-			ID: 3, Name: "c-entry-dup", EntryPort: 0, EgressMode: xray.ChainModeGateway, GatewayID: &gwID, Enabled: true,
+			ID: 3, Name: "c-entry-dup", EntryPort: 0, EgressMode: topology.ChainModeGateway, GatewayID: &gwID, Enabled: true,
 			Hops: []store.ChainHop{
 				{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node1},
 				{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gwID},
 			},
 		},
 		{
-			ID: 4, Name: "c-entry-8445", EntryPort: 8445, EgressMode: xray.ChainModeDirect, Enabled: true,
+			ID: 4, Name: "c-entry-8445", EntryPort: 8445, EgressMode: topology.ChainModeDirect, Enabled: true,
 			Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node1}},
 		},
 		// Disabled chain on node2 must be ignored.
 		{
-			ID: 5, Name: "c-disabled", EntryPort: 5443, EgressMode: xray.ChainModeDirect, Enabled: false,
+			ID: 5, Name: "c-disabled", EntryPort: 5443, EgressMode: topology.ChainModeDirect, Enabled: false,
 			Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node2}},
 		},
 		// Blackhole chain on node2 must be ignored.
 		{
-			ID: 6, Name: "c-blackhole", EntryPort: 6443, EgressMode: xray.ChainModeBlackhole, Enabled: true,
+			ID: 6, Name: "c-blackhole", EntryPort: 6443, EgressMode: topology.ChainModeBlackhole, Enabled: true,
 			Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node2}},
 		},
 	}
@@ -1552,7 +1553,7 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 
 	// Create two active chains on nEntry (entry_port 0 -> :443, entry_port 4443 -> :4443), with nTransit as hop 1.
 	ch443, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
-		Name: "entry-443", EntryPort: 0, EgressMode: xray.ChainModeDirect, Enabled: true,
+		Name: "entry-443", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID},
 			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &nTransit.ID, TransitFamily: "ipv4"},
@@ -1560,7 +1561,7 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 	})
 	require.NoError(t, err)
 	ch4443, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
-		Name: "entry-4443", EntryPort: 4443, EgressMode: xray.ChainModeDirect, Enabled: true,
+		Name: "entry-4443", EntryPort: 4443, EgressMode: topology.ChainModeDirect, Enabled: true,
 		Hops: []store.ChainHop{
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID},
 		},
@@ -1607,7 +1608,7 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 	// Re-enabling :443 and passing a check on :443 makes newest row per (ip, family, port) healthy
 	// even with older :443 failures present in history.
 	ch443Again, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
-		Name: "entry-443-recovered", EntryPort: 0, EgressMode: xray.ChainModeDirect, Enabled: true,
+		Name: "entry-443-recovered", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true,
 		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID}},
 	})
 	require.NoError(t, err)

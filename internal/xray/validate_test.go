@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
 )
 
@@ -128,7 +129,7 @@ func TestInjectOutboundDialerProxy_AllProtocolsAndPreservation(t *testing.T) {
 				tc.extraCheck(t, obj)
 			}
 
-			require.NoError(t, ValidateDialerProxyGraph([]json.RawMessage{dialerRaw, injected}))
+			require.NoError(t, topology.ValidateDialerProxyGraph([]json.RawMessage{dialerRaw, injected}))
 		})
 	}
 
@@ -223,7 +224,7 @@ func TestValidateDialerProxyGraph(t *testing.T) {
 			for i, s := range tc.outbounds {
 				raws[i] = json.RawMessage(s)
 			}
-			require.NoError(t, ValidateDialerProxyGraph(raws))
+			require.NoError(t, topology.ValidateDialerProxyGraph(raws))
 		})
 	}
 
@@ -281,7 +282,7 @@ func TestValidateDialerProxyGraph(t *testing.T) {
 			for i, s := range tc.outbounds {
 				raws[i] = json.RawMessage(s)
 			}
-			require.Error(t, ValidateDialerProxyGraph(raws))
+			require.Error(t, topology.ValidateDialerProxyGraph(raws))
 		})
 	}
 }

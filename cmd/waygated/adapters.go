@@ -22,7 +22,7 @@ import (
 	"github.com/prorok210/waygate/internal/service/subpreview"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 var (
@@ -54,7 +54,7 @@ func (p *telegramStatusProvider) ClusterStatus(ctx context.Context) (notify.Clus
 	if err != nil {
 		return notify.ClusterStatus{}, err
 	}
-	users, err := p.store.ListUsers(ctx, store.UserFilter{Status: xray.UserStatusActive})
+	users, err := p.store.ListUsers(ctx, store.UserFilter{Status: topology.UserStatusActive})
 	if err != nil {
 		return notify.ClusterStatus{}, err
 	}
