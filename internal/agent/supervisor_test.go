@@ -370,15 +370,29 @@ func TestSupervisorLogRotation(t *testing.T) {
 	require.NoError(t, sup.Start(ctx, spec))
 
 	// Periodic copy-truncate should create core.log.1 and truncate core.log.
+	logPath := filepath.Join(logsDir, coreLogFileName)
 	backupPath := filepath.Join(logsDir, coreLogBackupFileName)
 	require.Eventually(t, func() bool {
-		fi, err := os.Stat(backupPath)
-		return err == nil && fi.Size() >= 1024
+		bFi, bErr := os.Stat(backupPath)
+		lFi, lErr := os.Stat(logPath)
+		return bErr == nil && bFi.Size() >= 1024 && lErr == nil && lFi.Size() < 1024
 	}, 2*time.Second, 30*time.Millisecond)
 
-	// Rotation on Start renames existing large core.log to core.log.1.
-	require.NoError(t, os.WriteFile(filepath.Join(logsDir, coreLogFileName), []byte(strings.Repeat("y", 2048)), 0o600))
-	require.NoError(t, sup.Restart(ctx, helperSpec(t, rtDir, CoreTypeXray, "stay", 0)))
+	// Stop the helper process and its 100ms periodic rotator before seeding core.log,
+	// then verify rotation on Start renames existing large core.log to core.log.1.
+	require.NoError(t, sup.Close())
+	require.NoError(t, os.WriteFile(logPath, []byte(strings.Repeat("y", 2048)), 0o600))
+	sup2, err := NewProcessSupervisor(ProcessSupervisorConfig{
+		RuntimeDir:        rtDir,
+		LogsDir:           logsDir,
+		StopTimeout:       500 * time.Millisecond,
+		StartupGrace:      120 * time.Millisecond,
+		MaxLogBytes:       1024,
+		LogRotateInterval: 10 * time.Second,
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sup2.Close() })
+	require.NoError(t, sup2.Start(ctx, helperSpec(t, rtDir, CoreTypeXray, "stay", 0)))
 	bData, err := os.ReadFile(backupPath)
 	require.NoError(t, err)
 	assert.Contains(t, string(bData), "yyy")
