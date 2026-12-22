@@ -388,7 +388,9 @@ export type paths = {
          * Verify operator credentials to unlock a 10-minute step-up window
          * @description Re-verifies the authenticated admin's password and (when TOTP 2FA is enabled) a live TOTP
          *     or single-use recovery code. Grants a 10-minute step-up window on the current session for
-         *     sensitive operations (admin management, TOTP enrollment, secret reveal, and raw core config changes).
+         *     sensitive operations (admin management, TOTP enrollment, DNS provider mutations/tests and ad-hoc
+         *     zone lookups, Telegram settings updates, node core installations, custom subscription HTML
+         *     template changes, node PKI revocation, secret reveals, and raw core config changes).
          */
         post: operations["verifyStepUp"];
         delete?: never;
@@ -1477,6 +1479,9 @@ export type paths = {
         /**
          * List available built-in DNS provider descriptors
          * @description Returns schema metadata, capabilities, and field descriptors for all registered built-in DNS providers.
+         *     When `allowed_custom_api_origins` is configured on `waygated`, provider `base_url` fields are enriched
+         *     with `type: "select"` and an `options` list containing the official API base URL followed by each
+         *     allowlisted origin (preserving the provider's API path suffix such as `/client/v4`).
          */
         get: operations["listProviderCatalog"];
         put?: never;
@@ -4451,6 +4456,7 @@ export type components = {
             /** @example API Token */
             label: string;
             /**
+             * @description Allowed values for `select` fields. For `base_url` fields when `allowed_custom_api_origins` is configured on `waygated`, `type` becomes `select` and `options` lists the official API base URL followed by each allowlisted proxy URL.
              * @example [
              *       "primary",
              *       "floating"

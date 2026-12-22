@@ -62,7 +62,7 @@ export function NodePkiRevokeDialog({
             <Button type="button" variant="secondary" size="md" onClick={requestClose}>
               {t('nodes.dialogs.close')}
             </Button>
-            {onCreateJoinToken ? (
+            {reverse && onCreateJoinToken ? (
               <Button
                 type="button"
                 variant="primary"
@@ -104,11 +104,19 @@ export function NodePkiRevokeDialog({
               closed: result.sessions_closed,
             })}
           />
-          <p className="type-body text-fg-secondary">
-            {reverse
-              ? t('nodes.mtls.revokeReenrollHintReverse')
-              : t('nodes.mtls.revokeReenrollHintDirect', { name: node.name })}
-          </p>
+          {reverse ? (
+            <p className="type-body text-fg-secondary">{t('nodes.mtls.revokeReenrollHintReverse')}</p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              <p className="type-body text-fg-secondary">{t('nodes.mtls.revokeReenrollHintDirect')}</p>
+              <code
+                translate="no"
+                className="type-mono-sm block overflow-x-auto rounded-md border border-line-hairline bg-canvas px-3 py-2 text-fg"
+              >
+                {`waygated pki rotate-node --name ${node.name}`}
+              </code>
+            </div>
+          )}
           {reenrollError ? <InlineAlertBanner severity="error" message={reenrollError} /> : null}
         </div>
       ) : (

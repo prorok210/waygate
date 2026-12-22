@@ -214,7 +214,7 @@ export const settingsRu = {
     botTokenHelperConfigured:
       'Хранится на сервере и никогда не возвращается обратно. Оставьте пустым, чтобы сохранить текущий токен.',
     botTokenHelperUrlChanged:
-      'При смене адреса API требуется повторно ввести токен бота и пройти подтверждение (step-up).',
+      'При смене адреса API требуется повторно ввести токен бота и пройти подтверждение личности.',
     botTokenHelperMissing: 'Вставьте токен, полученный от BotFather.',
     botTokenPlaceholderClearing: 'Сохранённый токен будет удалён при сохранении…',
     botTokenPlaceholderConfigured: 'Настроен — оставьте пустым, чтобы не менять…',
@@ -223,7 +223,7 @@ export const settingsRu = {
     apiBaseUrlLabel: 'Базовый URL API Telegram',
     apiBaseUrlHelper: 'Оставьте пустым для восстановления https://api.telegram.org.',
     apiBaseUrlReadOnlyHelper:
-      'Пользовательский URL API Telegram доступен только для чтения в UI для защиты сохранённого токена бота. Для смены URL используйте Admin API с новым токеном.',
+      'Пользовательские URL API Telegram ограничены списком allowed_custom_api_origins в конфигурации waygated. Добавьте нужный прокси в настройки waygated и перезапустите службу, чтобы сменить адрес.',
     apiBaseUrlSelectHelper:
       'Выберите официальный Telegram API или одобренный оператором прокси из allowed_custom_api_origins. Смена адреса требует повторного ввода токена бота.',
     apiBaseUrlOfficialOption: 'https://api.telegram.org (Официальный)',

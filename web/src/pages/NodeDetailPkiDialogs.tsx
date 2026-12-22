@@ -14,8 +14,10 @@ export function NodeDetailPkiDialogs({ node, mtlsCert, pkiRevoke }: NodeDetailPk
   const [joinCommandOpen, setJoinCommandOpen] = useState(false);
   const joinToken = useReverseJoinToken();
 
+  const isReverse = node.connection_mode === 'reverse';
+
   const handleCreateJoinToken = () => {
-    joinToken.handleGenerate({ node_name: node.name, enabled: node.enabled }, [], () => {
+    joinToken.handleGenerate({ enabled: node.enabled }, [], () => {
       pkiRevoke.closeDialog();
       setJoinCommandOpen(true);
     });
@@ -36,7 +38,7 @@ export function NodeDetailPkiDialogs({ node, mtlsCert, pkiRevoke }: NodeDetailPk
         result={pkiRevoke.result}
         isPending={pkiRevoke.isPending}
         onConfirm={pkiRevoke.submit}
-        onCreateJoinToken={joinToken.tunnelEnabled ? handleCreateJoinToken : undefined}
+        onCreateJoinToken={isReverse && joinToken.tunnelEnabled ? handleCreateJoinToken : undefined}
         isGeneratingJoinToken={joinToken.isGenerating}
         reenrollError={joinToken.error}
       />

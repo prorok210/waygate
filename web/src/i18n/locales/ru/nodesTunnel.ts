@@ -18,7 +18,7 @@ export const nodesMtlsRu = {
   revokeManualSerialLabel: 'Серийный номер сертификата (hex)',
   revokeManualSerialPlaceholder: 'например, 04a1b201',
   revokeManualSerialHint:
-    'Активный туннель или сохранённый серийный номер не найден. Укажите hex-серийник сертификата вручную.',
+    'Активный туннель или сохранённый серийный номер не найден. Укажите серийный номер сертификата (hex) вручную.',
   revokeManualSerialRequired: 'Введите корректный шестнадцатеричный серийный номер сертификата.',
   revokeReasonLabel: 'Причина',
   revokeReasonPlaceholder: 'например, компрометация хоста, ротация ключей',
@@ -28,12 +28,12 @@ export const nodesMtlsRu = {
   revokeSuccessTitle: 'Сертификат отозван',
   revokeSuccessDescription: 'Серийный номер {{serial}} отозван. Закрыто активных сессий: {{closed}}.',
   revokeReenrollHintReverse:
-    'Создайте новый одноразовый join-токен, чтобы переподключить узел с новым mTLS-сертификатом.',
+    'Создайте новый одноразовый join-токен для подключения нового узла с новым mTLS-сертификатом. Чтобы повторно использовать прежнее имя, сначала удалите или переименуйте отозванный узел.',
   revokeReenrollHintDirect:
-    'Выпустите новый сертификат узла на панели управления (`waygated pki rotate-node --name {{name}}`) или создайте join-токен для подключения по обратному туннелю.',
-  revokeReenrollButton: 'Создать Join-токен / Переподключить',
+    'Выпустите новый mTLS-сертификат на панели управления командой ниже и разверните его на узле:',
+  revokeReenrollButton: 'Создать join-токен / переподключить',
   revokeToastTitle: 'Сертификат отозван · {{name}}',
-  revokeToastDescription: 'Серийник {{serial}} отозван (закрыто сессий: {{closed}}).',
+  revokeToastDescription: 'Серийный номер {{serial}} отозван (закрыто сессий: {{closed}}).',
 } as const;
 
 export const nodesTunnelRu = {

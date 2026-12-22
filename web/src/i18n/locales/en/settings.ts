@@ -215,7 +215,7 @@ export const settingsEn = {
     apiBaseUrlLabel: 'Telegram API Base URL',
     apiBaseUrlHelper: 'Leave blank to restore https://api.telegram.org.',
     apiBaseUrlReadOnlyHelper:
-      'Custom Telegram API endpoint is read-only in the UI to protect the stored bot token. Reconfigure via the Admin API with a fresh bot token if needed.',
+      'Custom Telegram API endpoints are restricted to origins listed in allowed_custom_api_origins on waygated. Add the proxy origin to waygated configuration and restart waygated to switch endpoints.',
     apiBaseUrlSelectHelper:
       'Choose the official Telegram API or an operator-approved proxy origin from allowed_custom_api_origins. Changing the endpoint requires re-entering the bot token.',
     apiBaseUrlOfficialOption: 'https://api.telegram.org (Official)',

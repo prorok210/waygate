@@ -204,9 +204,12 @@ func (s *Server) assembleNodeDetail(ctx context.Context, node *store.Node) (Node
 }
 
 func (s *Server) inspectNodeMTLSCert(node *store.Node, now time.Time) NodeMTLSCertDTO {
-	st := pki.InspectNodeCertFile(s.pkiDir, node.Name, now)
-	if st.Status != "" && st.Status != pki.CertStatusUnavailable {
-		return certStatusToDTO(st)
+	st := pki.CertStatus{Status: pki.CertStatusUnavailable}
+	if node.ConnectionMode != store.NodeConnectionModeReverse {
+		st = pki.InspectNodeCertFile(s.pkiDir, node.Name, now)
+		if st.Status != "" && st.Status != pki.CertStatusUnavailable {
+			return certStatusToDTO(st)
+		}
 	}
 	serial := strings.TrimSpace(node.LastCertSerialHex)
 	var expiresAt *time.Time

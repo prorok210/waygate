@@ -137,7 +137,7 @@ export function useEditProviderForm(options: {
   const cloudflareZones = useCloudflareZones({
     enabled: descriptor?.kind === 'cloudflare',
     providerId: provider.id,
-    hasStoredToken: provider.configured_keys.includes('api_token'),
+    hasStoredToken: provider.configured_keys.includes('api_token') && !baseUrlChanged,
     apiToken: effectiveConfigValues.api_token ?? '',
     baseUrl: effectiveConfigValues.base_url ?? '',
   });

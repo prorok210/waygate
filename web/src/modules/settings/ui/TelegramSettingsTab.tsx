@@ -136,7 +136,7 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
               <input
                 type="checkbox"
                 checked={state.clearToken}
-                disabled={!state.tokenConfigured}
+                disabled={!state.canClearToken}
                 onChange={(event) => state.handleClearTokenToggle(event.target.checked)}
                 className="size-4 shrink-0 accent-accent disabled:cursor-not-allowed disabled:opacity-45"
               />

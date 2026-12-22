@@ -7,7 +7,11 @@ import { useI18n } from '@/i18n';
 import { nodesMutations } from '../api/nodes.mutations';
 import { nodesKeys } from '../api/nodes.queries';
 
-const HEX_SERIAL_RE = /^(?:0x)?[0-9a-fA-F]{1,64}$/;
+const NORMALIZED_HEX_SERIAL_RE = /^[0-9a-f]{1,64}$/;
+
+export function normalizeManualCertSerialHex(raw: string): string {
+  return raw.trim().toLowerCase().replace(/[:-]/g, '').replace(/^0x/, '').replace(/^0+/, '');
+}
 
 export function useNodePkiRevoke(nodeId: number | null, nodeName: string) {
   const queryClient = useQueryClient();
@@ -53,15 +57,15 @@ export function useNodePkiRevoke(nodeId: number | null, nodeName: string) {
     if (nodeId === null || mutation.isPending) return;
     setError(null);
 
-    const trimmedManualSerial = manualSerial.trim();
-    if (!hasKnownSerial && !HEX_SERIAL_RE.test(trimmedManualSerial)) {
+    const normalizedManualSerial = normalizeManualCertSerialHex(manualSerial);
+    if (!hasKnownSerial && !NORMALIZED_HEX_SERIAL_RE.test(normalizedManualSerial)) {
       setError(t('nodes.mtls.revokeManualSerialRequired'));
       return;
     }
 
     const body: Schemas['RevokeNodePKIRequest'] = {};
-    if (!hasKnownSerial && trimmedManualSerial) {
-      body.serial_hex = trimmedManualSerial.replace(/^0x/i, '').toLowerCase();
+    if (!hasKnownSerial) {
+      body.serial_hex = normalizedManualSerial;
     }
     const trimmedReason = reason.trim();
     if (trimmedReason) {

@@ -28,9 +28,9 @@ export const nodesMtlsEn = {
   revokeSuccessTitle: 'Certificate revoked',
   revokeSuccessDescription: 'Serial {{serial}} has been revoked. Active sessions terminated: {{closed}}.',
   revokeReenrollHintReverse:
-    'Generate a fresh one-time join token now to re-enroll this node with a newly signed mTLS certificate.',
+    'Generate a fresh one-time join token to enroll a replacement node with a new mTLS certificate. To reuse the old node name, delete or rename the revoked node first.',
   revokeReenrollHintDirect:
-    'Issue a replacement node certificate on the control plane (`waygated pki rotate-node --name {{name}}`) or generate a join token to switch to reverse tunnel.',
+    'Issue a replacement mTLS certificate on the control plane using the CLI command below, then deploy it to the node:',
   revokeReenrollButton: 'Create Join Token / Re-enroll',
   revokeToastTitle: 'Certificate revoked · {{name}}',
   revokeToastDescription: 'Serial {{serial}} revoked ({{closed}} session(s) closed).',

@@ -242,7 +242,7 @@ func resolveServerProbeAgentLimiter(rl *auth.RateLimiter, nowFn func() time.Time
 		return rl
 	}
 	return auth.NewRateLimiter(auth.RateLimiterConfig{
-		Limit:  10,
+		Limit:  15,
 		Window: time.Minute,
 		Now:    nowFn,
 	})

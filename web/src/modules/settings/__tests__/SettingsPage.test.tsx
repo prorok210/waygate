@@ -823,7 +823,21 @@ describe('SettingsPage (S17)', () => {
     });
 
     const select = await screen.findByLabelText(/API Base URL/i);
+    const clearTokenCheckbox = screen.getByRole('checkbox', { name: /Clear Stored Token/i });
+    expect(clearTokenCheckbox).toBeEnabled();
+
     await selectRadixOption(user, select, /https:\/\/tg-proxy\.example\.com/);
+
+    // Clear Stored Token must be disabled when switching to a custom proxy origin.
+    expect(clearTokenCheckbox).toBeDisabled();
+
+    // Switching back to the official origin re-enables Clear Stored Token.
+    await selectRadixOption(user, select, /https:\/\/api\.telegram\.org/);
+    expect(clearTokenCheckbox).toBeEnabled();
+
+    // Switch back to the custom proxy origin for submission verification.
+    await selectRadixOption(user, select, /https:\/\/tg-proxy\.example\.com/);
+    expect(clearTokenCheckbox).toBeDisabled();
 
     // Submitting without a fresh bot token is blocked client-side.
     await user.click(screen.getByRole('button', { name: 'Save Telegram Settings' }));

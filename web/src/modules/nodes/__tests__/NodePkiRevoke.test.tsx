@@ -10,6 +10,7 @@ import { chainsApi } from '@/modules/chains';
 import { SSEProvider } from '@/modules/live';
 import { mirrorsApi } from '@/modules/mirrors';
 import { NodePkiRevokeDialog, nodesApi } from '@/modules/nodes';
+import { normalizeManualCertSerialHex } from '../hooks/useNodePkiRevoke';
 import { metricsApi } from '@/modules/overview';
 import { providersApi } from '@/modules/providers';
 import { NodeDetailPage } from '@/pages/NodeDetailPage';
@@ -92,7 +93,7 @@ describe('Node PKI revocation & re-enroll UI', () => {
     const joinTokenSpy = vi.spyOn(nodesApi, 'createJoinToken').mockResolvedValue({
       id: 42,
       token: 'wgj_reenroll_example_token',
-      node_name: 'rev-offline-01',
+      node_name: '',
       tunnel_enabled: true,
       server_url: 'tls://ctrl.example.com:9443',
       ca_sha256: 'a'.repeat(64),
@@ -116,19 +117,99 @@ describe('Node PKI revocation & re-enroll UI', () => {
     await waitFor(() => expect(revokeSpy).toHaveBeenCalledWith(1, { reason: 'key rotation' }));
 
     expect(await within(dialog).findByTestId('revoke-pki-success-state')).toHaveTextContent('04a1b201');
+    expect(within(dialog).getByText(/delete or rename the revoked node first/i)).toBeInTheDocument();
     const reenrollBtn = await within(dialog).findByTestId('post-revoke-reenroll-btn');
     await user.click(reenrollBtn);
 
     await waitFor(() =>
       expect(joinTokenSpy).toHaveBeenCalledWith(
         expect.objectContaining({
-          node_name: 'rev-offline-01',
           enabled: true,
           ttl_minutes: 15,
         }),
       ),
     );
+    expect(joinTokenSpy.mock.calls[0]?.[0]?.node_name).toBeUndefined();
     expect(await screen.findByText(/Node Join Command/i)).toBeInTheDocument();
+  });
+
+  it('shows CLI rotate-node guidance in <code> and hides the reverse join-token CTA for direct nodes', async () => {
+    const user = userEvent.setup({ delay: null });
+    vi.spyOn(nodesApi, 'detail').mockResolvedValue(
+      makeNodeDetail({
+        node: makeNode({
+          id: 1,
+          name: 'direct-edge-01',
+          connection_mode: 'direct',
+          last_cert_serial_hex: '09cafe01',
+          last_cert_expires_at: '2027-06-01T00:00:00Z',
+        }),
+        mtls_cert: {
+          status: 'valid',
+          days_left: 180,
+          serial: '09cafe01',
+          not_after: '2027-06-01T00:00:00Z',
+          subject_cn: 'direct-edge-01',
+        },
+      }),
+    );
+    vi.spyOn(nodesApi, 'revokePkiCert').mockResolvedValue({
+      ok: true,
+      node_id: 1,
+      serial_hex: '9cafe01',
+      revoked_at: '2026-12-22T20:00:00Z',
+      sessions_closed: 0,
+    });
+
+    renderNodeDetailWithAdmin({ id: 1, username: 'owner', role: 'owner', totp_enabled: false });
+
+    await user.click(await screen.findByTestId('node-revoke-cert-btn'));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByTestId('confirm-revoke-pki-btn'));
+
+    const successState = await within(dialog).findByTestId('revoke-pki-success-state');
+    expect(within(successState).queryByText(/`/)).not.toBeInTheDocument();
+    const codeBlock = successState.querySelector('code');
+    expect(codeBlock).not.toBeNull();
+    expect(codeBlock).toHaveTextContent('waygated pki rotate-node --name direct-edge-01');
+    expect(within(dialog).queryByTestId('post-revoke-reenroll-btn')).not.toBeInTheDocument();
+  });
+
+  it('normalizes colon- and hyphen-delimited manual hex serials before submitting revoke', async () => {
+    expect(normalizeManualCertSerialHex('04:A1:B2:01')).toBe('4a1b201');
+    expect(normalizeManualCertSerialHex('0x00-04-a1-b2-01')).toBe('4a1b201');
+    expect(normalizeManualCertSerialHex('00:00')).toBe('');
+
+    const user = userEvent.setup({ delay: null });
+    vi.spyOn(nodesApi, 'detail').mockResolvedValue(
+      makeNodeDetail({
+        node: makeNode({
+          id: 1,
+          name: 'rev-no-serial-01',
+          connection_mode: 'reverse',
+          last_cert_serial_hex: '',
+          last_cert_expires_at: null,
+        }),
+        mtls_cert: { status: 'unavailable' },
+      }),
+    );
+    const revokeSpy = vi.spyOn(nodesApi, 'revokePkiCert').mockResolvedValue({
+      ok: true,
+      node_id: 1,
+      serial_hex: '4a1b201',
+      revoked_at: '2026-12-22T20:00:00Z',
+      sessions_closed: 0,
+    });
+
+    renderNodeDetailWithAdmin({ id: 1, username: 'owner', role: 'owner', totp_enabled: false });
+
+    await user.click(await screen.findByTestId('node-revoke-cert-btn'));
+    const dialog = await screen.findByRole('dialog');
+    const serialInput = within(dialog).getByTestId('revoke-pki-serial-input');
+    await user.type(serialInput, '04:A1:B2:01');
+    await user.click(within(dialog).getByTestId('confirm-revoke-pki-btn'));
+
+    await waitFor(() => expect(revokeSpy).toHaveBeenCalledWith(1, { serial_hex: '4a1b201' }));
   });
 
   it('hides the Revoke certificate action for non-Owner roles (operator and viewer)', async () => {

@@ -217,6 +217,9 @@ func validatePublicHTTPSBaseURL(raw string) error {
 
 func formatCanonicalHTTPSOrigin(u *url.URL) string {
 	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if ip, err := netip.ParseAddr(host); err == nil {
+		host = ip.Unmap().String()
+	}
 	port := u.Port()
 	if port != "" && port != "443" {
 		return "https://" + net.JoinHostPort(host, port)

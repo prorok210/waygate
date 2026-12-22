@@ -130,8 +130,10 @@ func (s *Server) resolveNodeCertSerialForRevoke(node *store.Node, rawSerial stri
 			return store.NormalizeCertSerialHex(snap.PeerCertSerial)
 		}
 	}
-	if serial, ok := s.loadLocalNodeCertSerial(node.Name); ok {
-		return serial, nil
+	if node.ConnectionMode != store.NodeConnectionModeReverse {
+		if serial, ok := s.loadLocalNodeCertSerial(node.Name); ok {
+			return serial, nil
+		}
 	}
 	if persisted := strings.TrimSpace(node.LastCertSerialHex); persisted != "" {
 		return store.NormalizeCertSerialHex(persisted)

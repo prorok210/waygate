@@ -111,6 +111,11 @@ export function useTelegramSettings(onDirtyChange: (dirty: boolean) => void) {
     return normalizeOrigin(activeForm.api_base_url) !== normalizeOrigin(baseline.api_base_url);
   }, [activeForm.api_base_url, baseline]);
 
+  const canClearToken = useMemo(() => {
+    if (!tokenConfigured) return false;
+    return !(apiBaseUrlChanged && normalizeOrigin(activeForm.api_base_url) !== OFFICIAL_TELEGRAM_API_ORIGIN);
+  }, [activeForm.api_base_url, apiBaseUrlChanged, tokenConfigured]);
+
   const requiresTokenForBaseUrlChange = useMemo(() => {
     if (!apiBaseUrlChanged) return false;
     const clearingToDefault =
@@ -228,6 +233,7 @@ export function useTelegramSettings(onDirtyChange: (dirty: boolean) => void) {
   };
 
   const handleClearTokenToggle = (checked: boolean) => {
+    if (checked && !canClearToken) return;
     setClearToken(checked);
     if (checked) {
       setBotToken('');
@@ -294,6 +300,7 @@ export function useTelegramSettings(onDirtyChange: (dirty: boolean) => void) {
     hasSelectableApiBaseUrl,
     apiBaseUrlOptions,
     apiBaseUrlChanged,
+    canClearToken,
     requiresTokenForBaseUrlChange,
     botToken,
     clearToken,

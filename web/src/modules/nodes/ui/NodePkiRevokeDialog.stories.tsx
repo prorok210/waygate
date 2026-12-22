@@ -80,6 +80,31 @@ export const PostRevokeReenrollReady = meta.story({
   },
 });
 
+export const PostRevokeDirectNodeCliGuidance = meta.story({
+  args: {
+    node: {
+      ...sampleNode,
+      name: 'edge-direct-eu-01',
+      connection_mode: 'direct',
+    },
+    result: {
+      ok: true,
+      node_id: sampleNode.id,
+      serial_hex: '04a1b201',
+      revoked_at: '2026-12-22T20:00:00Z',
+      sessions_closed: 0,
+    },
+    onCreateJoinToken: undefined,
+  },
+  play: async () => {
+    const dialog = await screen.findByRole('dialog');
+    await expect(within(dialog).getByTestId('revoke-pki-success-state')).toHaveTextContent(
+      'waygated pki rotate-node --name edge-direct-eu-01',
+    );
+    await expect(within(dialog).queryByTestId('post-revoke-reenroll-btn')).toBeNull();
+  },
+});
+
 export const RussianLocale = meta.story({
   globals: {
     locale: 'ru',

@@ -5592,3 +5592,88 @@ func TestResolveNodeProbeTargetsWithCustomRegistry(t *testing.T) {
 	fallbackTargets := ResolveNodeProbeTargetsWithRegistry(emptyReg, node, chains, []store.Node{node})
 	require.Equal(t, []NodeProbeTarget{{Port: 8448, SNI: "primary.example.com"}}, fallbackTargets)
 }
+
+func TestMTLSClientFactoryProbeZeroIDDoesNotPreventPeerCertObservation(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "pki")
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	cli, err := pki.IssueClientCert(ca)
+	require.NoError(t, err)
+	require.NoError(t, pki.SaveCA(filepath.Join(dir, "ca.crt"), filepath.Join(dir, "ca.key"), ca))
+	require.NoError(t, pki.SaveCertKey(filepath.Join(dir, "waygated.crt"), filepath.Join(dir, "waygated.key"), cli))
+
+	clock := func() time.Time { return time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC) }
+	agent := startRealMTLSAgent(t, ca, "probe-then-sync", nil, nil, "", clock)
+
+	factory, err := NewMTLSClientFactoryFromFiles(
+		filepath.Join(dir, "ca.crt"),
+		filepath.Join(dir, "waygated.crt"),
+		filepath.Join(dir, "waygated.key"),
+		5*time.Second,
+	)
+	require.NoError(t, err)
+	defer factory.Close()
+
+	type observedCert struct {
+		nodeID    int64
+		serialHex string
+		expiresAt time.Time
+	}
+	var obsMu sync.Mutex
+	var observed []observedCert
+	factory.SetOnPeerCertObserved(func(nodeID int64, serialHex string, expiresAt time.Time) {
+		obsMu.Lock()
+		observed = append(observed, observedCert{nodeID: nodeID, serialHex: serialHex, expiresAt: expiresAt})
+		obsMu.Unlock()
+	})
+
+	ctx := context.Background()
+
+	// 1. ProbeAgent calls ClientForNode with node.ID == 0 before the node exists in DB.
+	probeClient, err := factory.ClientForNode(store.Node{Name: "probe", AgentAddr: agent.addr})
+	require.NoError(t, err)
+	_, err = probeClient.Health(ctx)
+	require.NoError(t, err)
+
+	obsMu.Lock()
+	assert.Empty(t, observed, "probe call with node.ID=0 must not emit peer cert observation")
+	obsMu.Unlock()
+
+	// 2. First sync/metrics call for the persisted node (ID > 0) MUST replace the ID=0 entry
+	//    and observe the peer certificate serial + expiry for nodeID=42.
+	realNode := store.Node{ID: 42, Name: "probe-then-sync", AgentAddr: agent.addr}
+	realClient, err := factory.ClientForNode(realNode)
+	require.NoError(t, err)
+	require.NotSame(t, probeClient, realClient, "ID > 0 lookup must replace cached ID == 0 client")
+	_, err = realClient.Health(ctx)
+	require.NoError(t, err)
+
+	obsMu.Lock()
+	require.Len(t, observed, 1)
+	assert.Equal(t, int64(42), observed[0].nodeID)
+	assert.NotEmpty(t, observed[0].serialHex)
+	assert.False(t, observed[0].expiresAt.IsZero())
+	obsMu.Unlock()
+
+	// 3. Subsequent ProbeAgent (ID == 0) must NOT overwrite the cached nodeID=42 client.
+	probeAgain, err := factory.ClientForNode(store.Node{Name: "probe-2", AgentAddr: agent.addr})
+	require.NoError(t, err)
+	require.Same(t, realClient, probeAgain)
+	realAgain, err := factory.ClientForNode(realNode)
+	require.NoError(t, err)
+	require.Same(t, realClient, realAgain)
+
+	// 4. Lookup for a different nodeID (99) on the same address replaces the cached entry cleanly.
+	otherNode := store.Node{ID: 99, Name: "probe-then-sync-recreated", AgentAddr: agent.addr}
+	otherClient, err := factory.ClientForNode(otherNode)
+	require.NoError(t, err)
+	require.NotSame(t, realClient, otherClient)
+	_, err = otherClient.Health(ctx)
+	require.NoError(t, err)
+
+	obsMu.Lock()
+	require.Len(t, observed, 2)
+	assert.Equal(t, int64(99), observed[1].nodeID)
+	assert.NotEmpty(t, observed[1].serialHex)
+	obsMu.Unlock()
+}

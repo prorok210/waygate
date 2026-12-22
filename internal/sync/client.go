@@ -102,6 +102,11 @@ var (
 // ErrPeerCertRevoked indicates a direct-mode agent presented a revoked mTLS certificate.
 var ErrPeerCertRevoked = errors.New("sync: peer mTLS certificate is revoked")
 
+type cachedAgentClient struct {
+	nodeID int64
+	client *proto.AgentClient
+}
+
 // MTLSClientFactory builds and caches strict TLS 1.3 mTLS proto.AgentClient instances
 // backed by pre-parsed internal/pki client credentials (or a hot-reloadable
 // pki.ClientTLSReloader) without retaining raw key PEM bytes.
@@ -116,7 +121,7 @@ type MTLSClientFactory struct {
 	loadedGen          uint64
 	isCertRevoked      func(ctx context.Context, serialHex string) (bool, error)
 	onPeerCertObserved func(nodeID int64, serialHex string, expiresAt time.Time)
-	clients            map[string]*proto.AgentClient
+	clients            map[string]cachedAgentClient
 }
 
 // SetRevocationChecker configures a live peer certificate revocation check enforced inside
@@ -236,7 +241,7 @@ func NewMTLSClientFactory(caCertPEM, clientCertPEM, clientKeyPEM []byte, timeout
 		caPool:     caPool,
 		caCerts:    parseCACertsBestEffort(caCertPEM),
 		clientCert: clientCert,
-		clients:    make(map[string]*proto.AgentClient),
+		clients:    make(map[string]cachedAgentClient),
 	}, nil
 }
 
@@ -278,7 +283,7 @@ func NewMTLSClientFactoryFromReloader(reloader *pki.ClientTLSReloader, timeout t
 		timeout:   timeout,
 		reloader:  reloader,
 		loadedGen: gen,
-		clients:   make(map[string]*proto.AgentClient),
+		clients:   make(map[string]cachedAgentClient),
 	}, nil
 }
 
@@ -301,7 +306,7 @@ func (f *MTLSClientFactory) ClientForNode(node store.Node) (AgentClient, error) 
 			f.resetClientsLocked()
 			f.loadedGen = gen
 		}
-		if existing, ok := f.clients[baseURL]; ok {
+		if existing, ok := f.lookupOrEvictClientLocked(baseURL, node.ID); ok {
 			return existing, nil
 		}
 		tlsCfg, cfgGen, err := f.reloader.ClientTLSConfig(serverName)
@@ -317,11 +322,11 @@ func (f *MTLSClientFactory) ClientForNode(node store.Node) (AgentClient, error) 
 		if err != nil {
 			return nil, fmt.Errorf("sync: create agent client for node %q: %w", node.Name, err)
 		}
-		f.clients[baseURL] = client
+		f.clients[baseURL] = cachedAgentClient{nodeID: node.ID, client: client}
 		return client, nil
 	}
 
-	if existing, ok := f.clients[baseURL]; ok {
+	if existing, ok := f.lookupOrEvictClientLocked(baseURL, node.ID); ok {
 		return existing, nil
 	}
 	if f.caPool == nil {
@@ -334,8 +339,21 @@ func (f *MTLSClientFactory) ClientForNode(node store.Node) (AgentClient, error) 
 	if err != nil {
 		return nil, fmt.Errorf("sync: create agent client for node %q: %w", node.Name, err)
 	}
-	f.clients[baseURL] = client
+	f.clients[baseURL] = cachedAgentClient{nodeID: node.ID, client: client}
 	return client, nil
+}
+
+func (f *MTLSClientFactory) lookupOrEvictClientLocked(baseURL string, nodeID int64) (*proto.AgentClient, bool) {
+	existing, ok := f.clients[baseURL]
+	if !ok {
+		return nil, false
+	}
+	if nodeID <= 0 || existing.nodeID == nodeID {
+		return existing.client, true
+	}
+	existing.client.CloseIdleConnections()
+	delete(f.clients, baseURL)
+	return nil, false
 }
 
 // Evict closes idle connections and removes any cached agent client for addr
@@ -357,8 +375,8 @@ func (f *MTLSClientFactory) Evict(addr string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	for _, k := range keys {
-		if c, ok := f.clients[k]; ok {
-			c.CloseIdleConnections()
+		if entry, ok := f.clients[k]; ok {
+			entry.client.CloseIdleConnections()
 			delete(f.clients, k)
 		}
 	}
@@ -376,8 +394,8 @@ func (f *MTLSClientFactory) Reset() {
 }
 
 func (f *MTLSClientFactory) resetClientsLocked() {
-	for k, c := range f.clients {
-		c.CloseIdleConnections()
+	for k, entry := range f.clients {
+		entry.client.CloseIdleConnections()
 		delete(f.clients, k)
 	}
 }

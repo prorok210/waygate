@@ -88,6 +88,7 @@ export function useUpdateProviderMutation(options: {
         items.map((p) => (p.id === updated.id ? updated : p)),
       );
       void queryClient.invalidateQueries({ queryKey: providersKeys.lists() });
+      void queryClient.invalidateQueries({ queryKey: [...providersKeys.all(), 'zones', updated.id] });
       options.onSuccess(updated);
     },
     onError: (err) => {

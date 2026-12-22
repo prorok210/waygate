@@ -3,9 +3,18 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"encoding/json"
+	"encoding/pem"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -116,6 +125,71 @@ func TestR2OfflineNodePKIRevokeUsesPersistedSerialAndExposesCertMetadata(t *test
 	revoked, err := env.st.IsCertSerialRevoked(ctx, "DEADBEEFCAFE01")
 	require.NoError(t, err)
 	assert.True(t, revoked)
+}
+
+func TestR2ReverseNodePKIDetailAndRevokeIgnoreStaleLocalCertFile(t *testing.T) {
+	pkiDir := t.TempDir()
+	nodesDir := filepath.Join(pkiDir, "nodes")
+	require.NoError(t, os.MkdirAll(nodesDir, 0o700))
+
+	// Write a stale local node cert file with serial 0xaaaa matching the reverse node's name.
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	now := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(0xaaaa),
+		Subject:      pkix.Name{CommonName: "rev-stale-file"},
+		NotBefore:    now.Add(-24 * time.Hour),
+		NotAfter:     now.Add(90 * 24 * time.Hour),
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	require.NoError(t, err)
+	certPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der})
+	require.NoError(t, os.WriteFile(filepath.Join(nodesDir, "rev-stale-file.crt"), certPEM, 0o600))
+
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.PKIDir = pkiDir
+	})
+	ctx := context.Background()
+	sess := env.fastLogin(t)
+	env.stepUp(t, sess)
+
+	exp := env.now.UTC().Add(200 * 24 * time.Hour).Truncate(time.Second)
+	node := &store.Node{
+		Name:              "rev-stale-file",
+		ConnectionMode:    store.NodeConnectionModeReverse,
+		AgentID:           "agent-rev-stale-01",
+		CoreType:          "none",
+		CoreConfigJSON:    "{}",
+		ConfigMode:        "managed",
+		LastCertSerialHex: "bbbb",
+		LastCertExpiresAt: &exp,
+		Enabled:           true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, node))
+
+	idStr := strconv.FormatInt(node.ID, 10)
+	detailRec := env.doReq(http.MethodGet, "/api/v1/nodes/"+idStr+"/detail", nil, sess)
+	require.Equal(t, http.StatusOK, detailRec.Code, detailRec.Body.String())
+	var detail NodeDetailDTO
+	require.NoError(t, json.Unmarshal(detailRec.Body.Bytes(), &detail))
+	assert.Equal(t, "bbbb", detail.MTLSCert.Serial, "reverse node detail must ignore stale local cert file serial aaaa")
+	assert.Equal(t, pki.CertStatusValid, detail.MTLSCert.Status)
+	require.NotNil(t, detail.MTLSCert.NotAfter)
+	assert.True(t, detail.MTLSCert.NotAfter.UTC().Equal(exp))
+
+	revRec := env.doReq(http.MethodPost, "/api/v1/nodes/"+idStr+"/pki/revoke", map[string]any{}, sess)
+	require.Equal(t, http.StatusOK, revRec.Code, revRec.Body.String())
+	var revResp RevokeNodePKIResponse
+	require.NoError(t, json.Unmarshal(revRec.Body.Bytes(), &revResp))
+	assert.Equal(t, "bbbb", revResp.SerialHex, "reverse node revoke must revoke persisted serial bbbb, not stale local file aaaa")
+
+	revokedB, err := env.st.IsCertSerialRevoked(ctx, "bbbb")
+	require.NoError(t, err)
+	assert.True(t, revokedB)
+	revokedA, err := env.st.IsCertSerialRevoked(ctx, "aaaa")
+	require.NoError(t, err)
+	assert.False(t, revokedA)
 }
 
 func TestR2AdminResetPasswordFifthStepUpFailureRevokesSessionAndDisconnectsSSE(t *testing.T) {
@@ -521,15 +595,11 @@ func TestR2ProbeAgentPerAdminRateLimit(t *testing.T) {
 		AgentVersion: "0.1.0",
 		CoreType:     "none",
 		Hostname:     "edge-1",
-	}, nil).Times(3)
+	}, nil).Times(16)
 
+	// Exercise the default server ProbeAgentLimiter (15/min per admin).
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
-		cfg.ProbeAgentLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{
-			Limit:  2,
-			Window: time.Minute,
-			Now:    cfg.Now,
-		})
 	})
 
 	sessOwner := env.fastLogin(t)
@@ -545,8 +615,10 @@ func TestR2ProbeAgentPerAdminRateLimit(t *testing.T) {
 	sessOp := &clientSession{cookies: opLogin.Result().Cookies(), csrf: opResp.CSRFToken}
 
 	body := map[string]string{"agent_addr": "10.250.0.10:9223"}
-	require.Equal(t, http.StatusOK, env.doReq(http.MethodPost, "/api/v1/nodes/probe-agent", body, sessOwner).Code)
-	require.Equal(t, http.StatusOK, env.doReq(http.MethodPost, "/api/v1/nodes/probe-agent", body, sessOwner).Code)
+	for i := range 15 {
+		rec := env.doReq(http.MethodPost, "/api/v1/nodes/probe-agent", body, sessOwner)
+		require.Equalf(t, http.StatusOK, rec.Code, "default probe-agent request %d/15 must succeed", i+1)
+	}
 
 	limited := env.doReq(http.MethodPost, "/api/v1/nodes/probe-agent", body, sessOwner)
 	require.Equal(t, http.StatusTooManyRequests, limited.Code, limited.Body.String())

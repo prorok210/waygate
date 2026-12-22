@@ -37,12 +37,11 @@ export function useCloudflareZones(options: {
   const [manualResult, setManualResult] = useState<ManualZonesResult | null>(null);
 
   const storedQuery = useQuery({
-    queryKey: [...providersKeys.all(), 'zones', providerId ?? 0, trimmedBaseUrl],
+    queryKey: [...providersKeys.all(), 'zones', providerId ?? 0],
     queryFn: ({ signal }) =>
       providersApi.listZones(
         buildListProviderZonesPayload({
           kind: 'cloudflare',
-          baseUrl: trimmedBaseUrl,
           providerId,
         }),
         { signal },

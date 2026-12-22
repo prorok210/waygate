@@ -238,6 +238,14 @@ describe('EditProviderDrawer', () => {
     expect(baseUrlInput).toHaveValue('https://proxy.example.com/client/v4');
     expect(baseUrlInput).toHaveAttribute('readonly');
 
+    // Stored zone loading for a saved custom base_url omits config so backend never requires step-up.
+    await waitFor(() =>
+      expect(providersApi.listZones).toHaveBeenCalledWith(
+        { kind: 'cloudflare', provider_id: cfCustom.id },
+        expect.anything(),
+      ),
+    );
+
     // Standard provider without custom base_url hides the field completely.
     rerender(<EditProviderDrawer provider={CF_PROVIDER} descriptor={CF_DESCRIPTOR} onClose={vi.fn()} />);
     expect(within(dialog).queryByLabelText(/API Base URL/i)).not.toBeInTheDocument();
@@ -414,16 +422,29 @@ describe('EditProviderDrawer', () => {
       public_config: { ...CF_PROVIDER.public_config, base_url: 'https://cf-proxy.example.com' },
     });
 
+    const listZonesSpy = vi.mocked(providersApi.listZones);
     renderWithProviders(
       <EditProviderDrawer provider={CF_PROVIDER} descriptor={selectableDesc} onClose={vi.fn()} />,
     );
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByTestId('saved-secret-api_token')).toBeInTheDocument();
 
+    // Initial stored zone lookup sends only { kind, provider_id } (no config).
+    await waitFor(() =>
+      expect(listZonesSpy).toHaveBeenCalledWith(
+        { kind: 'cloudflare', provider_id: CF_PROVIDER.id },
+        expect.anything(),
+      ),
+    );
+    listZonesSpy.mockClear();
+
     // Expand Advanced section and pick allowed custom origin.
     await user.click(within(dialog).getByRole('button', { name: /Advanced/i }));
     const baseUrlSelect = within(dialog).getByLabelText(/API Base URL/i);
     await selectRadixOption(user, baseUrlSelect, /https:\/\/cf-proxy\.example\.com/);
+
+    // Switching API Base URL without entering a fresh token MUST NOT fire listZones.
+    expect(listZonesSpy).not.toHaveBeenCalled();
 
     // Secret field expands immediately as required without Cancel Replacement button.
     expect(within(dialog).queryByTestId('saved-secret-api_token')).not.toBeInTheDocument();

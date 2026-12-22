@@ -1207,6 +1207,19 @@ func TestAllowedCustomAPIOriginsConfig(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "https://api.cloudflare.com", origin)
 
+	// IPv6 literals are canonicalized to RFC 5952 compressed form and deduplicated across spellings.
+	ipv6WithPort, err := NormalizeHTTPSOrigin("https://[2001:db8:0:0::1]:8443/")
+	require.NoError(t, err)
+	assert.Equal(t, "https://[2001:db8::1]:8443", ipv6WithPort)
+
+	ipv6DefaultPort, err := NormalizeHTTPSOrigin("https://[2001:0db8:0000:0000:0000:0000:0000:0001]:443/")
+	require.NoError(t, err)
+	assert.Equal(t, "https://[2001:db8::1]", ipv6DefaultPort)
+
+	ipv6Extracted, err := ExtractHTTPSOrigin("https://[2001:db8:0:0::1]/client/v4")
+	require.NoError(t, err)
+	assert.Equal(t, "https://[2001:db8::1]", ipv6Extracted)
+
 	// Invalid entries rejected fail-closed.
 	for _, bad := range [][]string{
 		{"http://proxy.example.com"},
@@ -1217,6 +1230,8 @@ func TestAllowedCustomAPIOriginsConfig(t *testing.T) {
 		{"https://user:pass@proxy.example.com"},
 		{"https://proxy.example.com?foo=bar"},
 		{"https://proxy.example.com", "https://PROXY.example.com:443/"},
+		{"https://[2001:db8:0:0::1]:8443", "https://[2001:db8::1]:8443"},
+		{"https://[2001:db8:0:0::1]", "https://[2001:db8::1]:443"},
 		{""},
 	} {
 		c := defaultValidConfig()

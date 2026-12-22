@@ -131,10 +131,12 @@ test.describe('R2 Security: Offline PKI Revoke UI, RBAC & Allowlisted Custom API
     await expectToast(page, `Certificate revoked · ${nodeName}`);
     await expect(revokeDialog.getByTestId('revoke-pki-success-state')).toContainText(serialHex);
 
-    // Clicking Create Join Token / Re-enroll immediately opens NodeJoinCommandDialog for the same node.
+    // Clicking Create Join Token / Re-enroll immediately opens NodeJoinCommandDialog
+    // without pre-pinning the conflicting revoked node name.
     await revokeDialog.getByTestId('post-revoke-reenroll-btn').click();
     await expect(page.getByRole('heading', { name: 'Node Join Command' })).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId('revoke-join-token-btn')).toBeVisible();
+    await expect(page.getByRole('dialog')).not.toContainText(`--name ${nodeName}`);
   });
 
   test('exposes allowed_custom_api_origins as dropdown in Telegram and Cloudflare provider UI and enforces fresh credentials + Step-Up on change', async ({
@@ -172,7 +174,10 @@ test.describe('R2 Security: Offline PKI Revoke UI, RBAC & Allowlisted Custom API
     await expect(page.locator('#telegram-api-base-url')).toContainText(tgProxy);
 
     // 2. Cloudflare provider Create + Edit renders selectable base_url in Advanced and forces fresh API token on change.
+    const zoneRequests: Array<Record<string, unknown>> = [];
     await page.route('**/api/v1/providers/zones', async (route) => {
+      const bodyText = route.request().postData() ?? '{}';
+      zoneRequests.push(JSON.parse(bodyText) as Record<string, unknown>);
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -192,18 +197,33 @@ test.describe('R2 Security: Offline PKI Revoke UI, RBAC & Allowlisted Custom API
 
     // Open EditProviderDrawer -> Advanced -> change base_url -> API Token expands as required -> Save with fresh token.
     const cfProxyBaseUrl = `${cfProxy}/client/v4`;
+    zoneRequests.length = 0;
     await page.locator('tr', { hasText: 'cf-proxy-e2e' }).getByText('cf-proxy-e2e').click();
     const editDialog = page.getByRole('dialog');
     await expect(editDialog.getByTestId('saved-secret-api_token')).toBeVisible();
+    await expect.poll(() => zoneRequests.length).toBe(1);
+    expect(zoneRequests[0]).not.toHaveProperty('config');
+
     await editDialog.getByRole('button', { name: /Advanced/i }).click();
     await selectRadixOption(page, editDialog.locator('#edit-provider-field-base_url'), cfProxyBaseUrl);
 
     await expect(editDialog.getByTestId('saved-secret-api_token')).toHaveCount(0);
+    // Changing base_url without a fresh token must not trigger a spurious zones lookup.
+    expect(zoneRequests).toHaveLength(1);
     await editDialog.getByRole('button', { name: 'Save Changes' }).click();
     await expect(editDialog.getByText(/Re-enter API Token when changing the API base URL/i)).toBeVisible();
 
     await editDialog.locator('#edit-provider-field-api_token').fill('synthetic-rotated-cf-token');
     await editDialog.getByRole('button', { name: 'Save Changes' }).click();
+    await expect(editDialog).toBeHidden();
+
+    // Re-opening EditProviderDrawer with a saved custom base_url loads zones with provider_id only (no config -> no step-up).
+    zoneRequests.length = 0;
+    await page.locator('tr', { hasText: 'cf-proxy-e2e' }).getByText('cf-proxy-e2e').click();
+    await expect(editDialog.getByTestId('saved-secret-api_token')).toBeVisible();
+    await expect.poll(() => zoneRequests.length).toBe(1);
+    expect(zoneRequests[0]).not.toHaveProperty('config');
+    await page.keyboard.press('Escape');
     await expect(editDialog).toBeHidden();
 
     const listResp = await freshOwnerApi.get<Schemas['ProviderListResponse']>('/api/v1/providers');
