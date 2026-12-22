@@ -9,6 +9,8 @@
     "connect_timeout_sec": 10,
     "auto_migrate": true
   },
+  "master_key_path": "/var/lib/waygate/master.key",
+  "pki_dir": "/var/lib/waygate/pki",
   "admin_listen": "127.0.0.1:8090",
   "sub_listen": "127.0.0.1:8091",
   "agent_tunnel_listen": "127.0.0.1:9443",
@@ -24,6 +26,9 @@
   "ip_check_interval_sec": 60,
   "agent_timeout_sec": 15,
   "probe_url": "https://api.ipify.org",
+  "transit_payload_probe_interval_sec": 0,
+  "transit_payload_probe_bytes": 0,
+  "transit_payload_probe_url": "",
   "session_ttl_hours": 24,
   "secure_cookies": "auto",
   "trust_proxy_client": false,

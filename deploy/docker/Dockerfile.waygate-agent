@@ -23,6 +23,5 @@ LABEL org.opencontainers.image.description="Waygate node agent (waygate-agent) f
 LABEL org.opencontainers.image.licenses="MPL-2.0"
 COPY --from=go-builder /out/waygate-agent /usr/local/bin/waygate-agent
 COPY --from=go-builder --chown=65532:65532 /out/data /var/lib/waygate-agent
-EXPOSE 9223
 ENTRYPOINT ["/usr/local/bin/waygate-agent"]
 CMD ["serve", "--config", "/etc/waygate-agent/agent.json"]

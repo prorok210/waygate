@@ -5280,6 +5280,8 @@ components:
           example: 9443
         exit_sni_mux:
           type: boolean
+          deprecated: true
+          description: Legacy alias for `behind_sni_mux`.
           example: true
         behind_sni_mux:
           type: boolean
@@ -5331,6 +5333,8 @@ components:
           example: null
         last_xray_version:
           type: string
+          deprecated: true
+          description: Legacy Xray-specific version field; prefer `last_core_version` for multi-core nodes.
           example: "25.1.1"
         last_core_version:
           type: string
@@ -5425,6 +5429,7 @@ components:
           example: 9443
         exit_sni_mux:
           type: boolean
+          deprecated: true
           description: Legacy alias for `behind_sni_mux`; providing both with conflicting values returns `400 bad_request`.
           example: false
         behind_sni_mux:
@@ -5527,6 +5532,7 @@ components:
           description: Local cover-site TLS port for `self_steal` mode (default `9443`).
         exit_sni_mux:
           type: boolean
+          deprecated: true
           description: Legacy alias for `behind_sni_mux`; providing both with conflicting values returns `400 bad_request`.
         behind_sni_mux:
           type: boolean
@@ -7111,6 +7117,8 @@ components:
           type: string
           format: date-time
           nullable: true
+          deprecated: true
+          description: Legacy rule-wide mute deadline; prefer `/api/v1/alerts/mutes` for scoped mutes.
           example: null
 
     AlertRuleListResponse:
@@ -7153,6 +7161,8 @@ components:
           type: string
           format: date-time
           nullable: true
+          deprecated: true
+          description: Legacy rule-wide mute deadline; prefer `POST /api/v1/alerts/mutes`.
           example: null
 
     PatchAlertRuleRequest:
@@ -7181,7 +7191,8 @@ components:
           type: string
           format: date-time
           nullable: true
-          description: Explicit `null` clears mute deadline.
+          deprecated: true
+          description: Legacy rule-wide mute deadline (explicit `null` clears it); prefer `/api/v1/alerts/mutes`.
 
     AlertEventDTO:
       type: object

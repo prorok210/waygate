@@ -34,6 +34,7 @@ done < <(
       -o -path './.local' \
       -o -path './bin' \
       -o -path './dist' \
+      -o -path './test-results' \
       -o -path './web/node_modules' \
       -o -path './web/dist' \
       -o -path './web/storybook-static' \
@@ -68,11 +69,60 @@ check_forbidden_pattern "stale 'agent_sni_mux' reference in Markdown docs" 'agen
 check_forbidden_pattern "stale SQLite integer-boolean 'publish_ipv6 = 0|1' syntax in Markdown docs" 'publish_ipv6[[:space:]]*=[[:space:]]*[01]([^[:alnum:]_]|$)' "${md_files[@]}"
 check_forbidden_pattern "stale 'SQLite' mention in Markdown docs" '(^|[^[:alnum:]_])sqlite([^[:alnum:]_]|$)' "${md_files[@]}"
 
-# 3. Verify all local relative Markdown links and local HTML asset paths resolve on disk.
+# 3. Verify all local relative Markdown links, #anchor fragments, and local HTML asset paths resolve on disk.
+extract_md_anchors() {
+  local md_file="$1"
+  LC_ALL=C awk '
+    BEGIN { in_fence = 0 }
+    /^[[:space:]]*(```|~~~)/ {
+      in_fence = !in_fence
+      next
+    }
+    in_fence { next }
+    {
+      # Explicit HTML anchors: id="..." or name="..."
+      html = $0
+      while (match(html, /(id|name)="[^"]+"/)) {
+        a = substr(html, RSTART, RLENGTH)
+        sub(/^(id|name)="/, "", a)
+        sub(/"$/, "", a)
+        a = tolower(a)
+        if (a != "") print a
+        html = substr(html, RSTART + RLENGTH)
+      }
+    }
+    /^[[:space:]]*#{1,6}[[:space:]]+/ {
+      line = $0
+      sub(/^[[:space:]]*#{1,6}[[:space:]]+/, "", line)
+      sub(/[[:space:]]+#+[[:space:]]*$/, "", line)
+      gsub(/<[^>]*>/, "", line)
+      while (match(line, /\[[^\]]+\]\([^)]*\)/)) {
+        seg = substr(line, RSTART, RLENGTH)
+        sub(/^\[/, "", seg)
+        sub(/\]\([^)]*\)$/, "", seg)
+        line = substr(line, 1, RSTART - 1) seg substr(line, RSTART + RLENGTH)
+      }
+      line = tolower(line)
+      gsub(/[^a-z0-9 _-]/, "", line)
+      sub(/^[[:space:]]+/, "", line)
+      sub(/[[:space:]]+$/, "", line)
+      gsub(/ /, "-", line)
+      if (line == "") next
+      if (line in seen) {
+        seen[line]++
+        print line "-" seen[line]
+      } else {
+        seen[line] = 0
+        print line
+      }
+    }
+  ' "$md_file"
+}
+
 extract_local_links() {
   local md_file="$1"
-  awk '
-    function emit(lineno, raw, target) {
+  LC_ALL=C awk '
+    function emit(lineno, raw, target, anchor, hash_idx) {
       target = raw
       sub(/^[[:space:]]+/, "", target)
       sub(/[[:space:]]+$/, "", target)
@@ -81,11 +131,18 @@ extract_local_links() {
       } else {
         sub(/[[:space:]].*$/, "", target)
       }
-      sub(/#.*$/, "", target)
-      sub(/\?.*$/, "", target)
       if (target == "") return
       if (target ~ /^(https?:|mailto:|tel:|data:|javascript:)/) return
-      printf "%d\t%s\n", lineno, target
+      anchor = ""
+      hash_idx = index(target, "#")
+      if (hash_idx > 0) {
+        anchor = tolower(substr(target, hash_idx + 1))
+        target = substr(target, 1, hash_idx - 1)
+      }
+      sub(/\?.*$/, "", target)
+      if (target == "" && anchor == "") return
+      if (target == "") target = "."
+      printf "%d\t%s\t%s\n", lineno, target, anchor
     }
     BEGIN { in_fence = 0 }
     /^[[:space:]]*(```|~~~)/ {
@@ -140,17 +197,35 @@ extract_local_links() {
 
 for md in "${md_files[@]}"; do
   base_dir="$(dirname "$md")"
-  while IFS=$'\t' read -r lineno target; do
+  while IFS=$'\t' read -r lineno target anchor; do
     [ -n "$target" ] || continue
-    if [[ "$target" == /* ]]; then
-      resolved="${ROOT_DIR}${target}"
-    elif [ "$base_dir" = "." ]; then
-      resolved="${target}"
+    if [ "$target" = "." ]; then
+      resolved="$md"
+      display_ref="#${anchor}"
     else
-      resolved="${base_dir}/${target}"
+      if [[ "$target" == /* ]]; then
+        resolved="${ROOT_DIR}${target}"
+      elif [ "$base_dir" = "." ]; then
+        resolved="${target}"
+      else
+        resolved="${base_dir}/${target}"
+      fi
+      if [ -n "$anchor" ]; then
+        display_ref="${target}#${anchor}"
+      else
+        display_ref="${target}"
+      fi
     fi
+
     if [ ! -e "$resolved" ]; then
-      fail "broken local link in ${md}:${lineno} -> ${target}"
+      fail "broken local link in ${md}:${lineno} -> ${display_ref}"
+      continue
+    fi
+
+    if [ -n "$anchor" ] && [[ "$resolved" == *.md ]]; then
+      if ! extract_md_anchors "$resolved" | grep -Fxq -- "$anchor"; then
+        fail "broken anchor link in ${md}:${lineno} -> ${display_ref}"
+      fi
     fi
   done < <(extract_local_links "$md")
 done

@@ -9,7 +9,8 @@
 
 ### Checks
 
-- [ ] `make check` (`web-check` + `lint` + `test` + `gitleaks`)
+- [ ] `make check` (`docs-check` + `web-check` + `lint` + `test` + `gitleaks`)
+- [ ] `make docs-check` (`bash scripts/docs-check.sh` — docs synced with zero broken links/anchors or stale terms)
 - [ ] `make generate-check` (if mocked Go interfaces changed)
 - [ ] Storybook (`npm --prefix web run test:stories` and `build-storybook`) — required for UI changes
 - [ ] UI verification (`npm --prefix web run verify:ui -- --base origin/main`) — required for UI changes

@@ -24,6 +24,7 @@ import (
 	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/tunnel"
 )
 
 // agentExampleConfig mirrors cmd/waygate-agent/main.go's AgentConfig.
@@ -93,11 +94,15 @@ func TestWaygatedExampleConfig(t *testing.T) {
 	assert.Equal(t, 60, cfg.IPCheckIntervalSec)
 	assert.Equal(t, 15, cfg.AgentTimeoutSec)
 	assert.Equal(t, "https://api.ipify.org", cfg.ProbeURL)
+	assert.Zero(t, cfg.TransitPayloadProbeIntervalSec)
+	assert.Zero(t, cfg.TransitPayloadProbeBytes)
+	assert.Empty(t, cfg.TransitPayloadProbeURL)
 	assert.Equal(t, 24, cfg.SessionTTLHours)
 	assert.Equal(t, "auto", cfg.SecureCookies)
 	assert.False(t, cfg.TrustProxyClient, "TrustProxyClient safe default must be false")
 	assert.Equal(t, config.DefaultTrustedProxies(), cfg.TrustedProxies, "TrustedProxies safe default must be loopback CIDRs")
 	assert.False(t, cfg.AllowUnsafeRawConfig, "AllowUnsafeRawConfig safe default must be false")
+	assert.False(t, cfg.Crypto.StrictV2, "Crypto.StrictV2 safe default must be false")
 	assert.False(t, cfg.Telegram.Enabled)
 	assert.Equal(t, "/etc/waygate/telegram.token", cfg.Telegram.BotTokenFile)
 	assert.Empty(t, cfg.Telegram.AllowedChatIDs)
@@ -107,6 +112,10 @@ func TestWaygatedExampleConfig(t *testing.T) {
 	assert.Equal(t, "/etc/waygate/security-webhook.secret", cfg.SecurityWebhook.SecretFile)
 	assert.Equal(t, 30, cfg.SecurityWebhook.RateLimitPerMin)
 	assert.Empty(t, cfg.SecurityWebhook.Secret())
+
+	// Cross-check every exported JSON-tagged field of internal/config.Config (including nested structs)
+	// against waygated.example.json via go/ast so schema drift immediately fails tests.
+	assertWaygatedConfigMatchesAST(t, "waygated.example.json")
 
 	// Ensure listeners stay strictly loopback by default (never public binds).
 	for name, addr := range map[string]string{
@@ -119,6 +128,23 @@ func TestWaygatedExampleConfig(t *testing.T) {
 		require.NoError(t, parseErr, "%s host %q must be a valid IP", name, host)
 		assert.True(t, ip.IsLoopback(), "%s host %q must be loopback in example config", name, host)
 	}
+}
+
+func TestWaygatedDockerConfig(t *testing.T) {
+	dockerCfgPath := filepath.Join("..", "deploy", "docker", "waygated.docker.json")
+	cfg, err := config.LoadWithEnv(dockerCfgPath, nil)
+	require.NoError(t, err, "config.LoadWithEnv(%s)", dockerCfgPath)
+
+	assert.Equal(t, "/var/lib/waygate", cfg.DataDir)
+	assert.Equal(t, "/run/secrets/waygate_db_url", cfg.Database.URLFile)
+	assert.Empty(t, cfg.Database.URL())
+	assert.Equal(t, "0.0.0.0:8090", cfg.AdminListen)
+	assert.Equal(t, "0.0.0.0:8091", cfg.SubListen)
+	assert.Equal(t, "0.0.0.0:9443", cfg.AgentTunnelListen)
+	assert.Equal(t, "tls://tunnel.example.com:9443", cfg.AgentTunnelPublicURL)
+	assert.False(t, cfg.AllowUnsafeRawConfig)
+	assert.False(t, cfg.TrustProxyClient)
+	assertWaygatedConfigMatchesAST(t, dockerCfgPath)
 }
 
 func TestWaygateAgentExampleConfig(t *testing.T) {
@@ -143,13 +169,13 @@ func TestWaygateAgentExampleConfig(t *testing.T) {
 	}
 	assert.Len(t, rawMap, len(astFields), "waygate-agent.example.json key count must match AgentConfig")
 
-	// 4. Validate addresses, URL, runner tokens, and role fail-closed.
-	require.NoError(t, agent.ValidateListenAddr(cfg.ListenAddr), "agent.ValidateListenAddr(%q)", cfg.ListenAddr)
-	listenHost, _, err := net.SplitHostPort(cfg.ListenAddr)
-	require.NoError(t, err, "SplitHostPort(listen_addr=%q)", cfg.ListenAddr)
-	listenIP, err := netip.ParseAddr(listenHost)
-	require.NoError(t, err, "parse listen_addr host %q", listenHost)
-	assert.True(t, listenIP.IsPrivate(), "listen_addr host %q must be RFC 1918/ULA private overlay IP", listenHost)
+	// 4. Validate reverse-mode transport, URL, runner tokens, and role fail-closed.
+	assert.Equal(t, "reverse", cfg.Mode, "Mode must default to reverse in example config")
+	ep, err := tunnel.ParseServerEndpoint(cfg.ControlPlaneAddr)
+	require.NoError(t, err, "tunnel.ParseServerEndpoint(%q)", cfg.ControlPlaneAddr)
+	assert.Contains(t, ep.Host, "example.com", "control_plane_addr must use reserved example.com host")
+	assert.Equal(t, 20, cfg.TunnelKeepaliveSec, "TunnelKeepaliveSec must default to 20s")
+	assert.Empty(t, cfg.ListenAddr, "ListenAddr must be empty in reverse-mode example config")
 
 	require.NoError(t, agent.ValidateLoopbackAddr(cfg.XrayGRPCAddr), "agent.ValidateLoopbackAddr(%q)", cfg.XrayGRPCAddr)
 	_, err = agent.ValidateProbeURL(cfg.ProbeDefaultURL, false)
@@ -168,8 +194,8 @@ func TestWaygateAgentExampleConfig(t *testing.T) {
 	require.NoError(t, err, "agent.NewExecSingboxRunner")
 
 	assert.Equal(t, "node", cfg.Role, "Role must be node")
-	assert.Equal(t, agent.CoreTypeXray, cfg.CoreType, "CoreType must default to xray in example config")
-	assert.False(t, cfg.KeepCoreOnExit, "KeepCoreOnExit must default to false in example config")
+	assert.Equal(t, agent.CoreTypeNone, cfg.CoreType, "CoreType must default to none in agent-first example config")
+	assert.True(t, cfg.KeepCoreOnExit, "KeepCoreOnExit must default to true to match systemd production config")
 	assert.True(t, cfg.MirrorCacheEnabled, "MirrorCacheEnabled must default to true in example config")
 	assert.Equal(t, 86400, cfg.MirrorCacheStaleTTLSec, "MirrorCacheStaleTTLSec must default to 24h")
 	assert.Equal(t, agent.DefaultMirrorCacheMaxEntries, cfg.MirrorCacheMaxEntries)
@@ -360,6 +386,108 @@ type structFieldSpec struct {
 	Name    string
 	Type    string
 	JSONTag string
+}
+
+type configASTField struct {
+	JSONTag    string
+	StructType string // non-empty when field type refers to another struct in internal/config
+}
+
+func assertWaygatedConfigMatchesAST(t *testing.T, jsonPath string) {
+	t.Helper()
+
+	structs := parseConfigStructsFromSources(t,
+		filepath.Join("..", "internal", "config", "config.go"),
+		filepath.Join("..", "internal", "config", "database.go"),
+	)
+	require.Contains(t, structs, "Config", "Config struct must exist in internal/config")
+
+	raw, err := os.ReadFile(jsonPath)
+	require.NoError(t, err, "read %s", jsonPath)
+
+	var rootMap map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(raw, &rootMap), "json.Unmarshal %s", jsonPath)
+
+	verifyJSONObjectMatchesStructAST(t, jsonPath, "", "Config", structs, rootMap)
+}
+
+func verifyJSONObjectMatchesStructAST(
+	t *testing.T,
+	jsonPath, prefix, structName string,
+	structs map[string][]configASTField,
+	obj map[string]json.RawMessage,
+) {
+	t.Helper()
+
+	fields, ok := structs[structName]
+	require.True(t, ok, "struct %s not found in internal/config AST", structName)
+
+	for _, f := range fields {
+		fullKey := f.JSONTag
+		if prefix != "" {
+			fullKey = prefix + "." + f.JSONTag
+		}
+		rawVal, exists := obj[f.JSONTag]
+		if !assert.True(t, exists, "%s missing %s field %q", jsonPath, structName, fullKey) {
+			continue
+		}
+		if f.StructType != "" {
+			var nested map[string]json.RawMessage
+			require.NoError(t, json.Unmarshal(rawVal, &nested), "%s field %q must be a JSON object", jsonPath, fullKey)
+			verifyJSONObjectMatchesStructAST(t, jsonPath, fullKey, f.StructType, structs, nested)
+		}
+	}
+
+	assert.Len(t, obj, len(fields), "%s %s key count must match internal/config.%s", jsonPath, prefix, structName)
+}
+
+func parseConfigStructsFromSources(t *testing.T, srcPaths ...string) map[string][]configASTField {
+	t.Helper()
+
+	fset := token.NewFileSet()
+	structDecls := make(map[string]*ast.StructType)
+	for _, srcPath := range srcPaths {
+		file, err := parser.ParseFile(fset, srcPath, nil, 0)
+		require.NoError(t, err, "parse %s", srcPath)
+		ast.Inspect(file, func(n ast.Node) bool {
+			ts, ok := n.(*ast.TypeSpec)
+			if !ok || !ts.Name.IsExported() {
+				return true
+			}
+			if st, isStruct := ts.Type.(*ast.StructType); isStruct {
+				structDecls[ts.Name.Name] = st
+			}
+			return false
+		})
+	}
+
+	out := make(map[string][]configASTField, len(structDecls))
+	for name, st := range structDecls {
+		var fields []configASTField
+		for _, field := range st.Fields.List {
+			if len(field.Names) == 0 || !field.Names[0].IsExported() || field.Tag == nil {
+				continue
+			}
+			unquoted, err := strconv.Unquote(field.Tag.Value)
+			require.NoError(t, err, "unquote struct tag %s on %s", field.Tag.Value, name)
+			jsonName := strings.Split(reflect.StructTag(unquoted).Get("json"), ",")[0]
+			if jsonName == "" || jsonName == "-" {
+				continue
+			}
+			var nestedType string
+			if ident, ok := field.Type.(*ast.Ident); ok {
+				if _, isLocalStruct := structDecls[ident.Name]; isLocalStruct {
+					nestedType = ident.Name
+				}
+			}
+			fields = append(fields, configASTField{
+				JSONTag:    jsonName,
+				StructType: nestedType,
+			})
+		}
+		out[name] = fields
+	}
+	return out
 }
 
 func parseStructFieldsFromSource(t *testing.T, srcPath, structName string) []structFieldSpec {
