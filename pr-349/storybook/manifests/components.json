@@ -213,6 +213,16 @@
         "$ref": "../services/core/story-docs/ui-telemetrychart.json#/components/ui-telemetrychart"
       }
     },
+    "audit-auditfiltersbar": {
+      "id": "audit-auditfiltersbar",
+      "name": "AuditFiltersBar",
+      "docgen": {
+        "$ref": "../services/core/docgen/audit-auditfiltersbar.json#/components/audit-auditfiltersbar"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/audit-auditfiltersbar.json#/components/audit-auditfiltersbar"
+      }
+    },
     "auth-stepupdialog": {
       "id": "auth-stepupdialog",
       "name": "StepUpDialog",
@@ -713,16 +723,6 @@
         "$ref": "../services/core/story-docs/providers-providerboundnodescell.json#/components/providers-providerboundnodescell"
       }
     },
-    "providers-providercatalogcard": {
-      "id": "providers-providercatalogcard",
-      "name": "ProviderCatalogCard",
-      "docgen": {
-        "$ref": "../services/core/docgen/providers-providercatalogcard.json#/components/providers-providercatalogcard"
-      },
-      "stories": {
-        "$ref": "../services/core/story-docs/providers-providercatalogcard.json#/components/providers-providercatalogcard"
-      }
-    },
     "providers-providerconfigdialog": {
       "id": "providers-providerconfigdialog",
       "name": "ProviderConfigDialog",
@@ -751,6 +751,26 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/providers-providerstable.json#/components/providers-providerstable"
+      }
+    },
+    "settings-coresettingstab": {
+      "id": "settings-coresettingstab",
+      "name": "CoreSettingsTab",
+      "docgen": {
+        "$ref": "../services/core/docgen/settings-coresettingstab.json#/components/settings-coresettingstab"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/settings-coresettingstab.json#/components/settings-coresettingstab"
+      }
+    },
+    "settings-dnssettingstab": {
+      "id": "settings-dnssettingstab",
+      "name": "DnsSettingsTab",
+      "docgen": {
+        "$ref": "../services/core/docgen/settings-dnssettingstab.json#/components/settings-dnssettingstab"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/settings-dnssettingstab.json#/components/settings-dnssettingstab"
       }
     },
     "settings-generalsettingstab": {
