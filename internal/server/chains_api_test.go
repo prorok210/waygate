@@ -315,7 +315,7 @@ func TestPolymorphicChainsAPIValidationAndGatewayConflict(t *testing.T) {
 		gws[i] = gw
 	}
 
-	// Wire CreateChain / GetChain / UpdateChain / DeleteChain to real SQLite store (populating hop transit_uuid).
+	// Wire CreateChain / GetChain / UpdateChain / DeleteChain to real PostgreSQL store (populating hop transit_uuid).
 	mockChains.EXPECT().CreateChain(mock.Anything, "admin", mock.Anything).
 		RunAndReturn(func(callCtx context.Context, _ string, c *store.Chain) (*store.Chain, error) {
 			for i := range c.Hops {

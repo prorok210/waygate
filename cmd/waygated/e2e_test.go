@@ -1118,7 +1118,7 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	assertHasInbound(t, exitCfg, "client-v4")
 	assertHasInbound(t, relayCfg, "client")
 
-	// Verify last_config_hash persisted in SQLite.
+	// Verify last_config_hash persisted in PostgreSQL.
 	storedExit, err := app.Store().GetNodeByID(appCtx, exitNode.ID)
 	require.NoError(t, err)
 	assert.Equal(t, exitSyncResp.ConfigHash, storedExit.LastConfigHash)
@@ -3389,7 +3389,7 @@ func TestWaveCAdminKeygenSessionsOpsE2E(t *testing.T) {
 	assert.GreaterOrEqual(t, dbDTO.SchemaVersion, 1)
 	assert.Positive(t, dbDTO.Pool.MaxConns)
 
-	// Removed SQLite backup route returns 404 JSON.
+	// Removed legacy backup route returns 404 JSON.
 	oldBackupResp, _ := clientA.do(http.MethodPost, "/api/v1/system/backup", map[string]any{}, true)
 	assert.Equal(t, http.StatusNotFound, oldBackupResp.StatusCode)
 
@@ -3986,7 +3986,7 @@ func TestWave5ADefaultRulesEnabledToggleAndFlexibleMutesE2E(t *testing.T) {
 	assert.Empty(t, trans)
 
 	// 3. Flexible until_resolved node-wide mute suppresses Telegram during firing + recovery,
-	//    then auto-clears from SQLite upon recovery so the next breach notifies normally.
+	//    then auto-clears from PostgreSQL upon recovery so the next breach notifies normally.
 	env.api.mustJSON(
 		http.MethodPatch,
 		"/api/v1/alerts/rules/"+strconv.FormatInt(certRule.ID, 10),

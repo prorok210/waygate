@@ -610,7 +610,7 @@ func (s *StoreSuite) TestPolymorphicChainHopsValidationAndGatewayReferences() {
 	}
 }
 
-func (s *StoreSuite) TestChainHopsSQLiteConstraintsAndPartialIndexes() {
+func (s *StoreSuite) TestChainHopsPostgresConstraintsAndPartialIndexes() {
 	n1 := &Node{Name: "sql-n1", AgentAddr: "10.250.0.51:9223", PublicIPv4: "192.0.2.51", Enabled: true}
 	n2 := &Node{Name: "sql-n2", AgentAddr: "10.250.0.52:9223", PublicIPv4: "192.0.2.52", Enabled: true}
 	s.Require().NoError(s.store.CreateNode(s.ctx, n1))

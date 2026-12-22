@@ -1240,7 +1240,7 @@ func TestReconcileClusterSkipsUnchangedAndUserOnlyDrift(t *testing.T) {
 	assert.Contains(t, string(relayAAgent.runner.lastConfig()), xray.FormatChainUserEmail("bob/default", chainA.ID))
 	assert.Contains(t, relayAAgent.syncer.Snapshot()["client-v4"], xray.FormatChainUserEmail("bob/default", chainA.ID))
 
-	// 4. Cold-boot syncer (empty in-memory appliedNodes, persisted LastConfigHash in SQLite)
+	// 4. Cold-boot syncer (empty in-memory appliedNodes, persisted LastConfigHash in PostgreSQL)
 	// must skip all config pushes and restarts when all running cores match LastConfigHash.
 	resetApplyOrder()
 	coldSyncer, err := NewClusterSyncer(SyncerConfig{

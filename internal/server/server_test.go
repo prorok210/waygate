@@ -98,7 +98,7 @@ func sharedServerPluginsDir(t *testing.T) string {
 }
 
 // getCachedTestAdminCreds computes a genuine 64 MiB Argon2id password hash once per
-// go test process so newTestEnv can seed SQLite without repeating Argon2id on every test.
+// go test process so newTestEnv can seed PostgreSQL without repeating Argon2id on every test.
 func getCachedTestAdminCreds(t *testing.T) (string, string) {
 	t.Helper()
 	cachedTestAdminOnce.Do(func() {
@@ -216,7 +216,7 @@ type clientSession struct {
 	csrf    string
 }
 
-// fastLogin seeds a valid SQLite session row for the test admin, avoiding redundant
+// fastLogin seeds a valid PostgreSQL session row for the test admin, avoiding redundant
 // 64 MiB Argon2id password logins in non-auth CRUD endpoint tests while still exercising
 // real session lookup, Origin/Sec-Fetch-Site checks, and CSRF verification.
 func (e *testEnv) fastLogin(t *testing.T) *clientSession {
@@ -5518,7 +5518,7 @@ func testProviderTestEndpointsAndScrubbing(t *testing.T) {
 	assertCandidateTest(map[string]any{"kind": "sprintbox", "config": map[string]string{"auth_login": "a123456", "auth_key": "sb-bad-secret-key"}}, false, "", "sb-bad-secret-key", "sb-vnc-secret-leak")
 	assertCandidateTest(map[string]any{"kind": "example-vm", "config": map[string]string{"api_token": "ex-tok", "region": "eu-central"}}, true, "eu-central", "ex-tok")
 
-	// Legacy Sprintbox SQLite row (api_token without auth_login/auth_key) stays readable in GET /providers,
+	// Legacy Sprintbox database row (api_token without auth_login/auth_key) stays readable in GET /providers,
 	// guides migration in /{id}/test without leaking api_token, and migrates cleanly via PATCH.
 	const legacySBToken = "legacy-sprintbox-api-token-secret"
 	legacySBEnc, err := env.srv.cipher.EncryptString(`{"api_token":"` + legacySBToken + `","auth_scheme":"Bearer"}`)

@@ -584,7 +584,7 @@ func (p *telegramStatusProvider) ActiveAlerts(ctx context.Context) ([]metrics.Al
 	return listEnrichedFiringAlerts(ctx, p.store)
 }
 
-// ipCheckStoreAdapter persists IP check results in SQLite.
+// ipCheckStoreAdapter persists IP check results in PostgreSQL.
 type ipCheckStoreAdapter struct {
 	store *store.Store
 }
@@ -711,7 +711,7 @@ func resetRetiredMonitorTargets(monitor *ipmgmt.Monitor, nodeID int64, oldIPv4, 
 	}
 }
 
-// ipProviderResolverAdapter loads and decrypts configured providers from SQLite,
+// ipProviderResolverAdapter loads and decrypts configured providers from PostgreSQL,
 // injecting a shared hardened HTTP client so NewProvider never leaks transports per call.
 type ipProviderResolverAdapter struct {
 	store      *store.Store

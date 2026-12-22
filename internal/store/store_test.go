@@ -1779,11 +1779,11 @@ func (s *StoreSuite) TestChangeAdminPasswordAndRotateSessionAtomicity() {
 	// 2. Non-existent admin returns ErrNotFound.
 	s.Require().ErrorIs(s.store.ChangeAdminPasswordAndRotateSession(s.ctx, 999999, "argon2id$v19$ghost", nil), ErrNotFound)
 
-	// 3. SQLite-level failure during session INSERT (UNIQUE token_hash collision with adminB)
+	// 3. PostgreSQL constraint failure during session INSERT (UNIQUE token_hash collision with adminB)
 	// MUST roll back BOTH the password UPDATE and the DELETE FROM sessions!
 	collidingSess := &Session{
 		AdminID:    adminA.ID,
-		TokenHash:  sessB.TokenHash, // collides with adminB's active session inside SQLite
+		TokenHash:  sessB.TokenHash, // collides with adminB's active session in PostgreSQL
 		CSRFToken:  testHex(s.T(), 16),
 		UserAgent:  "Colliding-UA",
 		ExpiresAt:  now.Add(time.Hour),

@@ -75,7 +75,7 @@ type AuditStore interface {
 	AppendAuditLog(ctx context.Context, entry *store.AuditLog) error
 }
 
-// AuditLogger writes immutable audit entries to SQLite with strict secret redaction.
+// AuditLogger writes immutable audit entries to PostgreSQL with strict secret redaction.
 // It also implements upstream.AuditRecorder via RecordAudit.
 type AuditLogger struct {
 	store AuditStore

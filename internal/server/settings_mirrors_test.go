@@ -100,7 +100,7 @@ func TestMirrorSettingsEndpointsValidationHydrationAndAudit(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, audits, 1)
 
-	// Reloading RuntimeSettingsManager from SQLite preserves persisted settings.
+	// Reloading RuntimeSettingsManager from PostgreSQL preserves persisted settings.
 	reloadedMgr, err := NewRuntimeSettingsManager(RuntimeSettingsConfig{Store: env.st})
 	require.NoError(t, err)
 	reloadedDTO, err := reloadedMgr.GetMirrorSettings(ctx)

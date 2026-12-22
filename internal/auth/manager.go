@@ -54,7 +54,7 @@ type Store interface {
 var _ Store = (*store.Store)(nil)
 
 // totpReplayStore is an optional extension interface satisfied by *store.Store
-// to persist TOTP replay watermarks in SQLite across process restarts.
+// to persist TOTP replay watermarks in PostgreSQL across process restarts.
 type totpReplayStore interface {
 	AdvanceAdminTOTPLastStep(ctx context.Context, adminID, step int64) (bool, error)
 }
@@ -63,7 +63,7 @@ var _ totpReplayStore = (*store.Store)(nil)
 
 // passwordRotateStore is an optional extension interface satisfied by *store.Store
 // to atomically update an admin's password hash, revoke existing sessions, and
-// optionally insert a fresh session inside a single SQLite transaction.
+// optionally insert a fresh session inside a single PostgreSQL transaction.
 type passwordRotateStore interface {
 	ChangeAdminPasswordAndRotateSession(ctx context.Context, adminID int64, passwordHash string, newSess *store.Session) error
 }
@@ -78,7 +78,7 @@ type sessionStepUpStore interface {
 
 var _ sessionStepUpStore = (*store.Store)(nil)
 
-// Cipher encrypts and decrypts sensitive TOTP secrets and recovery hashes stored in SQLite.
+// Cipher encrypts and decrypts sensitive TOTP secrets and recovery hashes stored in PostgreSQL.
 type Cipher interface {
 	EncryptString(plaintext string) (string, error)
 	DecryptString(encoded string) (string, error)
@@ -129,7 +129,7 @@ type TOTPSetupResult struct {
 	OTPAuthURI string
 }
 
-// Manager coordinates Argon2id authentication, SQLite sessions, TOTP 2FA,
+// Manager coordinates Argon2id authentication, PostgreSQL sessions, TOTP 2FA,
 // recovery codes, and secret-free audit logging.
 type Manager struct {
 	store              Store
@@ -398,14 +398,14 @@ func (m *Manager) verifyStepUpLocked(ctx context.Context, verifiedAdmin *store.A
 	return currentAdmin, "password+" + secondFactor, nil
 }
 
-// Login validates credentials. If TOTP is disabled, it issues a full SQLite session.
+// Login validates credentials. If TOTP is disabled, it issues a full PostgreSQL session.
 // If TOTP is enabled, it returns a short-lived single-use challenge token without issuing a session.
 func (m *Manager) Login(ctx context.Context, username, password, clientIP string) (*LoginResult, error) {
 	return m.LoginWithUserAgent(ctx, username, password, clientIP, "")
 }
 
 // LoginWithUserAgent behaves like Login while persisting a sanitized User-Agent on the
-// issued SQLite session when TOTP is disabled.
+// issued PostgreSQL session when TOTP is disabled.
 func (m *Manager) LoginWithUserAgent(ctx context.Context, username, password, clientIP, userAgent string) (*LoginResult, error) {
 	admin, err := m.verifyLoginCredentials(ctx, strings.TrimSpace(username), password, clientIP)
 	if err != nil {
@@ -509,7 +509,7 @@ func (m *Manager) CompleteTOTP(ctx context.Context, challengeToken, code, client
 }
 
 // CompleteTOTPWithUserAgent behaves like CompleteTOTP while persisting a sanitized User-Agent
-// on the issued SQLite session.
+// on the issued PostgreSQL session.
 func (m *Manager) CompleteTOTPWithUserAgent(ctx context.Context, challengeToken, code, clientIP, userAgent string) (*LoginResult, error) {
 	if m.cipher == nil {
 		return nil, ErrEncryptionRequired
@@ -568,7 +568,7 @@ func (m *Manager) CompleteTOTPWithUserAgent(ctx context.Context, challengeToken,
 	return res, nil
 }
 
-// AuthenticateRequest validates the session cookie against SQLite and returns the
+// AuthenticateRequest validates the session cookie against PostgreSQL and returns the
 // authenticated admin and session metadata.
 func (m *Manager) AuthenticateRequest(ctx context.Context, r *http.Request) (*AuthContext, error) {
 	if r == nil {
@@ -628,7 +628,7 @@ func (m *Manager) Logout(ctx context.Context, r *http.Request, actor string) err
 	return nil
 }
 
-// CleanupExpiredSessions deletes expired sessions from SQLite.
+// CleanupExpiredSessions deletes expired sessions from PostgreSQL.
 func (m *Manager) CleanupExpiredSessions(ctx context.Context) (int64, error) {
 	return m.store.DeleteExpiredSessions(ctx, m.Now())
 }

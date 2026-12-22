@@ -112,7 +112,7 @@ type persistedTelegramSettings struct {
 }
 
 // RuntimeSettingsManager manages runtime general, Telegram, and subscription-page settings
-// backed by SQLite app_settings with fail-closed validation and static config fallback.
+// backed by PostgreSQL app_settings with fail-closed validation and static config fallback.
 type RuntimeSettingsManager struct {
 	store                     *store.Store
 	cipher                    auth.Cipher
@@ -134,7 +134,7 @@ type RuntimeSettingsManager struct {
 }
 
 // NewRuntimeSettingsManager initializes runtime settings from cfg defaults overlaid with
-// any persisted rows in SQLite app_settings.
+// any persisted rows in PostgreSQL app_settings.
 func NewRuntimeSettingsManager(cfg RuntimeSettingsConfig) (*RuntimeSettingsManager, error) {
 	if cfg.Store == nil {
 		return nil, errors.New("server: store is required for runtime settings")

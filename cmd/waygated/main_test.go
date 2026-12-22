@@ -85,7 +85,7 @@ func seedCachedTestAdmin(t *testing.T, st *store.Store, now time.Time) (*store.A
 	return admin, pwd
 }
 
-// seedFastAPISession seeds a real SQLite session row and populates apiClient's cookie
+// seedFastAPISession seeds a real PostgreSQL session row and populates apiClient's cookie
 // jar and CSRF token, exercising real HTTP session/CSRF middleware without repeated
 // Argon2id password logins in non-auth E2E setups.
 func seedFastAPISession(t *testing.T, app *App, adminID int64, now time.Time) *apiClient {

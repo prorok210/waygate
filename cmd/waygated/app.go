@@ -1184,7 +1184,7 @@ func (a *App) Err() <-chan error {
 	return a.errCh
 }
 
-// Store returns the underlying SQLite store.
+// Store returns the underlying PostgreSQL store.
 func (a *App) Store() *store.Store { return a.store }
 
 // Syncer returns the mTLS cluster syncer.
