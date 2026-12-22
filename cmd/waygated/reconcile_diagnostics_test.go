@@ -22,6 +22,7 @@ import (
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/server"
+	"github.com/prorok210/waygate/internal/service/chains"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/xray"
@@ -247,7 +248,7 @@ func TestWrapChainRevertError_StaticDBReasonAndIndependentNodeFallback(t *testin
 		}
 		rbErr := errors.New("rollback db: SQLITE_BUSY: database is locked")
 
-		wrapped := wrapChainRevertError(initErr, rbErr)
+		wrapped := chains.WrapChainRevertError(initErr, rbErr)
 		require.ErrorIs(t, wrapped, server.ErrChainRevertFailed)
 
 		var recErr *clustersync.ReconcileError
@@ -275,7 +276,7 @@ func TestWrapChainRevertError_StaticDBReasonAndIndependentNodeFallback(t *testin
 			Reason:   "connection refused",
 		}
 
-		wrapped := wrapChainRevertError(initErr, rbErr)
+		wrapped := chains.WrapChainRevertError(initErr, rbErr)
 		var recErr *clustersync.ReconcileError
 		require.ErrorAs(t, wrapped, &recErr)
 		assert.Equal(t, int64(2), recErr.NodeID)

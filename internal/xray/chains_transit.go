@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 type transitEdgeOwner struct {
@@ -14,8 +16,8 @@ type transitEdgeOwner struct {
 type transitEdgeGroup struct {
 	tag       string
 	wirePfx   string
-	inbound   resolvedTransitInbound
-	edges     []transitEdge
+	inbound   topology.ResolvedTransitInbound
+	edges     []topology.TransitEdge
 	needV4    bool
 	needV6    bool
 	needWG0   bool
@@ -26,14 +28,14 @@ func (b *graphNodeBuilder) groupTransitEdges() ([]transitEdgeGroup, error) {
 	if len(b.transitEdges) == 0 {
 		return nil, nil
 	}
-	byTag := make(map[string][]transitEdge)
+	byTag := make(map[string][]topology.TransitEdge)
 	for _, edge := range b.transitEdges {
-		tag := strings.TrimSpace(edge.hop.TransitInboundTag)
+		tag := strings.TrimSpace(edge.Hop.TransitInboundTag)
 		byTag[tag] = append(byTag[tag], edge)
-		if fbTag := strings.TrimSpace(edge.hop.FallbackTransitInboundTag); fbTag != "" {
+		if fbTag := strings.TrimSpace(edge.Hop.FallbackTransitInboundTag); fbTag != "" {
 			fbEdge := edge
-			if IsPreferTransitFamily(fbEdge.hop.TransitFamily) {
-				fbEdge.hop.TransitFamily = TransitFamilyIPv4
+			if IsPreferTransitFamily(fbEdge.Hop.TransitFamily) {
+				fbEdge.Hop.TransitFamily = TransitFamilyIPv4
 			}
 			byTag[fbTag] = append(byTag[fbTag], fbEdge)
 		}
@@ -54,15 +56,15 @@ func (b *graphNodeBuilder) groupTransitEdges() ([]transitEdgeGroup, error) {
 
 	groups := make([]transitEdgeGroup, 0, len(tags))
 	for _, tag := range tags {
-		tin, err := resolveNodeTransitInbound(b.vn, tag, b.compiled.defaults)
+		tin, err := topology.ResolveNodeTransitInbound(b.vn, tag, b.compiled.Defaults)
 		if err != nil {
 			return nil, err
 		}
-		if !tin.enabled {
-			return nil, fmt.Errorf("xray: node %q transit_inbound %q is disabled", b.vn.cfg.Name, tin.tag)
+		if !tin.Enabled {
+			return nil, fmt.Errorf("xray: node %q transit_inbound %q is disabled", b.vn.Cfg.Name, tin.Tag)
 		}
 		edges := byTag[tag]
-		needV4, needV6, needWG0 := inspectTransitFamilies(edges)
+		needV4, needV6, needWG0 := topology.InspectTransitFamilies(edges)
 		pfx := "transit"
 		if tag != "" {
 			pfx = NamedTransitInboundWireTagPrefix(tag)
@@ -82,7 +84,7 @@ func (b *graphNodeBuilder) groupTransitEdges() ([]transitEdgeGroup, error) {
 
 func hasPrimaryPublicRealityGroup(groups []transitEdgeGroup) bool {
 	for _, g := range groups {
-		if g.tag == "" && (g.needV4 || g.needV6) && g.inbound.securityMode == SecurityModeReality {
+		if g.tag == "" && (g.needV4 || g.needV6) && g.inbound.SecurityMode == SecurityModeReality {
 			return true
 		}
 	}
@@ -99,7 +101,7 @@ func (b *graphNodeBuilder) prepareRealityAndTransitGroups(
 		return "", err
 	}
 	clusterIPs := CollectClusterIPs(b.state.Nodes)
-	apiPort := b.compiled.defaults.apiPort
+	apiPort := b.compiled.Defaults.APIPort
 
 	for i := range groups {
 		g := &groups[i]
@@ -107,17 +109,17 @@ func (b *graphNodeBuilder) prepareRealityAndTransitGroups(
 			g.realityTo = realityDest
 			continue
 		}
-		if prev, exists := b.usedPorts[g.inbound.port]; exists {
-			return "", fmt.Errorf("xray: node %q port %d collision between %s and %s", b.vn.cfg.Name, g.inbound.port, prev, g.wirePfx)
+		if prev, exists := b.usedPorts[g.inbound.Port]; exists {
+			return "", fmt.Errorf("xray: node %q port %d collision between %s and %s", b.vn.Cfg.Name, g.inbound.Port, prev, g.wirePfx)
 		}
-		b.usedPorts[g.inbound.port] = g.wirePfx
-		if g.inbound.securityMode == SecurityModeReality {
-			dest, destErr := resolveTransitInboundRealityDest(b.vn, g.inbound, clusterIPs)
+		b.usedPorts[g.inbound.Port] = g.wirePfx
+		if g.inbound.SecurityMode == SecurityModeReality {
+			dest, destErr := topology.ResolveTransitInboundRealityDest(b.vn, g.inbound, clusterIPs)
 			if destErr != nil {
 				return "", destErr
 			}
 			g.realityTo = dest
-			if err := checkTransitInboundCoverPortConflict(b.vn.cfg.Name, g.inbound, apiPort, "api"); err != nil {
+			if err := topology.CheckTransitInboundCoverPortConflict(b.vn.Cfg.Name, g.inbound, apiPort, "api"); err != nil {
 				return "", err
 			}
 		}
@@ -130,16 +132,16 @@ func (b *graphNodeBuilder) prepareRealityAndTransitGroups(
 
 func (b *graphNodeBuilder) checkTransitGroupCoverPortCollisions(groups []transitEdgeGroup) error {
 	for _, g := range groups {
-		if g.tag == "" || g.inbound.securityMode != SecurityModeReality {
+		if g.tag == "" || g.inbound.SecurityMode != SecurityModeReality {
 			continue
 		}
 		for _, other := range groups {
-			if err := checkTransitInboundCoverPortConflict(b.vn.cfg.Name, g.inbound, other.inbound.port, other.wirePfx); err != nil {
+			if err := topology.CheckTransitInboundCoverPortConflict(b.vn.Cfg.Name, g.inbound, other.inbound.Port, other.wirePfx); err != nil {
 				return err
 			}
 		}
 		for _, cg := range b.clientGroups {
-			if err := checkTransitInboundCoverPortConflict(b.vn.cfg.Name, g.inbound, cg.listenPort, fmt.Sprintf("client port %d", cg.listenPort)); err != nil {
+			if err := topology.CheckTransitInboundCoverPortConflict(b.vn.Cfg.Name, g.inbound, cg.ListenPort, fmt.Sprintf("client port %d", cg.ListenPort)); err != nil {
 				return err
 			}
 		}
@@ -167,14 +169,14 @@ func (b *graphNodeBuilder) appendSingleTransitGroup(
 	appendedTargets map[transitEdgeOwner]struct{},
 ) error {
 	tin := g.inbound
-	publicFlow := clientFlowForTransport(tin.transport)
+	publicFlow := topology.ClientFlowForTransport(tin.Transport)
 	publicClients, wgXHTTPClients, wgTCPClients, err := b.partitionGroupTransitClients(g.edges, publicFlow, seenTransitUUIDs)
 	if err != nil {
 		return err
 	}
 
-	specs, err := resolveTransitListenersWithPrefix(
-		b.vn.cfg, tin.port, g.needV4, g.needV6, g.needWG0, tin.securityMode, tin.noneListenAddr, g.wirePfx,
+	specs, err := topology.ResolveTransitListenersWithPrefix(
+		b.vn.Cfg, tin.Port, g.needV4, g.needV6, g.needWG0, tin.SecurityMode, tin.NoneListenAddr, g.wirePfx,
 	)
 	if err != nil {
 		return err
@@ -185,45 +187,45 @@ func (b *graphNodeBuilder) appendSingleTransitGroup(
 		return err
 	}
 	for _, edge := range g.edges {
-		owner := transitEdgeOwner{chainID: edge.chain.cfg.ID, hopOrder: edge.hop.HopOrder}
+		owner := transitEdgeOwner{chainID: edge.Chain.Cfg.ID, hopOrder: edge.Hop.HopOrder}
 		if _, done := appendedTargets[owner]; !done {
-			if err := b.appendChainTargetOutbound(edge.chain, edge.hop.HopOrder); err != nil {
+			if err := b.appendChainTargetOutbound(edge.Chain, edge.Hop.HopOrder); err != nil {
 				return err
 			}
 			appendedTargets[owner] = struct{}{}
 		}
-		userEmail := fmt.Sprintf("transit-c%d-h%d", edge.chain.cfg.ID, edge.hop.HopOrder)
-		target := chainHopTarget(edge.chain, edge.hop.HopOrder)
+		userEmail := fmt.Sprintf("transit-c%d-h%d", edge.Chain.Cfg.ID, edge.Hop.HopOrder)
+		target := topology.ChainHopTarget(edge.Chain, edge.Hop.HopOrder)
 		b.rules = append(b.rules, RoutingRule{
 			Type:        "field",
 			InboundTag:  append([]string(nil), transitTags...),
 			User:        []string{userEmail},
-			OutboundTag: target.outboundTag,
-			BalancerTag: target.balancerTag,
+			OutboundTag: target.OutboundTag,
+			BalancerTag: target.BalancerTag,
 		})
 	}
 	return nil
 }
 
 func (b *graphNodeBuilder) partitionGroupTransitClients(
-	edges []transitEdge,
+	edges []topology.TransitEdge,
 	publicFlow string,
 	seenTransitUUIDs map[string]transitEdgeOwner,
 ) (publicClients, wgXHTTPClients, wgTCPClients []VLESSClient, err error) {
 	publicClients = make([]VLESSClient, 0, len(edges))
 	for _, edge := range edges {
-		owner := transitEdgeOwner{chainID: edge.chain.cfg.ID, hopOrder: edge.hop.HopOrder}
-		if prevOwner, dup := seenTransitUUIDs[edge.hop.TransitUUID]; dup && prevOwner != owner {
-			return nil, nil, nil, fmt.Errorf("xray: duplicate transit_uuid on node %q", b.vn.cfg.Name)
+		owner := transitEdgeOwner{chainID: edge.Chain.Cfg.ID, hopOrder: edge.Hop.HopOrder}
+		if prevOwner, dup := seenTransitUUIDs[edge.Hop.TransitUUID]; dup && prevOwner != owner {
+			return nil, nil, nil, fmt.Errorf("xray: duplicate transit_uuid on node %q", b.vn.Cfg.Name)
 		}
-		seenTransitUUIDs[edge.hop.TransitUUID] = owner
+		seenTransitUUIDs[edge.Hop.TransitUUID] = owner
 		client := VLESSClient{
-			ID:    edge.hop.TransitUUID,
-			Email: fmt.Sprintf("transit-c%d-h%d", edge.chain.cfg.ID, edge.hop.HopOrder),
+			ID:    edge.Hop.TransitUUID,
+			Email: fmt.Sprintf("transit-c%d-h%d", edge.Chain.Cfg.ID, edge.Hop.HopOrder),
 			Level: 0,
 		}
-		if edge.hop.TransitFamily == TransitFamilyWG0 {
-			if isSingboxTransitEdge(edge, b.compiled.nodesByID) {
+		if edge.Hop.TransitFamily == TransitFamilyWG0 {
+			if topology.IsSingboxTransitEdge(edge, b.compiled.NodesByID) {
 				wgTCPClients = append(wgTCPClients, client)
 			} else {
 				wgXHTTPClients = append(wgXHTTPClients, client)
@@ -237,20 +239,20 @@ func (b *graphNodeBuilder) partitionGroupTransitClients(
 }
 
 func (b *graphNodeBuilder) appendResolvedTransitInboundsForGroup(
-	specs []transitListenerSpec,
+	specs []topology.TransitListenerSpec,
 	g transitEdgeGroup,
 	publicClients, wgXHTTPClients, wgTCPClients []VLESSClient,
 ) ([]string, error) {
-	td := b.compiled.defaults
+	td := b.compiled.Defaults
 	tin := g.inbound
 	transitTags := make([]string, 0, len(specs)+1)
 	for _, spec := range specs {
-		v6Only := spec.sockopt != nil && spec.sockopt.V6Only
-		if err := b.registerPortBind(spec.tag, spec.listen, spec.port, v6Only); err != nil {
+		v6Only := spec.Sockopt != nil && spec.Sockopt.V6Only
+		if err := b.registerPortBind(spec.Tag, spec.Listen, spec.Port, v6Only); err != nil {
 			return nil, err
 		}
-		if spec.isWG0 {
-			tags, err := b.appendWG0TransitInbounds(spec, tin.port, wgXHTTPClients, wgTCPClients)
+		if spec.IsWG0 {
+			tags, err := b.appendWG0TransitInbounds(spec, tin.Port, wgXHTTPClients, wgTCPClients)
 			if err != nil {
 				return nil, err
 			}
@@ -258,47 +260,47 @@ func (b *graphNodeBuilder) appendResolvedTransitInboundsForGroup(
 			continue
 		}
 		var transitXMux *XHTTPXMuxSettings
-		transitSockopt := spec.sockopt
-		if tin.transport != TransitTransportVision {
+		transitSockopt := spec.Sockopt
+		if tin.Transport != TransitTransportVision {
 			transitXMux = b.transitXMux
-			if tin.tag != "" && tin.transitXMux != nil {
-				transitXMux = tin.transitXMux
+			if tin.Tag != "" && tin.TransitXMux != nil {
+				transitXMux = tin.TransitXMux
 			}
-			transitSockopt = mergeSockoptKeepAlive(spec.sockopt, "", b.transitKeepAlive)
+			transitSockopt = mergeSockoptKeepAlive(spec.Sockopt, "", b.transitKeepAlive)
 		}
-		shortIDs := tin.shortIDs
+		shortIDs := tin.ShortIDs
 		if len(shortIDs) == 0 {
-			shortIDs = []string{b.vn.cfg.RealityShortID}
+			shortIDs = []string{b.vn.Cfg.RealityShortID}
 		}
 		b.inbounds = append(b.inbounds, buildVLESSInboundWithOptions(vlessInboundOptions{
-			tag:             spec.tag,
-			listen:          spec.listen,
-			port:            spec.port,
+			tag:             spec.Tag,
+			listen:          spec.Listen,
+			port:            spec.Port,
 			clients:         publicClients,
-			transport:       tin.transport,
-			securityMode:    tin.securityMode,
+			transport:       tin.Transport,
+			securityMode:    tin.SecurityMode,
 			dest:            g.realityTo,
-			sni:             tin.realitySNI,
-			privateKey:      b.vn.cfg.RealityPrivateKey,
+			sni:             tin.RealitySNI,
+			privateKey:      b.vn.Cfg.RealityPrivateKey,
 			shortIDs:        shortIDs,
-			tlsCertFile:     tin.tlsCertFile,
-			tlsKeyFile:      tin.tlsKeyFile,
-			tlsSNI:          tin.tlsSNI,
-			tlsALPN:         tin.tlsALPN,
-			xhttpMode:       firstSubNonEmpty(tin.xhttpMode, td.xhttpMode),
-			xhttpPath:       firstSubNonEmpty(tin.xhttpPath, td.xhttpPath),
-			xhttpHost:       tin.xhttpHost,
-			xPadding:        td.xPadding,
+			tlsCertFile:     tin.TLSCertFile,
+			tlsKeyFile:      tin.TLSKeyFile,
+			tlsSNI:          tin.TLSSNI,
+			tlsALPN:         tin.TLSALPN,
+			xhttpMode:       topology.FirstNonEmpty(tin.XHTTPMode, td.XHTTPMode),
+			xhttpPath:       topology.FirstNonEmpty(tin.XHTTPPath, td.XHTTPPath),
+			xhttpHost:       tin.XHTTPHost,
+			xPadding:        td.XPadding,
 			xmux:            transitXMux,
-			wsPath:          tin.wsPath,
-			wsHost:          tin.wsHost,
-			grpcServiceName: tin.grpcServiceName,
-			httpUpgradePath: tin.httpUpgradePath,
-			httpUpgradeHost: tin.httpUpgradeHost,
+			wsPath:          tin.WSPath,
+			wsHost:          tin.WSHost,
+			grpcServiceName: tin.GRPCServiceName,
+			httpUpgradePath: tin.HTTPUpgradePath,
+			httpUpgradeHost: tin.HTTPUpgradeHost,
 			sockopt:         transitSockopt,
 			sniffing:        b.sniffing,
 		}))
-		transitTags = append(transitTags, spec.tag)
+		transitTags = append(transitTags, spec.Tag)
 	}
 	return transitTags, nil
 }

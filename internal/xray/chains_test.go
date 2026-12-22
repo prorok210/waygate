@@ -9,6 +9,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func makeUniversalNode(t *testing.T, id int64, name, v4, v6 string) NodeConfig {
@@ -2063,61 +2065,61 @@ func TestTransitListenersPublicAndWG0Coexistence(t *testing.T) {
 	t.Run("validateTransitListenersNoCollision rejects colliding socket specs fail-closed", func(t *testing.T) {
 		badCases := []struct {
 			name  string
-			specs []transitListenerSpec
+			specs []topology.TransitListenerSpec
 		}{
 			{
 				name: "duplicate specific IPv4 (PublicIPv4 == WGIP)",
-				specs: []transitListenerSpec{
-					{tag: "transit-v4", listen: "10.250.0.2", port: 8444},
-					{tag: "transit-wg", listen: "10.250.0.2", port: 8444, isWG0: true},
+				specs: []topology.TransitListenerSpec{
+					{Tag: "transit-v4", Listen: "10.250.0.2", Port: 8444},
+					{Tag: "transit-wg", Listen: "10.250.0.2", Port: 8444, IsWG0: true},
 				},
 			},
 			{
 				name: "duplicate specific IPv6 (PublicIPv6 == WGIP)",
-				specs: []transitListenerSpec{
-					{tag: "transit-v6", listen: "fd00:db8::2", port: 8444, sockopt: &SockoptSettings{V6Only: true}},
-					{tag: "transit-wg", listen: "fd00:db8::2", port: 8444, sockopt: &SockoptSettings{V6Only: true}, isWG0: true},
+				specs: []topology.TransitListenerSpec{
+					{Tag: "transit-v6", Listen: "fd00:db8::2", Port: 8444, Sockopt: &SockoptSettings{V6Only: true}},
+					{Tag: "transit-wg", Listen: "fd00:db8::2", Port: 8444, Sockopt: &SockoptSettings{V6Only: true}, IsWG0: true},
 				},
 			},
 			{
 				name: "dual-stack wildcard :: collides with IPv4 wg_ip",
-				specs: []transitListenerSpec{
-					{tag: "transit", listen: "::", port: 8444},
-					{tag: "transit-wg", listen: "10.250.0.2", port: 8444, isWG0: true},
+				specs: []topology.TransitListenerSpec{
+					{Tag: "transit", Listen: "::", Port: 8444},
+					{Tag: "transit-wg", Listen: "10.250.0.2", Port: 8444, IsWG0: true},
 				},
 			},
 			{
 				name: "IPv4 wildcard 0.0.0.0 collides with IPv4 wg_ip",
-				specs: []transitListenerSpec{
-					{tag: "transit-v4", listen: "0.0.0.0", port: 8444},
-					{tag: "transit-wg", listen: "10.250.0.2", port: 8444, isWG0: true},
+				specs: []topology.TransitListenerSpec{
+					{Tag: "transit-v4", Listen: "0.0.0.0", Port: 8444},
+					{Tag: "transit-wg", Listen: "10.250.0.2", Port: 8444, IsWG0: true},
 				},
 			},
 			{
 				name: "V6Only wildcard :: collides with IPv6 wg_ip",
-				specs: []transitListenerSpec{
-					{tag: "transit-v6", listen: "::", port: 8444, sockopt: &SockoptSettings{V6Only: true}},
-					{tag: "transit-wg", listen: "fd00:db8::2", port: 8444, sockopt: &SockoptSettings{V6Only: true}, isWG0: true},
+				specs: []topology.TransitListenerSpec{
+					{Tag: "transit-v6", Listen: "::", Port: 8444, Sockopt: &SockoptSettings{V6Only: true}},
+					{Tag: "transit-wg", Listen: "fd00:db8::2", Port: 8444, Sockopt: &SockoptSettings{V6Only: true}, IsWG0: true},
 				},
 			},
 		}
 		for _, tc := range badCases {
 			t.Run(tc.name, func(t *testing.T) {
-				err := validateTransitListenersNoCollision("exit", tc.specs)
+				err := topology.ValidateTransitListenersNoCollision("exit", tc.specs)
 				require.Error(t, err)
 			})
 		}
 
 		// Valid non-colliding combinations pass.
-		require.NoError(t, validateTransitListenersNoCollision("exit", []transitListenerSpec{
-			{tag: "transit-v4", listen: "198.51.100.20", port: 8444},
-			{tag: "transit-v6", listen: "::", port: 8444, sockopt: &SockoptSettings{V6Only: true}},
-			{tag: "transit-wg", listen: "10.250.0.2", port: 8444, isWG0: true},
+		require.NoError(t, topology.ValidateTransitListenersNoCollision("exit", []topology.TransitListenerSpec{
+			{Tag: "transit-v4", Listen: "198.51.100.20", Port: 8444},
+			{Tag: "transit-v6", Listen: "::", Port: 8444, Sockopt: &SockoptSettings{V6Only: true}},
+			{Tag: "transit-wg", Listen: "10.250.0.2", Port: 8444, IsWG0: true},
 		}))
-		require.NoError(t, validateTransitListenersNoCollision("exit", []transitListenerSpec{
-			{tag: "transit-v4", listen: "0.0.0.0", port: 8444},
-			{tag: "transit-v6", listen: "2001:db8::20", port: 8444, sockopt: &SockoptSettings{V6Only: true}},
-			{tag: "transit-wg", listen: "fd00:db8::2", port: 8444, sockopt: &SockoptSettings{V6Only: true}, isWG0: true},
+		require.NoError(t, topology.ValidateTransitListenersNoCollision("exit", []topology.TransitListenerSpec{
+			{Tag: "transit-v4", Listen: "0.0.0.0", Port: 8444},
+			{Tag: "transit-v6", Listen: "2001:db8::20", Port: 8444, Sockopt: &SockoptSettings{V6Only: true}},
+			{Tag: "transit-wg", Listen: "fd00:db8::2", Port: 8444, Sockopt: &SockoptSettings{V6Only: true}, IsWG0: true},
 		}))
 	})
 }
@@ -2978,9 +2980,9 @@ func TestRegularNodeEntryPort0And443Normalization(t *testing.T) {
 		assert.NotContains(t, err.Error(), `transit port`)
 
 		// Transit listener validation retains "transit port" context.
-		transitErr := validateTransitListenersNoCollision("exit", []transitListenerSpec{
-			{tag: "transit", listen: "::", port: 8444},
-			{tag: "transit-wg", listen: "10.250.0.2", port: 8444, isWG0: true},
+		transitErr := topology.ValidateTransitListenersNoCollision("exit", []topology.TransitListenerSpec{
+			{Tag: "transit", Listen: "::", Port: 8444},
+			{Tag: "transit-wg", Listen: "10.250.0.2", Port: 8444, IsWG0: true},
 		})
 		require.Error(t, transitErr)
 		assert.Contains(t, transitErr.Error(), `transit port 8444`)

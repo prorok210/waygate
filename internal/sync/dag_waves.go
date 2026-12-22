@@ -1,0 +1,356 @@
+package sync
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+
+	"golang.org/x/sync/errgroup"
+
+	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/topology"
+	"github.com/prorok210/waygate/internal/xray"
+)
+
+const maxDAGWaveConcurrency = 16
+
+// lockNode acquires the per-node mutex for nodeID and returns its unlock function.
+// Independent nodes never block each other during config pushes, restarts, or core switches.
+func (s *ClusterSyncer) lockNode(nodeID int64) func() {
+	if s == nil || nodeID <= 0 {
+		return func() {}
+	}
+	s.nodeLocksMu.Lock()
+	if s.nodeLocks == nil {
+		s.nodeLocks = make(map[int64]*sync.Mutex)
+	}
+	mu := s.nodeLocks[nodeID]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		s.nodeLocks[nodeID] = mu
+	}
+	s.nodeLocksMu.Unlock()
+
+	mu.Lock()
+	return mu.Unlock
+}
+
+func (s *ClusterSyncer) tryLockNode(nodeID int64) (func(), bool) {
+	if s == nil || nodeID <= 0 {
+		return func() {}, true
+	}
+	s.nodeLocksMu.Lock()
+	if s.nodeLocks == nil {
+		s.nodeLocks = make(map[int64]*sync.Mutex)
+	}
+	mu := s.nodeLocks[nodeID]
+	if mu == nil {
+		mu = &sync.Mutex{}
+		s.nodeLocks[nodeID] = mu
+	}
+	s.nodeLocksMu.Unlock()
+
+	if !mu.TryLock() {
+		return nil, false
+	}
+	return mu.Unlock, true
+}
+
+// evictNodeLock removes an idle per-node mutex from the map when a node is evicted/deleted.
+// Uses TryLock to guarantee an actively held mutex is never removed while in use.
+func (s *ClusterSyncer) evictNodeLock(nodeID int64) {
+	if s == nil || nodeID <= 0 {
+		return
+	}
+	s.nodeLocksMu.Lock()
+	defer s.nodeLocksMu.Unlock()
+	if mu, ok := s.nodeLocks[nodeID]; ok && mu.TryLock() {
+		delete(s.nodeLocks, nodeID)
+		mu.Unlock()
+	}
+}
+
+// CompileCount returns the number of single-pass cluster topology compilations performed by this syncer.
+func (s *ClusterSyncer) CompileCount() int64 {
+	if s == nil {
+		return 0
+	}
+	return s.compileCount.Load()
+}
+
+func collectEnabledTopoWaves(storeNodes []store.Node, stateNodes []xray.NodeConfig, chains []xray.ChainConfig) [][]store.Node {
+	byID := make(map[int64]store.Node, len(storeNodes))
+	for _, n := range storeNodes {
+		byID[n.ID] = n
+	}
+	rawWaves := topology.TopologicalNodeWaves(stateNodes, chains)
+	waves := make([][]store.Node, 0, len(rawWaves))
+	for _, rw := range rawWaves {
+		wave := make([]store.Node, 0, len(rw))
+		for _, nc := range rw {
+			sn, ok := byID[nc.ID]
+			if !ok || !sn.Enabled || normalizeNodeCoreType(sn.CoreType) == core.CoreTypeNone {
+				continue
+			}
+			wave = append(wave, sn)
+		}
+		if len(wave) > 0 {
+			waves = append(waves, wave)
+		}
+	}
+	return waves
+}
+
+func filterTopoWaves(waves [][]store.Node, keep func(store.Node) bool) [][]store.Node {
+	out := make([][]store.Node, 0, len(waves))
+	for _, w := range waves {
+		filtered := make([]store.Node, 0, len(w))
+		for _, n := range w {
+			if keep(n) {
+				filtered = append(filtered, n)
+			}
+		}
+		if len(filtered) > 0 {
+			out = append(out, filtered)
+		}
+	}
+	return out
+}
+
+func flattenTopoWaves(waves [][]store.Node) []store.Node {
+	total := 0
+	for _, w := range waves {
+		total += len(w)
+	}
+	out := make([]store.Node, 0, total)
+	for _, w := range waves {
+		out = append(out, w...)
+	}
+	return out
+}
+
+func indexRenderedByNodeID(items []renderedNodeConfig) map[int64]renderedNodeConfig {
+	byID := make(map[int64]renderedNodeConfig, len(items))
+	for _, item := range items {
+		byID[item.node.ID] = item
+	}
+	return byID
+}
+
+func (s *ClusterSyncer) runDAGWave(
+	wave []store.Node,
+	renderedByID map[int64]renderedNodeConfig,
+	downstreamDeps map[int64][]int64,
+	failedNodes map[int64]bool,
+	skipErrFn func(item renderedNodeConfig) error,
+	execFn func(item renderedNodeConfig) error,
+) ([]error, []bool) {
+	waveErrs := make([]error, len(wave))
+	waveFailed := make([]bool, len(wave))
+
+	var eg errgroup.Group
+	eg.SetLimit(maxDAGWaveConcurrency)
+
+	for idx, node := range wave {
+		item, ok := renderedByID[node.ID]
+		if !ok {
+			continue
+		}
+		if topology.HasFailedDownstreamHop(node.ID, downstreamDeps, failedNodes) {
+			waveFailed[idx] = true
+			if skipErrFn != nil {
+				waveErrs[idx] = skipErrFn(item)
+			}
+			continue
+		}
+		eg.Go(func() error {
+			unlock := s.lockNode(item.node.ID)
+			defer unlock()
+			if err := execFn(item); err != nil {
+				waveErrs[idx] = err
+				waveFailed[idx] = true
+			}
+			return nil
+		})
+	}
+	_ = eg.Wait()
+	return waveErrs, waveFailed
+}
+
+// pushTopoWaves pushes rendered node configs wave by wave in reverse topological DAG order.
+// Within each wave, independent nodes execute concurrently (capped at maxDAGWaveConcurrency)
+// under per-node locks; upstream nodes whose downstream hop failed in an earlier wave are skipped.
+func (s *ClusterSyncer) pushTopoWaves(
+	ctx context.Context,
+	loaded *loadedCluster,
+	renderedByID map[int64]renderedNodeConfig,
+	waves [][]store.Node,
+) error {
+	downstreamDeps := topology.DownstreamDependencies(loaded.state.Chains)
+	failedNodes := make(map[int64]bool)
+	var firstErr error
+
+	for _, wave := range waves {
+		if err := ctx.Err(); err != nil {
+			if firstErr != nil {
+				return firstErr
+			}
+			return &ReconcileError{
+				Stage:  ReconcileStageApply,
+				Reason: SanitizeReconcileText(err.Error()),
+				Err:    err,
+			}
+		}
+		waveErrs, waveFailed := s.runDAGWave(wave, renderedByID, downstreamDeps, failedNodes, nil, func(item renderedNodeConfig) error {
+			return s.reconcileTopoNodeLocked(ctx, loaded, item)
+		})
+		for idx, node := range wave {
+			if waveFailed[idx] {
+				failedNodes[node.ID] = true
+			}
+			if waveErrs[idx] != nil && firstErr == nil {
+				firstErr = waveErrs[idx]
+			}
+		}
+	}
+	return firstErr
+}
+
+// reconcileGraphDriftWaves runs drift detection and recovery across enabled nodes in reverse
+// topological DAG waves with bounded intra-wave concurrency and downstream failure isolation.
+func (s *ClusterSyncer) reconcileGraphDriftWaves(ctx context.Context, loaded *loadedCluster) error {
+	waves := collectEnabledTopoWaves(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains)
+	if len(waves) == 0 {
+		return nil
+	}
+	rendered, err := s.renderGraphNodes(loaded, flattenTopoWaves(waves))
+	if err != nil {
+		return err
+	}
+	renderedByID := indexRenderedByNodeID(rendered)
+	downstreamDeps := topology.DownstreamDependencies(loaded.state.Chains)
+	failedNodes := make(map[int64]bool)
+	var allErrs []error
+
+	skipErr := func(item renderedNodeConfig) error {
+		return fmt.Errorf("sync: skipping drift reconcile for node %q because downstream hop failed", item.node.Name)
+	}
+	for _, wave := range waves {
+		waveErrs, waveFailed := s.runDAGWave(wave, renderedByID, downstreamDeps, failedNodes, skipErr, func(item renderedNodeConfig) error {
+			return s.reconcileNodeDriftLocked(ctx, loaded, item)
+		})
+		for idx, node := range wave {
+			if waveErrs[idx] != nil && errors.Is(waveErrs[idx], ErrProtectedInbound) {
+				return waveErrs[idx]
+			}
+			if waveFailed[idx] {
+				failedNodes[node.ID] = true
+			}
+			if waveErrs[idx] != nil {
+				allErrs = append(allErrs, waveErrs[idx])
+			}
+		}
+	}
+	return errors.Join(allErrs...)
+}
+
+func (s *ClusterSyncer) syncUsersLiveParallel(
+	ctx context.Context,
+	snap *store.ClusterSnapshot,
+	loaded *loadedCluster,
+	enabled []store.Node,
+) error {
+	if len(enabled) == 0 {
+		return nil
+	}
+	nodeErrs := make([]error, len(enabled))
+	var eg errgroup.Group
+	eg.SetLimit(maxDAGWaveConcurrency)
+
+	for idx, node := range enabled {
+		eg.Go(func() error {
+			unlock := s.lockNode(node.ID)
+			defer unlock()
+			if err := s.syncSingleNodeUsersOrDriftLocked(ctx, snap, loaded, node); err != nil {
+				nodeErrs[idx] = err
+			}
+			return nil
+		})
+	}
+	_ = eg.Wait()
+
+	var joined []error
+	for _, err := range nodeErrs {
+		if err == nil {
+			continue
+		}
+		if errors.Is(err, ErrProtectedInbound) {
+			return err
+		}
+		joined = append(joined, err)
+	}
+	return errors.Join(joined...)
+}
+
+func (s *ClusterSyncer) reconcileUpstreamPeersWaves(ctx context.Context, targetNodeID int64) error {
+	loaded, err := s.loadClusterState(ctx, true, 0)
+	if err != nil {
+		return fmt.Errorf("reload cluster state for upstream peer sync: %w", err)
+	}
+	upstreamIDs := collectUpstreamPeerNodeIDs(targetNodeID, loaded.storeNodes, loaded.state.Chains)
+	if len(upstreamIDs) == 0 {
+		return nil
+	}
+	waves := filterTopoWaves(
+		collectEnabledTopoWaves(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains),
+		func(n store.Node) bool {
+			_, affected := upstreamIDs[n.ID]
+			return affected
+		},
+	)
+	if len(waves) == 0 {
+		return nil
+	}
+	var peerErrs []error
+	for _, wave := range waves {
+		waveErrs := make([]error, len(wave))
+		var eg errgroup.Group
+		eg.SetLimit(maxDAGWaveConcurrency)
+
+		for idx, peer := range wave {
+			eg.Go(func() error {
+				unlock := s.lockNode(peer.ID)
+				defer unlock()
+				peerItem, rerr := s.renderClusterNodeConfig(loaded, peer)
+				if rerr != nil {
+					waveErrs[idx] = fmt.Errorf("render upstream peer %q: %w", peer.Name, rerr)
+					return nil
+				}
+				if _, _, perr := s.pushItemWithOptions(ctx, peerItem, false); perr != nil {
+					waveErrs[idx] = fmt.Errorf("push upstream peer %q: %w", peer.Name, perr)
+				}
+				return nil
+			})
+		}
+		_ = eg.Wait()
+
+		for _, err := range waveErrs {
+			if err != nil {
+				peerErrs = append(peerErrs, err)
+			}
+		}
+	}
+	return errors.Join(peerErrs...)
+}
+
+// expectedClientInboundTags extracts client-facing inbound tags from a rendered wire config
+// using the core driver's ExpectedInboundTagsProvider interface.
+func (s *ClusterSyncer) expectedClientInboundTags(coreType string, wireRaw []byte) ([]string, error) {
+	reg := s.registry
+	if reg == nil {
+		reg = core.DefaultRegistry()
+	}
+	return core.ExpectedInboundTags(reg, coreType, wireRaw)
+}

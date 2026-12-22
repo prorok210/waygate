@@ -43,6 +43,8 @@ import (
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/xray"
 	"github.com/prorok210/waygate/web"
+
+	"github.com/prorok210/waygate/internal/service/cluster"
 )
 
 var (
@@ -574,7 +576,7 @@ func TestSecureCookiesAndAdapters(t *testing.T) {
 	})
 
 	// Verify uninitialized PKI sentinel error is returned fail-closed.
-	var uninitFactory *reloadableAgentClientFactory
+	var uninitFactory *cluster.ReloadableAgentClientFactory
 	_, err := uninitFactory.ClientForNode(store.Node{})
 	assert.ErrorIs(t, err, errPKINotInitialized)
 }
@@ -769,7 +771,7 @@ func TestWaveBAdaptersAndRetentionLoops(t *testing.T) {
 			ClientFactory: factory,
 		})
 		require.NoError(t, err, "NewClusterSyncer")
-		adapter := &nodeControllerAdapter{syncer: syncer}
+		adapter := cluster.NewNodeController(syncer, nil)
 		adapter.EvictNodeClient("10.250.0.1:9223")
 
 		factory.mu.Lock()
@@ -1690,7 +1692,7 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 		return out, nil
 	}
 
-	chSvc.onChainsChanged = func(hookCtx context.Context) {
+	chSvc.OnChainsChanged = func(hookCtx context.Context) {
 		nodes, lErr := listMonitored(hookCtx)
 		require.NoError(t, lErr)
 		mon.ReconcileTargets(nodes)
@@ -1819,13 +1821,13 @@ func TestTelegramControlProvider_ToggleChainReconcilesIPMonitor(t *testing.T) {
 
 	app := &App{
 		store:       st,
-		syncer:      chSvc.syncer,
+		syncer:      chSvc.Syncer,
 		ipMonitor:   mon,
-		reconcileMu: chSvc.reconcileMu,
+		reconcileMu: chSvc.ReconcileMu,
 		telegramMgr: newReloadableTelegramManager(nil, time.Second, nil),
 		clock:       time.Now,
 	}
-	chSvc.onChainsChanged = app.reconcileIPMonitorTargets
+	chSvc.OnChainsChanged = app.reconcileIPMonitorTargets
 	app.wireTelegramControl()
 
 	ch, err := chSvc.CreateChain(ctx, "admin", &store.Chain{

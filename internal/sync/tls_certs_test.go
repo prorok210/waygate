@@ -816,9 +816,10 @@ func TestACMEIssuanceRunsOutsideSyncMuAndSurvivesShortAgentTimeout(t *testing.T)
 		require.FailNow(t, "timed out waiting for ACME issuance to start")
 	}
 
-	// While ACME issuance is in-flight, syncMu must NOT be held and PendingChanges must not block.
-	require.True(t, syncer.syncMu.TryLock(), "syncMu must not be held during ACME certificate issuance")
-	syncer.syncMu.Unlock()
+	// While ACME issuance is in-flight, the per-node lock must NOT be held and PendingChanges must not block.
+	unlockNode, locked := syncer.tryLockNode(node.ID)
+	require.True(t, locked, "per-node lock must not be held during ACME certificate issuance")
+	unlockNode()
 
 	pCtx, pCancel := context.WithTimeout(ctx, 1*time.Second)
 	_, perr := syncer.PendingChanges(pCtx)

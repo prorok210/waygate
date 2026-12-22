@@ -79,6 +79,7 @@ type Node struct {
 	LastXrayVersion      string
 	LastCoreVersion      string
 	LastConfigHash       string
+	ObservedConfigHash   string
 	LastStructuralHash   string
 	LastError            string
 	CreatedAt            time.Time
@@ -91,13 +92,13 @@ type NodeFilter struct {
 }
 
 // NodeRuntimeStatus captures runtime telemetry fields reported by waygate-agent
-// without mutating administrative node configuration or last_error.
+// without mutating administrative node configuration, last_config_hash, or last_error.
 type NodeRuntimeStatus struct {
 	LastSeenAt          time.Time
 	AgentVersion        string
 	LastXrayVersion     string
 	LastCoreVersion     string
-	LastConfigHash      string
+	ObservedConfigHash  string
 	InstalledCoresJSON  string
 	HasInstalledCores   bool
 	CoreRunning         bool

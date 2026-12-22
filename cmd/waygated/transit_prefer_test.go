@@ -16,6 +16,10 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/xray"
+
+	"github.com/prorok210/waygate/internal/service/chains"
+
+	"github.com/prorok210/waygate/internal/service/cluster"
 )
 
 func TestChainServicePreferTransitValidationAndHonestDegradedProbe(t *testing.T) {
@@ -72,11 +76,11 @@ func TestChainServicePreferTransitValidationAndHonestDegradedProbe(t *testing.T)
 	})
 	require.NoError(t, err)
 
-	svc := &chainServiceAdapter{
-		store:           st,
-		cipher:          box,
-		syncer:          syncer,
-		defaultProbeURL: "http://198.51.100.99/ip",
+	svc := &chains.Service{
+		Store:           st,
+		Cipher:          box,
+		Syncer:          syncer,
+		DefaultProbeURL: "http://198.51.100.99/ip",
 	}
 
 	// 1. Validation fails closed when target or source node lacks IPv6 for prefer modes.
@@ -109,7 +113,7 @@ func TestChainServicePreferTransitValidationAndHonestDegradedProbe(t *testing.T)
 	})
 	require.NoError(t, err)
 	require.Len(t, created.Hops, 3)
-	_, err = svc.syncer.ApplyPendingChanges(ctx)
+	_, err = svc.Syncer.ApplyPendingChanges(ctx)
 	require.NoError(t, err)
 	assert.Contains(t, factory.pushedConfig("ha-pref"), "backup")
 	assert.Contains(t, factory.pushedConfig("xr-mid"), "fallbackTag")
@@ -185,11 +189,11 @@ func TestChainServicePreferTransitValidationAndHonestDegradedProbe(t *testing.T)
 	assert.Contains(t, resFail.Hops[0].Error, "fallback ipv4 failed")
 
 	// 7. Prefer hop after gateway hop + degraded hop followed by failed egress gateway.
-	gwSvc := &gatewayServiceAdapter{
-		store:           st,
-		cipher:          box,
-		syncer:          syncer,
-		defaultProbeURL: "http://198.51.100.99/ip",
+	gwSvc := &chains.GatewayService{
+		Store:           st,
+		Cipher:          box,
+		Syncer:          syncer,
+		DefaultProbeURL: "http://198.51.100.99/ip",
 	}
 	gw, err := gwSvc.CreateGateway(ctx, "admin", "gw-transit", "socks5://203.0.113.88:1080")
 	require.NoError(t, err)
@@ -267,7 +271,7 @@ func TestLiveCollectorSnapshotSurfacesTransitDegradedInTelegramProviders(t *test
 	collector, err := metrics.NewCollector(
 		metrics.CollectorConfig{Clock: func() time.Time { return now }},
 		fetcher,
-		&metricsStoreAdapter{store: st},
+		cluster.NewMetricsStore(st),
 		nil,
 		nil,
 	)
@@ -410,9 +414,9 @@ func TestChainServiceRejectsHop0TransitFamilyOnCreateAndUpdate(t *testing.T) {
 	n2.PublicIPv6 = "2001:db8::22"
 	require.NoError(t, st.UpdateNode(ctx, n2))
 
-	svc := &chainServiceAdapter{
-		store:  st,
-		cipher: box,
+	svc := &chains.Service{
+		Store:  st,
+		Cipher: box,
 	}
 
 	// 1. CreateChain rejects non-empty transit_family on hop_order=0.

@@ -174,12 +174,12 @@ func (a *App) handleTunnelSessionChange(nodeID int64, connected bool, _ tunnel.S
 	if connected {
 		lastSeen = &now
 		_ = a.store.UpdateNodeAgentRuntimeStatus(ctx, nodeID, store.NodeRuntimeStatus{
-			LastSeenAt:      now,
-			AgentVersion:    node.AgentVersion,
-			LastXrayVersion: node.LastXrayVersion,
-			LastCoreVersion: node.LastCoreVersion,
-			LastConfigHash:  node.LastConfigHash,
-			CoreRunning:     node.CoreRunning,
+			LastSeenAt:         now,
+			AgentVersion:       node.AgentVersion,
+			LastXrayVersion:    node.LastXrayVersion,
+			LastCoreVersion:    node.LastCoreVersion,
+			ObservedConfigHash: node.ObservedConfigHash,
+			CoreRunning:        node.CoreRunning,
 		})
 	} else {
 		lastSeen = node.LastSeenAt

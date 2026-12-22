@@ -135,7 +135,7 @@ func TestSingboxManagedACMETLSFullCycle(t *testing.T) {
 	assert.Equal(t, proto.ACMEChallengeActionSet, fakeAgent.alpnCalls[0].Action)
 	assert.Equal(t, proto.ACMEChallengeActionClear, fakeAgent.alpnCalls[1].Action)
 	require.Len(t, fakeAgent.coreApplies, 1)
-	assert.True(t, fakeAgent.coreApplies[0].GracefulReload)
+	assert.False(t, fakeAgent.coreApplies[0].GracefulReload)
 	appliedJSON := fakeAgent.coreApplies[0].Config
 	fakeAgent.mu.Unlock()
 

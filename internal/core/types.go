@@ -1,8 +1,6 @@
 package core
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"sort"
@@ -10,44 +8,45 @@ import (
 	"sync"
 
 	"github.com/prorok210/waygate/internal/proto"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 const (
 	// CoreTypeNone identifies an agent-first node with no active proxy/relay core configured.
-	CoreTypeNone = xray.CoreTypeNone
+	CoreTypeNone = topology.CoreTypeNone
 	// CoreTypeXray identifies the Xray-core VLESS/REALITY driver.
-	CoreTypeXray = xray.CoreTypeXray
+	CoreTypeXray = topology.CoreTypeXray
 	// CoreTypeHAProxy identifies the HAProxy L4 TCP passthrough/SNI router driver.
-	CoreTypeHAProxy = xray.CoreTypeHAProxy
+	CoreTypeHAProxy = topology.CoreTypeHAProxy
 	// CoreTypeSingbox identifies the sing-box multiprotocol driver.
-	CoreTypeSingbox = xray.CoreTypeSingbox
+	CoreTypeSingbox = topology.CoreTypeSingbox
 
 	// ConfigModeManaged renders config deterministically from structured core config and cluster graph.
-	ConfigModeManaged = xray.ConfigModeManaged
+	ConfigModeManaged = topology.ConfigModeManaged
 	// ConfigModeTemplate merges managed sections into an operator-supplied template.
-	ConfigModeTemplate = xray.ConfigModeTemplate
+	ConfigModeTemplate = topology.ConfigModeTemplate
 	// ConfigModeRaw validates and outputs an operator-supplied raw configuration.
-	ConfigModeRaw = xray.ConfigModeRaw
+	ConfigModeRaw = topology.ConfigModeRaw
 
 	// FormatJSON identifies JSON wire/template formats.
-	FormatJSON = "json"
+	FormatJSON = topology.FormatJSON
 	// FormatHAProxy identifies HAProxy configuration syntax.
-	FormatHAProxy = "haproxy"
+	FormatHAProxy = topology.FormatHAProxy
 
-	InboundNetworkTCP  = "tcp"
-	InboundNetworkUDP  = "udp"
-	InboundNetworkBoth = "both"
+	InboundNetworkTCP  = topology.InboundNetworkTCP
+	InboundNetworkUDP  = topology.InboundNetworkUDP
+	InboundNetworkBoth = topology.InboundNetworkBoth
 
-	ListenScopePublic   = "public"
-	ListenScopeLoopback = "loopback"
+	ListenScopePublic   = topology.ListenScopePublic
+	ListenScopeLoopback = topology.ListenScopeLoopback
 
 	// MaxTemplateBytes caps template payloads at 1 MiB.
-	MaxTemplateBytes = 1 << 20
+	MaxTemplateBytes = topology.MaxTemplateBytes
 	// MaxRawConfigBytes caps raw wire config payloads at 1 MiB.
-	MaxRawConfigBytes = 1 << 20
+	MaxRawConfigBytes = topology.MaxRawConfigBytes
 
-	redactedSecretValue = "[REDACTED]"
+	// RedactedSecretValue is the sentinel string substituted for redacted private credentials.
+	RedactedSecretValue = "[REDACTED]"
 )
 
 var (
@@ -92,7 +91,7 @@ type CoreSpec struct {
 
 // NodeContext carries a node's legacy and multi-core configuration into drivers and graph synthesis.
 type NodeContext struct {
-	Node           xray.NodeConfig      `json:"node"`
+	Node           topology.NodeConfig  `json:"node"`
 	CoreType       string               `json:"core_type,omitempty"`
 	CoreConfigJSON string               `json:"core_config_json,omitempty"`
 	ConfigMode     string               `json:"config_mode,omitempty"`
@@ -100,8 +99,8 @@ type NodeContext struct {
 	BuildTags      *proto.CoreBuildTags `json:"build_tags,omitempty"`
 }
 
-// NodeContextFromNode constructs a NodeContext from an xray.NodeConfig.
-func NodeContextFromNode(n xray.NodeConfig) NodeContext {
+// NodeContextFromNode constructs a NodeContext from a topology.NodeConfig.
+func NodeContextFromNode(n topology.NodeConfig) NodeContext {
 	return NodeContext{
 		Node:           n,
 		CoreType:       n.CoreType,
@@ -152,7 +151,7 @@ func (nc NodeContext) EffectiveConfigTemplate() string {
 }
 
 // NormalizedNode returns a copy of nc.Node with NodeContext overrides synchronized.
-func (nc NodeContext) NormalizedNode() xray.NodeConfig {
+func (nc NodeContext) NormalizedNode() topology.NodeConfig {
 	n := nc.Node
 	n.CoreType = nc.EffectiveCoreType()
 	n.ConfigMode = nc.EffectiveConfigMode()
@@ -173,12 +172,13 @@ type HAProxyMirrorConfig struct {
 	BackendPort int      `json:"backend_port,omitempty"`
 }
 
-// RenderContext provides cluster state, resolved graph, and target node name to CoreDriver.Render.
+// RenderContext provides cluster state, resolved graph, pre-compiled cluster IR, and target node name to CoreDriver.Render.
 type RenderContext struct {
-	State                  xray.ClusterState             `json:"state"`
+	State                  topology.ClusterState         `json:"state"`
 	NodeName               string                        `json:"node_name"`
 	Nodes                  map[int64]NodeContext         `json:"nodes,omitempty"`
 	Graph                  *ChainGraph                   `json:"graph,omitempty"`
+	Compiled               *topology.CompiledCluster     `json:"-"`
 	HAProxyMirrorsByNodeID map[int64]HAProxyMirrorConfig `json:"haproxy_mirrors_by_node_id,omitempty"`
 	Registry               *Registry                     `json:"-"`
 }
@@ -220,7 +220,7 @@ type ClientInboundDescriptor struct {
 }
 
 // ClientInboundProvider is an optional interface implemented by CoreDriver implementations
-// whose nodes terminate client proxy sessions (e.g. Xray, future sing-box).
+// whose nodes terminate client proxy sessions (Xray, sing-box).
 type ClientInboundProvider interface {
 	ClientInbounds(nc NodeContext) ([]ClientInboundDescriptor, error)
 }
@@ -369,11 +369,11 @@ func ResolveEffectiveTransitInbound(
 		return FindTransitInbound(inbounds, trimmed)
 	}
 	defDesc, defFound := FindTransitInbound(inbounds, "")
-	if prevCoreType != CoreTypeSingbox || curCoreType != CoreTypeXray || transitFamily == xray.TransitFamilyWG0 {
+	if prevCoreType != CoreTypeSingbox || curCoreType != CoreTypeXray || transitFamily == topology.TransitFamilyWG0 {
 		return defDesc, defFound
 	}
 	if defFound && defDesc.Enabled {
-		if _, ok := xray.CompatibleSingboxToXrayTransitInboundPriority(defDesc.Protocol, defDesc.Transport); ok {
+		if _, ok := topology.CompatibleSingboxToXrayTransitInboundPriority(defDesc.Protocol, defDesc.Transport); ok {
 			return defDesc, true
 		}
 	}
@@ -390,7 +390,7 @@ func pickBestCompatibleTransitInbound(inbounds []TransitInboundDescriptor) int {
 		if !tin.Enabled {
 			continue
 		}
-		prio, ok := xray.CompatibleSingboxToXrayTransitInboundPriority(tin.Protocol, tin.Transport)
+		prio, ok := topology.CompatibleSingboxToXrayTransitInboundPriority(tin.Protocol, tin.Transport)
 		if !ok {
 			continue
 		}
@@ -400,6 +400,93 @@ func pickBestCompatibleTransitInbound(inbounds []TransitInboundDescriptor) int {
 		}
 	}
 	return bestIdx
+}
+
+// ConfigRedactor is an optional interface implemented by CoreDriver implementations that redact
+// secret values (private keys, UUIDs, passwords, secrets) from raw wire configs and templates.
+type ConfigRedactor interface {
+	RedactConfig(raw []byte) ([]byte, error)
+}
+
+// RedactCoreConfig redacts secrets in raw using the driver registered for coreType, returning
+// raw unchanged when the driver does not implement ConfigRedactor or coreType is "none".
+func RedactCoreConfig(reg *Registry, coreType string, raw []byte) ([]byte, error) {
+	ct := strings.ToLower(strings.TrimSpace(coreType))
+	if ct == CoreTypeNone {
+		return raw, nil
+	}
+	if reg == nil {
+		reg = DefaultRegistry()
+	}
+	drv, err := reg.Resolve(ct)
+	if err != nil {
+		return nil, err
+	}
+	if redactor, ok := drv.(ConfigRedactor); ok {
+		return redactor.RedactConfig(raw)
+	}
+	return raw, nil
+}
+
+// ExpectedInboundTagsProvider is an optional interface implemented by CoreDriver implementations
+// that expose runtime inbound tags (for live user sync verification).
+type ExpectedInboundTagsProvider interface {
+	ExpectedInboundTags(rawWireConfig []byte) ([]string, error)
+}
+
+// ExpectedInboundTags extracts expected runtime client inbound tags from a rendered wire config
+// using the driver registered for coreType.
+func ExpectedInboundTags(reg *Registry, coreType string, rawWireConfig []byte) ([]string, error) {
+	ct := strings.ToLower(strings.TrimSpace(coreType))
+	if ct == CoreTypeNone {
+		return nil, nil
+	}
+	if reg == nil {
+		reg = DefaultRegistry()
+	}
+	drv, err := reg.Resolve(ct)
+	if err != nil {
+		return nil, err
+	}
+	if provider, ok := drv.(ExpectedInboundTagsProvider); ok {
+		return provider.ExpectedInboundTags(rawWireConfig)
+	}
+	return nil, nil
+}
+
+// L4EdgeValidator is an optional interface implemented by L4 passthrough drivers (e.g. HAProxy)
+// to validate port/SNI routing invariants on resolved L4 edges during graph resolution.
+type L4EdgeValidator interface {
+	ValidateL4Edges(nc NodeContext, edges []HAProxyEdge) error
+}
+
+// NodeConfigSynchronizer is an optional interface implemented by CoreDriver implementations
+// that synchronize structured core_config_json fields onto legacy NodeConfig fields prior to rendering.
+type NodeConfigSynchronizer interface {
+	SyncNodeConfig(n *topology.NodeConfig) error
+}
+
+// SyncNodeConfig synchronizes n via the driver registered for n.CoreType when it implements
+// NodeConfigSynchronizer (no-op for cores such as haproxy or none).
+func SyncNodeConfig(reg *Registry, n *topology.NodeConfig) error {
+	if n == nil {
+		return nil
+	}
+	ct := strings.ToLower(strings.TrimSpace(n.CoreType))
+	if ct == CoreTypeNone {
+		return nil
+	}
+	if reg == nil {
+		reg = DefaultRegistry()
+	}
+	drv, err := reg.Resolve(ct)
+	if err != nil {
+		return err
+	}
+	if syncer, ok := drv.(NodeConfigSynchronizer); ok {
+		return syncer.SyncNodeConfig(n)
+	}
+	return nil
 }
 
 // CoreDriver defines the extensible interface implemented by each proxy/relay core.
@@ -426,17 +513,46 @@ func NewRegistry() *Registry {
 	}
 }
 
-// DefaultRegistry returns a Registry pre-populated with built-in "xray", "haproxy", and "singbox" drivers.
+var (
+	defaultDriverFactoriesMu sync.RWMutex
+	defaultDriverFactories   = make(map[string]func() CoreDriver)
+)
+
+// RegisterDefaultDriver registers a driver factory included in DefaultRegistry().
+// Driver packages (internal/driver/*) register themselves via internal/driver.
+func RegisterDefaultDriver(coreType string, factory func() CoreDriver) {
+	if factory == nil {
+		return
+	}
+	typ := strings.ToLower(strings.TrimSpace(coreType))
+	if typ == "" || typ == CoreTypeNone {
+		return
+	}
+	defaultDriverFactoriesMu.Lock()
+	defaultDriverFactories[typ] = factory
+	defaultDriverFactoriesMu.Unlock()
+}
+
+// DefaultRegistry returns a fresh Registry populated with all registered default drivers
+// (typically "xray", "haproxy", and "singbox" once internal/driver is imported).
 func DefaultRegistry() *Registry {
 	r := NewRegistry()
-	if err := r.Register(NewXrayDriver()); err != nil {
-		panic(err)
+	defaultDriverFactoriesMu.RLock()
+	types := make([]string, 0, len(defaultDriverFactories))
+	for typ := range defaultDriverFactories {
+		types = append(types, typ)
 	}
-	if err := r.Register(NewHAProxyDriver()); err != nil {
-		panic(err)
+	sort.Strings(types)
+	factories := make([]func() CoreDriver, 0, len(types))
+	for _, typ := range types {
+		factories = append(factories, defaultDriverFactories[typ])
 	}
-	if err := r.Register(NewSingboxDriver()); err != nil {
-		panic(err)
+	defaultDriverFactoriesMu.RUnlock()
+
+	for _, factory := range factories {
+		if err := r.Register(factory()); err != nil {
+			panic(err)
+		}
 	}
 	return r
 }
@@ -531,22 +647,4 @@ func normalizeDriverType(raw string) (string, error) {
 		}
 	}
 	return typ, nil
-}
-
-func sha256Hex(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:])
-}
-
-func normalizeConfigMode(mode string) (string, error) {
-	switch strings.ToLower(strings.TrimSpace(mode)) {
-	case "", ConfigModeManaged:
-		return ConfigModeManaged, nil
-	case ConfigModeTemplate:
-		return ConfigModeTemplate, nil
-	case ConfigModeRaw:
-		return ConfigModeRaw, nil
-	default:
-		return "", fmt.Errorf("%w: %q", ErrInvalidConfigMode, mode)
-	}
 }

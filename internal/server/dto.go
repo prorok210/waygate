@@ -10,6 +10,7 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
+	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
@@ -1137,7 +1138,7 @@ func normalizeNodeCoreConfigDTO(n store.Node, coreType, clientTransport, transit
 			HostLabelBase:    n.HostLabelBase,
 			Enabled:          n.Enabled,
 		}
-		if cfg, err := core.XrayCoreConfigFromNode(xNode); err == nil {
+		if cfg, err := driverxray.CoreConfigFromNode(xNode); err == nil {
 			if b, merr := json.Marshal(cfg); merr == nil {
 				return json.RawMessage(b)
 			}

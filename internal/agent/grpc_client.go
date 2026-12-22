@@ -12,11 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/grpc/status"
-
+	"github.com/prorok210/waygate/internal/agent/h2cgrpc"
 	"github.com/prorok210/waygate/internal/proto"
 )
 
@@ -49,13 +45,14 @@ type GRPCClient interface {
 	QueryUserTraffic(ctx context.Context, reset bool) ([]proto.UserTrafficDelta, error)
 }
 
-// XrayGRPCClient talks directly to a local loopback Xray gRPC API endpoint (default 127.0.0.1:10085).
+// XrayGRPCClient talks directly to a local loopback Xray gRPC API endpoint (default 127.0.0.1:10085)
+// over Go stdlib cleartext HTTP/2 (h2c).
 type XrayGRPCClient struct {
 	target        string
 	timeout       time.Duration
 	retryAttempts int
 	retryBackoff  time.Duration
-	conn          *grpc.ClientConn
+	conn          *h2cgrpc.Client
 }
 
 // GRPCClientOption customizes XrayGRPCClient construction.
@@ -104,14 +101,7 @@ func NewXrayGRPCClient(target string, opts ...GRPCClientOption) (*XrayGRPCClient
 		}
 	}
 
-	conn, err := grpc.NewClient(
-		"passthrough:///"+target,
-		grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithDefaultCallOptions(
-			grpc.ForceCodecV2(rawProtoCodec{}),
-			grpc.MaxCallRecvMsgSize(int(proto.DefaultMaxBodyBytes)),
-		),
-	)
+	conn, err := h2cgrpc.NewClient(target, proto.DefaultMaxBodyBytes)
 	if err != nil {
 		return nil, fmt.Errorf("agent: init xray gRPC client: %w", err)
 	}
@@ -141,9 +131,8 @@ func (c *XrayGRPCClient) AddUser(ctx context.Context, tag string, user proto.Xra
 	rpcCtx, cancel := c.withDefaultTimeout(ctx)
 	defer cancel()
 
-	req := &rawMessage{data: encodeAlterInboundAddUser(tag, user)}
-	resp := &rawMessage{}
-	if err := c.invokeWithRetry(rpcCtx, grpcMethodAlterInbound, req, resp); err != nil {
+	req := encodeAlterInboundAddUser(tag, user)
+	if _, err := c.invokeWithRetry(rpcCtx, grpcMethodAlterInbound, req); err != nil {
 		return fmt.Errorf("agent: xray AddUser(%s): %w", SanitizeText(tag, 64), err)
 	}
 	return nil
@@ -163,9 +152,8 @@ func (c *XrayGRPCClient) RemoveUser(ctx context.Context, tag, email string) erro
 	rpcCtx, cancel := c.withDefaultTimeout(ctx)
 	defer cancel()
 
-	req := &rawMessage{data: encodeAlterInboundRemoveUser(tag, email)}
-	resp := &rawMessage{}
-	if err := c.invokeWithRetry(rpcCtx, grpcMethodAlterInbound, req, resp); err != nil {
+	req := encodeAlterInboundRemoveUser(tag, email)
+	if _, err := c.invokeWithRetry(rpcCtx, grpcMethodAlterInbound, req); err != nil {
 		return fmt.Errorf("agent: xray RemoveUser(%s): %w", SanitizeText(tag, 64), err)
 	}
 	return nil
@@ -180,15 +168,15 @@ func (c *XrayGRPCClient) QueryUserTraffic(ctx context.Context, reset bool) ([]pr
 	rpcCtx, cancel := c.withDefaultTimeout(ctx)
 	defer cancel()
 
-	req := &rawMessage{data: encodeQueryStatsRequest(xrayQueryStatsRequest{
+	req := encodeQueryStatsRequest(xrayQueryStatsRequest{
 		Pattern: userStatsPattern,
 		Reset:   reset,
-	})}
-	resp := &rawMessage{}
-	if err := c.invokeWithRetry(rpcCtx, grpcMethodQueryStats, req, resp); err != nil {
+	})
+	respData, err := c.invokeWithRetry(rpcCtx, grpcMethodQueryStats, req)
+	if err != nil {
 		return nil, fmt.Errorf("agent: xray QueryStats: %w", err)
 	}
-	stats, err := decodeQueryStatsResponse(resp.data)
+	stats, err := decodeQueryStatsResponse(respData)
 	if err != nil {
 		return nil, fmt.Errorf("agent: decode QueryStats response: %w", err)
 	}
@@ -233,12 +221,11 @@ func (c *XrayGRPCClient) QueryUserOnlineIPs(ctx context.Context, fallbackEmails 
 }
 
 func (c *XrayGRPCClient) queryOnlineUserEmails(ctx context.Context) ([]string, bool) {
-	req := &rawMessage{}
-	resp := &rawMessage{}
-	if err := c.conn.Invoke(ctx, grpcMethodGetAllOnlineUsers, req, resp); err != nil {
+	respData, err := c.conn.Invoke(ctx, grpcMethodGetAllOnlineUsers, nil)
+	if err != nil {
 		return nil, false
 	}
-	rawUsers, err := decodeGetAllOnlineUsersResponse(resp.data)
+	rawUsers, err := decodeGetAllOnlineUsersResponse(respData)
 	if err != nil {
 		return nil, false
 	}
@@ -252,18 +239,18 @@ func (c *XrayGRPCClient) queryOnlineUserEmails(ctx context.Context) ([]string, b
 }
 
 func (c *XrayGRPCClient) queryOneUserOnlineIP(ctx context.Context, email string) (proto.UserOnlineIP, bool, bool) {
-	req := &rawMessage{data: encodeGetStatsRequest(xrayGetStatsRequest{
+	req := encodeGetStatsRequest(xrayGetStatsRequest{
 		Name:  "user>>>" + email + ">>>online",
 		Reset: false,
-	})}
-	resp := &rawMessage{}
-	if err := c.conn.Invoke(ctx, grpcMethodGetStatsOnlineIPList, req, resp); err != nil {
-		if code, ok := grpcStatusCode(err); ok && code == codes.Unimplemented {
+	})
+	respData, err := c.conn.Invoke(ctx, grpcMethodGetStatsOnlineIPList, req)
+	if err != nil {
+		if code, ok := grpcStatusCode(err); ok && code == h2cgrpc.CodeUnimplemented {
 			return proto.UserOnlineIP{}, false, false
 		}
 		return proto.UserOnlineIP{}, true, false
 	}
-	decoded, err := decodeGetStatsOnlineIPListResponse(resp.data)
+	decoded, err := decodeGetStatsOnlineIPListResponse(respData)
 	if err != nil || len(decoded.IPs) == 0 {
 		return proto.UserOnlineIP{}, true, false
 	}
@@ -343,36 +330,35 @@ func selectLatestValidOnlineIP(ips map[string]int64) (string, int64, bool) {
 	return bestIP, bestTS, true
 }
 
-func (c *XrayGRPCClient) invokeWithRetry(ctx context.Context, method string, req, resp *rawMessage) error {
+func (c *XrayGRPCClient) invokeWithRetry(ctx context.Context, method string, req []byte) ([]byte, error) {
 	attempts := c.retryAttempts
 	if attempts < 1 {
 		attempts = 1
 	}
 	var lastErr error
 	for attempt := 0; attempt < attempts; attempt++ {
-		resp.data = nil
-		err := c.conn.Invoke(ctx, method, req, resp)
+		respData, err := c.conn.Invoke(ctx, method, req)
 		if err == nil {
-			return nil
+			return respData, nil
 		}
 		lastErr = err
 		if !isGRPCUnavailableErr(err) || attempt+1 >= attempts {
-			return err
+			return nil, err
 		}
 		timer := time.NewTimer(c.retryBackoff)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return lastErr
+			return nil, lastErr
 		case <-timer.C:
 		}
 	}
-	return lastErr
+	return nil, lastErr
 }
 
 func isGRPCUnavailableErr(err error) bool {
 	code, ok := grpcStatusCode(err)
-	return ok && code == codes.Unavailable
+	return ok && code == h2cgrpc.CodeUnavailable
 }
 
 func (c *XrayGRPCClient) withDefaultTimeout(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -818,14 +804,8 @@ func (s *UserSyncer) addMissingUserLocked(
 	resp.Added++
 }
 
-func grpcStatusCode(err error) (codes.Code, bool) {
-	var statusErr interface{ GRPCStatus() *status.Status }
-	if errors.As(err, &statusErr) {
-		if st := statusErr.GRPCStatus(); st != nil {
-			return st.Code(), true
-		}
-	}
-	return codes.OK, false
+func grpcStatusCode(err error) (h2cgrpc.Code, bool) {
+	return h2cgrpc.StatusCode(err)
 }
 
 func isUserAlreadyExistsErr(err error) bool {
@@ -836,7 +816,7 @@ func isUserAlreadyExistsErr(err error) bool {
 	if strings.Contains(msg, "handler") && strings.Contains(msg, "already exists") {
 		return false
 	}
-	if code, ok := grpcStatusCode(err); ok && code == codes.AlreadyExists {
+	if code, ok := grpcStatusCode(err); ok && code == h2cgrpc.CodeAlreadyExists {
 		return true
 	}
 	return strings.Contains(msg, "already exists")
@@ -850,7 +830,7 @@ func isUserNotFoundErr(err error) bool {
 	if strings.Contains(msg, "handler not found") || strings.Contains(msg, "inbound not found") {
 		return false
 	}
-	if code, ok := grpcStatusCode(err); ok && code == codes.NotFound {
+	if code, ok := grpcStatusCode(err); ok && code == h2cgrpc.CodeNotFound {
 		return true
 	}
 	return strings.Contains(msg, "not found")

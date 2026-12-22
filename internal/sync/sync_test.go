@@ -32,6 +32,7 @@ import (
 	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
+	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
@@ -4540,7 +4541,8 @@ func TestClusterSyncerMock_FetchNodeSnapshotAndProbeUpstream(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "keep existing last_error", gotNode.LastError)
 	assert.Equal(t, "25.2.1", gotNode.LastXrayVersion)
-	assert.Equal(t, "cafebabe", gotNode.LastConfigHash)
+	assert.Equal(t, "cafebabe", gotNode.ObservedConfigHash)
+	assert.Empty(t, gotNode.LastConfigHash)
 
 	_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID})
 	require.ErrorIs(t, err, healthErr)
@@ -5548,7 +5550,7 @@ func TestResolveNodeProbeTargetsWithCustomRegistry(t *testing.T) {
 	t.Parallel()
 
 	reg := core.NewRegistry()
-	require.NoError(t, reg.Register(core.NewXrayDriver()))
+	require.NoError(t, reg.Register(driverxray.New()))
 	node := store.Node{
 		ID:             5,
 		Name:           "custom-reg-node",

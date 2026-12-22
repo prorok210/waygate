@@ -22,6 +22,8 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
+	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
+	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
@@ -829,6 +831,7 @@ func (s *Server) coordinatePatchCoreSwitch(w http.ResponseWriter, r *http.Reques
 		node.LastCoreVersion = ""
 		node.LastXrayVersion = ""
 		node.LastConfigHash = ""
+		node.ObservedConfigHash = ""
 	}
 	if s.nodes == nil {
 		return true
@@ -862,6 +865,7 @@ func (s *Server) coordinatePatchCoreSwitch(w http.ResponseWriter, r *http.Reques
 		node.LastCoreVersion = res.Node.LastCoreVersion
 		node.LastXrayVersion = res.Node.LastXrayVersion
 		node.LastConfigHash = res.Node.LastConfigHash
+		node.ObservedConfigHash = res.Node.ObservedConfigHash
 		node.LastError = res.Node.LastError
 	}
 	return true
@@ -2851,7 +2855,7 @@ func syncNodeCoreAndLegacy(reg *core.Registry, node *store.Node, coreConfigExpli
 	}
 	tempNC := storeNodeToGraphConfig(*node)
 	tempNC.CoreConfigJSON = string(updatedRaw)
-	if _, err := core.SyncXrayNodeConfig(&tempNC); err != nil {
+	if _, err := driverxray.SyncXrayNodeConfig(&tempNC); err != nil {
 		return err
 	}
 	copySyncedXrayFieldsToStoreNode(node, tempNC)
@@ -2865,12 +2869,12 @@ func syncSingboxNodeCoreAndLegacy(node *store.Node, normJSON, rawSubmittedJSON s
 	}
 	tempNC := storeNodeToGraphConfig(*node)
 	tempNC.CoreConfigJSON = normJSON
-	merged, err := core.MergeSingboxCoreConfigFromNode(tempNC, rawMerge)
+	merged, err := driversingbox.MergeSingboxCoreConfigFromNode(tempNC, rawMerge)
 	if err != nil {
 		return err
 	}
 	applySingboxLegacyMask(node, &merged, mask)
-	if err := core.ApplySingboxCoreConfigToNode(merged, &tempNC); err != nil {
+	if err := driversingbox.ApplySingboxCoreConfigToNode(merged, &tempNC); err != nil {
 		return err
 	}
 	node.CoreConfigJSON = tempNC.CoreConfigJSON
@@ -2881,7 +2885,7 @@ func syncSingboxNodeCoreAndLegacy(node *store.Node, normJSON, rawSubmittedJSON s
 	return nil
 }
 
-func applySingboxLegacyMask(node *store.Node, cfg *core.SingboxCoreConfig, mask legacyNodeFieldMask) {
+func applySingboxLegacyMask(node *store.Node, cfg *driversingbox.CoreConfig, mask legacyNodeFieldMask) {
 	if mask.RealityMode {
 		cfg.RealityMode = strings.ToLower(strings.TrimSpace(node.RealityMode))
 	}

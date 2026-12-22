@@ -21,6 +21,8 @@ import (
 
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
+	_ "github.com/prorok210/waygate/internal/driver" // register default core drivers
+	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/proto"
@@ -179,8 +181,10 @@ type ClusterSyncer struct {
 	beforeStatusReloadHook func(userID int64) // test-only hook for deterministic TOCTOU tests
 	coreDownload           coreDownloadHooks  // test-only hooks for proxy_via_cp download tests
 
-	syncMu  sync.Mutex
-	quotaMu sync.Mutex
+	nodeLocksMu  sync.Mutex
+	nodeLocks    map[int64]*sync.Mutex
+	compileCount atomic.Int64
+	quotaMu      sync.Mutex
 
 	nodeStateMu          sync.Mutex
 	appliedNodes         map[int64]nodeAppliedConfig
@@ -390,6 +394,7 @@ func (s *ClusterSyncer) EvictNode(nodeID int64, addr string) {
 		delete(s.appliedNodes, nodeID)
 		delete(s.agentTLSCertsDirs, nodeID)
 		s.nodeStateMu.Unlock()
+		s.evictNodeLock(nodeID)
 		if s.clientFactory != nil {
 			if evictor, ok := s.clientFactory.(interface{ EvictNode(int64) }); ok {
 				evictor.EvictNode(nodeID)
@@ -538,6 +543,7 @@ func (s *ClusterSyncer) renderClusterNodeConfig(loaded *loadedCluster, node stor
 		NodeName:               node.Name,
 		Nodes:                  loaded.nodeContexts,
 		Graph:                  loaded.graph,
+		Compiled:               loaded.compiled,
 		HAProxyMirrorsByNodeID: loaded.haproxyMirrors,
 		Registry:               reg,
 	}
@@ -557,7 +563,7 @@ func (s *ClusterSyncer) renderClusterNodeConfig(loaded *loadedCluster, node stor
 			legacyHash = lHash
 		}
 	}
-	chainSig := xray.ComputeNodeChainRoutingSig(loaded.state, node.Name)
+	chainSig := loaded.nodeChainRoutingSig(node.Name)
 	return renderedNodeConfig{
 		node:            node,
 		coreType:        spec.Type,
@@ -710,31 +716,6 @@ func (s *ClusterSyncer) renderGraphNodes(loaded *loadedCluster, nodes []store.No
 	return rendered, nil
 }
 
-func hasFailedDownstreamHop(nodeID int64, chains []xray.ChainConfig, failedNodes map[int64]bool) bool {
-	if len(failedNodes) == 0 {
-		return false
-	}
-	for _, c := range chains {
-		if !c.Enabled || c.EgressMode == xray.ChainModeBlackhole || len(c.Hops) < 2 {
-			continue
-		}
-		hops := sortedChainHops(c.Hops)
-		nodeIDs := make([]int64, 0, len(hops))
-		for _, h := range hops {
-			if h.Kind == xray.ChainHopKindGateway {
-				continue
-			}
-			nodeIDs = append(nodeIDs, h.NodeID)
-		}
-		for i := 0; i < len(nodeIDs)-1; i++ {
-			if nodeIDs[i] == nodeID && nodeIDs[i+1] > 0 && failedNodes[nodeIDs[i+1]] {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 func sortedChainHops(raw []xray.ChainHopConfig) []xray.ChainHopConfig {
 	hops := make([]xray.ChainHopConfig, len(raw))
 	copy(hops, raw)
@@ -742,15 +723,6 @@ func sortedChainHops(raw []xray.ChainHopConfig) []xray.ChainHopConfig {
 		return hops[i].HopOrder < hops[j].HopOrder
 	})
 	return hops
-}
-
-func (s *ClusterSyncer) pushTopoConfigsLocked(ctx context.Context, loaded *loadedCluster, items []renderedNodeConfig) error {
-	for _, item := range items {
-		if err := s.reconcileTopoNodeLocked(ctx, loaded, item); err != nil {
-			return err
-		}
-	}
-	return nil
 }
 
 type topoMatchKind uint8
@@ -945,13 +917,13 @@ func (s *ClusterSyncer) maybePersistNodeInstalledCores(ctx context.Context, node
 		return
 	}
 	ver := firstNonEmpty(healthCoreVersion(health), node.LastCoreVersion, node.LastXrayVersion)
-	hash := firstNonEmpty(health.ConfigHash, node.LastConfigHash)
+	observedHash := firstNonEmpty(health.ConfigHash, node.ObservedConfigHash)
 	_ = s.store.UpdateNodeAgentRuntimeStatus(ctx, node.ID, store.NodeRuntimeStatus{
 		LastSeenAt:         s.now().UTC(),
 		AgentVersion:       strings.TrimSpace(health.AgentVersion),
 		LastXrayVersion:    ver,
 		LastCoreVersion:    ver,
-		LastConfigHash:     hash,
+		ObservedConfigHash: observedHash,
 		InstalledCoresJSON: installedJSON,
 		HasInstalledCores:  true,
 		CoreRunning:        healthCoreRunning(health, normalizeNodeCoreType(node.CoreType)),
@@ -984,7 +956,8 @@ func (s *ClusterSyncer) logReconcileError(ctx context.Context, recErr *Reconcile
 
 // ReconcileCluster loads enabled nodes, subscriptions, chains, and gateways
 // from PostgreSQL, decrypts secrets via crypto.Box, validates and builds all per-core
-// configs fail-closed BEFORE pushing to any node, pushes in reverse topological order
+// configs fail-closed BEFORE pushing to any node, pushes in reverse topological DAG waves
+// (independent nodes in each wave concurrently up to 16 under per-node locks)
 // via /agent/v1/core/config (or legacy /agent/v1/xray/config fallback), and persists
 // node status fields in PostgreSQL.
 func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
@@ -993,9 +966,6 @@ func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {
 		s.logReconcileError(ctx, recErr)
 		return recErr
 	}
-
-	s.syncMu.Lock()
-	defer s.syncMu.Unlock()
 
 	if err := s.reconcileClusterLocked(ctx); err != nil {
 		recErr := ensureReconcileError(err)
@@ -1018,15 +988,15 @@ func (s *ClusterSyncer) reconcileClusterLocked(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	topoNodes := collectEnabledTopoNodes(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains)
-	if len(topoNodes) == 0 {
+	waves := collectEnabledTopoWaves(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains)
+	if len(waves) == 0 {
 		return nil
 	}
-	rendered, err := s.renderGraphNodes(loaded, topoNodes)
+	rendered, err := s.renderGraphNodes(loaded, flattenTopoWaves(waves))
 	if err != nil {
 		return err
 	}
-	return s.pushTopoConfigsLocked(ctx, loaded, rendered)
+	return s.pushTopoWaves(ctx, loaded, indexRenderedByNodeID(rendered), waves)
 }
 
 // SyncNode builds and pushes the core configuration for a single enabled node
@@ -1042,8 +1012,8 @@ func (s *ClusterSyncer) SyncNode(ctx context.Context, nodeID int64) (string, err
 		return "", err
 	}
 
-	s.syncMu.Lock()
-	defer s.syncMu.Unlock()
+	unlock := s.lockNode(nodeID)
+	defer unlock()
 
 	node, err := s.store.GetNodeByID(ctx, nodeID)
 	if err != nil {
@@ -1079,9 +1049,6 @@ func (s *ClusterSyncer) SyncNode(ctx context.Context, nodeID int64) (string, err
 // to all enabled nodes via POST /agent/v1/xray/users/sync without restarting Xray and
 // strictly excluding protected transit-* and api inbounds and chain-* transit accounts.
 func (s *ClusterSyncer) SyncUsersLive(ctx context.Context) error {
-	s.syncMu.Lock()
-	defer s.syncMu.Unlock()
-
 	return s.syncUsersLiveLocked(ctx)
 }
 
@@ -1093,7 +1060,7 @@ func (s *ClusterSyncer) maybeApplyDriftedConfigOnRestartLocked(ctx context.Conte
 	if err != nil {
 		return false, "", fmt.Errorf("sync: load cluster state before restart on node %q: %w", node.Name, err)
 	}
-	desiredChainSig := xray.ComputeNodeChainRoutingSig(loaded.state, node.Name)
+	desiredChainSig := loaded.nodeChainRoutingSig(node.Name)
 	desiredStructSig := computeNodeStructuralSigWithMirrors(node, loaded.state, desiredChainSig, loaded.haproxyMirrors[node.ID])
 	if !s.nodeHasStructuralDrift(node, desiredChainSig, desiredStructSig) {
 		return false, "", nil
@@ -1190,18 +1157,7 @@ func (s *ClusterSyncer) syncUsersLiveLocked(ctx context.Context) error {
 	}
 
 	enabled := collectEnabledTopoNodes(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains)
-
-	var errs []error
-	for _, node := range enabled {
-		if err := s.syncSingleNodeUsersOrDriftLocked(ctx, snap, loaded, node); err != nil {
-			if errors.Is(err, ErrProtectedInbound) {
-				return err
-			}
-			errs = append(errs, err)
-		}
-	}
-
-	return errors.Join(errs...)
+	return s.syncUsersLiveParallel(ctx, snap, loaded, enabled)
 }
 
 func (s *ClusterSyncer) syncSingleNodeUsersOrDriftLocked(
@@ -1218,7 +1174,7 @@ func (s *ClusterSyncer) syncSingleNodeUsersOrDriftLocked(
 		// Non-live cores (e.g. sing-box) require an explicit restart/reload; surface via PendingChanges.
 		return nil
 	}
-	nodeChainSig := xray.ComputeNodeChainRoutingSig(loaded.state, node.Name)
+	nodeChainSig := loaded.nodeChainRoutingSig(node.Name)
 	nodeStructSig := computeNodeStructuralSigWithMirrors(node, loaded.state, nodeChainSig, loaded.haproxyMirrors[node.ID])
 	if s.nodeNeedsFullConfigForRouting(ctx, snap, node, nodeChainSig, nodeStructSig) {
 		// Structural / multi-chain routing change requires explicit Apply; do not restart silently.
@@ -1236,7 +1192,7 @@ func (s *ClusterSyncer) pushNodeUsersLiveLocked(ctx context.Context, loaded *loa
 		return nil
 	}
 
-	inboundLists, err := xray.BuildInboundUsers(loaded.state, node.Name)
+	inboundLists, err := loaded.buildInboundUsers(node.Name)
 	if err != nil {
 		return fmt.Errorf("sync: build live users for node %q: %w", node.Name, err)
 	}
@@ -1301,15 +1257,12 @@ func (s *ClusterSyncer) pushNodeUsersLiveLocked(ctx context.Context, loaded *loa
 	return nil
 }
 
-// ReconcileDrift checks every enabled node's reported config_hash and Xray runtime state
-// against the desired cluster state in reverse topological order, pushing updated Xray
-// configs whenever config hash drift or stopped Xray is detected, and reconciling live
+// ReconcileDrift checks every enabled node's reported config_hash and runtime state
+// against the desired cluster state in reverse topological DAG waves, pushing updated
+// configs whenever config hash drift or stopped core is detected, and reconciling live
 // client users via HandlerService so restarted or drifted nodes never lose active users
 // or resurrect revoked accounts.
 func (s *ClusterSyncer) ReconcileDrift(ctx context.Context) error {
-	s.syncMu.Lock()
-	defer s.syncMu.Unlock()
-
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -1318,35 +1271,7 @@ func (s *ClusterSyncer) ReconcileDrift(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return s.reconcileGraphDriftLocked(ctx, loaded)
-}
-
-func (s *ClusterSyncer) reconcileGraphDriftLocked(ctx context.Context, loaded *loadedCluster) error {
-	topoNodes := collectEnabledTopoNodes(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains)
-	if len(topoNodes) == 0 {
-		return nil
-	}
-	rendered, err := s.renderGraphNodes(loaded, topoNodes)
-	if err != nil {
-		return err
-	}
-	failedNodes := make(map[int64]bool)
-	var errs []error
-	for _, item := range rendered {
-		if hasFailedDownstreamHop(item.node.ID, loaded.state.Chains, failedNodes) {
-			failedNodes[item.node.ID] = true
-			errs = append(errs, fmt.Errorf("sync: skipping drift reconcile for node %q because downstream hop failed", item.node.Name))
-			continue
-		}
-		if err := s.reconcileNodeDriftLocked(ctx, loaded, item); err != nil {
-			if errors.Is(err, ErrProtectedInbound) {
-				return err
-			}
-			failedNodes[item.node.ID] = true
-			errs = append(errs, err)
-		}
-	}
-	return errors.Join(errs...)
+	return s.reconcileGraphDriftWaves(ctx, loaded)
 }
 
 func (s *ClusterSyncer) reconcileNodeDriftLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) error {
@@ -1452,18 +1377,18 @@ func (s *ClusterSyncer) recoverStoppedCoreLocked(
 }
 
 // RestartNode triggers POST /agent/v1/core/restart (falling back to /agent/v1/xray/restart
-// on legacy xray agents) serialized under syncMu, persists updated runtime status in PostgreSQL,
-// and re-syncs live users on enabled nodes with SupportsLiveUserSync.
+// on legacy xray agents) serialized under the per-node lock, persists updated runtime status
+// in PostgreSQL, and re-syncs live users on enabled nodes with SupportsLiveUserSync.
 func (s *ClusterSyncer) RestartNode(ctx context.Context, nodeID int64) (string, error) {
-	s.syncMu.Lock()
-	defer s.syncMu.Unlock()
-
 	if nodeID <= 0 {
 		return "", fmt.Errorf("%w: nodeID must be positive", ErrInvalidConfig)
 	}
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
+
+	unlock := s.lockNode(nodeID)
+	defer unlock()
 
 	node, err := s.store.GetNodeByID(ctx, nodeID)
 	if err != nil {
@@ -1903,14 +1828,14 @@ func snapshotCoreRuntimeMeta(
 	spec core.CoreSpec,
 	node *store.Node,
 	health *proto.HealthResponse,
-) (coreUnconfigured, coreRunning bool, ver, hash string) {
+) (coreUnconfigured, coreRunning bool, ver, observedHash string) {
 	if coreType == core.CoreTypeNone {
 		return true, false, "", ""
 	}
 	return false,
 		healthCoreRunning(health, spec.Type),
 		firstNonEmpty(healthCoreVersion(health), node.LastCoreVersion, node.LastXrayVersion),
-		firstNonEmpty(health.ConfigHash, node.LastConfigHash)
+		firstNonEmpty(health.ConfigHash, node.ObservedConfigHash)
 }
 
 func (s *ClusterSyncer) buildAndPersistNodeSnapshot(
@@ -1924,7 +1849,7 @@ func (s *ClusterSyncer) buildAndPersistNodeSnapshot(
 	now time.Time,
 	ts int64,
 ) (metrics.NodeSnapshot, error) {
-	coreUnconfigured, coreRunning, ver, hash := snapshotCoreRuntimeMeta(coreType, spec, node, health)
+	coreUnconfigured, coreRunning, ver, observedHash := snapshotCoreRuntimeMeta(coreType, spec, node, health)
 	installedJSON, hasInstalled := encodeInstalledCoresJSON(health.InstalledCores)
 	agentVersion := strings.TrimSpace(health.AgentVersion)
 	statsMode, hasStatsMode := normalizeReportedTrafficStatsMode(coreUnconfigured, health, mresp)
@@ -1933,7 +1858,7 @@ func (s *ClusterSyncer) buildAndPersistNodeSnapshot(
 		AgentVersion:        agentVersion,
 		LastXrayVersion:     ver,
 		LastCoreVersion:     ver,
-		LastConfigHash:      hash,
+		ObservedConfigHash:  observedHash,
 		InstalledCoresJSON:  installedJSON,
 		HasInstalledCores:   hasInstalled,
 		CoreRunning:         coreRunning,
@@ -3431,7 +3356,7 @@ func buildHopProbeTargetForInboundWithRegistry(reg *core.Registry, nextNode stor
 }
 
 func buildSingboxPrimaryHopProbeTarget(nextNode store.Node, family string) (transitProbeTarget, bool, bool) {
-	cfg, err := core.ParseSingboxCoreConfig(nextNode.CoreConfigJSON)
+	cfg, err := driversingbox.ParseSingboxCoreConfig(nextNode.CoreConfigJSON)
 	if err != nil {
 		return transitProbeTarget{}, false, false
 	}

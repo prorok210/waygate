@@ -17,6 +17,7 @@ import (
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
+	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	clustersync "github.com/prorok210/waygate/internal/sync"
@@ -1217,7 +1218,7 @@ func validateAndNormalizeCoreSettings(in CoreSettingsDTO) (CoreSettingsDTO, erro
 	if err != nil {
 		return CoreSettingsDTO{}, fmt.Errorf("%w: encode core defaults: %w", errSettingsValidation, err)
 	}
-	if _, err := core.NewXrayDriver().NormalizeCoreConfig(string(probeJSON)); err != nil {
+	if _, err := driverxray.New().NormalizeCoreConfig(string(probeJSON)); err != nil {
 		return CoreSettingsDTO{}, fmt.Errorf("%w: %w", errSettingsValidation, err)
 	}
 

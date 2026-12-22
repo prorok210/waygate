@@ -11,6 +11,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
+	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
@@ -875,23 +876,23 @@ func populateHAProxyCoreSpec(dto *CoreSpecDTO) {
 
 func populateSingboxCoreSpec(dto *CoreSpecDTO) {
 	dto.DefaultConfig = map[string]any{
-		"log_level":                 xray.SingboxDefaultLogLevel,
+		"log_level":                 driversingbox.SingboxDefaultLogLevel,
 		"transit_port":              xray.DefaultTransitPort,
 		"transit_transport":         xray.TransitTransportVision,
-		"transit_ws_path":           xray.SingboxDefaultTransitWSPath,
-		"transit_grpc_service_name": xray.SingboxDefaultTransitGRPC,
+		"transit_ws_path":           driversingbox.SingboxDefaultTransitWSPath,
+		"transit_grpc_service_name": driversingbox.SingboxDefaultTransitGRPC,
 		"reality_mode":              xray.RealityModeSelfSteal,
-		"domain_strategy":           xray.SingboxDomainStrategyAuto,
+		"domain_strategy":           driversingbox.SingboxDomainStrategyAuto,
 		"block_private_ips":         "auto",
 		"sniff":                     true,
-		"urltest_interval":          xray.SingboxDefaultURLTestInterval,
-		"urltest_tolerance":         xray.SingboxDefaultURLTestTolerance,
+		"urltest_interval":          driversingbox.SingboxDefaultURLTestInterval,
+		"urltest_tolerance":         driversingbox.SingboxDefaultURLTestTolerance,
 		"client_inbounds":           []any{},
 		"transit_inbounds":          []any{},
 	}
 	dto.Fields = []CoreFieldMetadataDTO{
 		{
-			Name: "log_level", Label: "Log Level", Type: "string", Default: xray.SingboxDefaultLogLevel,
+			Name: "log_level", Label: "Log Level", Type: "string", Default: driversingbox.SingboxDefaultLogLevel,
 			Options: []CoreFieldOptionDTO{
 				{Value: "trace", Label: "trace"},
 				{Value: "debug", Label: "debug"},
@@ -911,8 +912,8 @@ func populateSingboxCoreSpec(dto *CoreSpecDTO) {
 				{Value: xray.TransitTransportGRPC, Label: "gRPC"},
 			},
 		},
-		{Name: "transit_ws_path", Label: "Transit WebSocket Path", Type: "string", Default: xray.SingboxDefaultTransitWSPath},
-		{Name: "transit_grpc_service_name", Label: "Transit gRPC Service Name", Type: "string", Default: xray.SingboxDefaultTransitGRPC},
+		{Name: "transit_ws_path", Label: "Transit WebSocket Path", Type: "string", Default: driversingbox.SingboxDefaultTransitWSPath},
+		{Name: "transit_grpc_service_name", Label: "Transit gRPC Service Name", Type: "string", Default: driversingbox.SingboxDefaultTransitGRPC},
 		{
 			Name: "reality_mode", Label: "REALITY Mode", Type: "string", Default: xray.RealityModeSelfSteal,
 			Options: []CoreFieldOptionDTO{
@@ -924,13 +925,13 @@ func populateSingboxCoreSpec(dto *CoreSpecDTO) {
 		{Name: "reality_dest", Label: "REALITY Dest", Type: "string"},
 		{Name: "cover_tls_port", Label: "Cover TLS Port", Type: "integer"},
 		{
-			Name: "domain_strategy", Label: "Routing Domain Strategy", Type: "string", Default: xray.SingboxDomainStrategyAuto,
+			Name: "domain_strategy", Label: "Routing Domain Strategy", Type: "string", Default: driversingbox.SingboxDomainStrategyAuto,
 			Options: []CoreFieldOptionDTO{
-				{Value: xray.SingboxDomainStrategyAuto, Label: "auto"},
-				{Value: xray.SingboxDomainStrategyPreferV4, Label: "prefer_ipv4"},
-				{Value: xray.SingboxDomainStrategyPreferV6, Label: "prefer_ipv6"},
-				{Value: xray.SingboxDomainStrategyIPv4Only, Label: "ipv4_only"},
-				{Value: xray.SingboxDomainStrategyIPv6Only, Label: "ipv6_only"},
+				{Value: driversingbox.SingboxDomainStrategyAuto, Label: "auto"},
+				{Value: driversingbox.SingboxDomainStrategyPreferV4, Label: "prefer_ipv4"},
+				{Value: driversingbox.SingboxDomainStrategyPreferV6, Label: "prefer_ipv6"},
+				{Value: driversingbox.SingboxDomainStrategyIPv4Only, Label: "ipv4_only"},
+				{Value: driversingbox.SingboxDomainStrategyIPv6Only, Label: "ipv6_only"},
 			},
 		},
 		{
@@ -942,8 +943,8 @@ func populateSingboxCoreSpec(dto *CoreSpecDTO) {
 			},
 		},
 		{Name: "sniff", Label: "Sniff Connections", Type: "boolean", Default: true},
-		{Name: "urltest_interval", Label: "URLTest Probe Interval", Type: "string", Default: xray.SingboxDefaultURLTestInterval},
-		{Name: "urltest_tolerance", Label: "URLTest Tolerance (ms)", Type: "integer", Default: xray.SingboxDefaultURLTestTolerance},
+		{Name: "urltest_interval", Label: "URLTest Probe Interval", Type: "string", Default: driversingbox.SingboxDefaultURLTestInterval},
+		{Name: "urltest_tolerance", Label: "URLTest Tolerance (ms)", Type: "integer", Default: driversingbox.SingboxDefaultURLTestTolerance},
 		{Name: "client_inbounds", Label: "Client Inbounds", Type: "array"},
 		{Name: "transit_inbounds", Label: "Transit Inbounds", Type: "array"},
 	}

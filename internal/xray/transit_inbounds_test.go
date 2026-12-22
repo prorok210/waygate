@@ -6,6 +6,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 )
 
 func TestValidateTransitInboundTag(t *testing.T) {
@@ -244,9 +246,9 @@ func TestMultiTransitInboundsCoexistenceAndIsolation(t *testing.T) {
 	assert.True(t, foundGRPCRule)
 
 	// Verify sing-box entry node plans dial ports 8445 (vision, chrome fp) and 8446 (grpc, tls).
-	sbPlan, err := BuildSingboxNodePlan(state, sbEntry.Name)
+	sbPlan, err := driversingbox.BuildSingboxNodePlan(state, sbEntry.Name)
 	require.NoError(t, err)
-	outByTag := make(map[string]SingboxNextHopOutboundPlan, len(sbPlan.NextHopOutbounds))
+	outByTag := make(map[string]driversingbox.NextHopOutboundPlan, len(sbPlan.NextHopOutbounds))
 	for _, ob := range sbPlan.NextHopOutbounds {
 		outByTag[ob.Tag] = ob
 	}
@@ -368,7 +370,7 @@ func TestMultiTransitInboundsFailClosedValidation(t *testing.T) {
 					},
 				}},
 			}
-			_, err := BuildSingboxNodePlan(state, sbNode.Name)
+			_, err := driversingbox.BuildSingboxNodePlan(state, sbNode.Name)
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.want)
 		})
@@ -431,7 +433,7 @@ func TestSingboxToXrayAutoSelectsCompatibleTransitInbound(t *testing.T) {
 		}},
 	}
 
-	plan, err := BuildSingboxNodePlan(state, sbNode.Name)
+	plan, err := driversingbox.BuildSingboxNodePlan(state, sbNode.Name)
 	require.NoError(t, err)
 	require.Len(t, plan.NextHopOutbounds, 1)
 	assert.Equal(t, TransitTransportGRPC, plan.NextHopOutbounds[0].Transport)
@@ -454,28 +456,28 @@ func TestSingboxToXrayAutoSelectsCompatibleTransitInbound(t *testing.T) {
 func TestSingboxTransitInboundsConfigValidation(t *testing.T) {
 	t.Parallel()
 
-	_, err := ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"api-collision","port":10085,"transport":"vision"}]}`)
+	_, err := driversingbox.ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"api-collision","port":10085,"transport":"vision"}]}`)
 	require.Error(t, err)
 
-	_, err = ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"clash-col","port":9090,"transport":"vision"}]}`)
+	_, err = driversingbox.ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"clash-col","port":9090,"transport":"vision"}]}`)
 	require.Error(t, err)
 
-	_, err = ParseSingboxCoreConfig(`{"transit_port":8444,"transit_inbounds":[{"tag":"primary-col","port":8444,"transport":"vision"}]}`)
+	_, err = driversingbox.ParseSingboxCoreConfig(`{"transit_port":8444,"transit_inbounds":[{"tag":"primary-col","port":8444,"transport":"vision"}]}`)
 	require.Error(t, err)
 
-	_, err = ParseSingboxCoreConfig(`{
+	_, err = driversingbox.ParseSingboxCoreConfig(`{
 		"client_inbounds":[{"tag":"vless-in","protocol":"vless","port":8445}],
 		"transit_inbounds":[{"tag":"tr-col","port":8445,"transport":"vision"}]
 	}`)
 	require.Error(t, err)
 
-	_, err = ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"xhttp-bad","port":8445,"transport":"xhttp"}]}`)
+	_, err = driversingbox.ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"xhttp-bad","port":8445,"transport":"xhttp"}]}`)
 	require.Error(t, err)
 
-	_, err = ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"bad-v4","port":8445,"transport":"vision"}]}`)
+	_, err = driversingbox.ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"bad-v4","port":8445,"transport":"vision"}]}`)
 	require.Error(t, err)
 
-	cfg, err := ParseSingboxCoreConfig(`{
+	cfg, err := driversingbox.ParseSingboxCoreConfig(`{
 		"transit_port": 8444,
 		"transit_inbounds": [
 			{"tag":"sb-grpc","port":8445,"transport":"grpc","security_mode":"tls","tls_cert_source":"managed_acme","tls_sni":"sb-tr.example.com"}
@@ -486,16 +488,16 @@ func TestSingboxTransitInboundsConfigValidation(t *testing.T) {
 	assert.Equal(t, "sb-grpc", cfg.TransitInbounds[0].Tag)
 
 	// Implicit :443 client inbound collision when client_inbounds is omitted.
-	_, err = ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"hit-443","port":443,"transport":"vision"}]}`)
+	_, err = driversingbox.ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"hit-443","port":443,"transport":"vision"}]}`)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "443")
 
-	_, err = ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"cover-443","port":8445,"transport":"vision","cover_tls_port":443}]}`)
+	_, err = driversingbox.ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"cover-443","port":8445,"transport":"vision","cover_tls_port":443}]}`)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "cover_tls_port")
 
 	// Explicit enabled REALITY client_inbound cover_tls_port collision.
-	_, err = ParseSingboxCoreConfig(`{
+	_, err = driversingbox.ParseSingboxCoreConfig(`{
 		"client_inbounds":[{"tag":"c-real","protocol":"vless","port":2443,"security_mode":"reality","cover_tls_port":9447}],
 		"transit_inbounds":[{"tag":"hit-cover","port":9447,"transport":"ws","security_mode":"tls","tls_cert_source":"managed_acme","tls_sni":"ws.example.com"}]
 	}`)
@@ -503,7 +505,7 @@ func TestSingboxTransitInboundsConfigValidation(t *testing.T) {
 	assert.Contains(t, err.Error(), "cover_tls_port")
 
 	// Error labels refer to transit_inbound rather than client_inbound.
-	_, err = ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"bad-tls-sni","port":8445,"transport":"ws","security_mode":"tls","tls_sni":"bad host!"}]}`)
+	_, err = driversingbox.ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"bad-tls-sni","port":8445,"transport":"ws","security_mode":"tls","tls_sni":"bad host!"}]}`)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "transit_inbound")
 	assert.NotContains(t, err.Error(), "client_inbound")
@@ -580,16 +582,16 @@ func TestSingboxNamedTransitWSAndGRPCDefaultPathsMatchDialers(t *testing.T) {
 		},
 	}
 
-	exitPlan, err := BuildSingboxNodePlan(state, sbExit.Name)
+	exitPlan, err := driversingbox.BuildSingboxNodePlan(state, sbExit.Name)
 	require.NoError(t, err)
-	inbByTag := map[string]SingboxTransitInboundPlan{}
+	inbByTag := map[string]driversingbox.TransitInboundPlan{}
 	for _, tin := range exitPlan.TransitInbounds {
 		inbByTag[tin.Tag] = tin
 	}
 	require.Contains(t, inbByTag, "transit-sb-ws-v4")
 	require.Contains(t, inbByTag, "transit-sb-grpc-v4")
-	assert.Equal(t, SingboxDefaultTransitWSPath, inbByTag["transit-sb-ws-v4"].WSPath)
-	assert.Equal(t, SingboxDefaultTransitGRPC, inbByTag["transit-sb-grpc-v4"].GRPCServiceName)
+	assert.Equal(t, driversingbox.SingboxDefaultTransitWSPath, inbByTag["transit-sb-ws-v4"].WSPath)
+	assert.Equal(t, driversingbox.SingboxDefaultTransitGRPC, inbByTag["transit-sb-grpc-v4"].GRPCServiceName)
 
 	xrayCfg, err := BuildNodeConfig(state, xrayEntry.Name)
 	require.NoError(t, err)
@@ -609,12 +611,12 @@ func TestSingboxNamedTransitWSAndGRPCDefaultPathsMatchDialers(t *testing.T) {
 			break
 		}
 	}
-	assert.Equal(t, SingboxDefaultTransitWSPath, hopWSPath)
+	assert.Equal(t, driversingbox.SingboxDefaultTransitWSPath, hopWSPath)
 
-	sbEntryPlan, err := BuildSingboxNodePlan(state, sbEntry.Name)
+	sbEntryPlan, err := driversingbox.BuildSingboxNodePlan(state, sbEntry.Name)
 	require.NoError(t, err)
 	require.Len(t, sbEntryPlan.NextHopOutbounds, 1)
-	assert.Equal(t, SingboxDefaultTransitGRPC, sbEntryPlan.NextHopOutbounds[0].GRPCServiceName)
+	assert.Equal(t, driversingbox.SingboxDefaultTransitGRPC, sbEntryPlan.NextHopOutbounds[0].GRPCServiceName)
 
 	// Direct chain entry_port colliding with a configured enabled named transit_inbound fails closed.
 	xrayWithNamedTransit := xrayEntry

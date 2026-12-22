@@ -92,7 +92,7 @@ func TestOpenValidationPoolAndDatabaseInfo(t *testing.T) {
 	assert.Equal(t, "postgresql", info.Engine)
 	assert.Equal(t, "ok", info.Status)
 	assert.NotEmpty(t, info.ServerVersion)
-	assert.Equal(t, 8, info.SchemaVersion)
+	assert.Equal(t, 10, info.SchemaVersion)
 	assert.Equal(t, int32(4), info.Pool.MaxConns)
 
 	// Verify session TimeZone is normalized to UTC.
@@ -142,7 +142,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 8, ver)
+	require.Equal(t, 10, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -226,6 +226,15 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 		"idx_subscription_mirrors_dns_provider",
 		"idx_node_tls_certs_node_id",
 		"idx_node_tls_certs_status_not_after",
+		"idx_chains_gateway_id",
+		"idx_alert_events_node_id",
+		"idx_alert_mutes_node_id",
+		"idx_node_join_tokens_dns_provider_id",
+		"idx_node_join_tokens_used_node_id",
+		"idx_node_tls_certs_dns_provider_id",
+		"uq_alert_events_firing_rule_node",
+		"idx_alert_events_resolved_retention",
+		"idx_metric_samples_sampled_at",
 	} {
 		var idxCount int
 		require.NoError(t, s1.pool.QueryRow(ctx, `SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = $1`, idxName).Scan(&idxCount))
@@ -242,7 +251,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 8, gotVer)
+	require.Equal(t, 10, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1884,7 +1893,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 8, ver)
+	require.Equal(t, 10, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{

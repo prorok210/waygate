@@ -305,8 +305,8 @@ func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
 			reality_private_key_enc, reality_public_key, reality_short_id,
 			host_label_base, ip_provider_id, ip_provider_meta_json,
 			dns_provider_id, dns_provider_meta_json,
-			enabled, last_seen_at, last_xray_version, last_core_version,
-			last_config_hash, last_structural_hash, last_error, created_at, updated_at
+			enabled, last_seen_at, last_core_version,
+			last_config_hash, observed_config_hash, last_structural_hash, last_error, created_at, updated_at
 		) VALUES(
 			$1, $2, $3, $4, $5, $6, $7,
 			$8, $9,
@@ -318,8 +318,8 @@ func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
 			$27, $28, $29,
 			$30, $31, $32::jsonb,
 			$33, $34::jsonb,
-			$35, $36, $37, $38,
-			$39, $40, $41, $42, $43
+			$35, $36, $37,
+			$38, $39, $40, $41, $42, $43
 		) RETURNING id`,
 		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		n.PublishIPv6, n.WGIP,
@@ -331,8 +331,8 @@ func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
 		n.HostLabelBase, n.IPProviderID, n.IPProviderMetaJSON,
 		n.DNSProviderID, n.DNSProviderMetaJSON,
-		n.Enabled, n.LastSeenAt, n.LastXrayVersion, n.LastCoreVersion,
-		n.LastConfigHash, n.LastStructuralHash, n.LastError, n.CreatedAt, n.UpdatedAt,
+		n.Enabled, n.LastSeenAt, n.LastCoreVersion,
+		n.LastConfigHash, n.ObservedConfigHash, n.LastStructuralHash, n.LastError, n.CreatedAt, n.UpdatedAt,
 	).Scan(&id)
 	if err != nil {
 		return 0, mapDBError("store: create node", err)
@@ -387,8 +387,8 @@ const nodeSelectColumns = `
 	reality_private_key_enc, reality_public_key, reality_short_id,
 	host_label_base, ip_provider_id, ip_provider_meta_json::text,
 	dns_provider_id, dns_provider_meta_json::text,
-	enabled, last_seen_at, last_xray_version, last_core_version,
-	last_config_hash, last_structural_hash, last_error, created_at, updated_at`
+	enabled, last_seen_at, last_core_version,
+	last_config_hash, observed_config_hash, last_structural_hash, last_error, created_at, updated_at`
 
 func scanNode(scanner pgx.Row) (*Node, error) {
 	var n Node
@@ -403,11 +403,12 @@ func scanNode(scanner pgx.Row) (*Node, error) {
 		&n.RealityPrivateKeyEnc, &n.RealityPublicKey, &n.RealityShortID,
 		&n.HostLabelBase, &n.IPProviderID, &n.IPProviderMetaJSON,
 		&n.DNSProviderID, &n.DNSProviderMetaJSON,
-		&n.Enabled, &n.LastSeenAt, &n.LastXrayVersion, &n.LastCoreVersion,
-		&n.LastConfigHash, &n.LastStructuralHash, &n.LastError, &n.CreatedAt, &n.UpdatedAt,
+		&n.Enabled, &n.LastSeenAt, &n.LastCoreVersion,
+		&n.LastConfigHash, &n.ObservedConfigHash, &n.LastStructuralHash, &n.LastError, &n.CreatedAt, &n.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
+	n.LastXrayVersion = n.LastCoreVersion
 	if strings.TrimSpace(n.ConnectionMode) == "" {
 		n.ConnectionMode = NodeConnectionModeDirect
 	}
@@ -529,8 +530,8 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 			reality_private_key_enc = $27, reality_public_key = $28, reality_short_id = $29,
 			host_label_base = $30, ip_provider_id = $31, ip_provider_meta_json = $32::jsonb,
 			dns_provider_id = $33, dns_provider_meta_json = $34::jsonb,
-			enabled = $35, last_seen_at = $36, last_xray_version = $37, last_core_version = $38,
-			last_config_hash = $39, last_structural_hash = $40, last_error = $41, updated_at = $42
+			enabled = $35, last_seen_at = $36, last_core_version = $37,
+			last_config_hash = $38, observed_config_hash = $39, last_structural_hash = $40, last_error = $41, updated_at = $42
 		WHERE id = $43`,
 		n.Name, n.ConnectionMode, n.AgentID, n.AgentAddr, n.PublicIPv4, n.PublicIPv6, n.PublicDomain,
 		n.PublishIPv6, n.WGIP,
@@ -542,8 +543,8 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 		n.RealityPrivateKeyEnc, n.RealityPublicKey, n.RealityShortID,
 		n.HostLabelBase, n.IPProviderID, n.IPProviderMetaJSON,
 		n.DNSProviderID, n.DNSProviderMetaJSON,
-		n.Enabled, n.LastSeenAt, n.LastXrayVersion, n.LastCoreVersion,
-		n.LastConfigHash, n.LastStructuralHash, n.LastError, n.UpdatedAt, n.ID,
+		n.Enabled, n.LastSeenAt, n.LastCoreVersion,
+		n.LastConfigHash, n.ObservedConfigHash, n.LastStructuralHash, n.LastError, n.UpdatedAt, n.ID,
 	)
 	if err != nil {
 		return mapDBError("store: update node", err)
@@ -567,9 +568,11 @@ func (s *Store) UpdateNodeStatus(ctx context.Context, id int64, seenAt time.Time
 	}
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE nodes
-		SET last_seen_at = $1, last_xray_version = $2, last_core_version = $3, last_config_hash = $4, last_error = $5, updated_at = $6
-		WHERE id = $7`,
-		seenAt, xrayVersion, xrayVersion, configHash, lastErr, nowUTC(), id)
+		SET last_seen_at = $1, last_core_version = $2,
+		    last_config_hash = $3, observed_config_hash = $3,
+		    last_error = $4, updated_at = $5
+		WHERE id = $6`,
+		seenAt, xrayVersion, configHash, lastErr, nowUTC(), id)
 	if err != nil {
 		return mapDBError("store: update node status", err)
 	}
@@ -586,10 +589,11 @@ func (s *Store) UpdateNodeAppliedStatus(ctx context.Context, id int64, seenAt ti
 	}
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE nodes
-		SET last_seen_at = $1, last_xray_version = $2, last_core_version = $3,
-		    last_config_hash = $4, last_structural_hash = $5, last_error = $6, updated_at = $7
-		WHERE id = $8`,
-		seenAt, coreVersion, coreVersion, configHash, structuralHash, lastErr, nowUTC(), id)
+		SET last_seen_at = $1, last_core_version = $2,
+		    last_config_hash = $3, observed_config_hash = $3,
+		    last_structural_hash = $4, last_error = $5, updated_at = $6
+		WHERE id = $7`,
+		seenAt, coreVersion, configHash, structuralHash, lastErr, nowUTC(), id)
 	if err != nil {
 		return mapDBError("store: update node applied status", err)
 	}
@@ -624,8 +628,9 @@ func (s *Store) UpdateNodeLastError(ctx context.Context, id int64, lastError str
 	return requireAffected(tag)
 }
 
-// UpdateNodeRuntimeStatus updates only last_seen_at, last_xray_version, last_core_version,
-// last_config_hash, and updated_at for a node without touching last_error or administrative configuration columns.
+// UpdateNodeRuntimeStatus updates only last_seen_at, last_core_version,
+// last_config_hash, observed_config_hash, and updated_at for a node without touching
+// last_error or administrative configuration columns.
 func (s *Store) UpdateNodeRuntimeStatus(ctx context.Context, id int64, lastSeenAt time.Time, xrayVersion, configHash string) error {
 	if lastSeenAt.IsZero() {
 		lastSeenAt = nowUTC()
@@ -634,9 +639,11 @@ func (s *Store) UpdateNodeRuntimeStatus(ctx context.Context, id int64, lastSeenA
 	}
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE nodes
-		SET last_seen_at = $1, last_xray_version = $2, last_core_version = $3, last_config_hash = $4, updated_at = $5
-		WHERE id = $6`,
-		lastSeenAt, xrayVersion, xrayVersion, configHash, nowUTC(), id)
+		SET last_seen_at = $1, last_core_version = $2,
+		    last_config_hash = $3, observed_config_hash = $3,
+		    updated_at = $4
+		WHERE id = $5`,
+		lastSeenAt, xrayVersion, configHash, nowUTC(), id)
 	if err != nil {
 		return mapDBError("store: update node runtime status", err)
 	}
@@ -644,8 +651,9 @@ func (s *Store) UpdateNodeRuntimeStatus(ctx context.Context, id int64, lastSeenA
 }
 
 // UpdateNodeAgentRuntimeStatus updates runtime telemetry fields reported by waygate-agent
-// (last_seen_at, agent_version, last_xray_version, last_core_version, last_config_hash,
-// installed_cores_json, core_running) without touching last_error or administrative configuration columns.
+// (last_seen_at, agent_version, last_core_version, observed_config_hash,
+// installed_cores_json, core_running, traffic_stats_mode) without touching last_config_hash,
+// last_error, or administrative configuration columns.
 func (s *Store) UpdateNodeAgentRuntimeStatus(ctx context.Context, id int64, st NodeRuntimeStatus) error {
 	seenAt := st.LastSeenAt
 	if seenAt.IsZero() {
@@ -672,23 +680,25 @@ func (s *Store) UpdateNodeAgentRuntimeStatus(ctx context.Context, id int64, st N
 		statsMode = &mode
 	}
 	agentVer := strings.TrimSpace(st.AgentVersion)
+	coreVer := st.LastCoreVersion
+	if coreVer == "" {
+		coreVer = st.LastXrayVersion
+	}
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE nodes
 		SET last_seen_at = $1,
 		    agent_version = CASE WHEN $2 <> '' THEN $2 ELSE agent_version END,
-		    last_xray_version = $3,
-		    last_core_version = $4,
-		    last_config_hash = $5,
-		    installed_cores_json = COALESCE($6::jsonb, installed_cores_json),
-		    core_running = $7,
-		    traffic_stats_mode = COALESCE($8, traffic_stats_mode),
-		    updated_at = $9
-		WHERE id = $10`,
+		    last_core_version = $3,
+		    observed_config_hash = $4,
+		    installed_cores_json = COALESCE($5::jsonb, installed_cores_json),
+		    core_running = $6,
+		    traffic_stats_mode = COALESCE($7, traffic_stats_mode),
+		    updated_at = $8
+		WHERE id = $9`,
 		seenAt,
 		agentVer,
-		st.LastXrayVersion,
-		st.LastCoreVersion,
-		st.LastConfigHash,
+		coreVer,
+		st.ObservedConfigHash,
 		installedJSON,
 		st.CoreRunning,
 		statsMode,

@@ -1,4 +1,4 @@
-package core
+package core_test
 
 import (
 	"testing"
@@ -7,46 +7,13 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/xray"
+
+	"github.com/prorok210/waygate/internal/core"
+	_ "github.com/prorok210/waygate/internal/driver"
 )
 
-func testHAProxyNode(id int64, name, ipv4, ipv6, wgip, coreJSON string) xray.NodeConfig {
-	return xray.NodeConfig{
-		ID:             id,
-		Name:           name,
-		PublicIPv4:     ipv4,
-		PublicIPv6:     ipv6,
-		WGIP:           wgip,
-		CoreType:       CoreTypeHAProxy,
-		CoreConfigJSON: coreJSON,
-		Enabled:        true,
-	}
-}
-
-func testXrayNode(t *testing.T, id int64, name, ipv4, ipv6, wgip string) xray.NodeConfig {
-	t.Helper()
-	kp, err := xray.GenerateRealityKeypair()
-	require.NoError(t, err)
-	return xray.NodeConfig{
-		ID:                id,
-		Name:              name,
-		PublicIPv4:        ipv4,
-		PublicIPv6:        ipv6,
-		WGIP:              wgip,
-		CoreType:          CoreTypeXray,
-		RealityMode:       xray.RealityModeSelfSteal,
-		RealitySNI:        name + ".example.com",
-		CoverTLSPort:      9443,
-		DirectPort:        8443,
-		TransitPort:       8444,
-		RealityPrivateKey: kp.PrivateKey,
-		RealityPublicKey:  kp.PublicKey,
-		RealityShortID:    kp.ShortID,
-		Enabled:           true,
-	}
-}
-
 func TestResolveChainGraphTopologies(t *testing.T) {
-	reg := DefaultRegistry()
+	reg := core.DefaultRegistry()
 	ha1 := testHAProxyNode(1, "ha-edge-1", "192.0.2.10", "2001:db8::10", "10.250.0.1", `{"send_proxy_v2":true}`)
 	ha2 := testHAProxyNode(2, "ha-mid-2", "198.51.100.20", "2001:db8::20", "10.250.0.2", `{"send_proxy_v2":true}`)
 	xr1 := testXrayNode(t, 3, "xr-term-3", "203.0.113.30", "2001:db8::30", "10.250.0.3")
@@ -85,7 +52,7 @@ func TestResolveChainGraphTopologies(t *testing.T) {
 		},
 	}
 
-	graph, err := ResolveChainGraph(reg, state)
+	graph, err := core.ResolveChainGraph(reg, state)
 	require.NoError(t, err)
 	require.Len(t, graph.Chains, 4)
 
@@ -118,7 +85,7 @@ func TestResolveChainGraphTopologies(t *testing.T) {
 	assert.False(t, ha2Edges[1].UpstreamSendsProxyV2)
 
 	// Reverse topological order: xr2 before xr1 before ha2 before ha1.
-	ordered := TopologicalNodeOrder(state.Nodes, state.Chains)
+	ordered := core.TopologicalNodeOrder(state.Nodes, state.Chains)
 	pos := make(map[int64]int, len(ordered))
 	for i, n := range ordered {
 		pos[n.ID] = i
@@ -129,7 +96,7 @@ func TestResolveChainGraphTopologies(t *testing.T) {
 }
 
 func TestResolveChainGraphFailClosedValidation(t *testing.T) {
-	reg := DefaultRegistry()
+	reg := core.DefaultRegistry()
 	ha1 := testHAProxyNode(1, "ha-1", "192.0.2.10", "", "10.250.0.1", "")
 	ha2 := testHAProxyNode(2, "ha-2", "198.51.100.20", "", "10.250.0.2", "")
 	xr1 := testXrayNode(t, 3, "xr-1", "203.0.113.30", "", "10.250.0.3")
@@ -191,7 +158,7 @@ func TestResolveChainGraphFailClosedValidation(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := ResolveChainGraph(reg, xray.ClusterState{
+			_, err := core.ResolveChainGraph(reg, xray.ClusterState{
 				Nodes:  []xray.NodeConfig{ha1, ha2, xr1},
 				Chains: []xray.ChainConfig{tc.chain},
 			})
@@ -201,14 +168,14 @@ func TestResolveChainGraphFailClosedValidation(t *testing.T) {
 }
 
 func TestResolveChainGraphCustomTerminatingDriver(t *testing.T) {
-	reg := DefaultRegistry()
+	reg := core.DefaultRegistry()
 	require.NoError(t, reg.Register(&stubDriver{
-		spec: CoreSpec{
+		spec: core.CoreSpec{
 			Type:           "custom-term",
 			DisplayName:    "Custom Term",
 			ConfigFormat:   "json",
 			TemplateFormat: "json",
-			Capabilities: CoreCapabilities{
+			Capabilities: core.CoreCapabilities{
 				SupportsClientTermination: true,
 			},
 		},
@@ -224,7 +191,7 @@ func TestResolveChainGraphCustomTerminatingDriver(t *testing.T) {
 		Enabled:    true,
 	}
 
-	graph, err := ResolveChainGraph(reg, xray.ClusterState{
+	graph, err := core.ResolveChainGraph(reg, xray.ClusterState{
 		Nodes: []xray.NodeConfig{ha1, custom},
 		Chains: []xray.ChainConfig{
 			{
@@ -245,18 +212,18 @@ func TestResolveChainGraphCustomTerminatingDriver(t *testing.T) {
 func TestResolveChainGraphCoreTypeNoneInventoryAndFailClosed(t *testing.T) {
 	t.Parallel()
 
-	reg := DefaultRegistry()
+	reg := core.DefaultRegistry()
 	xrayNode := testXrayNode(t, 1, "exit-1", "198.51.100.10", "", "")
 	noneNode := xray.NodeConfig{
 		ID:         2,
 		Name:       "unconfigured-1",
 		PublicIPv4: "198.51.100.20",
-		CoreType:   CoreTypeNone,
+		CoreType:   core.CoreTypeNone,
 		Enabled:    true,
 	}
 
 	// 1. A core_type="none" node is valid in cluster inventory when not referenced by enabled chains.
-	graph, err := ResolveChainGraph(reg, xray.ClusterState{
+	graph, err := core.ResolveChainGraph(reg, xray.ClusterState{
 		Nodes: []xray.NodeConfig{xrayNode, noneNode},
 		Chains: []xray.ChainConfig{
 			{
@@ -270,10 +237,10 @@ func TestResolveChainGraphCoreTypeNoneInventoryAndFailClosed(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, graph.Chains, 1)
 	assert.Contains(t, graph.NodesByID, noneNode.ID)
-	assert.Equal(t, CoreTypeNone, graph.NodesByID[noneNode.ID].EffectiveCoreType())
+	assert.Equal(t, core.CoreTypeNone, graph.NodesByID[noneNode.ID].EffectiveCoreType())
 
 	// 2. Enabled chain referencing core_type="none" node as hop 0 fails closed.
-	_, err = ResolveChainGraph(reg, xray.ClusterState{
+	_, err = core.ResolveChainGraph(reg, xray.ClusterState{
 		Nodes: []xray.NodeConfig{xrayNode, noneNode},
 		Chains: []xray.ChainConfig{
 			{
@@ -288,7 +255,7 @@ func TestResolveChainGraphCoreTypeNoneInventoryAndFailClosed(t *testing.T) {
 	assert.Contains(t, err.Error(), "core_type=none")
 
 	// 3. Enabled chain referencing core_type="none" node as hop 1 fails closed.
-	_, err = ResolveChainGraph(reg, xray.ClusterState{
+	_, err = core.ResolveChainGraph(reg, xray.ClusterState{
 		Nodes: []xray.NodeConfig{xrayNode, noneNode},
 		Chains: []xray.ChainConfig{
 			{
@@ -304,12 +271,12 @@ func TestResolveChainGraphCoreTypeNoneInventoryAndFailClosed(t *testing.T) {
 	assert.Contains(t, err.Error(), "core_type=none")
 
 	// 4. Registering a driver for reserved type "none" is rejected.
-	err = reg.Register(&stubDriver{spec: CoreSpec{Type: CoreTypeNone, DisplayName: "None", ConfigFormat: FormatJSON}})
-	require.ErrorIs(t, err, ErrInvalidCoreDriver)
+	err = reg.Register(&stubDriver{spec: core.CoreSpec{Type: core.CoreTypeNone, DisplayName: "None", ConfigFormat: core.FormatJSON}})
+	require.ErrorIs(t, err, core.ErrInvalidCoreDriver)
 }
 
 func TestResolveChainGraphSNIMuxEntryPortValidation(t *testing.T) {
-	reg := DefaultRegistry()
+	reg := core.DefaultRegistry()
 
 	muxNode := testXrayNode(t, 1, "xr-mux", "192.0.2.10", "2001:db8::10", "10.250.0.1")
 	muxNode.ExitSNIMux = true
@@ -317,7 +284,7 @@ func TestResolveChainGraphSNIMuxEntryPortValidation(t *testing.T) {
 
 	// entry_port 0, 443, and dedicated 4443 are valid on behind_sni_mux=true Xray entry node.
 	for _, port := range []int{0, 443, 4443} {
-		graph, err := ResolveChainGraph(reg, xray.ClusterState{
+		graph, err := core.ResolveChainGraph(reg, xray.ClusterState{
 			Nodes: []xray.NodeConfig{muxNode},
 			Chains: []xray.ChainConfig{{
 				ID: 1, Name: "c-valid", EntryPort: port, EgressMode: xray.ChainModeDirect, Enabled: true,
@@ -329,7 +296,7 @@ func TestResolveChainGraphSNIMuxEntryPortValidation(t *testing.T) {
 	}
 
 	// entry_port == direct_port on behind_sni_mux=true Xray entry node is rejected fail-closed.
-	_, err := ResolveChainGraph(reg, xray.ClusterState{
+	_, err := core.ResolveChainGraph(reg, xray.ClusterState{
 		Nodes: []xray.NodeConfig{muxNode},
 		Chains: []xray.ChainConfig{{
 			ID: 2, Name: "c-collide", EntryPort: 8443, EgressMode: xray.ChainModeDirect, Enabled: true,
@@ -343,7 +310,7 @@ func TestResolveChainGraphSNIMuxEntryPortValidation(t *testing.T) {
 	coreCfgNode := testXrayNode(t, 2, "xr-mux-cfg", "192.0.2.11", "", "10.250.0.2")
 	coreCfgNode.ExitSNIMux = false
 	coreCfgNode.CoreConfigJSON = `{"exit_sni_mux":true,"direct_port":9445}`
-	_, err = ResolveChainGraph(reg, xray.ClusterState{
+	_, err = core.ResolveChainGraph(reg, xray.ClusterState{
 		Nodes: []xray.NodeConfig{coreCfgNode},
 		Chains: []xray.ChainConfig{{
 			ID: 3, Name: "c-collide-cfg", EntryPort: 9445, EgressMode: xray.ChainModeDirect, Enabled: true,
@@ -357,7 +324,7 @@ func TestResolveChainGraphSNIMuxEntryPortValidation(t *testing.T) {
 	plainNode := testXrayNode(t, 3, "xr-plain", "192.0.2.12", "", "10.250.0.3")
 	plainNode.ExitSNIMux = false
 	plainNode.DirectPort = 8443
-	_, err = ResolveChainGraph(reg, xray.ClusterState{
+	_, err = core.ResolveChainGraph(reg, xray.ClusterState{
 		Nodes: []xray.NodeConfig{plainNode},
 		Chains: []xray.ChainConfig{{
 			ID: 4, Name: "c-plain-8443", EntryPort: 8443, EgressMode: xray.ChainModeDirect, Enabled: true,

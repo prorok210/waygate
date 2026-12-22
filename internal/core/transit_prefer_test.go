@@ -1,4 +1,4 @@
-package core
+package core_test
 
 import (
 	"encoding/json"
@@ -8,10 +8,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/xray"
+
+	"github.com/prorok210/waygate/internal/core"
+	_ "github.com/prorok210/waygate/internal/driver"
+	driverhaproxy "github.com/prorok210/waygate/internal/driver/haproxy"
+	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 )
 
 func TestHAProxyDriverPreferBackupFailoverRendering(t *testing.T) {
-	drv := NewHAProxyDriver()
+	drv := driverhaproxy.New()
 	ha := testHAProxyNode(1, "ha-ru", "192.0.2.10", "2001:db8::10", "10.250.0.1", `{"send_proxy_v2":true}`)
 	xr1 := testXrayNode(t, 2, "xr-nl", "198.51.100.20", "2001:db8::20", "10.250.0.2")
 	xr1.CoreConfigJSON = `{"sockopt":{"accept_proxy_protocol":true}}`
@@ -38,7 +43,7 @@ func TestHAProxyDriverPreferBackupFailoverRendering(t *testing.T) {
 		},
 	}
 
-	res, err := drv.Render(RenderContext{State: state, NodeName: ha.Name})
+	res, err := drv.Render(core.RenderContext{State: state, NodeName: ha.Name})
 	require.NoError(t, err)
 	cfg := string(res.WireConfig)
 
@@ -47,9 +52,9 @@ func TestHAProxyDriverPreferBackupFailoverRendering(t *testing.T) {
 
 	// Template overrides for retries & option_redispatch do not emit duplicate backend directives.
 	haTmpl := ha
-	haTmpl.ConfigMode = ConfigModeTemplate
+	haTmpl.ConfigMode = core.ConfigModeTemplate
 	haTmpl.ConfigTemplate = `{"retries":4,"option_redispatch":true}`
-	resTmpl, err := drv.Render(RenderContext{
+	resTmpl, err := drv.Render(core.RenderContext{
 		State:    xray.ClusterState{Nodes: []xray.NodeConfig{haTmpl, xr1}, Chains: state.Chains[:1]},
 		NodeName: haTmpl.Name,
 	})
@@ -60,13 +65,13 @@ func TestHAProxyDriverPreferBackupFailoverRendering(t *testing.T) {
 }
 
 func TestXrayDriverTemplatePreservesPreferBalancersAndObservatory(t *testing.T) {
-	drv := NewXrayDriver()
+	drv := driverxray.NewXrayDriver()
 	entry := testXrayNode(t, 1, "xr-entry", "192.0.2.10", "2001:db8::10", "")
-	entry.ConfigMode = ConfigModeTemplate
+	entry.ConfigMode = core.ConfigModeTemplate
 	entry.ConfigTemplate = `{"observatory":{"probeInterval":"20s","subjectSelector":["custom-out"]},"routing":{"balancers":[{"tag":"custom-bal","selector":["custom-out"]}]}}`
 	exit := testXrayNode(t, 2, "xr-exit", "198.51.100.20", "2001:db8::20", "")
 
-	res, err := drv.Render(RenderContext{
+	res, err := drv.Render(core.RenderContext{
 		State: xray.ClusterState{
 			Nodes: []xray.NodeConfig{entry, exit},
 			Chains: []xray.ChainConfig{{
@@ -116,7 +121,7 @@ func TestXrayDriverTemplatePreservesPreferBalancersAndObservatory(t *testing.T) 
 		t.Run(tc.name, func(t *testing.T) {
 			badEntry := entry
 			badEntry.ConfigTemplate = tc.tmpl
-			_, renderErr := drv.Render(RenderContext{
+			_, renderErr := drv.Render(core.RenderContext{
 				State: xray.ClusterState{
 					Nodes: []xray.NodeConfig{badEntry, exit},
 					Chains: []xray.ChainConfig{{
@@ -129,7 +134,7 @@ func TestXrayDriverTemplatePreservesPreferBalancersAndObservatory(t *testing.T) 
 				},
 				NodeName: badEntry.Name,
 			})
-			require.ErrorIs(t, renderErr, ErrInvalidTemplate)
+			require.ErrorIs(t, renderErr, core.ErrInvalidTemplate)
 		})
 	}
 }
@@ -138,7 +143,7 @@ func TestResolveChainGraphRejectsPreferWithoutDualStack(t *testing.T) {
 	ha := testHAProxyNode(1, "ha-ru", "192.0.2.10", "", "", "")
 	xr := testXrayNode(t, 2, "xr-nl", "198.51.100.20", "2001:db8::20", "")
 
-	_, err := ResolveChainGraph(DefaultRegistry(), xray.ClusterState{
+	_, err := core.ResolveChainGraph(core.DefaultRegistry(), xray.ClusterState{
 		Nodes: []xray.NodeConfig{ha, xr},
 		Chains: []xray.ChainConfig{{
 			ID: 1, Name: "bad-pref", EgressMode: xray.ChainModeDirect, Enabled: true,

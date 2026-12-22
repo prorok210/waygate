@@ -108,7 +108,7 @@ func TestSingboxManagerValidateApplyRollbackAndPermissions(t *testing.T) {
 	assert.False(t, caps.SupportsL4Passthrough)
 	assert.False(t, caps.SupportsLiveUserSync)
 	assert.True(t, caps.SupportsTrafficStats)
-	assert.True(t, caps.SupportsGracefulReload)
+	assert.False(t, caps.SupportsGracefulReload)
 	assert.True(t, caps.SupportsRawConfig)
 	assert.True(t, caps.SupportsTemplateMode)
 

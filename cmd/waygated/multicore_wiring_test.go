@@ -163,7 +163,7 @@ func TestChainAdapterL4MultiCoreValidationAndProbing(t *testing.T) {
 		},
 	})
 	require.NoError(t, err)
-	_, err = chSvc.syncer.ApplyPendingChanges(ctx)
+	_, err = chSvc.Syncer.ApplyPendingChanges(ctx)
 	require.NoError(t, err)
 	require.Len(t, haClient.appliedCores, 1)
 

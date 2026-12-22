@@ -6,6 +6,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func flexibleTransitTestClusterNodes() (entry, mid, exit NodeConfig) {
@@ -317,10 +320,10 @@ func TestFlexibleTransitManagedACMESpecs(t *testing.T) {
 	assert.Equal(t, TLSACMEChallengeDNS01, specs[0].ChallengeType)
 	assert.Equal(t, 8443, specs[0].CDNPort)
 
-	hints, err := parseNodeCoreHints(n)
+	hints, err := topology.ParseNodeCoreHints(n)
 	require.NoError(t, err)
-	assert.Equal(t, "/var/lib/waygate/certs/tr-acme.example.com.crt", hints.transitTLSCertFile)
-	assert.Equal(t, "/var/lib/waygate/certs/tr-acme.example.com.key", hints.transitTLSKeyFile)
+	assert.Equal(t, "/var/lib/waygate/certs/tr-acme.example.com.crt", hints.TransitTLSCertFile)
+	assert.Equal(t, "/var/lib/waygate/certs/tr-acme.example.com.key", hints.TransitTLSKeyFile)
 }
 
 func TestFlexibleTransitFailClosedValidation(t *testing.T) {
@@ -422,7 +425,7 @@ func TestSingboxToXrayWSAndGRPCTransitInterop(t *testing.T) {
 					},
 				}},
 			}
-			plan, err := BuildSingboxNodePlan(state, sbEntry.Name)
+			plan, err := driversingbox.BuildSingboxNodePlan(state, sbEntry.Name)
 			if tc.wantErr {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "vision")

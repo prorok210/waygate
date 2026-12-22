@@ -27,6 +27,8 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/xray"
+
+	"github.com/prorok210/waygate/internal/service/chains"
 )
 
 type failingReconcilerAgentFactory struct {
@@ -170,21 +172,21 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 	require.NoError(t, err)
 
 	mu := &sync.Mutex{}
-	gwSvc := &gatewayServiceAdapter{
-		store:           st,
-		cipher:          box,
-		syncer:          syncer,
-		audit:           authMgr.Audit(),
-		defaultProbeURL: "http://198.51.100.99/ip",
-		reconcileMu:     mu,
+	gwSvc := &chains.GatewayService{
+		Store:           st,
+		Cipher:          box,
+		Syncer:          syncer,
+		Audit:           authMgr.Audit(),
+		DefaultProbeURL: "http://198.51.100.99/ip",
+		ReconcileMu:     mu,
 	}
-	chSvc := &chainServiceAdapter{
-		store:           st,
-		cipher:          box,
-		syncer:          syncer,
-		audit:           authMgr.Audit(),
-		defaultProbeURL: "http://198.51.100.99/ip",
-		reconcileMu:     mu,
+	chSvc := &chains.Service{
+		Store:           st,
+		Cipher:          box,
+		Syncer:          syncer,
+		Audit:           authMgr.Audit(),
+		DefaultProbeURL: "http://198.51.100.99/ip",
+		ReconcileMu:     mu,
 	}
 
 	// 1. Gateway CRUD + ProbeGateway (using probeSrv through e2e SOCKS5 launcher).
@@ -391,13 +393,13 @@ func TestDeleteLastChainOneToZeroUniversalNode(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	chSvc := &chainServiceAdapter{
-		store:           st,
-		cipher:          box,
-		syncer:          syncer,
-		audit:           authMgr.Audit(),
-		defaultProbeURL: "http://198.51.100.99/ip",
-		reconcileMu:     &sync.Mutex{},
+	chSvc := &chains.Service{
+		Store:           st,
+		Cipher:          box,
+		Syncer:          syncer,
+		Audit:           authMgr.Audit(),
+		DefaultProbeURL: "http://198.51.100.99/ip",
+		ReconcileMu:     &sync.Mutex{},
 	}
 
 	// 1. Create single chain (0 -> 1): entry node receives client-v4 inbound.
