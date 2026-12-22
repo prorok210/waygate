@@ -1258,19 +1258,7 @@ func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *s
 	if reg == nil {
 		reg = core.DefaultRegistry()
 	}
-	nodeConfigs := make([]topology.NodeConfig, 0, len(allNodes)+1)
-	seen := false
-	for _, n := range allNodes {
-		src := n
-		if n.ID == candidate.ID {
-			src = *candidate
-			seen = true
-		}
-		nodeConfigs = append(nodeConfigs, storeNodeToGraphConfig(src))
-	}
-	if !seen {
-		nodeConfigs = append(nodeConfigs, storeNodeToGraphConfig(*candidate))
-	}
+	nodeConfigs, rawModeNodeIDs := buildCandidateGraphNodes(allNodes, *candidate)
 
 	chainConfigs := make([]topology.ChainConfig, 0, len(allChains))
 	for _, c := range allChains {
@@ -1312,13 +1300,42 @@ func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *s
 		chainConfigs = append(chainConfigs, cc)
 	}
 
-	if _, err := core.CompileCluster(reg, topology.ClusterState{
+	if _, err := core.CompileClusterWithOptions(reg, topology.ClusterState{
 		Nodes:  nodeConfigs,
 		Chains: chainConfigs,
-	}, false); err != nil {
+	}, core.CompileOptions{
+		RawModeNodeIDs: rawModeNodeIDs,
+	}); err != nil {
 		return fmt.Errorf("node change breaks active chain topology: %w", err)
 	}
 	return nil
+}
+
+func buildCandidateGraphNodes(allNodes []store.Node, candidate store.Node) ([]topology.NodeConfig, map[int64]bool) {
+	nodeConfigs := make([]topology.NodeConfig, 0, len(allNodes)+1)
+	var rawModeNodeIDs map[int64]bool
+	appendNode := func(src store.Node) {
+		if normalizeConfigModeForDiff(src.ConfigMode) == core.ConfigModeRaw {
+			if rawModeNodeIDs == nil {
+				rawModeNodeIDs = make(map[int64]bool)
+			}
+			rawModeNodeIDs[src.ID] = true
+		}
+		nodeConfigs = append(nodeConfigs, storeNodeToGraphConfig(src))
+	}
+	seen := false
+	for _, n := range allNodes {
+		if n.ID == candidate.ID {
+			appendNode(candidate)
+			seen = true
+			continue
+		}
+		appendNode(n)
+	}
+	if !seen {
+		appendNode(candidate)
+	}
+	return nodeConfigs, rawModeNodeIDs
 }
 
 func storeNodeToGraphConfig(n store.Node) topology.NodeConfig {

@@ -694,6 +694,31 @@ func TestRawModeHAProxyUndecryptedCompilesOnDecryptSecretsFalseAndOnlyNodeID(t *
 	loadedSingleNode, err := syncer.loadClusterState(ctx, true, exit1.ID)
 	require.NoError(t, err)
 	require.NotNil(t, loadedSingleNode.compiled)
+
+	// 4. Candidate validation (prepareAndRenderCandidate -> compileCandidateCluster) on peer exit1 succeeds.
+	require.NoError(t, syncer.ValidateNodeCandidateAgainstChains(ctx, *exit1))
+
+	// 5. Preview (PreviewNodeConfig -> compileCandidateCluster) on peer exit1 succeeds.
+	preview, err := syncer.PreviewNodeConfig(ctx, exit1.ID, NodeConfigCandidate{})
+	require.NoError(t, err)
+	require.NotNil(t, preview)
+	assert.NotEmpty(t, preview.RenderedConfig)
+
+	// 6. Dry-run wire config (buildDryRunWireConfig) on an unbound Xray peer triggers synthetic
+	//    inbound compilation (core.CompileClusterWithOptions) and must preserve haNode's raw mode.
+	idleNode := seedChainNode(t, st, box, "raw-ha-idle-xray", "127.0.0.1:19523", "198.51.100.113", "", "10.250.0.113", false)
+	idlePrep, err := syncer.prepareAndRenderCandidate(ctx, *idleNode, nil, true)
+	require.NoError(t, err)
+	_, _, synthInbounds := buildPreviewNodesAndChains(idlePrep)
+	require.NotEmpty(t, synthInbounds, "idle Xray peer must produce synthetic inbounds to exercise buildDryRunWireConfig compile")
+	dryRunWire, err := syncer.buildDryRunWireConfig(idlePrep)
+	require.NoError(t, err)
+	assert.Contains(t, dryRunWire, `"inbounds"`)
+
+	// 7. Core-switch chain compatibility check (checkCoreSwitchChainCompatibility) on active chain
+	//    peer exit1 (switching xray -> singbox) must reach core.CompileClusterWithOptions and succeed
+	//    without failing on the undecrypted raw-mode HAProxy node.
+	require.NoError(t, syncer.checkCoreSwitchChainCompatibility(ctx, *exit1, core.CoreTypeSingbox, syncer.registry))
 }
 
 func TestPushItemRejectedApplyAndHashMismatchPreserveLastConfigHash(t *testing.T) {

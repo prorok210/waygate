@@ -323,3 +323,63 @@ drainLoop:
 	require.Equal(t, http.StatusCreated, recGW.Code, recGW.Body.String())
 	assert.Equal(t, int32(3), topoInvalidations.Load(), "gateway fallback create must invalidate topology cache")
 }
+
+func TestPatchNodeFallbackGraphAllowsRawModeHAProxyPeerWithCustomL4Rules(t *testing.T) {
+	env := newTestEnv(t) // s.nodes == nil -> exercises Server.validateCandidateClusterGraph
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	seedExit := func(name, agentAddr, ipv4, wgIP string) *store.Node {
+		kp, err := xray.GenerateRealityKeypair()
+		require.NoError(t, err)
+		n := &store.Node{
+			Name:             name,
+			AgentAddr:        agentAddr,
+			PublicIPv4:       ipv4,
+			WGIP:             wgIP,
+			CoreType:         core.CoreTypeXray,
+			RealitySNI:       "srv-raw-dup.example.com",
+			RealityPublicKey: kp.PublicKey,
+			RealityShortID:   kp.ShortID,
+			Enabled:          true,
+		}
+		require.NoError(t, env.st.CreateNode(ctx, n))
+		return n
+	}
+
+	exit1 := seedExit("srv-raw-exit-1", "127.0.0.1:19811", "198.51.100.191", "10.250.0.191")
+	exit2 := seedExit("srv-raw-exit-2", "127.0.0.1:19812", "198.51.100.192", "10.250.0.192")
+
+	haNode := &store.Node{
+		Name:       "srv-raw-ha",
+		AgentAddr:  "127.0.0.1:19810",
+		PublicIPv4: "198.51.100.190",
+		WGIP:       "10.250.0.190",
+		CoreType:   core.CoreTypeHAProxy,
+		ConfigMode: core.ConfigModeRaw,
+		Enabled:    true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, haNode))
+
+	require.NoError(t, env.st.CreateChain(ctx, &store.Chain{
+		Name: "srv-raw-c1", EntryPort: 443, EgressMode: "direct", Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit1.ID, TransitFamily: "ipv4", TransitUUID: "11111111-1111-4111-8111-111111111111"},
+		},
+	}))
+	require.NoError(t, env.st.CreateChain(ctx, &store.Chain{
+		Name: "srv-raw-c2", EntryPort: 443, EgressMode: "direct", Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit2.ID, TransitFamily: "ipv4", TransitUUID: "22222222-2222-4222-8222-222222222222"},
+		},
+	}))
+
+	// Patching exit1 triggers Server.validateCandidateClusterGraph; it must preserve raw-mode HAProxy
+	// identity via RawModeNodeIDs instead of rejecting duplicate SNI on :443.
+	rec := env.doReq(http.MethodPatch, "/api/v1/nodes/"+strconv.FormatInt(exit1.ID, 10), map[string]any{
+		"cover_tls_port": 9446,
+	}, sess)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+}

@@ -267,10 +267,12 @@ func (s *ClusterSyncer) checkCoreSwitchChainCompatibility(
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrConfigConflict, err)
 	}
-	if _, err := core.CompileCluster(reg, topology.ClusterState{
+	if _, err := core.CompileClusterWithOptions(reg, topology.ClusterState{
 		Nodes:  nodeConfigs,
 		Chains: chainConfigs,
-	}, false); err != nil {
+	}, core.CompileOptions{
+		RawModeNodeIDs: collectRawModeNodeIDs(mergedNodes),
+	}); err != nil {
 		return fmt.Errorf("%w: switching node %q to %q breaks active chains: %w", ErrConfigConflict, node.Name, targetCore, err)
 	}
 	return nil

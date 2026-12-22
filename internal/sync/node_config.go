@@ -597,7 +597,9 @@ func (s *ClusterSyncer) buildDryRunWireConfig(prep *preparedCandidate) (string, 
 			break
 		}
 	}
-	synthCompiled, err := core.CompileCluster(reg, synthState, false)
+	synthCompiled, err := core.CompileClusterWithOptions(reg, synthState, core.CompileOptions{
+		RawModeNodeIDs: collectRawModeNodeIDs(prep.loaded.storeNodes),
+	})
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrConfigValidation, err)
 	}
@@ -668,7 +670,7 @@ func (s *ClusterSyncer) prepareAndRenderCandidate(
 	if err != nil {
 		return nil, err
 	}
-	compiled, err := compileCandidateCluster(reg, state, candidateNode.ID, validateChainGraph)
+	compiled, err := compileCandidateCluster(reg, state, candidateNode.ID, validateChainGraph, collectRawModeNodeIDs(mergedNodes))
 	if err != nil {
 		return nil, err
 	}
@@ -879,9 +881,11 @@ func compileCandidateCluster(
 	state topology.ClusterState,
 	candidateNodeID int64,
 	validateChainGraph bool,
+	rawModeNodeIDs map[int64]bool,
 ) (*topology.CompiledCluster, error) {
+	compileOpts := core.CompileOptions{RawModeNodeIDs: rawModeNodeIDs}
 	if !validateChainGraph {
-		compiled, _ := core.CompileCluster(reg, state, false)
+		compiled, _ := core.CompileClusterWithOptions(reg, state, compileOpts)
 		return compiled, nil
 	}
 	// Temporarily evaluate candidate node as Enabled in topology validation if chains reference it.
@@ -895,7 +899,7 @@ func compileCandidateCluster(
 		}
 	}
 	graphState.Nodes = graphNodes
-	compiled, err := core.CompileCluster(reg, graphState, false)
+	compiled, err := core.CompileClusterWithOptions(reg, graphState, compileOpts)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrConfigConflict, err)
 	}

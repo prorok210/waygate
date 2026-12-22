@@ -271,13 +271,29 @@ func validateCandidateChainGraphInSnapshot(allNodes []store.Node, allChains []st
 		chainConfigs = buildValidationChainConfigs(allChains, *chain, candID)
 	}
 
-	if _, err := core.CompileCluster(reg, topology.ClusterState{
+	rawModeNodeIDs := collectValidationRawModeNodeIDs(allNodes)
+	if _, err := core.CompileClusterWithOptions(reg, topology.ClusterState{
 		Nodes:  nodeConfigs,
 		Chains: chainConfigs,
-	}, false); err != nil {
+	}, core.CompileOptions{
+		RawModeNodeIDs: rawModeNodeIDs,
+	}); err != nil {
 		return fmt.Errorf("%w: %w", store.ErrInvalidInput, err)
 	}
 	return nil
+}
+
+func collectValidationRawModeNodeIDs(nodes []store.Node) map[int64]bool {
+	var rawIDs map[int64]bool
+	for _, n := range nodes {
+		if strings.EqualFold(strings.TrimSpace(n.ConfigMode), core.ConfigModeRaw) {
+			if rawIDs == nil {
+				rawIDs = make(map[int64]bool)
+			}
+			rawIDs[n.ID] = true
+		}
+	}
+	return rawIDs
 }
 
 // BuildValidationNodeConfigs converts store nodes to graph-validation NodeConfigs.

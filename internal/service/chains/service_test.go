@@ -2313,3 +2313,56 @@ func TestChainMutationRetriesOnceOnDNSCacheMissAndFailsClosedOnSSRF(t *testing.T
 	require.NotNil(t, created)
 	assert.GreaterOrEqual(t, resolveCalls.Load(), int32(2), "CreateChain must retry once after ErrDNSCacheMiss and commit")
 }
+
+func TestValidateCandidateChainGraphAllowsRawModeHAProxyPeerWithCustomL4Rules(t *testing.T) {
+	ctx := context.Background()
+	factory := &scriptedAgentFactory{}
+	st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
+
+	exit1 := seedTestAdapterNode(t, st, box, "svc-raw-ha-exit-1", "127.0.0.1:19421", "198.51.100.131", "10.250.0.131")
+	exit1.RealitySNI = "shared-raw-sni.example.com"
+	require.NoError(t, st.UpdateNode(ctx, exit1))
+
+	exit2 := seedTestAdapterNode(t, st, box, "svc-raw-ha-exit-2", "127.0.0.1:19422", "198.51.100.132", "10.250.0.132")
+	exit2.RealitySNI = "shared-raw-sni.example.com"
+	require.NoError(t, st.UpdateNode(ctx, exit2))
+
+	haNode := &store.Node{
+		Name:       "svc-raw-ha-front",
+		AgentAddr:  "127.0.0.1:19420",
+		PublicIPv4: "198.51.100.130",
+		WGIP:       "10.250.0.130",
+		CoreType:   core.CoreTypeHAProxy,
+		ConfigMode: core.ConfigModeRaw,
+		Enabled:    true,
+	}
+	require.NoError(t, st.CreateNode(ctx, haNode))
+	rawHAProxyCfg := "global\n  maxconn 2048\ndefaults\n  mode tcp\nfrontend ft_custom\n  bind *:443\n  default_backend bk_custom\nbackend bk_custom\n  server s1 198.51.100.131:443\n"
+	encTmpl, err := box.EncryptStringV2(rawHAProxyCfg, store.AADNodeConfigTemplate(haNode.ID))
+	require.NoError(t, err)
+	haNode.ConfigTemplateEnc = encTmpl
+	require.NoError(t, st.UpdateNode(ctx, haNode))
+
+	// First chain through raw-mode HAProxy on :443.
+	_, err = chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name: "svc-raw-ha-c1", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit1.ID, TransitFamily: topology.TransitFamilyIPv4},
+		},
+	})
+	require.NoError(t, err)
+
+	// Second chain sharing :443 and identical terminating SNI on the SAME raw-mode HAProxy node:
+	// validateCandidateChainGraphInSnapshot must pass RawModeNodeIDs so raw-mode HAProxy is not
+	// falsely validated as managed HAProxy.
+	c2, err := chSvc.CreateChain(ctx, "admin", &store.Chain{
+		Name: "svc-raw-ha-c2", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit2.ID, TransitFamily: topology.TransitFamilyIPv4},
+		},
+	})
+	require.NoError(t, err)
+	require.NotNil(t, c2)
+}
