@@ -4,12 +4,82 @@ export type Lang = 'en' | 'ru';
 
 export const LANG_STORAGE_KEY = 'waygate.lang';
 
+export type LocaleNamespace = Exclude<keyof I18nMessages, 'common' | 'auth' | 'nav'>;
+
+const ALL_LOCALE_NAMESPACES: readonly LocaleNamespace[] = [
+  'cluster',
+  'live',
+  'overview',
+  'nodes',
+  'cores',
+  'gateways',
+  'providers',
+  'chains',
+  'users',
+  'subscriptions',
+  'transitInbounds',
+  'alerts',
+  'ip',
+  'audit',
+  'settings',
+  'mirrors',
+  'admins',
+  'account',
+];
+
+type NamespaceLoaderMap = {
+  [K in LocaleNamespace]: () => Promise<I18nMessages[K]>;
+};
+
+const EN_NAMESPACE_LOADERS: NamespaceLoaderMap = {
+  cluster: () => import('./locales/en/cluster').then((m) => m.clusterEn),
+  live: () => import('./locales/en/live').then((m) => m.liveEn),
+  overview: () => import('./locales/en/overview').then((m) => m.overviewEn),
+  nodes: () => import('./locales/en/nodes').then((m) => m.nodesEn),
+  cores: () => import('./locales/en/cores').then((m) => m.coresEn),
+  gateways: () => import('./locales/en/gateways').then((m) => m.gatewaysEn),
+  providers: () => import('./locales/en/providers').then((m) => m.providersEn),
+  chains: () => import('./locales/en/chains').then((m) => m.chainsEn),
+  users: () => import('./locales/en/users').then((m) => m.usersEn),
+  subscriptions: () => import('./locales/en/subscriptions').then((m) => m.subscriptionsEn),
+  transitInbounds: () => import('./locales/en/transitInbounds').then((m) => m.transitInboundsEn),
+  alerts: () => import('./locales/en/alerts').then((m) => m.alertsEn),
+  ip: () => import('./locales/en/ip').then((m) => m.ipEn),
+  audit: () => import('./locales/en/audit').then((m) => m.auditEn),
+  settings: () => import('./locales/en/settings').then((m) => m.settingsEn),
+  mirrors: () => import('./locales/en/mirrors').then((m) => m.mirrorsEn),
+  admins: () => import('./locales/en/admins').then((m) => m.adminsEn),
+  account: () => import('./locales/en/account').then((m) => m.accountEn),
+};
+
+const RU_NAMESPACE_LOADERS: NamespaceLoaderMap = {
+  cluster: () => import('./locales/ru/cluster').then((m) => m.clusterRu),
+  live: () => import('./locales/ru/live').then((m) => m.liveRu),
+  overview: () => import('./locales/ru/overview').then((m) => m.overviewRu),
+  nodes: () => import('./locales/ru/nodes').then((m) => m.nodesRu),
+  cores: () => import('./locales/ru/cores').then((m) => m.coresRu),
+  gateways: () => import('./locales/ru/gateways').then((m) => m.gatewaysRu),
+  providers: () => import('./locales/ru/providers').then((m) => m.providersRu),
+  chains: () => import('./locales/ru/chains').then((m) => m.chainsRu),
+  users: () => import('./locales/ru/users').then((m) => m.usersRu),
+  subscriptions: () => import('./locales/ru/subscriptions').then((m) => m.subscriptionsRu),
+  transitInbounds: () => import('./locales/ru/transitInbounds').then((m) => m.transitInboundsRu),
+  alerts: () => import('./locales/ru/alerts').then((m) => m.alertsRu),
+  ip: () => import('./locales/ru/ip').then((m) => m.ipRu),
+  audit: () => import('./locales/ru/audit').then((m) => m.auditRu),
+  settings: () => import('./locales/ru/settings').then((m) => m.settingsRu),
+  mirrors: () => import('./locales/ru/mirrors').then((m) => m.mirrorsRu),
+  admins: () => import('./locales/ru/admins').then((m) => m.adminsRu),
+  account: () => import('./locales/ru/account').then((m) => m.accountRu),
+};
+
 type PartialLocaleDict = Partial<I18nMessages>;
 
-const loadedCoreDictionaries: Partial<Record<Lang, PartialLocaleDict>> = {};
-const loadedFullDictionaries: Partial<Record<Lang, I18nMessages>> = {};
+const loadedDictionaries: Partial<Record<Lang, PartialLocaleDict>> = {};
+const loadedFullLanguages = new Set<Lang>();
+const requestedNamespaces = new Set<LocaleNamespace>();
 const pendingCoreLoads: Partial<Record<Lang, Promise<PartialLocaleDict>>> = {};
-const pendingFullLoads: Partial<Record<Lang, Promise<I18nMessages>>> = {};
+const pendingNamespaceLoads = new Map<string, Promise<void>>();
 const localeListeners = new Set<() => void>();
 let currentLang: Lang | null = null;
 
@@ -30,28 +100,52 @@ export function subscribeLocaleLoaded(listener: () => void): () => void {
   };
 }
 
+function mergeLocalePatch(lang: Lang, patch: PartialLocaleDict): PartialLocaleDict {
+  const merged: PartialLocaleDict = {
+    ...(loadedDictionaries[lang] ?? {}),
+    ...patch,
+  };
+  loadedDictionaries[lang] = merged;
+  return merged;
+}
+
 export function registerLocaleMessages(lang: Lang, messages: I18nMessages): void {
-  loadedFullDictionaries[lang] = messages;
-  loadedCoreDictionaries[lang] = messages;
+  loadedDictionaries[lang] = messages;
+  loadedFullLanguages.add(lang);
   notifyLocaleLoaded();
 }
 
 export function getLoadedLocale(lang: Lang): PartialLocaleDict | undefined {
-  return loadedFullDictionaries[lang] ?? loadedCoreDictionaries[lang];
+  return loadedDictionaries[lang];
 }
 
 export function isLocaleLoaded(lang: Lang): boolean {
-  return Boolean(loadedFullDictionaries[lang]);
+  return loadedFullLanguages.has(lang);
 }
 
 export function isAnyFullLocaleLoaded(): boolean {
-  return Boolean(loadedFullDictionaries.en || loadedFullDictionaries.ru);
+  return loadedFullLanguages.size > 0;
+}
+
+export function getRequestedNamespaces(): readonly LocaleNamespace[] {
+  return Array.from(requestedNamespaces);
+}
+
+function isCoreLoaded(lang: Lang): boolean {
+  const dict = loadedDictionaries[lang];
+  return Boolean(dict?.common && dict?.auth && dict?.nav);
+}
+
+export function areLocaleNamespacesLoaded(lang: Lang, namespaces: readonly LocaleNamespace[]): boolean {
+  if (!isCoreLoaded(lang)) return false;
+  const dict = loadedDictionaries[lang];
+  if (!dict) return false;
+  return namespaces.every((ns) => Boolean(dict[ns]));
 }
 
 export async function loadCoreLocale(lang: Lang): Promise<PartialLocaleDict> {
-  const existing = loadedFullDictionaries[lang] ?? loadedCoreDictionaries[lang];
-  if (existing) {
-    return existing;
+  if (isCoreLoaded(lang)) {
+    return loadedDictionaries[lang]!;
   }
   const pending = pendingCoreLoads[lang];
   if (pending) {
@@ -63,9 +157,9 @@ export async function loadCoreLocale(lang: Lang): Promise<PartialLocaleDict> {
       : import('./locales/en/core').then((mod) => mod.enCore)
   )
     .then((messages) => {
-      loadedCoreDictionaries[lang] = messages;
+      const merged = mergeLocalePatch(lang, messages);
       notifyLocaleLoaded();
-      return messages;
+      return merged;
     })
     .finally(() => {
       delete pendingCoreLoads[lang];
@@ -74,31 +168,54 @@ export async function loadCoreLocale(lang: Lang): Promise<PartialLocaleDict> {
   return promise;
 }
 
+export async function loadLocaleNamespaces(
+  lang: Lang,
+  namespaces: readonly LocaleNamespace[],
+): Promise<PartialLocaleDict> {
+  for (const ns of namespaces) {
+    requestedNamespaces.add(ns);
+  }
+
+  const tasks: Array<Promise<unknown>> = [];
+  if (!isCoreLoaded(lang)) {
+    tasks.push(loadCoreLocale(lang));
+  }
+
+  const loaders = lang === 'ru' ? RU_NAMESPACE_LOADERS : EN_NAMESPACE_LOADERS;
+
+  for (const ns of namespaces) {
+    if (loadedDictionaries[lang]?.[ns]) continue;
+    const key = `${lang}:${ns}`;
+    let task = pendingNamespaceLoads.get(key);
+    if (!task) {
+      task = loaders[ns]()
+        .then((mod) => {
+          mergeLocalePatch(lang, { [ns]: mod } as PartialLocaleDict);
+          notifyLocaleLoaded();
+        })
+        .finally(() => {
+          pendingNamespaceLoads.delete(key);
+        });
+      pendingNamespaceLoads.set(key, task);
+    }
+    tasks.push(task);
+  }
+
+  if (tasks.length > 0) {
+    await Promise.all(tasks);
+  }
+
+  return loadedDictionaries[lang] ?? {};
+}
+
 export async function loadLocale(lang: Lang): Promise<I18nMessages> {
-  const existing = loadedFullDictionaries[lang];
-  if (existing) {
-    return existing;
+  if (loadedFullLanguages.has(lang) && loadedDictionaries[lang]) {
+    return loadedDictionaries[lang] as I18nMessages;
   }
-  const pending = pendingFullLoads[lang];
-  if (pending) {
-    return pending;
-  }
-  const promise = (
-    lang === 'ru'
-      ? import('./locales/ru').then((mod) => mod.ru)
-      : import('./locales/en').then((mod) => mod.en)
-  )
-    .then((messages) => {
-      loadedFullDictionaries[lang] = messages;
-      loadedCoreDictionaries[lang] = messages;
-      notifyLocaleLoaded();
-      return messages;
-    })
-    .finally(() => {
-      delete pendingFullLoads[lang];
-    });
-  pendingFullLoads[lang] = promise;
-  return promise;
+  const loaded = await loadLocaleNamespaces(lang, ALL_LOCALE_NAMESPACES);
+  loadedFullLanguages.add(lang);
+  notifyLocaleLoaded();
+  return loaded as I18nMessages;
 }
 
 type NestedKeys<T, Prefix extends string = ''> = T extends string
@@ -162,7 +279,7 @@ export function translateWithDictionary(
   key: I18nKey,
   vars?: Record<string, string | number>,
 ): string {
-  const fallbackEn = loadedFullDictionaries.en ?? loadedCoreDictionaries.en;
+  const fallbackEn = loadedDictionaries.en;
   const resolved =
     lookupRawMessage(dict ?? fallbackEn, key) ??
     (lang !== 'en' ? lookupRawMessage(fallbackEn, key) : null) ??

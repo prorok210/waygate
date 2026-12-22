@@ -10,6 +10,7 @@ import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
 import { mirrorsKeys } from '../api/mirrors.queries';
 import { MirrorDefaultsSettingsTab } from '../ui/MirrorDefaultsSettingsTab';
 import { MirrorsSettingsTab } from '../ui/MirrorsSettingsTab';
+import { NodeMirrorIndicator } from '../ui/NodeMirrorIndicator';
 
 const REVERSE_NODE: NodeDTO = {
   ...MOCK_NODES[3]!,
@@ -428,5 +429,56 @@ describe('Mirrors UI flows (MSW)', () => {
     expect(await within(table).findByText('Error')).toBeInTheDocument();
     expect(within(table).getByText('ACME: dns-01 TXT propagation timed out')).toBeInTheDocument();
     expect(within(table).getByText('dns-01 TXT propagation timed out')).toBeInTheDocument();
+  });
+
+  it('pluralizes NodeMirrorIndicator aria-label by total mirrors in EN and RU', () => {
+    const partialSummary = {
+      total: 3,
+      active: 1,
+      degraded: 1,
+      error: 1,
+      expiringSoon: 0,
+      urls: ['https://m1.example.com', 'https://m2.example.com', 'https://m3.example.com'],
+    };
+    const singleInactiveSummary = {
+      total: 1,
+      active: 0,
+      degraded: 1,
+      error: 0,
+      expiringSoon: 0,
+      urls: ['https://m1.example.com'],
+    };
+
+    const enPartial = renderWithProviders(<NodeMirrorIndicator summary={partialSummary} />, { lang: 'en' });
+    expect(screen.getByTestId('node-mirror-indicator')).toHaveAttribute(
+      'aria-label',
+      '1 active of 3 subscription mirrors',
+    );
+    enPartial.unmount();
+
+    const enSingle = renderWithProviders(<NodeMirrorIndicator summary={singleInactiveSummary} />, {
+      lang: 'en',
+    });
+    expect(screen.getByTestId('node-mirror-indicator')).toHaveAttribute(
+      'aria-label',
+      '0 active of 1 subscription mirror',
+    );
+    enSingle.unmount();
+
+    const ruPartial = renderWithProviders(<NodeMirrorIndicator summary={partialSummary} />, { lang: 'ru' });
+    expect(screen.getByTestId('node-mirror-indicator')).toHaveAttribute(
+      'aria-label',
+      'Активно 1 из 3 зеркал подписок',
+    );
+    ruPartial.unmount();
+
+    const ruSingle = renderWithProviders(<NodeMirrorIndicator summary={singleInactiveSummary} />, {
+      lang: 'ru',
+    });
+    expect(screen.getByTestId('node-mirror-indicator')).toHaveAttribute(
+      'aria-label',
+      'Активно 0 из 1 зеркала подписок',
+    );
+    ruSingle.unmount();
   });
 });

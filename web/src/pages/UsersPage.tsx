@@ -17,7 +17,7 @@ import {
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
+import { useDataTableLabels, useI18n, usePlural, useStatusLabel } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
 import { nodesQueries } from '@/modules/nodes';
 import { QuotaDisplay, SubscriptionDeliveryDrawer, SubscriptionFormDrawer } from '@/modules/subscriptions';
@@ -34,6 +34,7 @@ import type { UserStatusFilter } from '@/modules/users';
 
 export function UsersPage() {
   const { t } = useI18n();
+  const plural = usePlural();
   const statusLabel = useStatusLabel();
   const tableLabels = useDataTableLabels();
   const page = useUsersPage();
@@ -89,10 +90,16 @@ export function UsersPage() {
       header: t('users.columns.subs'),
       renderCell: (user) => (
         <span className="type-mono-sm whitespace-nowrap text-fg">
-          {t('users.activeSubsRatio', {
-            active: user.active_subscriptions_count,
-            total: user.subscriptions_count,
-          })}
+          {plural(
+            user.active_subscriptions_count,
+            {
+              one: t('users.activeSubsRatioOne'),
+              few: t('users.activeSubsRatioFew'),
+              many: t('users.activeSubsRatio'),
+              other: t('users.activeSubsRatio'),
+            },
+            { active: user.active_subscriptions_count, total: user.subscriptions_count },
+          )}
         </span>
       ),
     },
@@ -247,10 +254,16 @@ export function UsersPage() {
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <UserIpActivityCell entries={ipEntries} />
                 <span className="type-mono-sm text-fg-secondary">
-                  {t('users.activeSubsRatio', {
-                    active: user.active_subscriptions_count,
-                    total: user.subscriptions_count,
-                  })}
+                  {plural(
+                    user.active_subscriptions_count,
+                    {
+                      one: t('users.activeSubsRatioOne'),
+                      few: t('users.activeSubsRatioFew'),
+                      many: t('users.activeSubsRatio'),
+                      other: t('users.activeSubsRatio'),
+                    },
+                    { active: user.active_subscriptions_count, total: user.subscriptions_count },
+                  )}
                 </span>
               </div>
 

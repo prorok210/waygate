@@ -32,6 +32,9 @@ export const nodesDetailHostRu = {
   colInterface: 'Интерфейс',
   colAddresses: 'Адреса',
   colMtu: 'MTU',
+  ifaceUp: 'Активен',
+  ifaceDown: 'Отключён',
+  ifaceUnknown: 'Неизвестно',
 } as const satisfies DeepStringify<typeof nodesDetailHostEn>;
 
 export const nodesDetailIpTabRu = {

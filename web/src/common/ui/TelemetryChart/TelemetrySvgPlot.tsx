@@ -1,10 +1,11 @@
 import { useCallback, useId, useMemo, useState } from 'react';
-import type { KeyboardEvent, PointerEvent } from 'react';
+import type { KeyboardEvent } from 'react';
 import { AveragePillLabel, ObsidianReadoutCard, XAxisTick, YAxisTick } from './TelemetryPlotParts';
 import type { ActiveTelemetryPoint } from './TelemetryPlotParts';
 import { buildSeriesGeometry } from './svgGeometry';
 import type { BuiltPlotSeries, SeriesStats, TelemetryRange } from './telemetryMath';
 import type { TelemetryChartVariant, TelemetryPrimaryColor, TelemetrySecondaryColor } from './telemetryTypes';
+import { useTelemetryPointerScrub } from '@/common/hooks/useTelemetryPointerScrub';
 
 export const DEFAULT_CHART_WIDTH = 640;
 export type { ActiveTelemetryPoint };
@@ -97,24 +98,52 @@ export function TelemetrySvgPlot({
   const secondaryGradId = `wg-tc-secondary-${uid}`;
   const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
   const isClean = variant === 'clean';
+  const { sourcePoints, plotPoints, minTs, maxTs } = builtSeries;
 
-  const measureHostRef = useCallback((node: HTMLDivElement | null) => {
-    if (!node) return;
-    const syncWidth = (candidate?: number) => {
-      const next = Math.round(candidate && candidate > 0 ? candidate : node.clientWidth);
-      if (next > 0) {
-        setMeasuredWidth(next);
+  const {
+    bindHostElement,
+    refreshCachedRect,
+    cancelPendingRaf,
+    handlePointerEnter,
+    handlePointerDown,
+    handlePointerMove,
+    handlePointerLeave,
+  } = useTelemetryPointerScrub({
+    sourceCount: sourcePoints.length,
+    minTs,
+    maxTs,
+    yAxisWidth,
+    rightMargin: PLOT_MARGIN.right,
+    onHoverTsChange,
+  });
+
+  const measureHostRef = useCallback(
+    (node: HTMLDivElement | null) => {
+      bindHostElement(node);
+      if (!node) return;
+      const syncWidth = (candidate?: number) => {
+        const next = Math.round(candidate && candidate > 0 ? candidate : node.clientWidth);
+        if (next > 0) {
+          setMeasuredWidth(next);
+        }
+        refreshCachedRect(node);
+      };
+      syncWidth();
+      if (typeof ResizeObserver === 'undefined') {
+        return () => cancelPendingRaf();
       }
-    };
-    syncWidth();
-    if (typeof ResizeObserver === 'undefined') return;
-    const observer = new ResizeObserver((entries) => {
-      const rectWidth = entries[0]?.contentRect.width;
-      syncWidth(rectWidth);
-    });
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, []);
+      const observer = new ResizeObserver((entries) => {
+        const rectWidth = entries[0]?.contentRect.width;
+        syncWidth(rectWidth);
+      });
+      observer.observe(node);
+      return () => {
+        observer.disconnect();
+        cancelPendingRaf();
+      };
+    },
+    [bindHostElement, cancelPendingRaf, refreshCachedRect],
+  );
 
   const chartWidth = measuredWidth && measuredWidth > 0 ? measuredWidth : DEFAULT_CHART_WIDTH;
   const plotLeft = yAxisWidth;
@@ -123,7 +152,6 @@ export function TelemetrySvgPlot({
   const plotWidth = Math.max(1, chartWidth - plotLeft - PLOT_MARGIN.right);
   const plotHeight = Math.max(1, plotBottom - plotTop);
 
-  const { sourcePoints, plotPoints, minTs, maxTs } = builtSeries;
   const primaryStroke = PRIMARY_STROKE_VAR[primaryColor];
   const secondaryStroke = SECONDARY_STROKE_VAR[secondaryColor];
 
@@ -155,24 +183,6 @@ export function TelemetrySvgPlot({
     [effectiveShowSecondary, plotBottom, plotPoints, xScale, yScale],
   );
 
-  const updatePointerTs = useCallback(
-    (event: PointerEvent<HTMLDivElement>) => {
-      if (sourcePoints.length === 0) return;
-      if (maxTs <= minTs) {
-        onHoverTsChange(minTs);
-        return;
-      }
-      const host = event.currentTarget;
-      const hostRect = host.getBoundingClientRect();
-      if (hostRect.width <= 0) return;
-      const activeLeft = hostRect.left + yAxisWidth;
-      const activeWidth = Math.max(1, hostRect.width - yAxisWidth - PLOT_MARGIN.right);
-      const ratio = Math.max(0, Math.min(1, (event.clientX - activeLeft) / activeWidth));
-      onHoverTsChange(minTs + ratio * (maxTs - minTs));
-    },
-    [maxTs, minTs, onHoverTsChange, sourcePoints.length, yAxisWidth],
-  );
-
   const alignAverageRight = Boolean(
     displayedPoint && maxTs > minTs && displayedPoint.ts < minTs + (maxTs - minTs) * 0.45,
   );
@@ -187,6 +197,7 @@ export function TelemetrySvgPlot({
       tabIndex={0}
       aria-label={summaryAriaLabel}
       onKeyDown={(event) => {
+        cancelPendingRaf();
         onHoverTsChange(null);
         onKeyDown(event);
       }}
@@ -211,9 +222,10 @@ export function TelemetrySvgPlot({
       <div
         ref={measureHostRef}
         data-testid="telemetry-plot-surface"
-        onPointerMove={updatePointerTs}
-        onPointerDown={updatePointerTs}
-        onPointerLeave={() => onHoverTsChange(null)}
+        onPointerEnter={handlePointerEnter}
+        onPointerMove={handlePointerMove}
+        onPointerDown={handlePointerDown}
+        onPointerLeave={handlePointerLeave}
         className="w-full min-w-0 cursor-crosshair touch-pan-y"
         style={{ height: `${svgHeight}px` }}
       >

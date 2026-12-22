@@ -1,9 +1,10 @@
+import { useEffect } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MetricsSummaryResponse } from '@/api/types';
-import { SSEProvider, useDirtyGuard, useSSE } from '@/modules/live';
+import { SSEProvider, useDirtyGuard, useSSE, useSSEConnectionState, useSSESubscribe } from '@/modules/live';
 
 class MockProviderEventSource {
   static instances: MockProviderEventSource[] = [];
@@ -410,5 +411,61 @@ describe('SSEProvider', () => {
       });
     });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'detail', 8] });
+  });
+
+  it('does not re-render SSE consumers on metric_tick and keeps useSSESubscribe isolated from connectionState changes', () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+    const onStateRender = vi.fn();
+    const onSubscribeRender = vi.fn();
+    const tickHandler = vi.fn();
+
+    function StateConsumer() {
+      const { state } = useSSEConnectionState();
+      useEffect(() => {
+        onStateRender();
+      });
+      return <span data-testid="state-only">{state}</span>;
+    }
+
+    function SubscribeOnlyConsumer() {
+      const subscribe = useSSESubscribe();
+      useEffect(() => {
+        onSubscribeRender();
+      });
+      useEffect(() => subscribe('metric_tick', tickHandler), [subscribe]);
+      return <span data-testid="sub-only">{typeof subscribe}</span>;
+    }
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SSEProvider>
+          <StateConsumer />
+          <SubscribeOnlyConsumer />
+        </SSEProvider>
+      </QueryClientProvider>,
+    );
+
+    const es = MockProviderEventSource.instances[0];
+    expect(es).toBeDefined();
+
+    // Open connection -> state consumer re-renders, subscribe-only consumer does NOT re-render
+    const subRendersBeforeOpen = onSubscribeRender.mock.calls.length;
+    act(() => {
+      es?.emitOpen();
+    });
+    expect(screen.getByTestId('state-only')).toHaveTextContent('live');
+    expect(onSubscribeRender).toHaveBeenCalledTimes(subRendersBeforeOpen);
+
+    // Emit 10 metric_tick events -> subscriber receives all 10 ticks while NEITHER consumer re-renders
+    const stateRendersBeforeTicks = onStateRender.mock.calls.length;
+    const subRendersBeforeTicks = onSubscribeRender.mock.calls.length;
+    act(() => {
+      for (let i = 0; i < 10; i += 1) {
+        es?.emitNamed('metric_tick', { ts: 1796083300 + i, active_alerts_count: 0, nodes: [] });
+      }
+    });
+    expect(tickHandler).toHaveBeenCalledTimes(10);
+    expect(onStateRender).toHaveBeenCalledTimes(stateRendersBeforeTicks);
+    expect(onSubscribeRender).toHaveBeenCalledTimes(subRendersBeforeTicks);
   });
 });

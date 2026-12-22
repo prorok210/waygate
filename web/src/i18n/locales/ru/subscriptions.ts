@@ -12,8 +12,9 @@ export const subscriptionsRu = {
   rowMoreActionsAria: 'Действия для {{name}}',
   unlimited: 'Безлимит',
   usedLabel: 'Использовано {{used}}',
-  shownCountOne: 'Показана 1 подписка',
-  shownCountMany: 'Показано подписок: {{count}}',
+  shownCountOne: 'Показана {{count}} подписка',
+  shownCountFew: 'Показаны {{count}} подписки',
+  shownCountMany: 'Показано {{count}} подписок',
   emptyTitle: 'Подписок пока нет',
   emptyDescription:
     'Создайте профиль подписки для пользователя, чтобы выпустить ссылки VLESS, Clash и sing-box.',
@@ -178,7 +179,7 @@ export const subscriptionsRu = {
     noAssignedChains: 'К этой подписке не привязано ни одной цепочки.',
     inspectChainAria: 'Открыть цепочку {{name}}',
     sharedUuidHint:
-      'Цепочки с общей входной точкой (entry_node, entry_port) автоматически используют один client_uuid.',
+      'Цепочки с общим входным узлом и портом автоматически используют один идентификатор клиента (UUID).',
     rotateDialogTitle: 'Обновить токен подписки?',
     rotateDialogDesc:
       'Выберите, нужно ли полностью отозвать активные учётные данные VPN или сменить только ссылку подписки.',
@@ -186,10 +187,10 @@ export const subscriptionsRu = {
     rotateModeFullLabel: 'Отозвать и перевыпустить учётные данные + ссылку',
     rotateModeFullBadge: 'Рекомендуется',
     rotateModeFullDesc:
-      'Обновляет sub_token, vless_uuid и все client_uuid цепочек, синхронизирует узлы и очищает кэш зеркал. Сессии со скомпрометированными профилями будут отключены.',
+      'Обновляет токен ссылки и все учётные данные подключения (UUID), синхронизирует активные узлы и очищает кэш зеркал. Сессии со скомпрометированными профилями будут отключены.',
     rotateModeLinkOnlyLabel: 'Обновить только ссылку подписки',
     rotateModeLinkOnlyDesc:
-      'Обновляет только sub_token и очищает кэш зеркал. Текущие vless_uuid и client_uuid цепочек сохраняются до обновления конфигурации у клиентов.',
+      'Обновляет только ссылку подписки и очищает кэш зеркал. Существующие учётные данные подключения (UUID) сохраняются до обновления конфигурации у клиентов.',
     rotateConfirmFull: 'Отозвать и перевыпустить',
     rotateConfirmLinkOnly: 'Сменить только ссылку',
   },

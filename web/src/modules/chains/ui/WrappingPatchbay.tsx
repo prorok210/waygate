@@ -83,6 +83,7 @@ export function WrappingPatchbay({
       skipped: t('chains.probeStatusSkipped'),
       skippedFail: t('chains.inlineProbeSkippedFail'),
       privateOverlay: t('chains.transitPrivateShort'),
+      unitMs: t('common.unitMs'),
     };
     return geometry.connectors.map((conn) => ({
       conn,

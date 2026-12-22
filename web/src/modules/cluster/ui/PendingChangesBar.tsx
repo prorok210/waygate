@@ -51,12 +51,12 @@ export function PendingChangesBar({
   const overflowCount = Math.max(0, nodes.length - visibleNodes.length);
 
   return (
-    <div className={cn('sticky top-14 z-30 w-full px-4 pt-2 sm:px-6', className)}>
+    <div className={cn('sticky top-14 z-20 w-full px-4 pt-3 sm:px-6 lg:px-8', className)}>
       <div
         role="status"
         aria-live="polite"
         data-testid="pending-changes-bar"
-        className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3 rounded-lg border border-line-hairline border-l-[3px] border-l-warn bg-warn-tint px-4 py-2.5 text-fg shadow-card"
+        className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-hairline border-l-[3px] border-l-warn bg-warn-tint px-4 py-2.5 text-fg shadow-card"
       >
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2.5">
           <span className="inline-flex shrink-0 items-center text-warn" aria-hidden="true">

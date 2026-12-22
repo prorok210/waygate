@@ -147,7 +147,7 @@ export function GatewaysTable({
             />
             {gw.last_probe_at !== null ? (
               <span translate="no" className="type-mono-sm text-fg-secondary">
-                {gw.last_probe_rtt_ms} ms · {gw.last_probe_egress_ip || '—'} ·{' '}
+                {gw.last_probe_rtt_ms} {t('common.unitMs')} · {gw.last_probe_egress_ip || '—'} ·{' '}
                 {formatUtcTimestamp(gw.last_probe_at)}
               </span>
             ) : null}
@@ -224,7 +224,7 @@ export function GatewaysTable({
         <p translate="no" className="type-mono-sm wrap-anywhere text-fg-secondary">
           {formatHostPort(gw.summary?.host, gw.summary?.port) || '—'}
           {gw.last_probe_at !== null
-            ? ` · ${gw.last_probe_rtt_ms} ms${gw.last_probe_egress_ip ? ` · ${gw.last_probe_egress_ip}` : ''}`
+            ? ` · ${gw.last_probe_rtt_ms} ${t('common.unitMs')}${gw.last_probe_egress_ip ? ` · ${gw.last_probe_egress_ip}` : ''}`
             : ''}
         </p>
 

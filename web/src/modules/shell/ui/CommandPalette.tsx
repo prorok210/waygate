@@ -3,11 +3,12 @@ import { useNavigate } from '@tanstack/react-router';
 import type { AdminRole } from '@/api/types';
 import { cn } from '@/common/cn';
 import { parseRouterTarget } from '@/common/router';
-import { CloseButton, Dialog, Plus, Probe, Search } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { CloseButton, Dialog, Plus, Search } from '@/common/ui';
+import { type I18nKey, useI18n, usePlural } from '@/i18n';
 import { useCommandPaletteShortcut } from '../hooks/useCommandPaletteShortcut';
-import { NAV_ITEMS, isNavItemVisible } from '../model/navConfig';
+import { NAV_ITEMS, type NavIconId, isNavItemVisible } from '../model/navConfig';
 import type { CommandPaletteAction, CommandPaletteEntity } from '../model/shellTypes';
+import { NavIcon } from './navIcons';
 
 export type { CommandPaletteAction, CommandPaletteEntity };
 
@@ -22,9 +23,19 @@ export interface CommandPaletteProps {
 
 const MAX_ENTITY_RESULTS = 40;
 
+const ENTITY_GROUP_META: Record<CommandPaletteEntity['group'], { labelKey: I18nKey; iconId: NavIconId }> = {
+  Nodes: { labelKey: 'nav.nodes', iconId: 'nodes' },
+  Gateways: { labelKey: 'nav.gateways', iconId: 'gateways' },
+  Chains: { labelKey: 'nav.chains', iconId: 'chains' },
+  Users: { labelKey: 'nav.usersShort', iconId: 'users' },
+  Subscriptions: { labelKey: 'nav.subscriptions', iconId: 'subscriptions' },
+  Alerts: { labelKey: 'nav.alerts', iconId: 'alerts' },
+};
+
 interface PaletteEntry {
   id: string;
   group: string;
+  iconId?: NavIconId;
   isQuickAction?: boolean;
   label: string;
   subtitle?: string;
@@ -40,6 +51,7 @@ function CommandPaletteBody({
 }: Omit<CommandPaletteProps, 'open'>) {
   const navigate = useNavigate();
   const { t } = useI18n();
+  const plural = usePlural();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
 
@@ -75,33 +87,16 @@ function CommandPaletteBody({
     const navGroup = t('nav.commandGroupNavigation');
     const quickGroup = t('nav.commandGroupQuickActions');
 
-    const navEntries: PaletteEntry[] = [
-      ...NAV_ITEMS.filter((item) => isNavItemVisible(item, adminRole)).map((item) => ({
+    const navEntries: PaletteEntry[] = NAV_ITEMS.filter((item) => isNavItemVisible(item, adminRole)).map(
+      (item) => ({
         id: `nav-${item.id}`,
         group: navGroup,
+        iconId: item.iconId,
         label: t(item.labelKey),
         subtitle: t(item.sectionLabelKey),
         onSelect: () => void navigate(parseRouterTarget(item.to)),
-      })),
-      ...(isViewer
-        ? []
-        : [
-            {
-              id: 'nav-providers-new',
-              group: navGroup,
-              label: t('nav.addProvider'),
-              subtitle: t('nav.sectionAddProvider'),
-              onSelect: () => void navigate({ to: '/providers/new' }),
-            },
-            {
-              id: 'nav-chains-new',
-              group: navGroup,
-              label: t('nav.createChain'),
-              subtitle: t('nav.sectionCreateChain'),
-              onSelect: () => void navigate({ to: '/chains/new' }),
-            },
-          ]),
-    ];
+      }),
+    );
 
     const actionEntries: PaletteEntry[] = defaultActions.map((act) => ({
       id: act.id,
@@ -112,13 +107,17 @@ function CommandPaletteBody({
       onSelect: act.onSelect,
     }));
 
-    const entityEntries: PaletteEntry[] = entities.map((ent) => ({
-      id: `entity-${ent.id}`,
-      group: ent.group,
-      label: ent.title,
-      subtitle: ent.subtitle,
-      onSelect: () => void navigate(parseRouterTarget(ent.to)),
-    }));
+    const entityEntries: PaletteEntry[] = entities.map((ent) => {
+      const meta = ENTITY_GROUP_META[ent.group];
+      return {
+        id: `entity-${ent.id}`,
+        group: meta ? t(meta.labelKey) : ent.group,
+        iconId: meta?.iconId,
+        label: ent.title,
+        subtitle: ent.subtitle,
+        onSelect: () => void navigate(parseRouterTarget(ent.to)),
+      };
+    });
 
     const matchesNeedle = (entry: PaletteEntry) =>
       !needle ||
@@ -242,12 +241,23 @@ function CommandPaletteBody({
                     >
                       <div className="flex min-w-0 items-center gap-2.5">
                         <span className="shrink-0 text-accent-signal" aria-hidden="true">
-                          {entry.isQuickAction ? <Plus size={14} /> : <Probe size={14} />}
+                          {entry.isQuickAction ? (
+                            <Plus size={14} />
+                          ) : (
+                            <NavIcon id={entry.iconId ?? 'overview'} size={14} />
+                          )}
                         </span>
                         <span className="type-table truncate text-fg">{entry.label}</span>
                       </div>
                       {entry.subtitle ? (
-                        <span className="type-meta truncate text-fg-muted">{entry.subtitle}</span>
+                        <span
+                          className={cn(
+                            'type-meta truncate',
+                            isActive ? 'text-fg-secondary' : 'text-fg-muted',
+                          )}
+                        >
+                          {entry.subtitle}
+                        </span>
                       ) : null}
                     </button>
                   );
@@ -256,7 +266,12 @@ function CommandPaletteBody({
             ))}
             {truncatedEntityCount > 0 ? (
               <p className="type-meta px-2 pt-1 text-fg-muted">
-                {t('nav.commandPaletteTruncated', { count: truncatedEntityCount })}
+                {plural(truncatedEntityCount, {
+                  one: t('nav.commandPaletteTruncatedOne'),
+                  few: t('nav.commandPaletteTruncatedFew'),
+                  many: t('nav.commandPaletteTruncated'),
+                  other: t('nav.commandPaletteTruncated'),
+                })}
               </p>
             ) : null}
           </div>
@@ -275,6 +290,14 @@ export function CommandPalette({
   loading,
 }: CommandPaletteProps) {
   const { t } = useI18n();
+  const [sessionKey, setSessionKey] = useState(0);
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    setPrevOpen(open);
+    if (open) {
+      setSessionKey((k) => k + 1);
+    }
+  }
   useCommandPaletteShortcut(open, onOpenChange);
 
   return (
@@ -288,15 +311,14 @@ export function CommandPalette({
       bodyClassName="p-0"
       className="top-[12vh] translate-y-0"
     >
-      {open ? (
-        <CommandPaletteBody
-          onOpenChange={onOpenChange}
-          adminRole={adminRole}
-          entities={entities}
-          quickActions={quickActions}
-          loading={loading}
-        />
-      ) : null}
+      <CommandPaletteBody
+        key={sessionKey}
+        onOpenChange={onOpenChange}
+        adminRole={adminRole}
+        entities={entities}
+        quickActions={quickActions}
+        loading={loading}
+      />
     </Dialog>
   );
 }

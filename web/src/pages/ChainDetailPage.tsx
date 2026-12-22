@@ -4,22 +4,13 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from '@tanstack/react-router';
 import { formatUtcTimestamp } from '@/common/format';
 import { readProbePreferences } from '@/common/probePreferences';
-import {
-  Button,
-  ConfirmDialog,
-  EmptyState,
-  InlineAlertBanner,
-  NavChains,
-  Probe,
-  Skeleton,
-  StatusBadge,
-  SubHeaderStrip,
-  useToast,
-} from '@/common/ui';
+import { Button, InlineAlertBanner, Probe, StatusBadge, SubHeaderStrip, useToast } from '@/common/ui';
 import { useI18n, usePlural } from '@/i18n';
 import {
   ChainCanvas,
   type ChainDeleteError,
+  ChainDetailDialogs,
+  ChainDetailGuardView,
   ChainDragOverlay,
   ChainMetadataForm,
   ChainProbeSection,
@@ -32,6 +23,7 @@ import {
   useChainDetail,
   useChainProbes,
 } from '@/modules/chains';
+import { clusterKeys, requestOpenApplyChangesModal } from '@/modules/cluster';
 import { gatewaysQueries } from '@/modules/gateways';
 import { useQuickCreateTransitInbound } from '@/modules/node-config';
 import { nodesKeys, nodesQueries } from '@/modules/nodes';
@@ -57,6 +49,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<ChainDeleteError | null>(null);
   const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [localApplyModalOpen, setLocalApplyModalOpen] = useState(false);
 
   const chainsQuery = useQuery(chainsQueries.list());
   const nodesQuery = useQuery(nodesQueries.list());
@@ -81,9 +74,19 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
     gateways,
     existingChains,
     initialChain: chain,
-    onSuccess: (saved) => {
+    onSuccess: (saved, { applyAfterSave }) => {
       probes.clearProbe(saved.id);
       if (isCreate) void navigate({ to: '/chains/$id', params: { id: String(saved.id) }, replace: true });
+      if (applyAfterSave) {
+        void queryClient
+          .refetchQueries({ queryKey: clusterKeys.pending(), type: 'active' })
+          .catch(() => undefined)
+          .finally(() => {
+            if (!requestOpenApplyChangesModal()) {
+              setLocalApplyModalOpen(true);
+            }
+          });
+      }
     },
     onClusterMutated: () => {
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
@@ -125,59 +128,23 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
     void navigate({ to: '/chains' });
   };
 
+  const goBackToChains = () => void navigate({ to: '/chains' });
+
   if (!isCreate && validChainId === null) {
-    return (
-      <EmptyState
-        icon={<NavChains size={20} />}
-        title={t('chains.invalidIdTitle')}
-        description={t('chains.invalidIdDescription')}
-        primaryAction={{ label: t('chains.backToChains'), onClick: () => void navigate({ to: '/chains' }) }}
-      />
-    );
+    return <ChainDetailGuardView kind="invalid-id" onBack={goBackToChains} />;
   }
-
   if ((!isCreate && detailQuery.isLoading) || nodesQuery.isLoading || gatewaysQuery.isLoading) {
-    return (
-      <div className="flex flex-col gap-4" aria-busy="true">
-        <Skeleton variant="card" />
-        <Skeleton variant="chart" />
-      </div>
-    );
+    return <ChainDetailGuardView kind="loading" onBack={goBackToChains} />;
   }
-
   if (!isCreate && detailQuery.isError) {
-    if (isNotFoundError) {
-      return (
-        <div className="flex flex-col gap-4">
-          <SubHeaderStrip
-            breadcrumbs={[
-              { label: t('chains.title'), to: '/chains' },
-              { label: t('chains.notFoundBreadcrumb') },
-            ]}
-            title={t('chains.notFoundTitle')}
-          />
-          <EmptyState
-            icon={<NavChains size={20} />}
-            title={t('chains.notFoundHeading')}
-            description={t('chains.notFoundDescription', { id: validChainId ?? '' })}
-            primaryAction={{
-              label: t('chains.backToChains'),
-              onClick: () => void navigate({ to: '/chains' }),
-            }}
-          />
-        </div>
-      );
-    }
-
-    return (
-      <EmptyState
-        icon={<NavChains size={20} />}
-        title={t('chains.loadFailedTitle')}
-        description={
-          detailQuery.error instanceof Error ? detailQuery.error.message : t('chains.loadErrorFallback')
-        }
-        primaryAction={{ label: t('common.retry'), onClick: () => void detailQuery.refetch() }}
-        secondaryAction={{ label: t('chains.backToChains'), onClick: () => void navigate({ to: '/chains' }) }}
+    return isNotFoundError ? (
+      <ChainDetailGuardView kind="not-found" chainId={validChainId} onBack={goBackToChains} />
+    ) : (
+      <ChainDetailGuardView
+        kind="error"
+        errorMessage={detailQuery.error instanceof Error ? detailQuery.error.message : undefined}
+        onBack={goBackToChains}
+        onRetry={() => void detailQuery.refetch()}
       />
     );
   }
@@ -263,13 +230,29 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
             ) : null}
 
             <Button
+              variant="secondary"
+              size="md"
+              data-testid="chain-save-apply-btn"
+              loading={builder.isSaving && builder.savingApplyMode === true}
+              disabled={!canSave || builder.isSaving}
+              onClick={builder.submitAndApply}
+            >
+              {builder.isSaving && builder.savingApplyMode === true
+                ? t('chains.savingBtn')
+                : t('chains.saveAndApply')}
+            </Button>
+
+            <Button
               variant="primary"
               size="md"
-              loading={builder.isSaving}
-              disabled={!canSave}
+              data-testid="chain-save-plan-btn"
+              loading={builder.isSaving && builder.savingApplyMode === false}
+              disabled={!canSave || builder.isSaving}
               onClick={builder.submit}
             >
-              {builder.isSaving ? t('chains.reconcilingBtn') : t('chains.saveAndApply')}
+              {builder.isSaving && builder.savingApplyMode === false
+                ? t('chains.savingBtn')
+                : t('chains.saveToPlan')}
             </Button>
 
             {chain ? (
@@ -377,6 +360,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
               dropSlot={builder.dnd.dropSlot}
               dropCardIdx={builder.dnd.dropCardIdx}
               creatingTransitNodeId={quickTransit.creatingNodeId}
+              suppressInitialErrors={isCreate && !builder.hasInteracted}
               onAddHop={builder.handleAddHop}
               onHopChange={builder.handleHopChange}
               onMoveLeft={builder.handleMoveLeft}
@@ -413,34 +397,22 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
         />
       ) : null}
 
-      <ConfirmDialog
-        open={leaveConfirmOpen}
-        onOpenChange={setLeaveConfirmOpen}
-        variant="destructive"
-        title={t('chains.dialogDirtyTitle')}
-        description={t('chains.dialogDirtyMessage')}
-        confirmLabel={t('common.discardChanges')}
-        cancelLabel={t('common.keepEditing')}
-        onConfirm={() => {
+      <ChainDetailDialogs
+        chain={chain}
+        boundSubCount={boundSubCount}
+        leaveConfirmOpen={leaveConfirmOpen}
+        onLeaveConfirmOpenChange={setLeaveConfirmOpen}
+        onConfirmLeave={() => {
           setLeaveConfirmOpen(false);
           void navigate({ to: '/chains' });
         }}
+        deleteOpen={deleteOpen}
+        deletePending={deleteMutation.isPending}
+        onDeleteOpenChange={setDeleteOpen}
+        onConfirmDelete={(chainId) => deleteMutation.mutate(chainId)}
+        localApplyModalOpen={localApplyModalOpen}
+        onLocalApplyModalOpenChange={setLocalApplyModalOpen}
       />
-
-      {chain ? (
-        <ConfirmDialog
-          open={deleteOpen}
-          onOpenChange={(open) => {
-            if (!open && !deleteMutation.isPending) setDeleteOpen(false);
-          }}
-          variant="destructive"
-          title={t('chains.deleteTitle', { name: chain.name })}
-          description={t('chains.deleteDescription', { name: chain.name, count: boundSubCount })}
-          confirmLabel={t('chains.deleteConfirm')}
-          loading={deleteMutation.isPending}
-          onConfirm={() => deleteMutation.mutate(chain.id)}
-        />
-      ) : null}
     </div>
   );
 }

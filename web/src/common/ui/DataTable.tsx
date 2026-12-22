@@ -136,11 +136,31 @@ export function DataTable<T>({
           />
         </div>
       ) : loading ? (
-        <div className="flex flex-col gap-2 px-5 py-4">
-          {Array.from({ length: 6 }, (_, idx) => (
-            <Skeleton key={idx} variant="row" />
-          ))}
-        </div>
+        <>
+          <div className="hidden flex-col gap-2 px-5 py-4 md:flex">
+            {Array.from({ length: 6 }, (_, idx) => (
+              <Skeleton key={idx} variant="row" />
+            ))}
+          </div>
+          <div className="flex flex-col gap-2 p-3 md:hidden" data-testid="datatable-mobile-skeleton">
+            {Array.from({ length: 4 }, (_, idx) => (
+              <div
+                key={idx}
+                className="flex flex-col gap-2.5 rounded-md border border-line-hairline bg-elevated p-3.5"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <Skeleton variant="text" className="h-4 w-32" />
+                  <Skeleton variant="text" className="h-5 w-16 rounded-full" />
+                </div>
+                <Skeleton variant="text" className="h-3.5 w-44" />
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <Skeleton variant="text" className="h-3.5 w-24" />
+                  <Skeleton variant="text" className="h-3.5 w-20" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </>
       ) : sortedRows.length === 0 ? (
         <div className="px-5 py-4">{isFiltered && filteredEmptyState ? filteredEmptyState : emptyState}</div>
       ) : (

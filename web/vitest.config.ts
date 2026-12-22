@@ -84,6 +84,7 @@ const DOM_TS_TESTS = [
   'src/api/__tests__/sseClient.test.ts',
   'src/common/__tests__/commonUtils.test.ts',
   'src/common/__tests__/probePreferences.test.ts',
+  'src/common/__tests__/sanitizeSvg.test.ts',
   'src/common/ui/TelemetryChart/__tests__/telemetryMath.test.ts',
   'src/modules/chains/__tests__/canvasLayout.test.ts',
   'src/modules/subscriptions/__tests__/formatters.test.ts',

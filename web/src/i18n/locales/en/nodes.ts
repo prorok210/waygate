@@ -235,7 +235,7 @@ export const nodesEn = {
     checkAgent: 'Check Agent',
     checkingAgent: 'Checking…',
     agentFirstNotice:
-      'Nodes are registered in agent-only mode first. You can inspect host telemetry and activate Xray or HAProxy on the node page.',
+      'Nodes are registered in agent-only mode first. You can inspect host telemetry and activate Xray, sing-box, or HAProxy on the node page.',
     probeReachable: 'Agent reachable',
     probeVersion: 'v{{version}}',
     probeHostLine: '{{hostname}} · {{os}}',
@@ -339,7 +339,7 @@ export const nodesEn = {
     openTelemetryCta: 'View Telemetry Charts',
     agentOnlyBannerTitle: 'Agent-only node (no proxy core configured)',
     agentOnlyBannerDescription:
-      'Host telemetry is collected over mTLS. Activate Xray or HAProxy in the Core tab when ready to route traffic.',
+      'Host telemetry is collected over mTLS. Activate Xray, sing-box, or HAProxy in the Core tab when ready to route traffic.',
     configureCoreCta: 'Configure Core',
     cpuTitle: 'CPU Utilization',
     cpuLabel: 'CPU',
@@ -420,5 +420,7 @@ export const nodesEn = {
   ...nodesCoreEn,
   mirrorsCountBadge: '{{active}}/{{total}} mirrors',
   mirrorsCountBadgeAria: '{{active}} active of {{total}} subscription mirrors',
+  mirrorsCountBadgeAriaOne: '{{active}} active of {{total}} subscription mirror',
+  mirrorsCountBadgeAriaFew: '{{active}} active of {{total}} subscription mirrors',
   generateRealityKeypair: 'Generate REALITY Keypair',
 } as const;

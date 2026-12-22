@@ -77,6 +77,7 @@ export function ChainProbeTable({
         stagePayloadError: t('chains.probeStagePayloadError'),
         egressGatewayFallback: t('chains.fieldEgressGateway'),
         privateOverlay: t('chains.transitPrivateShort'),
+        unitMs: t('common.unitMs'),
       }),
     [chain, probeResult, nodesById, gatewaysById, t],
   );

@@ -4,7 +4,7 @@ import { ApiError } from '@/api/client';
 import type { AlertEventDTO, AlertMuteDTO } from '@/api/types';
 import { formatHostPort } from '@/common/format';
 import type { ToastInput } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { loadLocaleNamespaces, useI18n, usePlural, useStatusLabel } from '@/i18n';
 import { alertsApi, alertsKeys, alertsQueries } from '@/modules/alerts';
 import { chainsQueries, formatChainEntryPortSummary, resolveChainEntryPort } from '@/modules/chains';
 import { gatewaysQueries } from '@/modules/gateways';
@@ -46,7 +46,9 @@ export function useShellLiveData({
   onToast,
 }: UseShellLiveDataOptions): ShellLiveDataResult {
   const queryClient = useQueryClient();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const plural = usePlural();
+  const statusLabel = useStatusLabel();
   const [mutingAlertIds, setMutingAlertIds] = useState<Set<number>>(() => new Set());
   const [mutedAlertIds, setMutedAlertIds] = useState<Set<number>>(() => new Set());
   const [muteError, setMuteError] = useState<string | null>(null);
@@ -145,6 +147,11 @@ export function useShellLiveData({
   // Lazy CommandPalette entity queries: fetched only when palette opens and no override is passed
   const commandQueryEnabled = commandOpen && !hasCommandEntitiesOverride;
 
+  useEffect(() => {
+    if (!commandQueryEnabled) return;
+    void loadLocaleNamespaces(lang, ['chains']).catch(() => undefined);
+  }, [commandQueryEnabled, lang]);
+
   const nodesQuery = useQuery({
     ...nodesQueries.list(),
     enabled: commandQueryEnabled,
@@ -200,7 +207,9 @@ export function useShellLiveData({
 
     for (const gw of gatewaysQuery.data?.items ?? []) {
       const hostPort =
-        formatHostPort(gw.summary?.host, gw.summary?.port) || gw.last_probe_egress_ip || 'gateway';
+        formatHostPort(gw.summary?.host, gw.summary?.port) ||
+        gw.last_probe_egress_ip ||
+        t('nav.commandEntityGatewayFallback');
       entities.push({
         id: `gateway-${gw.id}`,
         group: 'Gateways',
@@ -214,8 +223,12 @@ export function useShellLiveData({
 
     for (const chain of chainsQuery.data?.items ?? []) {
       const hopCount = chain.hops.length;
-      const hopLabel =
-        hopCount === 1 ? t('chains.hopCountSingle') : t('chains.hopCountPlural', { count: hopCount });
+      const hopLabel = plural(hopCount, {
+        one: t('chains.hopCountSingle'),
+        few: t('chains.hopCountFew'),
+        many: t('chains.hopCountPlural'),
+        other: t('chains.hopCountPlural'),
+      });
       const entryPortLabel = formatChainEntryPortSummary(
         resolveChainEntryPort({
           entryPort: chain.entry_port,
@@ -235,11 +248,21 @@ export function useShellLiveData({
     }
 
     for (const user of usersQuery.data?.items ?? []) {
+      const activeSubsSummary = plural(
+        user.active_subscriptions_count,
+        {
+          one: t('nav.commandEntityActiveSubsOne'),
+          few: t('nav.commandEntityActiveSubsFew'),
+          many: t('nav.commandEntityActiveSubsMany'),
+          other: t('nav.commandEntityActiveSubsMany'),
+        },
+        { total: user.subscriptions_count },
+      );
       entities.push({
         id: `user-${user.id}`,
         group: 'Users',
         title: user.display_name ? `${user.username} (${user.display_name})` : user.username,
-        subtitle: `${user.status} · ${user.active_subscriptions_count}/${user.subscriptions_count} active`,
+        subtitle: `${statusLabel(user.status)} · ${activeSubsSummary}`,
         to: `/users/${user.id}`,
       });
     }
@@ -248,8 +271,8 @@ export function useShellLiveData({
       entities.push({
         id: `sub-${sub.id}`,
         group: 'Subscriptions',
-        title: sub.name || `Subscription #${sub.id}`,
-        subtitle: `${sub.username} · ${sub.status}`,
+        title: sub.name || t('nav.commandEntitySubFallback', { id: sub.id }),
+        subtitle: `${sub.username} · ${statusLabel(sub.status)}`,
         to: `/subscriptions?user_id=${sub.user_id}&sub=${sub.id}`,
       });
     }
@@ -258,8 +281,8 @@ export function useShellLiveData({
       entities.push({
         id: `alert-${alert.id}`,
         group: 'Alerts',
-        title: alert.rule_name || `Alert #${alert.id}`,
-        subtitle: `${alert.severity} · ${alert.node_name || alert.message}`,
+        title: alert.rule_name || t('nav.commandEntityAlertFallback', { id: alert.id }),
+        subtitle: `${statusLabel(alert.severity)} · ${alert.node_name || alert.message}`,
         to: `/alerts?tab=events&event=${alert.id}`,
       });
     }
@@ -273,6 +296,8 @@ export function useShellLiveData({
     usersQuery.data,
     subscriptionsQuery.data,
     firingAlerts,
+    plural,
+    statusLabel,
     t,
   ]);
 
@@ -311,7 +336,7 @@ export function useShellLiveData({
       void queryClient.invalidateQueries({ queryKey: alertsKeys.mutes() });
       void queryClient.invalidateQueries({ queryKey: alertsKeys.rules() });
       void queryClient.invalidateQueries({ queryKey: metricsKeys.summary() });
-      const target = `${ev.rule_name || `Alert #${ev.id}`}${ev.node_name ? ` on ${ev.node_name}` : ''}`;
+      const target = `${ev.rule_name || t('nav.commandEntityAlertFallback', { id: ev.id })}${ev.node_name ? ` (${ev.node_name})` : ''}`;
       onToast?.({
         severity: 'info',
         title: t('nav.notificationsMuteToastTitle'),

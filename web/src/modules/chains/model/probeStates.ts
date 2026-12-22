@@ -132,6 +132,7 @@ export interface ProbeRowLabels {
   stagePayloadError: string;
   egressGatewayFallback: string;
   privateOverlay: string;
+  unitMs?: string;
 }
 
 function formatHopFailureDetail(
@@ -176,6 +177,7 @@ export function buildProbeRows(
   labels: ProbeRowLabels,
 ): ProbeRowItem[] {
   if (!probeResult) return [];
+  const unitMs = labels.unitMs ?? 'ms';
 
   const sortedHops = [...chain.hops].sort((a, b) => a.hop_order - b.hop_order);
   const terminatingHopIdx = resolveTerminatingHopIdx(
@@ -219,7 +221,7 @@ export function buildProbeRows(
         ? labels.timeout
         : isSkippedRelay || (edge.skipped && edge.rtt_ms <= 0)
           ? '—'
-          : `${edge.rtt_ms} ms`;
+          : `${edge.rtt_ms} ${unitMs}`;
 
       const rttTone: ProbeRowItem['rttTone'] = !edge.ok
         ? 'crit'
@@ -289,7 +291,7 @@ export function buildProbeRows(
       entityName: node?.name ?? singleHop?.node_name ?? 'Hop 0',
       entitySubtitle: `${formatHostPort(host, port) || '—'} · ${getNodeCoreType(node)}`,
       roleAndTransit: chain.egress_mode === 'blackhole' ? labels.roleBlackhole : labels.roleDirectTermination,
-      rttDisplay: probeResult.ok ? '0 ms' : labels.timeout,
+      rttDisplay: probeResult.ok ? `0 ${unitMs}` : labels.timeout,
       rttTone: probeResult.ok ? 'ok' : 'crit',
       statusVariant: probeResult.ok ? 'pass' : 'failed',
       detailText: probeResult.ok ? labels.detailDirectAccounting : probeResult.error || labels.detailFailed,
@@ -311,7 +313,7 @@ export function buildProbeRows(
       entityName: gw?.name ?? labels.egressGatewayFallback,
       entitySubtitle: `${formatHostPort(gwHost, gwPort) || '—'} · ${gwProto}`,
       roleAndTransit: labels.roleGatewayEgress,
-      rttDisplay: gwProbe.ok ? `${gwProbe.rtt_ms} ms` : labels.timeout,
+      rttDisplay: gwProbe.ok ? `${gwProbe.rtt_ms} ${unitMs}` : labels.timeout,
       rttTone: gwProbe.ok ? (gwProbe.rtt_ms >= CHAIN_HIGH_LATENCY_MS ? 'warn' : 'ok') : 'crit',
       statusVariant: gwProbe.ok ? 'pass' : 'failed',
       detailText: gwProbe.ok

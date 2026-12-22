@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { MirrorListenMode, MirrorPreflightHint, MirrorPreflightResult } from '@/api/types';
-import { Button, InlineAlertBanner, Refresh, StatusBadge, useToast } from '@/common/ui';
+import { Button, InlineAlertBanner, Pill, Refresh, StatusBadge, useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { SYSTEMD_CAP_NET_BIND_DROPIN_SNIPPET } from '../model/mirrorValidation';
 
@@ -59,11 +59,9 @@ export function MirrorFormPreflightPanel({
         </span>
         <div className="flex flex-wrap items-center gap-1.5">
           {result.node_core_type ? (
-            <StatusBadge
-              tone="muted"
-              size="sm"
-              label={t('mirrors.form.preflightNodeCore', { core: result.node_core_type })}
-            />
+            <Pill size="sm" className="border-line-hairline bg-muted-tint text-fg-secondary">
+              {t('mirrors.form.preflightNodeCore', { core: result.node_core_type })}
+            </Pill>
           ) : null}
           <StatusBadge
             tone={result.node_online ? 'ok' : 'crit'}

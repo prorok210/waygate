@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { cn } from '@/common/cn';
 import { useDiscardConfirm } from '@/common/hooks/useDiscardConfirm';
+import { useOverlayLabels } from '@/common/overlayLabels';
 import { Button, CloseButton } from './Button';
 
 export type DialogSize = 'sm' | 'md' | 'lg' | 'xl';
@@ -40,15 +41,20 @@ export function Dialog({
   size = 'md',
   hideHeader = false,
   dirty = false,
-  dirtyMessage = 'You have unsaved changes. Discard them?',
-  keepEditingLabel = 'Keep Editing',
-  discardLabel = 'Discard Changes',
-  closeLabel = 'Close dialog',
+  dirtyMessage,
+  keepEditingLabel,
+  discardLabel,
+  closeLabel,
   footer,
   children,
   className,
   bodyClassName,
 }: DialogProps) {
+  const labels = useOverlayLabels();
+  const resolvedDirtyMessage = dirtyMessage ?? labels.dirtyMessage;
+  const resolvedKeepEditingLabel = keepEditingLabel ?? labels.keepEditing;
+  const resolvedDiscardLabel = discardLabel ?? labels.discardChanges;
+  const resolvedCloseLabel = closeLabel ?? labels.closeDialog;
   const { confirmDiscardOpen, setConfirmDiscardOpen } = useDiscardConfirm(open, dirty);
   const popupRef = useRef<HTMLDivElement | null>(null);
   const previousActiveRef = useRef<HTMLElement | null>(null);
@@ -137,7 +143,7 @@ export function Dialog({
       <BaseDialog.Portal>
         <BaseDialog.Backdrop
           data-slot="dialog-backdrop"
-          className="fixed inset-0 z-50 m-0 border-0 bg-backdrop p-0 backdrop-blur-[2px]"
+          className="fixed inset-0 z-50 m-0 border-0 bg-backdrop p-0 backdrop-blur-[2px] transition-opacity duration-150 ease-out data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:opacity-0"
         />
         <BaseDialog.Popup
           ref={setPopupNode}
@@ -147,6 +153,7 @@ export function Dialog({
           className={cn(
             'fixed top-1/2 left-1/2 z-50 m-0 flex max-h-[calc(100vh-32px)] w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden',
             'rounded-xl border border-line-rim bg-elevated p-0 shadow-overlay',
+            'transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0',
             'overscroll-contain focus-visible:outline-none focus-visible:shadow-overlay',
             SIZE_CLASSES[size],
             className,
@@ -174,7 +181,7 @@ export function Dialog({
                   <BaseDialog.Description className="sr-only">{title}</BaseDialog.Description>
                 )}
               </div>
-              <CloseButton aria-label={closeLabel} onClick={attemptClose} />
+              <CloseButton aria-label={resolvedCloseLabel} onClick={attemptClose} />
             </header>
           )}
 
@@ -183,13 +190,13 @@ export function Dialog({
               role="alert"
               className="mx-6 mt-4 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-md border border-warn/40 bg-warn-tint p-3"
             >
-              <span className="type-table text-fg">{dirtyMessage}</span>
+              <span className="type-table text-fg">{resolvedDirtyMessage}</span>
               <div className="flex items-center gap-2">
                 <Button variant="secondary" size="sm" onClick={() => setConfirmDiscardOpen(false)}>
-                  {keepEditingLabel}
+                  {resolvedKeepEditingLabel}
                 </Button>
                 <Button variant="danger" size="sm" onClick={handleDiscard}>
-                  {discardLabel}
+                  {resolvedDiscardLabel}
                 </Button>
               </div>
             </div>

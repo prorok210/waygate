@@ -7,6 +7,7 @@ import {
   FormField,
   Globe,
   InlineAlertBanner,
+  Pill,
   Plus,
   Refresh,
   Select,
@@ -261,15 +262,11 @@ export function BoundZonesSection({
                     <StatusBadge tone="crit" size="sm" label={t('mirrors.settings.providerMissingBadge')} />
                   ) : (
                     <>
-                      <StatusBadge
-                        tone="muted"
-                        size="sm"
-                        label={
-                          zone.provider_name
-                            ? `${zone.provider_name} · ${zone.provider_kind ?? 'dns'}`
-                            : `#${zone.dns_provider_id}`
-                        }
-                      />
+                      <Pill size="sm" className="border-line-hairline bg-muted-tint text-fg-secondary">
+                        {zone.provider_name
+                          ? `${zone.provider_name} · ${zone.provider_kind ?? 'dns'}`
+                          : `#${zone.dns_provider_id}`}
+                      </Pill>
                       {zone.can_manage_txt ? <StatusBadge tone="ok" size="sm" label="ACME DNS-01" /> : null}
                     </>
                   )}

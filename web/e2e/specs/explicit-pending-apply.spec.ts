@@ -219,4 +219,84 @@ test.describe('Explicit Pending Changes & Apply Workflow', () => {
 
     assertNoErrors();
   });
+
+  test('ChainDetailPage separates Save to plan (queued draft) from Save & Apply (opens ApplyChangesModal)', async ({
+    api,
+    harness,
+    mockAgent,
+    resetState,
+    page,
+  }) => {
+    await resetState();
+    const assertNoErrors = attachPageErrorGuards(page);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    const node = await apiSeed.createNode(api, harness.agentAddr, {
+      name: uniqueSuffix('chain-save-modes'),
+      core_type: 'xray',
+      public_domain: 'chain-save-modes.example.com',
+      public_ipv4: RFC_NODES.alpha.public_ipv4,
+      public_ipv6: RFC_NODES.alpha.public_ipv6,
+      wg_ip: RFC_NODES.alpha.wg_ip,
+    });
+
+    await mockAgent.clearRequests();
+    await injectSessionCookies(page, api);
+
+    // 1. Save to plan queues the new chain without opening ApplyChangesModal or restarting the agent.
+    await page.goto('/chains/new');
+    const chainName = uniqueSuffix('plan-vs-apply');
+    await page.locator('#chain-name-input').fill(chainName);
+    await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
+    await page.getByTestId('chain-save-plan-btn').click();
+
+    await expect(page).toHaveURL(/\/chains\/\d+$/);
+    await expect(
+      page.getByText('Queued in Pending Changes. Active sessions remain untouched until applied.'),
+    ).toBeVisible();
+    await expect(page.getByTestId('pending-changes-bar')).toBeVisible();
+    await expect(page.getByTestId('apply-changes-modal')).toBeHidden();
+
+    const preApplyReqs = (await mockAgent.getRequests()).filter(
+      (r) => r.method !== 'GET' && (r.path.includes('/config') || r.path.includes('/restart')),
+    );
+    expect(preApplyReqs).toEqual([]);
+
+    // 2. Save & Apply persists the edit and opens ApplyChangesModal immediately.
+    await page.locator('#chain-label-input').fill('Apply Immediately');
+    await page.getByTestId('chain-save-apply-btn').click();
+
+    const modal = page.getByTestId('apply-changes-modal');
+    await expect(modal).toBeVisible();
+    await expect(modal).toContainText(node.name);
+    await page.getByTestId('apply-changes-confirm-btn').click();
+    await expect(modal).toBeHidden();
+    await expect(page.getByTestId('pending-changes-bar')).toBeHidden();
+
+    const appliedReqs = (await mockAgent.getRequests()).filter(
+      (r) => r.method !== 'GET' && r.path.includes('/config'),
+    );
+    expect(appliedReqs.length).toBeGreaterThan(0);
+
+    // 3. Starting from a clean cluster state (pending_count === 0), Save & Apply must
+    //    refetch pending changes before opening ApplyChangesModal without flashing the empty state.
+    await mockAgent.clearRequests();
+    await page.locator('#chain-entry-port-input').fill('2443');
+    await page.getByTestId('chain-save-apply-btn').click();
+
+    await expect(modal).toBeVisible();
+    await expect(modal.getByText('All enabled nodes are up to date.')).toHaveCount(0);
+    await expect(modal).toContainText(node.name);
+    await expect(page.getByTestId('apply-changes-confirm-btn')).toBeEnabled();
+    await page.getByTestId('apply-changes-confirm-btn').click();
+    await expect(modal).toBeHidden();
+    await expect(page.getByTestId('pending-changes-bar')).toBeHidden();
+
+    const cleanStateAppliedReqs = (await mockAgent.getRequests()).filter(
+      (r) => r.method !== 'GET' && r.path.includes('/config'),
+    );
+    expect(cleanStateAppliedReqs.length).toBeGreaterThan(0);
+
+    assertNoErrors();
+  });
 });

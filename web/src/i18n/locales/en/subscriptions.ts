@@ -10,6 +10,7 @@ export const subscriptionsEn = {
   unlimited: 'Unlimited',
   usedLabel: '{{used}} used',
   shownCountOne: '1 subscription shown',
+  shownCountFew: '{{count}} subscriptions shown',
   shownCountMany: '{{count}} subscriptions shown',
   emptyTitle: 'No subscriptions configured',
   emptyDescription:

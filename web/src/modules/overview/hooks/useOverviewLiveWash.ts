@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
-import { useSSE } from '@/modules/live';
+import { useSSEConnectionState, useSSESubscribe } from '@/modules/live';
 
 export function useOverviewLiveWash() {
   const reducedMotion = useReducedMotion();
-  const { state: sseState, paused: ssePaused, lastEventAt, subscribe } = useSSE();
+  const { state: sseState, paused: ssePaused } = useSSEConnectionState();
+  const subscribe = useSSESubscribe();
 
   const [washedNodeIds, setWashedNodeIds] = useState<Set<number>>(() => new Set());
   const [washedAlertIds, setWashedAlertIds] = useState<Set<number>>(() => new Set());
@@ -91,7 +92,7 @@ export function useOverviewLiveWash() {
   return {
     reducedMotion,
     sseState: ssePaused ? ('paused' as const) : sseState,
-    freshTs: lastTickTs ?? lastEventAt ?? mountTs,
+    freshTs: lastTickTs ?? mountTs,
     washedNodeIds,
     washedAlertIds,
   };

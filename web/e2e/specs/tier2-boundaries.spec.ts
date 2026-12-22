@@ -1002,7 +1002,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await page.locator('#chain-name-input').fill(existing.name);
       await page.locator('#chain-entry-port-input').fill('8445');
       await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Save to plan' }).click();
 
       await expect(page.getByTestId('chain-detail-submit-error')).toBeVisible();
       await expect(page.getByTestId('chain-detail-submit-error')).toContainText(/already exists|conflict/i);
@@ -1040,7 +1040,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(page).toHaveURL(/\/chains\/new$/);
       await page.locator('#chain-name-input').fill('rollback-draft-chain');
       await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Save to plan' }).click();
 
       // Explicit apply architecture: saving validates & persists DB cleanly without premature restart.
       await expect(page).toHaveURL(/\/chains\/\d+$/);

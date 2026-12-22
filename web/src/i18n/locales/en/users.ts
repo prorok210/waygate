@@ -21,6 +21,8 @@ export const usersEn = {
   ipActivityMore: '+{{count}} more',
   ipActivityPopoverHeading: 'Active IP Activity',
   activeSubsRatio: '{{active}} / {{total}} active',
+  activeSubsRatioOne: '{{active}} / {{total}} active',
+  activeSubsRatioFew: '{{active}} / {{total}} active',
   deleteDialogTitleFallback: 'Delete user?',
   columns: {
     user: 'User',
@@ -70,6 +72,8 @@ export const usersEn = {
     totalTrafficUsed: 'Total Traffic Used',
     ipActivityAria: 'Active IP activity by subscription',
     ipActivityCount: '{{count}} active',
+    ipActivityCountOne: '{{count}} active',
+    ipActivityCountFew: '{{count}} active',
     ipActivityEmpty: 'No active IP connections observed.',
     ipActivityUnattributed: 'Unattributed subscription',
     ownedSubscriptions: 'Owned Subscriptions',

@@ -145,4 +145,26 @@ describe('Cluster explicit pending changes flow', () => {
       expect(screen.queryByTestId('pending-changes-bar')).not.toBeInTheDocument();
     });
   });
+
+  it('renders exactly one loading skeleton and hides empty state while fetching pending changes', () => {
+    render(
+      <I18nProvider initialLang="en">
+        <ApplyChangesModal
+          open
+          onOpenChange={vi.fn()}
+          pending={null}
+          loading
+          applying={false}
+          applyError={null}
+          onConfirmApply={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const skeletons = screen.getAllByTestId('apply-changes-loading');
+    expect(skeletons).toHaveLength(1);
+    expect(skeletons[0]).toHaveAttribute('aria-busy', 'true');
+    expect(screen.queryByText('All enabled nodes are up to date.')).not.toBeInTheDocument();
+    expect(screen.getByTestId('apply-changes-confirm-btn')).toBeDisabled();
+  });
 });

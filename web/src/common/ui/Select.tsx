@@ -262,12 +262,18 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
     };
 
     const [open, setOpen] = useState(false);
+    const [portalMounted, setPortalMounted] = useState(false);
     const handledPointerDownRef = useRef(false);
 
     const setSelectOpen = (nextOpen: boolean) => {
+      if (nextOpen) {
+        setPortalMounted(true);
+      }
       setOpen(nextOpen);
       onOpenChange?.(nextOpen);
     };
+
+    const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
 
     return (
       <BaseSelect.Root
@@ -278,6 +284,11 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
         open={open}
         onValueChange={handleValueChange}
         onOpenChange={(nextOpen) => setSelectOpen(nextOpen)}
+        onOpenChangeComplete={(nextOpen) => {
+          if (!nextOpen) {
+            setPortalMounted(false);
+          }
+        }}
         disabled={disabled}
         required={required}
       >
@@ -342,13 +353,18 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
           />
         </BaseSelect.Trigger>
 
-        {open ? (
+        {open || (!isJsdom && portalMounted) ? (
           <BaseSelect.Portal>
-            <BaseSelect.Positioner alignItemWithTrigger={false} sideOffset={6} className="z-[60]">
+            <BaseSelect.Positioner
+              alignItemWithTrigger={false}
+              sideOffset={6}
+              className="z-[60] data-[closed]:pointer-events-none"
+            >
               <BaseSelect.Popup
                 className={cn(
-                  'z-[60] m-0 max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto p-1.5',
+                  'z-[60] m-0 max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] origin-top overflow-y-auto p-1.5',
                   'rounded-md border border-line-rim bg-elevated shadow-overlay',
+                  'transition-[opacity,transform] duration-150 ease-out data-[starting-style]:-translate-y-1 data-[starting-style]:scale-[0.98] data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:scale-[0.98] data-[ending-style]:opacity-0',
                   'focus-visible:outline-none focus-visible:shadow-overlay',
                   contentClassName,
                 )}

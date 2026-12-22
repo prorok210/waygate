@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
 import type { ChainDTO, ChainProbeResultDTO } from '@/api/types';
+import { clusterApi } from '@/modules/cluster';
 import { gatewaysApi } from '@/modules/gateways';
 import { nodesApi } from '@/modules/nodes';
 import { subscriptionsApi } from '@/modules/subscriptions';
@@ -190,6 +191,9 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     expect(await screen.findByRole('heading', { name: 'eu-xhttp-relay' })).toBeInTheDocument();
     expect(screen.getByRole('navigation', { name: 'Breadcrumb' })).toHaveTextContent('Chains/eu-xhttp-relay');
     expect(screen.getByRole('button', { name: 'Probe Chain' })).toHaveAttribute('data-variant', 'secondary');
+    expect(screen.getByRole('button', { name: 'Save to plan' })).toHaveAttribute('data-variant', 'primary');
+    expect(screen.getByRole('button', { name: 'Save to plan' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Save & Apply' })).toHaveAttribute('data-variant', 'secondary');
     expect(screen.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Delete' })).toHaveAttribute('data-variant', 'danger-outline');
     expect(container.textContent).not.toMatch(FORBIDDEN_DEV_JARGON_RE);
@@ -201,9 +205,10 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     expect(rolePill1).toHaveTextContent('Client Termination');
     expect(rolePill1.querySelector('.truncate')).toBeNull();
 
-    // Inline edit marks dirty and enables Save & Apply
+    // Inline edit marks dirty and enables Save to plan and Save & Apply
     fireEvent.change(screen.getByLabelText(/Display Label/i), { target: { value: 'EU Relay Updated' } });
     expect(screen.getByText('Modified (Unsaved)')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save to plan' })).toBeEnabled();
     expect(screen.getByRole('button', { name: 'Save & Apply' })).toBeEnabled();
 
     // Unsaved changes guard via Cancel -> ConfirmDialog -> Keep Editing
@@ -215,8 +220,8 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     });
 
-    // Save & Apply calls PATCH and clears dirty state
-    fireEvent.click(screen.getByRole('button', { name: 'Save & Apply' }));
+    // Save to plan calls PATCH, clears dirty state, and shows honest draft toast without opening apply modal
+    fireEvent.click(screen.getByRole('button', { name: 'Save to plan' }));
     await waitFor(() => {
       expect(patchSpy).toHaveBeenCalledWith(
         1,
@@ -226,15 +231,20 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
         }),
       );
     });
+    expect(
+      await screen.findByText('Queued in Pending Changes. Active sessions remain untouched until applied.'),
+    ).toBeInTheDocument();
     await waitFor(() => {
       expect(screen.queryByText('Modified (Unsaved)')).not.toBeInTheDocument();
     });
+    expect(screen.getByRole('button', { name: 'Save to plan' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Save & Apply' })).toBeDisabled();
+    expect(screen.queryByTestId('apply-changes-modal')).not.toBeInTheDocument();
 
     // Delete opens ConfirmDialog with bound subscriptions count and navigates back to /chains
     fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
     const deleteDialog = await screen.findByRole('alertdialog');
-    expect(within(deleteDialog).getByText(/unlinks it from 1 bound subscriptions/i)).toBeInTheDocument();
+    expect(within(deleteDialog).getByText(/unlinks it from 1 bound subscription\./i)).toBeInTheDocument();
     fireEvent.click(within(deleteDialog).getByRole('button', { name: 'Delete Chain' }));
     await waitFor(() => {
       expect(removeSpy).toHaveBeenCalledWith(1);
@@ -732,8 +742,8 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     expect(screen.getByTestId('chain-probe-prompt-collapsed')).toBeInTheDocument();
     expect(screen.getByTestId('canvas-hop-node-1')).toHaveAttribute('data-probe-state', 'idle');
 
-    // Saving modified topology clears stored probe state so stale failures never snap back after Save & Apply
-    fireEvent.click(screen.getByRole('button', { name: 'Save & Apply' }));
+    // Saving modified topology clears stored probe state so stale failures never snap back after Save to plan
+    fireEvent.click(screen.getByRole('button', { name: 'Save to plan' }));
     await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(screen.queryByText('Modified (Unsaved)')).not.toBeInTheDocument());
     expect(screen.queryByTestId('chain-probe-table')).not.toBeInTheDocument();
@@ -837,7 +847,7 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     expect(nameInput).toHaveValue('new-direct-chain');
 
     // Retry succeeds -> navigates to /chains/7
-    fireEvent.click(screen.getByRole('button', { name: 'Save & Apply' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save to plan' }));
     await waitFor(() => {
       expect(createSpy).toHaveBeenCalledTimes(2);
     });
@@ -983,5 +993,104 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     const opts = await getRadixSelectOptions(user, gwSelect);
     const v6Opt = opts.find((o) => o.value === '19');
     expect(v6Opt?.text).toContain('gw-ipv6-egress (vless · [2001:db8::55]:443)');
+  });
+
+  it('opens ApplyChangesModal on Save & Apply and confirms pending cluster apply', async () => {
+    vi.spyOn(chainsApi, 'get').mockResolvedValue(SAMPLE_CHAINS[0]!);
+    const patchSpy = vi.spyOn(chainsApi, 'patch').mockResolvedValue({
+      ...SAMPLE_CHAINS[0]!,
+      label: 'Apply Immediately',
+      updated_at: '2026-02-02T00:00:00Z',
+    });
+    vi.spyOn(clusterApi, 'pending').mockResolvedValue({
+      has_pending: true,
+      pending_count: 1,
+      disruptive_count: 1,
+      nodes: [
+        {
+          node_id: 2,
+          node_name: 'core-de-02',
+          core_type: 'xray',
+          restart_mode: 'restart',
+          disruptive: true,
+          reason: 'config_changed',
+        },
+      ],
+    });
+    const applySpy = vi.spyOn(clusterApi, 'apply').mockResolvedValue({
+      applied_count: 1,
+      applied_nodes: [2],
+      pending: {
+        has_pending: false,
+        pending_count: 0,
+        disruptive_count: 0,
+        nodes: [],
+      },
+    });
+
+    renderChainDetail('/chains/1');
+    await screen.findByRole('heading', { name: 'eu-xhttp-relay' });
+
+    fireEvent.change(screen.getByLabelText(/Display Label/i), { target: { value: 'Apply Immediately' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save & Apply' }));
+
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
+    const applyModal = await screen.findByTestId('apply-changes-modal');
+    expect(await within(applyModal).findByText('core-de-02')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('apply-changes-confirm-btn'));
+    await waitFor(() => expect(applySpy).toHaveBeenCalledTimes(1));
+  });
+
+  it('suppresses premature red validation banner on /chains/new until user interaction', async () => {
+    renderChainDetail('/chains/new');
+    await screen.findByRole('heading', { name: 'Create Chain' });
+
+    expect(screen.queryByText('Chain name is required.')).not.toBeInTheDocument();
+
+    const nameInput = screen.getByLabelText(/Chain Name/i);
+    fireEvent.blur(nameInput);
+    expect(screen.getAllByText('Chain name is required.').length).toBeGreaterThanOrEqual(1);
+  });
+
+  it('renders vertical mobile hop card list with 44px up/down/remove controls on viewports below 768px', async () => {
+    vi.spyOn(chainsApi, 'get').mockResolvedValue(SAMPLE_CHAINS[0]!);
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query.includes('767px'),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    try {
+      renderChainDetail('/chains/1');
+      await screen.findByRole('heading', { name: 'eu-xhttp-relay' });
+
+      expect(screen.getByTestId('chain-mobile-hop-list')).toBeInTheDocument();
+      expect(screen.queryByTestId('zoomable-canvas-viewport')).not.toBeInTheDocument();
+
+      const moveUpBtn = screen.getByRole('button', { name: 'Move Hop 1 up' });
+      const moveDownBtn = screen.getByRole('button', { name: 'Move Hop 0 down' });
+      const removeBtn = screen.getByRole('button', { name: 'Remove Hop 0' });
+      expect(moveUpBtn.className).toContain('size-11');
+      expect(moveDownBtn.className).toContain('size-11');
+      expect(removeBtn.className).toContain('size-11');
+
+      // Reorder Hop 1 up -> Hop 0 becomes core-de-02 (id=2), Hop 1 becomes edge-ru-01 (id=1)
+      fireEvent.click(moveUpBtn);
+      expect(document.querySelector('#hop-target-0')).toHaveAttribute('data-value', '2');
+      expect(document.querySelector('#hop-target-1')).toHaveAttribute('data-value', '1');
+
+      // Remove Hop 1 -> single hop remains
+      fireEvent.click(screen.getByRole('button', { name: 'Remove Hop 1' }));
+      expect(screen.queryByTestId('canvas-hop-node-1')).not.toBeInTheDocument();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 });

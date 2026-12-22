@@ -175,6 +175,8 @@ export { CanvasHopNode } from './ui/CanvasHopNode';
 export type { CanvasHopNodeProps } from './ui/CanvasHopNode';
 export { ChainCanvas } from './ui/ChainCanvas';
 export type { ChainCanvasProps } from './ui/ChainCanvas';
+export { ChainDetailDialogs, ChainDetailGuardView } from './ui/ChainDetailDialogs';
+export type { ChainDetailDialogsProps, ChainDetailGuardViewProps } from './ui/ChainDetailDialogs';
 export { ChainDragOverlay } from './ui/ChainDragOverlay';
 export type { ChainDragOverlayProps } from './ui/ChainDragOverlay';
 export { ChainInlineEdge, ChainInlineProbeBar, ChainInlineProbeLegend } from './ui/ChainInlineProbe';

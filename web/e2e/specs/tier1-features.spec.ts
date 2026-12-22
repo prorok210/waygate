@@ -1883,7 +1883,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.locator('#chain-label-input').fill('Updated Route Label');
       await page.locator('#chain-entry-port-input').fill('2443');
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Save to plan' }).click();
       await expectToast(page, `Chain "${chain.name}" updated`);
       await expect(page.getByTestId('canvas-entry-node')).toContainText('Clients :2443');
 
@@ -1977,7 +1977,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.locator('#chain-label-input').fill('Single Xray Direct');
       await page.locator('#chain-entry-port-input').fill('443');
       await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Save to plan' }).click();
 
       await expect(page).toHaveURL(/\/chains\/\d+$/);
       await expect(page.getByRole('heading', { level: 1, name: chainName })).toBeVisible();
@@ -2015,7 +2015,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.getByRole('group', { name: 'Egress Mode' }).getByRole('button', { name: 'Gateway' }).click();
       await selectRadixOption(page, page.locator('#chain-egress-gateway-select'), String(gw.id));
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Save to plan' }).click();
 
       await expect(page).toHaveURL(/\/chains\/\d+$/);
       await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
@@ -2057,7 +2057,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('button', { name: 'Add Hop' }).click();
       await selectRadixOption(page, page.locator('#hop-target-2'), String(n2.id));
 
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Save to plan' }).click();
       await expect(page).toHaveURL(/\/chains\/\d+$/);
       await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
       await expect(page.locator('table').getByText(chainName)).toBeVisible();
@@ -2120,7 +2120,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         .click();
       await expect(page.locator('#chain-egress-gateway-select')).toHaveCount(0);
 
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Save to plan' }).click();
       await expect(page).toHaveURL(/\/chains\/\d+$/);
       await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
       await expect(page.locator('table').getByText(chainName)).toBeVisible();

@@ -3,7 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { NodeDTO } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
-import { Button, Mirror, PauseIcon, PlayIcon, Plus, Probe, StatusBadge, Trash } from '@/common/ui';
+import { Button, Mirror, PauseIcon, Pill, PlayIcon, Plus, Probe, StatusBadge, Trash } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { type MirrorRecordDTO, mirrorsQueries } from '../api/mirrors.queries';
 import { useMirrorActions } from '../hooks/useMirrorActions';
@@ -82,10 +82,12 @@ export function NodeMirrorsCard({ node, onAddMirror, onEditMirror }: NodeMirrors
                       {mirror.url}
                     </span>
                     <MirrorStatusBadge status={mirror.status} />
-                    <StatusBadge tone="muted" size="sm" label={t(`mirrors.tlsModes.${mirror.tls_mode}`)} />
+                    <Pill size="sm" className="border-line-hairline bg-muted-tint text-fg-secondary">
+                      {t(`mirrors.tlsModes.${mirror.tls_mode}`)}
+                    </Pill>
                     {mirror.auto_dns ? (
                       <StatusBadge
-                        tone={mirror.dns_proxied ? 'info' : 'muted'}
+                        tone={mirror.dns_proxied ? 'info' : 'ok'}
                         size="sm"
                         label={
                           mirror.dns_proxied

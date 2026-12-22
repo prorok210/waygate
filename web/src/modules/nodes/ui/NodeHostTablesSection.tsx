@@ -57,6 +57,14 @@ export function NodeHostTablesSection({
     },
   ];
 
+  const formatInterfaceState = (rawState: string): string => {
+    const normalized = rawState.trim().toLowerCase();
+    if (normalized === 'up') return t('nodes.host.ifaceUp');
+    if (normalized === 'down') return t('nodes.host.ifaceDown');
+    if (normalized === 'unknown') return t('nodes.host.ifaceUnknown');
+    return rawState;
+  };
+
   const ifaceColumns: DataTableColumn<HostInterfaceInfoDTO>[] = [
     {
       key: 'name',
@@ -68,7 +76,7 @@ export function NodeHostTablesSection({
           </span>
           <StatusBadge
             tone={iface.state.toLowerCase() === 'up' ? 'ok' : 'muted'}
-            label={iface.state}
+            label={formatInterfaceState(iface.state)}
             size="sm"
           />
         </div>
@@ -180,7 +188,7 @@ export function NodeHostTablesSection({
                       </span>
                       <StatusBadge
                         tone={iface.state.toLowerCase() === 'up' ? 'ok' : 'muted'}
-                        label={iface.state}
+                        label={formatInterfaceState(iface.state)}
                         size="sm"
                       />
                     </div>
