@@ -143,6 +143,7 @@ export const overviewRu = {
     globalTarget: 'Кластер',
     mute1h: 'Заглушить 1ч',
     mute1hTitle: 'Заглушить этот алерт на 1 час',
+    muteReason1h: 'Заглушено на 1 ч с обзора кластера',
     muteDisabledTitle: 'Глобальные webhook-алерты без правила или узла нельзя заглушить',
     mutedUntil: 'Заглушён до {{time}}',
     mutedUntilResolved: 'Заглушён до решения',

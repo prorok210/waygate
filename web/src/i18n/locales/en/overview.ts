@@ -140,6 +140,7 @@ export const overviewEn = {
     globalTarget: 'Global',
     mute1h: 'Mute 1h',
     mute1hTitle: 'Mute this alert for 1 hour',
+    muteReason1h: 'Muted 1h from Cluster Overview',
     muteDisabledTitle: 'Global webhook alerts without a rule or node target cannot be muted',
     mutedUntil: 'Muted until {{time}}',
     mutedUntilResolved: 'Muted until resolved',

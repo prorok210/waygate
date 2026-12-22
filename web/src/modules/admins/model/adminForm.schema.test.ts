@@ -81,6 +81,18 @@ describe('adminForm.schema', () => {
       if (!longRes.success) {
         expect(longRes.error.issues[0]?.message).toBe('passwordTooLong');
       }
+
+      // 'пароль' is 12 UTF-8 bytes but only 6 Unicode code points — must fail min-12-characters rule matching backend
+      const cyrillicShort = createAdminFormSchema.safeParse({
+        username: 'admin-ops',
+        role: 'operator',
+        password: 'пароль',
+        confirmPassword: 'пароль',
+      });
+      expect(cyrillicShort.success).toBe(false);
+      if (!cyrillicShort.success) {
+        expect(cyrillicShort.error.issues[0]?.message).toBe('passwordTooShort');
+      }
     });
   });
 

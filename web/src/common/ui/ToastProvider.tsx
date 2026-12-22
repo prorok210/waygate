@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Button as BaseButton } from '@base-ui/react/button';
 import { Toast as BaseToast } from '@base-ui/react/toast';
 import { cn } from '@/common/cn';
+import { useImperativeBridge } from '@/common/hooks/useImperativeBridge';
 import { useOverlayLabels } from '@/common/overlayLabels';
 import { CloseButton } from './Button';
 import { PillLabel } from './Pill';
@@ -37,6 +38,13 @@ function toSeverity(type: string | undefined): ToastSeverity {
     return type;
   }
   return 'info';
+}
+
+function createToastProxy(latestRef: { readonly current: ToastContextValue }): ToastContextValue {
+  return {
+    toast: (input) => latestRef.current.toast(input),
+    dismiss: (id) => latestRef.current.dismiss(id),
+  };
 }
 
 function ToastInner({
@@ -78,20 +86,14 @@ function ToastInner({
 
   const value = useMemo<ToastContextValue>(() => ({ toast, dismiss }), [toast, dismiss]);
 
-  const registerViewport = useCallback(
-    (el: HTMLDivElement | null) => {
-      onRegister?.(el ? value : null);
-    },
-    [onRegister, value],
-  );
+  useImperativeBridge(value, createToastProxy, onRegister);
 
   const viewport = (
     <BaseToast.Portal>
       <BaseToast.Viewport
-        ref={registerViewport}
         aria-live="polite"
         aria-relevant="additions"
-        className="pointer-events-none fixed top-3 right-3 left-3 z-[45] flex flex-col items-center gap-2 md:top-auto md:right-auto md:bottom-6 md:left-6 md:items-start"
+        className="pointer-events-none fixed top-3 right-3 left-3 z-[80] flex flex-col items-center gap-2 md:top-auto md:right-auto md:bottom-6 md:left-6 md:items-start"
       >
         {manager.toasts.map((item) => {
           const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);

@@ -13,7 +13,7 @@ import {
   createAdminFormSchema,
 } from '../model/adminForm.schema';
 import type { AdminFormErrorCode } from '../model/adminForm.schema';
-import { getUtf8ByteLength } from '../model/adminUtils';
+import { getCodePointLength, getUtf8ByteLength } from '../model/adminUtils';
 
 export interface CreateAdminFieldErrors {
   username?: string;
@@ -42,7 +42,7 @@ export function translateAdminFormError(
     case 'passwordNul':
       return t('admins.validation.passwordNul');
     case 'passwordTooShort':
-      return t('admins.validation.passwordTooShort', { bytes: getUtf8ByteLength(passwordValue) });
+      return t('admins.validation.passwordTooShort', { chars: getCodePointLength(passwordValue) });
     case 'passwordTooLong':
       return t('admins.validation.passwordTooLong', { bytes: getUtf8ByteLength(passwordValue) });
     case 'passwordsMismatch':
@@ -165,6 +165,7 @@ export function useCreateAdminForm(
     form,
     isDirty,
     passwordLength: passwordValue.length,
+    passwordChars: passwordValue.length > 0 ? getCodePointLength(passwordValue) : 0,
     passwordBytes: passwordValue.length > 0 ? getUtf8ByteLength(passwordValue) : 0,
     apiError,
     isServiceBusy,

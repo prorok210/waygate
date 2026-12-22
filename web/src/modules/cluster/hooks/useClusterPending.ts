@@ -60,12 +60,8 @@ export function useClusterPending(options: UseClusterPendingOptions = {}) {
           : err instanceof Error && err.message
             ? err.message
             : t('cluster.applyModal.applyErrorFallback');
+      // ApplyChangesModal renders applyError inline via InlineAlertBanner; skip a redundant error toast over the modal.
       setApplyError(message);
-      notifyToast?.({
-        severity: 'error',
-        title: t('cluster.applyModal.toastErrorTitle'),
-        description: message,
-      });
     },
   });
 

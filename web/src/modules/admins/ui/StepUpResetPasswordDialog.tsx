@@ -31,6 +31,7 @@ export function StepUpResetPasswordDialog({ target, onOpenChange }: StepUpResetP
     isSelfTarget,
     requiresTotp,
     newPasswordLength,
+    newPasswordChars,
     newPasswordBytes,
     apiError,
     isServiceBusy,
@@ -123,7 +124,10 @@ export function StepUpResetPasswordDialog({ target, onOpenChange }: StepUpResetP
                   error={error}
                   helperText={
                     newPasswordLength > 0
-                      ? t('admins.createDialog.passwordHelperBytes', { bytes: newPasswordBytes })
+                      ? t('admins.createDialog.passwordHelperBytes', {
+                          chars: newPasswordChars,
+                          bytes: newPasswordBytes,
+                        })
                       : t('admins.createDialog.passwordHelperEmpty')
                   }
                 >

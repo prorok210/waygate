@@ -2,6 +2,7 @@ export { adminsMutations } from './api/admins.mutations';
 export { adminsApi, adminsKeys, adminsQueries } from './api/admins.queries';
 export { useAdminsPage } from './hooks/useAdminsPage';
 export {
+  getCodePointLength,
   getUtf8ByteLength,
   isValidTotpCode,
   validateAdminPassword,

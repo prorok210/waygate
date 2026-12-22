@@ -2427,7 +2427,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('alertdialog').getByRole('button', { name: 'Disable User' }).click();
       await expect(
         page.getByText(
-          'User account is disabled — all owned subscriptions are suspended in Xray and unavailable on the public subscription listener.',
+          'User account is disabled — all owned subscriptions are suspended in Xray / sing-box and unavailable on the public subscription listener.',
         ),
       ).toBeVisible();
 

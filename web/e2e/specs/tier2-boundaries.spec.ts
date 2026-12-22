@@ -1158,7 +1158,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await page.goto(`${harness.baseURL}/users/${seeded.user.id}`);
       await expect(
         page.getByText(
-          'User account is disabled — all owned subscriptions are suspended in Xray and unavailable on the public subscription listener.',
+          'User account is disabled — all owned subscriptions are suspended in Xray / sing-box and unavailable on the public subscription listener.',
         ),
       ).toBeVisible();
 

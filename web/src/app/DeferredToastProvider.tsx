@@ -1,8 +1,30 @@
-import { Suspense, lazy, useCallback, useMemo, useRef, useState } from 'react';
+import { Component, Suspense, lazy, useCallback, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { ToastContext, type ToastContextValue, type ToastInput } from '@/common/ui/ToastContext';
 
 const LazyToastHost = lazy(() => import('@/common/ui/ToastProvider').then((m) => ({ default: m.ToastHost })));
+
+class ToastHostErrorBoundary extends Component<
+  { children: ReactNode; onChunkError?: () => void },
+  { failed: boolean }
+> {
+  override state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  override componentDidCatch(): void {
+    this.props.onChunkError?.();
+  }
+
+  override render() {
+    if (this.state.failed) {
+      return null;
+    }
+    return this.props.children;
+  }
+}
 
 /**
  * Lightweight root toast provider that keeps `@base-ui/react/toast` and its
@@ -47,15 +69,22 @@ export function DeferredToastProvider({ children }: { children: ReactNode }) {
     pendingQueueRef.current = pendingQueueRef.current.filter((item) => item.id !== id);
   }, []);
 
+  const handleChunkError = useCallback(() => {
+    apiRef.current = null;
+    pendingQueueRef.current.length = 0;
+  }, []);
+
   const value = useMemo<ToastContextValue>(() => ({ toast, dismiss }), [toast, dismiss]);
 
   return (
     <ToastContext.Provider value={value}>
       {children}
       {hostRequested ? (
-        <Suspense fallback={null}>
-          <LazyToastHost onRegister={handleRegister} />
-        </Suspense>
+        <ToastHostErrorBoundary onChunkError={handleChunkError}>
+          <Suspense fallback={null}>
+            <LazyToastHost onRegister={handleRegister} />
+          </Suspense>
+        </ToastHostErrorBoundary>
       ) : null}
     </ToastContext.Provider>
   );

@@ -30,6 +30,7 @@ export function CreateAdminDialog({ open, onOpenChange }: CreateAdminDialogProps
     form,
     isDirty,
     passwordLength,
+    passwordChars,
     passwordBytes,
     apiError,
     isServiceBusy,
@@ -181,7 +182,10 @@ export function CreateAdminDialog({ open, onOpenChange }: CreateAdminDialogProps
                   error={error}
                   helperText={
                     passwordLength > 0
-                      ? t('admins.createDialog.passwordHelperBytes', { bytes: passwordBytes })
+                      ? t('admins.createDialog.passwordHelperBytes', {
+                          chars: passwordChars,
+                          bytes: passwordBytes,
+                        })
                       : t('admins.createDialog.passwordHelperEmpty')
                   }
                 >

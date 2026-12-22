@@ -71,7 +71,8 @@ export function NodeDnsSyncDialog({
                 <dt className="type-meta text-fg-muted">{t('nodes.dnsSync.proxiedLabel')}</dt>
                 <dd className="m-0">
                   <StatusBadge
-                    tone={preview.proxied ? 'info' : 'muted'}
+                    tone={preview.proxied ? 'info' : undefined}
+                    variant={preview.proxied ? undefined : 'neutral'}
                     size="sm"
                     label={preview.proxied ? t('nodes.dnsSync.proxiedOn') : t('nodes.dnsSync.proxiedOff')}
                   />
@@ -90,7 +91,7 @@ export function NodeDnsSyncDialog({
                 className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 text-[0.8125rem]"
               >
                 <div className="flex min-w-0 items-center gap-2">
-                  <StatusBadge tone="muted" size="sm" label={rec.type} />
+                  <StatusBadge variant="neutral" size="sm" label={rec.type} />
                   <span translate="no" className="type-mono-sm wrap-anywhere text-fg-secondary">
                     {rec.name}
                   </span>

@@ -137,4 +137,43 @@ describe('UserExpandedSubscriptions', () => {
     expect(screen.getAllByTestId('user-expanded-sub-quota')).toHaveLength(2);
     expect(screen.getAllByTestId('user-expanded-sub-chains')).toHaveLength(2);
   });
+
+  it('uses feminine Russian subscription status label (Активна) in RU locale', () => {
+    renderWithProviders(
+      <UserExpandedSubscriptions
+        user={sampleUser}
+        subscriptions={[
+          {
+            id: 21,
+            user_id: sampleUser.id,
+            username: sampleUser.username,
+            user_display_name: sampleUser.display_name,
+            user_status: sampleUser.status,
+            name: 'ru-profile',
+            note: '',
+            sub_token: 'tok-ru',
+            sub_url: 'https://sub.example.com/sub/tok-ru',
+            vless_uuid: '00000000-0000-0000-0000-000000000021',
+            xray_email: 'alice.ops/ru-profile',
+            status: 'active',
+            chain_ids: [],
+            chains: [],
+            traffic_limit_bytes: 0,
+            traffic_used_bytes: 0,
+            traffic_reset_strategy: 'none',
+            last_reset_at: null,
+            expire_at: null,
+            created_at: '2026-10-01T00:00:00Z',
+            updated_at: '2026-11-10T00:00:00Z',
+          },
+        ]}
+        onAddSubscription={vi.fn()}
+        onOpenDelivery={vi.fn()}
+        onEditSubscription={vi.fn()}
+      />,
+      { lang: 'ru' },
+    );
+
+    expect(screen.getByTestId('user-expanded-sub-status')).toHaveTextContent('Активна');
+  });
 });
