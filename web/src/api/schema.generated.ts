@@ -4252,7 +4252,7 @@ export type components = {
          */
         NodeTLSCertStatus: "pending" | "valid" | "expiring" | "error";
         /**
-         * @description ACME validation challenge mechanism used for certificate issuance and renewal.
+         * @description ACME validation challenge mechanism used for certificate issuance and renewal. `tls_alpn01` requires TCP port `443` to be free from proxy core listeners; use `dns01` when TCP `:443` is occupied.
          * @enum {string}
          */
         NodeTLSChallengeType: "dns01" | "tls_alpn01";
@@ -5701,7 +5701,7 @@ export type components = {
          */
         XraySecurityMode: "reality" | "tls" | "none";
         /**
-         * @description ACME validation challenge used when `tls_cert_source` is `managed_acme`.
+         * @description ACME validation challenge used when `tls_cert_source` is `managed_acme`. `tls_alpn01` requires TCP port `443` to be free from proxy core listeners; use `dns01` when TCP `:443` is occupied.
          * @enum {string}
          */
         XrayTLSACMEChallenge: "dns01" | "tls_alpn01";

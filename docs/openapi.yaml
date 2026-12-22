@@ -5792,7 +5792,7 @@ components:
     NodeTLSChallengeType:
       type: string
       enum: [dns01, tls_alpn01]
-      description: ACME validation challenge mechanism used for certificate issuance and renewal.
+      description: ACME validation challenge mechanism used for certificate issuance and renewal. `tls_alpn01` requires TCP port `443` to be free from proxy core listeners; use `dns01` when TCP `:443` is occupied.
 
     NodeTLSCertDTO:
       type: object
@@ -9577,7 +9577,7 @@ components:
     XrayTLSACMEChallenge:
       type: string
       enum: [dns01, tls_alpn01]
-      description: ACME validation challenge used when `tls_cert_source` is `managed_acme`.
+      description: ACME validation challenge used when `tls_cert_source` is `managed_acme`. `tls_alpn01` requires TCP port `443` to be free from proxy core listeners; use `dns01` when TCP `:443` is occupied.
 
     XrayXHTTPDownloadTargetMode:
       type: string
