@@ -27,6 +27,8 @@ Threat boundaries, authentication controls, mTLS lifecycle, encryption at rest, 
 
 ## 2. Administrator Authentication, RBAC & Sessions
 
+Every Admin API route enforces role checks, hardened password hashing, and CSRF-protected sessions:
+
 - **RBAC & viewer masking:** Three roles (`owner`, `operator`, `viewer`) with atomic last-owner protection and case-insensitive unique usernames. Viewers see masked tokens and UUIDs on subscription/user reads and cannot open subscription previews or `/api/v1/admins*`. Full route permissions live in [`docs/API.md`](API.md#roles-owner--operator--viewer).
 - **Passwords:** Hashed with Argon2id inside a bounded worker pool that returns `503 service_busy` under saturation instead of exhausting memory.
 - **Sessions & CSRF:** Random 32-byte session tokens are stored only as SHA-256 hex digests in PostgreSQL. Cookies set `HttpOnly; SameSite=Strict; Path=/` (with `Secure` controlled by `secure_cookies`: `auto`, `always`, or `never`). Unsafe authenticated requests verify both same-origin headers (`Origin`, `Sec-Fetch-Site`, `Referer`) and constant-time `X-Waygate-CSRF`.
@@ -37,6 +39,8 @@ Threat boundaries, authentication controls, mTLS lifecycle, encryption at rest, 
 ---
 
 ## 3. Node mTLS, Enrollment Pinning & Live Revocation
+
+Node-to-control-plane communication authenticates both sides with pinned certificates and supports immediate revocation:
 
 - **TLS 1.3 mTLS:** Control-plane and agent traffic enforces TLS 1.3 with client certificate verification, CN/SAN identity checks, and hot-reload on `SIGHUP`.
 - **Enrollment pinning:** `waygate-agent join` generates its ECDSA P-256 key locally and requires `--ca-sha256` (64-hex fingerprint).
@@ -49,6 +53,8 @@ Threat boundaries, authentication controls, mTLS lifecycle, encryption at rest, 
 
 ## 4. Encryption at Rest, Redaction & Filesystem Hygiene
 
+Sensitive database fields and host key files are protected across storage, logging, and upgrades:
+
 - **Envelope encryption:** Secrets stored in PostgreSQL (private keys, provider credentials, custom templates, TOTP seeds, and recovery codes) are encrypted with `v2:<kid>` AES-256-GCM bound to canonical `(table, column, row_id)` AAD using `master.key`.
   - Legacy `v1:` rows remain readable until upgraded with `waygated crypto rotate-key --upgrade-only`, after which `crypto.strict_v2: true` rejects `v1:` ciphertexts.
   - Key rotation writes the new key durably (`0600`, no symlinks) before re-encrypting every secret in one advisory-locked PostgreSQL transaction with round-trip verification before commit.
@@ -60,6 +66,8 @@ Threat boundaries, authentication controls, mTLS lifecycle, encryption at rest, 
 
 ## 5. Proxy Core Safety, Subscriptions & Outbound Guards
 
+Mutations validate before applying, and outbound requests and subscription portals enforce strict safety bounds:
+
 - **Validated core applies:** Xray, sing-box, and HAProxy configs write to `0600` temp files (refusing symlinks), run dry-run validation (`xray run -test`, `sing-box check`, `haproxy -c -f`), swap atomically, verify readiness, and roll back to `last-good` on failure.
 - **Raw config restrictions:** Raw core editing is off by default (`allow_unsafe_raw_config: false`, owner + step-up when enabled). Raw HAProxy configs restrict directives to a TCP allowlist, and core configs cannot reference agent PKI paths.
 - **Outbound SSRF & API origin guards:** Calls to DNS providers, Telegram, ACME servers, and probe targets reject private, loopback, link-local, and CGNAT IP resolutions and block unsafe redirects. Custom DNS provider and Telegram API base URLs default to official origins unless listed in `allowed_custom_api_origins`.
@@ -70,6 +78,8 @@ Threat boundaries, authentication controls, mTLS lifecycle, encryption at rest, 
 ---
 
 ## 6. Supply Chain & Container Hardening
+
+Build checks and container defaults keep runtime privileges minimal:
 
 - **Automated checks:** Pre-commit hooks and CI scan Git history with `gitleaks`; CI runs `govulncheck` and `npm audit --omit=dev --audit-level=high`.
 - **Container defaults:** Dockerfiles use digest-pinned multi-arch base images and distroless non-root runtime (`65532:65532`). [`deploy/docker/docker-compose.yml`](../deploy/docker/docker-compose.yml) sets `read_only: true`, `cap_drop: [ALL]`, `no-new-privileges:true`, memory/PID limits, and secret-file mounts (`database.url_file` -> `/run/secrets/waygate_db_url`, `POSTGRES_PASSWORD_FILE`).

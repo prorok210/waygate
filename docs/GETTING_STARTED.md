@@ -27,7 +27,7 @@ Each managed node runs one active core at a time. You can mix different cores ac
 | Core | Best For | Key Protocols & Features | Reload & Telemetry |
 | --- | --- | --- | --- |
 | **Xray** (`xray`) | General-purpose entry, relay, and exit nodes | VLESS (`xhttp`, `vision`, `ws`, `grpc`, `httpupgrade`) with REALITY or TLS/ACME; full multi-inbound support | Restarts on config change; live user sync and per-user traffic stats |
-| **sing-box** (`singbox`) | UDP-first or modern multi-protocol nodes (`1.12+`) | Hysteria2, TUIC, AnyTLS, and VLESS; interoperable with Xray hops | Disruptive reload; traffic and online-IP stats when built with local APIs |
+| **sing-box** (`singbox`) | UDP-first or modern multi-protocol nodes (`1.12+`) | Hysteria2, TUIC, AnyTLS, and VLESS; interoperable with Xray hops | Full process restart; traffic and online-IP stats when built with local APIs |
 | **HAProxy** (`haproxy`) | Lightweight L4 TCP/SNI relay edges | TCP/SNI passthrough relays and `haproxy_sni` mirror sharing on `:443` | Graceful `SIGUSR2` reload; host metrics only (no per-user stats) |
 | **None** (`none`) | Dedicated mirror hosts, probe nodes, or newly enrolled servers | Host telemetry, route probes, and HTTPS subscription mirrors without running a proxy | No proxy process |
 
@@ -83,7 +83,7 @@ Before starting, make sure `waygated` is running and `WAYGATE_AGENT_TUNNEL_PUBLI
 
 1. Open the node in **Nodes** and go to its **Core** tab.
 2. Select a core driver (`xray`, `singbox`, or `haproxy`). For `xray` or `singbox`, click install to download a verified binary under `/var/lib/waygate-agent/cores/`.
-   - If the node cannot reach GitHub directly, use the control-plane proxy upload option (`proxy_via_cp`).
+   - If the node cannot reach GitHub directly, use the **Via Control Plane** delivery option.
 3. Configure at least one client inbound (for example VLESS + REALITY or TLS on port `443`). For a 2-hop chain, also add a transit inbound on the exit node.
 
 ### 3. Build a 1-Hop or 2-Hop Chain

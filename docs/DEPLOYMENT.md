@@ -21,6 +21,8 @@ Each tagged release (`v*`) on [GitHub Releases](https://github.com/prorok210/way
 
 ### Requirements & Configuration
 
+Before starting `waygated`, confirm PostgreSQL access and review listener and encryption file settings:
+
 - **PostgreSQL 16+** (17 recommended). Supply the DSN via `WAYGATE_DATABASE_URL`, `WAYGATE_DATABASE_URL_FILE` (or `database.url_file`, a regular `0600` file with no symlinks), `DATABASE_URL`, or `database.url` (`url` and `url_file` are mutually exclusive). Use TLS (`sslmode=require` or `verify-full`) for remote databases; `waygated` logs a warning when a non-loopback DSN uses `sslmode=disable`.
 - **Reference config:** [`configs/waygated.example.json`](../configs/waygated.example.json). `agent_tunnel_listen` is disabled (`""`) by default in `waygated`, set to `127.0.0.1:9443` in the example config (for placing behind an L4 or `wss://` proxy), and set to `0.0.0.0:9443` in Docker Compose and bare-metal `tls://` setups without an L4 proxy.
 - **State & encryption files:** `master.key` (`0600`, no symlinks) and internal PKI files under `pki/` (`0700`/`0600`) default inside `data_dir` (`/var/lib/waygate`).
@@ -132,11 +134,11 @@ Run from the repository root:
 ./scripts/quickstart.sh
 ```
 
-The script checks Docker and Compose, creates `0700` `deploy/docker/secrets/` and `deploy/docker/data/` directories (refusing symlinks), generates `postgres.password`, `database.url`, and a 32-byte `master.key` (`0600`), sets UID `65532:65532` ownership on Linux automatically, seeds `master.key` into the `waygate_state` volume if empty, pulls the pinned `v0.12.0` images (`--build` builds from the local checkout instead), runs `pki init` if needed, starts the stack, and waits for `/api/v1/health`.
+The script checks Docker and Compose, creates `0700` `deploy/docker/secrets/` and `deploy/docker/data/` directories (refusing symlinks), generates `postgres.password`, `database.url`, and a 32-byte `master.key` (`0600`), sets UID `65532:65532` ownership on Linux automatically, seeds `master.key` into the `waygate_state` volume if empty, pulls the pinned PostgreSQL 17 image and builds `waygated` locally as `waygate/waygated:local` (pass `--pull` with a schema-compatible `WAYGATE_IMAGE` to pull pinned PostgreSQL 17 and `waygated` images instead), runs `pki init` if needed, starts the stack, and waits for `/api/v1/health`.
 
 Manual Compose details ([`deploy/docker/docker-compose.yml`](../deploy/docker/docker-compose.yml), [`deploy/docker/.env.example`](../deploy/docker/.env.example), [`deploy/docker/waygated.docker.json`](../deploy/docker/waygated.docker.json)):
 
-- Runs digest-pinned PostgreSQL 17 alongside `ghcr.io/prorok210/waygated:v0.12.0` with `read_only: true`, `tmpfs: [/tmp]`, `cap_drop: [ALL]`, `no-new-privileges:true`, `mem_limit: 768m`, and `GOMEMLIMIT=512MiB`.
+- Runs digest-pinned PostgreSQL 17 alongside `waygate/waygated:local` (built from this checkout so it matches `waygated.docker.json`) with `read_only: true`, `tmpfs: [/tmp]`, `cap_drop: [ALL]`, `no-new-privileges:true`, `mem_limit: 768m`, and `GOMEMLIMIT=512MiB`. Set `WAYGATE_IMAGE` to a published GHCR tag only when its config schema matches `waygated.docker.json`; `v0.12.0` predates `allowed_custom_api_origins` and `crypto` and will reject `main`'s file.
 - Loads DB credentials from secret files (`POSTGRES_PASSWORD_FILE` and `database.url_file` -> `/run/secrets/waygate_db_url`). If setting up manually on Linux without `quickstart.sh`, run `chmod 600` on both files and `chown 65532:65532 ./secrets/database.url`.
 - Publishes `127.0.0.1:8090` (Admin/UI), `127.0.0.1:8091` (Subscriptions), and `0.0.0.0:9443` (reverse tunnel).
 - Startup logs a warning that `postgres:5432` uses `sslmode=disable`; this is normal on the isolated Compose bridge network.
@@ -283,7 +285,7 @@ tunnel.example.com {
   1. Back up PostgreSQL (`pg_dump --format=custom`) before minor upgrades.
   2. If `database.auto_migrate` is `false`, run `waygated migrate --config /etc/waygate/waygated.json` first.
   3. **`.deb`/`.rpm`:** install the new package (`apt install ./waygated_*.deb` or `rpm -Uvh waygated_*.rpm`); post-install runs `systemctl try-restart waygated.service`.
-  4. **Docker Compose:** bump `WAYGATE_VERSION` in `deploy/docker/.env` and run `docker compose pull && docker compose up -d` (or `docker compose up -d --build` for local builds).
+  4. **Docker Compose:** update the checkout and run `docker compose up -d --build` (or set `WAYGATE_IMAGE` in `deploy/docker/.env` to a schema-compatible release tag and run `docker compose pull && docker compose up -d`).
 - **`waygate-agent` (zero-downtime):** Upgrade the package or replace `/usr/local/bin/waygate-agent` and run `systemctl restart waygate-agent`. Because of `KillMode=process` and `--keep-core-on-exit`, active client traffic continues while the new agent re-attaches.
 
 ---
@@ -349,7 +351,7 @@ Reverse proxies often buffer `text/event-stream` responses. Disable buffering on
 
 - **Forgotten password:** Run `waygated admin reset-password --config /etc/waygate/waygated.json --username <user>` (works inside Docker via `docker compose run --rm -it waygated admin reset-password --username <user>`). This updates the password and revokes existing sessions.
 - **Lost authenticator app:** Sign in with one of your single-use recovery codes (`XXXX-XXXX-XXXX-XXXX`).
-- **Lost both authenticator app and recovery codes:** There is currently no CLI subcommand for disabling TOTP. Connect to PostgreSQL as an operator with DB access, clear TOTP for that admin (`UPDATE admins SET totp_enabled = FALSE, totp_secret_enc = '', totp_last_step = -1, recovery_hashes_json = '[]', updated_at = NOW() WHERE username = '<user>';`), delete their active sessions (`DELETE FROM sessions WHERE admin_id = (SELECT id FROM admins WHERE username = '<user>');`), sign in with your password, and immediately re-enable 2FA.
+- **Lost both authenticator app and recovery codes:** There is currently no CLI subcommand for disabling TOTP. Connect to PostgreSQL as an operator with DB access, run `BEGIN; UPDATE admins SET totp_enabled = FALSE, totp_secret_enc = '', totp_last_step = -1, recovery_hashes_json = '[]', updated_at = NOW() WHERE LOWER(username) = LOWER('<user>'); DELETE FROM sessions WHERE admin_id = (SELECT id FROM admins WHERE LOWER(username) = LOWER('<user>')); COMMIT;`, sign in with your password, and immediately re-enable 2FA.
 
 ---
 

@@ -6,7 +6,8 @@
 set -euo pipefail
 umask 077
 
-BUILD_LOCAL=0
+BUILD_LOCAL=1
+KEY_MISMATCH=0
 TMP_FILES=()
 
 cleanup() {
@@ -21,10 +22,11 @@ trap cleanup EXIT
 
 usage() {
   cat <<'EOF'
-Usage: scripts/quickstart.sh [--build]
+Usage: scripts/quickstart.sh [--build | --pull]
 
 Options:
-  --build   Build waygated from this repository checkout instead of pulling GHCR.
+  --build     Build waygated from this repository checkout (default).
+  --pull      Pull WAYGATE_IMAGE instead of building locally (requires a schema-compatible release).
   -h, --help  Show this help message.
 EOF
 }
@@ -38,6 +40,21 @@ refuse_symlink() {
   local path="$1"
   if [ -L "$path" ]; then
     fail "refusing symlink path: ${path}"
+  fi
+}
+
+require_regular_if_exists() {
+  local path="$1"
+  refuse_symlink "$path"
+  if [ -e "$path" ] && [ ! -f "$path" ]; then
+    fail "expected regular file at ${path}, found non-regular file"
+  fi
+}
+
+tighten_owned_file_mode() {
+  local path="$1"
+  if [ -f "$path" ] && [ -O "$path" ]; then
+    chmod 0600 "$path"
   fi
 }
 
@@ -75,9 +92,27 @@ read_env_value() {
 validate_pg_ident() {
   local label="$1"
   local val="$2"
-  if ! printf '%s' "$val" | grep -Eq '^[A-Za-z0-9_.-]+$'; then
+  if ! printf '%s' "$val" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9_.-]*$'; then
     fail "${label} contains unsupported characters for DSN construction: ${val}"
   fi
+}
+
+url_encode() {
+  local LC_ALL=C
+  local input="$1"
+  local len="${#input}"
+  local i ch
+  for ((i = 0; i < len; i++)); do
+    ch="${input:i:1}"
+    case "$ch" in
+      [a-zA-Z0-9.~_-])
+        printf '%s' "$ch"
+        ;;
+      *)
+        printf '%%%02X' "'$ch"
+        ;;
+    esac
+  done
 }
 
 generate_hex_password() {
@@ -123,6 +158,7 @@ write_database_url() {
   local dst="$4"
   local tmp
   local pw
+  local encoded_pw
   tmp="$(mktemp "$(dirname "$dst")/.tmp.XXXXXX")"
   TMP_FILES+=("$tmp")
   chmod 0600 "$tmp"
@@ -130,10 +166,21 @@ write_database_url() {
   if [ -z "$pw" ]; then
     fail "postgres password file is empty: ${pass_file}"
   fi
-  printf 'postgres://%s:%s@postgres:5432/%s?sslmode=disable' "$user" "$pw" "$db" >"$tmp"
+  encoded_pw="$(url_encode "$pw")"
   unset pw
+  printf 'postgres://%s:%s@postgres:5432/%s?sslmode=disable' "$user" "$encoded_pw" "$db" >"$tmp"
+  unset encoded_pw
   mv "$tmp" "$dst"
   chmod 0600 "$dst"
+}
+
+port_for_bind() {
+  local bind="$1"
+  case "$bind" in
+    \[*\]:*) printf '%s' "${bind##*]:}" ;;
+    *:*) printf '%s' "${bind##*:}" ;;
+    *) printf '%s' "$bind" ;;
+  esac
 }
 
 health_url_for_bind() {
@@ -192,6 +239,10 @@ while [ "$#" -gt 0 ]; do
       BUILD_LOCAL=1
       shift
       ;;
+    --pull)
+      BUILD_LOCAL=0
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -220,7 +271,7 @@ MASTER_KEY_FILE="${DATA_DIR}/master.key"
 refuse_symlink "$DEPLOY_DIR"
 refuse_symlink "$COMPOSE_FILE"
 refuse_symlink "$ENV_EXAMPLE"
-refuse_symlink "$ENV_FILE"
+require_regular_if_exists "$ENV_FILE"
 
 [ -f "$COMPOSE_FILE" ] || fail "missing ${COMPOSE_FILE}"
 [ -f "$ENV_EXAMPLE" ] || fail "missing ${ENV_EXAMPLE}"
@@ -236,34 +287,47 @@ if [ ! -e "$ENV_FILE" ]; then
   mv "$env_tmp" "$ENV_FILE"
   printf 'quickstart: created %s from .env.example\n' "$ENV_FILE"
 fi
+tighten_owned_file_mode "$ENV_FILE"
 
 PG_USER="$(read_env_value "$ENV_FILE" "POSTGRES_USER" "waygate")"
 PG_DB="$(read_env_value "$ENV_FILE" "POSTGRES_DB" "waygate")"
 ADMIN_BIND="$(read_env_value "$ENV_FILE" "WAYGATE_ADMIN_BIND" "127.0.0.1:8090")"
+EFFECTIVE_IMAGE="${WAYGATE_IMAGE:-$(read_env_value "$ENV_FILE" "WAYGATE_IMAGE" "waygate/waygated:local")}"
 validate_pg_ident "POSTGRES_USER" "$PG_USER"
 validate_pg_ident "POSTGRES_DB" "$PG_DB"
 
-refuse_symlink "$PASS_FILE"
-refuse_symlink "$DB_URL_FILE"
-refuse_symlink "$MASTER_KEY_FILE"
+if [ "$BUILD_LOCAL" -eq 0 ] && [ "$EFFECTIVE_IMAGE" = "waygate/waygated:local" ]; then
+  fail "--pull requires WAYGATE_IMAGE to reference a published release whose config schema matches deploy/docker/waygated.docker.json"
+fi
+
+require_regular_if_exists "$PASS_FILE"
+require_regular_if_exists "$DB_URL_FILE"
+require_regular_if_exists "$MASTER_KEY_FILE"
 
 if [ ! -e "$PASS_FILE" ]; then
   generate_hex_password "$PASS_FILE"
   printf 'quickstart: generated %s (0600)\n' "$PASS_FILE"
+else
+  tighten_owned_file_mode "$PASS_FILE"
 fi
 
 if [ ! -e "$DB_URL_FILE" ]; then
   [ -r "$PASS_FILE" ] || fail "cannot read ${PASS_FILE} to create ${DB_URL_FILE}"
   write_database_url "$PASS_FILE" "$PG_USER" "$PG_DB" "$DB_URL_FILE"
   printf 'quickstart: generated %s (0600)\n' "$DB_URL_FILE"
+else
+  tighten_owned_file_mode "$DB_URL_FILE"
 fi
 
 if [ ! -e "$MASTER_KEY_FILE" ]; then
   generate_master_key "$MASTER_KEY_FILE"
   printf 'quickstart: generated %s (32 bytes, 0600)\n' "$MASTER_KEY_FILE"
-elif [ -r "$MASTER_KEY_FILE" ]; then
-  key_len="$(wc -c <"$MASTER_KEY_FILE" | tr -d '[:space:]')"
-  [ "$key_len" -eq 32 ] || fail "${MASTER_KEY_FILE} must be exactly 32 raw bytes (got ${key_len})"
+else
+  tighten_owned_file_mode "$MASTER_KEY_FILE"
+  if [ -r "$MASTER_KEY_FILE" ]; then
+    key_len="$(wc -c <"$MASTER_KEY_FILE" | tr -d '[:space:]')"
+    [ "$key_len" -eq 32 ] || fail "${MASTER_KEY_FILE} must be exactly 32 raw bytes (got ${key_len})"
+  fi
 fi
 
 PG_IMAGE="$(awk '/image: postgres:17-alpine/{print $2; exit}' "$COMPOSE_FILE")"
@@ -272,11 +336,11 @@ PG_IMAGE="$(awk '/image: postgres:17-alpine/{print $2; exit}' "$COMPOSE_FILE")"
 cd "$DEPLOY_DIR"
 
 if [ "$BUILD_LOCAL" -eq 1 ]; then
-  printf 'quickstart: pulling PostgreSQL and building waygated locally...\n'
+  printf 'quickstart: pulling PostgreSQL and building waygated locally (%s)...\n' "$EFFECTIVE_IMAGE"
   docker compose pull postgres
   docker compose build waygated
 else
-  printf 'quickstart: pulling container images...\n'
+  printf 'quickstart: pulling PostgreSQL and waygated (%s)...\n' "$EFFECTIVE_IMAGE"
   docker compose pull
 fi
 
@@ -289,7 +353,7 @@ if [ "$(uname -s)" = "Linux" ]; then
     docker run --rm --user 0:0 \
       -v "${SECRETS_DIR}:/secrets" \
       "$PG_IMAGE" \
-      sh -eu -c 'test ! -L /secrets/database.url && chown 65532:65532 /secrets/database.url && chmod 0600 /secrets/database.url'
+      sh -eu -c 'test -f /secrets/database.url && test ! -L /secrets/database.url && chown 65532:65532 /secrets/database.url && chmod 0600 /secrets/database.url'
   fi
 fi
 
@@ -299,15 +363,27 @@ if [ -z "$PROJECT_NAME" ]; then
   PROJECT_NAME="$(basename "$DEPLOY_DIR" | tr '[:upper:]' '[:lower:]')"
 fi
 STATE_VOL="${PROJECT_NAME}_waygate_state"
-docker volume create "$STATE_VOL" >/dev/null
+docker volume create \
+  --label "com.docker.compose.project=${PROJECT_NAME}" \
+  --label "com.docker.compose.volume=waygate_state" \
+  "$STATE_VOL" >/dev/null
 
-VOL_STATUS="$(docker run --rm --user 0:0 \
+if ! VOL_STATUS="$(docker run --rm --user 0:0 \
   -v "${STATE_VOL}:/state" \
   -v "${DATA_DIR}:/hostdata:ro" \
   "$PG_IMAGE" \
   sh -eu -c '
     test ! -L /state/master.key
+    if [ -e /state/master.key ]; then
+      test -f /state/master.key
+    fi
+    test -f /hostdata/master.key
     test ! -L /hostdata/master.key
+    host_key_len="$(wc -c </hostdata/master.key | tr -d "[:space:]")"
+    if [ "$host_key_len" -ne 32 ]; then
+      echo "quickstart: error: master.key must be exactly 32 raw bytes (got ${host_key_len})" >&2
+      exit 42
+    fi
     chown 65532:65532 /state
     chmod 0700 /state
     if [ ! -e /state/master.key ]; then
@@ -323,10 +399,13 @@ VOL_STATUS="$(docker run --rm --user 0:0 \
     else
       echo "pki_missing"
     fi
-  ')"
+  ')"; then
+  fail "failed to validate or seed master.key in volume ${STATE_VOL}"
+fi
 
 case "$VOL_STATUS" in
   *key_mismatch*)
+    KEY_MISMATCH=1
     printf 'quickstart: warning: %s differs from active master.key in volume %s; keeping existing volume key.\n' "$MASTER_KEY_FILE" "$STATE_VOL" >&2
     ;;
 esac
@@ -352,6 +431,19 @@ else
   fail "timed out waiting for ${HEALTH_URL}; inspect logs with 'cd deploy/docker && docker compose logs'"
 fi
 
+ADMIN_PORT="$(port_for_bind "$ADMIN_BIND")"
+if [ "$KEY_MISMATCH" -eq 1 ]; then
+  KEY_STEP="$(cat <<KEYEOF
+  4. WARNING: Do NOT back up ${MASTER_KEY_FILE} — it does not match the active
+     /var/lib/waygate/master.key inside volume ${STATE_VOL}. Export the active key instead:
+       (umask 077 && docker run --rm -v ${STATE_VOL}:/state:ro ${PG_IMAGE} cat /state/master.key > master.key.active)
+     Back up master.key.active offline and reconcile ${MASTER_KEY_FILE}.
+KEYEOF
+)"
+else
+  KEY_STEP="  4. Back up ${MASTER_KEY_FILE} offline — encrypted database fields require it."
+fi
+
 cat <<EOF
 
 Next steps:
@@ -360,14 +452,14 @@ Next steps:
 
   2. Open the web console:
        ${HEALTH_URL%/api/v1/health}
-     (On a remote VPS, forward it via: ssh -L 8090:127.0.0.1:8090 user@panel.example.com)
+     (On a remote VPS, forward it via: ssh -L ${ADMIN_PORT}:127.0.0.1:${ADMIN_PORT} user@panel.example.com)
 
   3. Set real public domains in deploy/docker/.env for:
        WAYGATE_AGENT_TUNNEL_PUBLIC_URL
        WAYGATE_SUB_BASE_URL
      Then re-run: cd deploy/docker && docker compose up -d
 
-  4. Back up ${MASTER_KEY_FILE} offline — encrypted database fields require it.
+${KEY_STEP}
 
   Walkthrough: docs/GETTING_STARTED.md
   Reverse proxy & TLS setup: docs/DEPLOYMENT.md

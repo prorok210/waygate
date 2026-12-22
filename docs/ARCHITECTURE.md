@@ -24,11 +24,11 @@ flowchart TB
   SubEntry -->|mTLS tunnel / local proxy| Sub["waygated sub_listen (127.0.0.1:8091)"]
 
   subgraph EntryNode["Entry Node (waygate-agent)"]
-    AgentE["Agent (reverse mTLS)"] -->|loopback :10085 / :9090| CoreE["Proxy Core (Xray / sing-box / HAProxy)"]
+    AgentE["Agent (reverse mTLS)"] -->|":10085 / :9090 (Xray / sing-box)"| CoreE["Proxy Core (Xray / sing-box / HAProxy)"]
   end
 
   subgraph ExitNode["Exit Node (waygate-agent)"]
-    AgentX["Agent (reverse mTLS)"] -->|loopback :10085 / :9090| CoreX["Proxy Core (Xray / sing-box / HAProxy)"]
+    AgentX["Agent (reverse mTLS)"] -->|":10085 / :9090 (Xray / sing-box)"| CoreX["Proxy Core (Xray / sing-box / HAProxy)"]
   end
 
   AgentE <-->|TLS 1.3 mTLS| Tunnel["waygated agent_tunnel_listen (:9443)"]
@@ -42,7 +42,7 @@ flowchart TB
 
 ## 2. Proxy Cores & Agent Supervision
 
-`waygate-agent` supervises at most one active proxy core under `/var/lib/waygate-agent` (`0700`/`0600`, refusing symlinks) and communicates with local core APIs over loopback (`127.0.0.1:10085` and `127.0.0.1:9090`):
+`waygate-agent` supervises at most one active proxy core under `/var/lib/waygate-agent` (`0700`/`0600`, refusing symlinks) and communicates with local Xray and sing-box APIs over loopback (`127.0.0.1:10085` and `127.0.0.1:9090`; HAProxy does not expose a stats API):
 
 | Core | Protocols & Role | Validation & Rollback | Reload & Telemetry |
 | --- | --- | --- | --- |

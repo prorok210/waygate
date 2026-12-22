@@ -28,7 +28,9 @@ flowchart LR
   Clients["VPN Clients"] --> Entry
   Entry -->|1..16 hops| Exit
   Exit --> Internet["Destination / External Gateway"]
-  Clients -.->|HTTPS subscriptions| Mirror["Managed Mirror / sub_listen"]
+  Clients -.->|HTTPS subscriptions| SubListen["sub_listen (direct proxy)"]
+  SubListen -.->|local / HTTPS proxy| CP
+  Clients -.->|HTTPS subscriptions| Mirror["Managed Mirror"]
   Mirror -.->|mTLS tunnel| CP
 ```
 
@@ -51,9 +53,9 @@ cd waygate
 ./scripts/quickstart.sh
 ```
 
-The script creates private `0700` secret and data directories, generates `master.key` and PostgreSQL credentials, handles container file permissions, initializes internal PKI, pulls the pinned `v0.12.0` image, starts the stack, and waits for `/api/v1/health`.
+The script creates private `0700` secret and data directories, generates `master.key` and PostgreSQL credentials, handles container file permissions, initializes internal PKI, pulls the digest-pinned PostgreSQL 17 image, builds `waygated` locally as `waygate/waygated:local`, starts the stack, and waits for `/api/v1/health`.
 
-> Pass `--build` to `./scripts/quickstart.sh` to build `waygated` from your local checkout instead of pulling from GHCR.
+> Pass `--pull` to `./scripts/quickstart.sh` only after setting `WAYGATE_IMAGE` in `deploy/docker/.env` to a published release tag whose config schema matches `deploy/docker/waygated.docker.json` (published `v0.12.0` predates `allowed_custom_api_origins` and `crypto`).
 
 Create your first admin account and open the console:
 
