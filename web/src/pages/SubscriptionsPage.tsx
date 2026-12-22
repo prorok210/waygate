@@ -365,6 +365,9 @@ export function SubscriptionsPage() {
                 createOpen={mirrorCreateOpen}
                 onCreateOpenChange={setMirrorCreateOpen}
                 manualUrlsCount={manualUrlsCount}
+                section={page.activeMirrorSection}
+                onSectionChange={page.setMirrorSection}
+                onDefaultsDirtyChange={page.onMirrorDefaultsDirtyChange}
                 externalSection={<ExternalMirrorUrlsCard />}
               />
             ),
@@ -415,6 +418,16 @@ export function SubscriptionsPage() {
         cancelLabel={t('common.cancel')}
         loading={page.deleting}
         onConfirm={page.confirmDelete}
+      />
+      <ConfirmDialog
+        open={page.pendingMirrorLeave}
+        onOpenChange={(next) => !next && page.cancelMirrorLeave()}
+        variant="destructive"
+        title={t('settings.dirtyTabDialog.title')}
+        description={t('settings.dirtyTabDialog.description')}
+        confirmLabel={t('settings.dirtyTabDialog.confirmLabel')}
+        cancelLabel={t('settings.dirtyTabDialog.cancelLabel')}
+        onConfirm={page.confirmMirrorLeave}
       />
     </div>
   );

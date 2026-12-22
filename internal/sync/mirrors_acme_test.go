@@ -3,11 +3,13 @@ package sync
 import (
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"net"
 	"net/http"
 	"net/netip"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -15,7 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/acme"
+	"github.com/prorok210/waygate/internal/certs"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/proto"
@@ -118,15 +120,15 @@ func (r *fakeMirrorProviderResolver) ResolveDNSProvider(_ context.Context, id in
 type fakeACMEIssuer struct {
 	mu       sync.Mutex
 	calls    int
-	lastReq  acme.IssueRequest
-	onIssue  func(ctx context.Context, req acme.IssueRequest) error
+	lastReq  certs.IssueRequest
+	onIssue  func(ctx context.Context, req certs.IssueRequest) error
 	err      error
 	clockFn  func() time.Time
 	validFor time.Duration
 	t        *testing.T
 }
 
-func (f *fakeACMEIssuer) Issue(ctx context.Context, req acme.IssueRequest) (*acme.IssuedCert, error) {
+func (f *fakeACMEIssuer) Issue(ctx context.Context, req certs.IssueRequest) (*certs.IssuedCert, error) {
 	f.mu.Lock()
 	f.calls++
 	f.lastReq = req
@@ -148,7 +150,7 @@ func (f *fakeACMEIssuer) Issue(ctx context.Context, req acme.IssueRequest) (*acm
 	certPEM, keyPEM, _, _ := generateSyncTestCertPEM(f.t, req.Domain, now.Add(-time.Hour), notAfter)
 
 	switch req.Mode {
-	case acme.ModeDNS01:
+	case certs.ModeDNS01:
 		_, uerr := req.DNSProvider.UpsertTXTRecord(ctx, ipmgmt.TXTUpsertRequest{
 			Name:    "_acme-challenge." + req.Domain,
 			Content: "digest-mock",
@@ -160,7 +162,7 @@ func (f *fakeACMEIssuer) Issue(ctx context.Context, req acme.IssueRequest) (*acm
 			Name:    "_acme-challenge." + req.Domain,
 			Content: "digest-mock",
 		})
-	case acme.ModeTLSALPN01:
+	case certs.ModeTLSALPN01:
 		if ierr := req.InstallALPNChallenge(ctx, req.Domain, certPEM, keyPEM, 300); ierr != nil {
 			return nil, ierr
 		}
@@ -168,9 +170,9 @@ func (f *fakeACMEIssuer) Issue(ctx context.Context, req acme.IssueRequest) (*acm
 	}
 
 	sum := sha256.Sum256([]byte(certPEM))
-	return &acme.IssuedCert{
+	return &certs.IssuedCert{
 		CertPEM:     certPEM,
-		KeyPEM:      keyPEM,
+		KeyPEM:      []byte(keyPEM),
 		NotAfter:    notAfter,
 		Issuer:      "Mock Let's Encrypt CA",
 		Fingerprint: hex.EncodeToString(sum[:]),
@@ -268,7 +270,7 @@ func TestMirrorManager_ACMEDNS01ALPN01AutoDNSAndRenewalBackoff(t *testing.T) {
 		Domain:        "dns01.example.com",
 		ListenPort:    2096,
 		TLSMode:       store.MirrorTLSModeACMEDNS01,
-		ACMEProvider:  acme.ProviderLetsEncrypt,
+		ACMEProvider:  certs.ProviderLetsEncrypt,
 		ACMEEmail:     "ops@example.com",
 		DNSProviderID: &cfProvRow.ID,
 		AutoDNS:       true,
@@ -316,7 +318,7 @@ func TestMirrorManager_ACMEDNS01ALPN01AutoDNSAndRenewalBackoff(t *testing.T) {
 		Domain:       "alpn01.example.com",
 		ListenPort:   443,
 		TLSMode:      store.MirrorTLSModeACMEALPN01,
-		ACMEProvider: acme.ProviderLetsEncryptStaging,
+		ACMEProvider: certs.ProviderLetsEncryptStaging,
 		ACMEEmail:    "ops@example.com",
 	})
 	require.NoError(t, err)
@@ -589,7 +591,7 @@ func TestMirrorManager_PreservesReadableACMEAuthorizationAndEmailURLErrors(t *te
 		Domain:        "sub.example.com",
 		ListenPort:    2096,
 		TLSMode:       store.MirrorTLSModeACMEDNS01,
-		ACMEProvider:  acme.ProviderLetsEncrypt,
+		ACMEProvider:  certs.ProviderLetsEncrypt,
 		ACMEEmail:     "admin@example.com",
 		DNSProviderID: &cfProvRow.ID,
 	})
@@ -654,7 +656,7 @@ func TestMirrorManager_ACMEIssueContextDeadlineAndTimeoutPersistence(t *testing.
 		issueMu      sync.Mutex
 		gotDeadline  time.Time
 		hasDeadline  bool
-		propErr      = errors.Join(acme.ErrDNSPropagationTimeout, errors.New("for _acme-challenge.prop.example.com after 1m30s: expected TXT record not observed in DNS"))
+		propErr      = errors.Join(certs.ErrDNSPropagationTimeout, errors.New("for _acme-challenge.prop.example.com after 1m30s: expected TXT record not observed in DNS"))
 		fakeACME     *fakeACMEIssuer
 		shortTimeout bool
 		shortEntered bool
@@ -663,7 +665,7 @@ func TestMirrorManager_ACMEIssueContextDeadlineAndTimeoutPersistence(t *testing.
 		t:        t,
 		clockFn:  clock,
 		validFor: 90 * 24 * time.Hour,
-		onIssue: func(issueCtx context.Context, _ acme.IssueRequest) error {
+		onIssue: func(issueCtx context.Context, _ certs.IssueRequest) error {
 			dl, ok := issueCtx.Deadline()
 			issueMu.Lock()
 			gotDeadline, hasDeadline = dl, ok
@@ -744,4 +746,175 @@ func TestMirrorManager_ACMEIssueContextDeadlineAndTimeoutPersistence(t *testing.
 	require.NoError(t, err)
 	assert.Equal(t, store.MirrorStatusError, persisted.Status)
 	assert.Contains(t, persisted.ACMELastError, "context deadline exceeded")
+}
+
+func TestMirrorManager_HealthLoopIndependentFromSlowRenewalLoopAndNodeDeleteEvictsMaps(t *testing.T) {
+	ctx := context.Background()
+	st, box := openAgentFirstTestStoreAndBox(t)
+	revNode := createMirrorTestNode(t, st, "rev-split-loops", store.NodeConnectionModeReverse)
+
+	cfProv := &store.Provider{Name: "cf-split", Category: "dns", Kind: "cloudflare", ConfigEnc: "enc"}
+	require.NoError(t, st.CreateProvider(ctx, cfProv))
+	dnsFake := &fakeMirrorDNSProvider{kind: "cloudflare", canTXT: true}
+
+	now := time.Now().UTC()
+	renewStarted := make(chan struct{}, 1)
+	releaseRenew := make(chan struct{})
+	var probeHits int64
+	var probeMu sync.Mutex
+
+	certHealthy, keyHealthy, pairHealthy, _ := generateSyncTestCertPEM(t, "healthy.example.com", now.Add(-time.Hour), now.Add(90*24*time.Hour))
+	certExpiring, keyExpiring, pairExpiring, _ := generateSyncTestCertPEM(t, "renewing.example.com", now.Add(-60*24*time.Hour), now.Add(5*24*time.Hour))
+	roots := x509.NewCertPool()
+	roots.AddCert(pairHealthy.Leaf)
+	roots.AddCert(pairExpiring.Leaf)
+
+	recordHit := func() int {
+		probeMu.Lock()
+		probeHits++
+		probeMu.Unlock()
+		return http.StatusOK
+	}
+	healthyAddr := startFakeMirrorHealthServer(t, pairHealthy, recordHit)
+	renewingAddr := startFakeMirrorHealthServer(t, pairExpiring, recordHit)
+	dialFn := func(dialCtx context.Context, network, addr string) (net.Conn, error) {
+		target := healthyAddr
+		if strings.HasSuffix(addr, ":8444") {
+			target = renewingAddr
+		}
+		var d net.Dialer
+		return d.DialContext(dialCtx, network, target)
+	}
+
+	fakeAgent := &fakeMirrorAgentClient{
+		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
+			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray},
+			agentVersion:        "0.6.0",
+		},
+		mirrorSupported:       true,
+		canBindPrivilegedPort: true,
+	}
+	fakeACME := &fakeACMEIssuer{
+		t:        t,
+		clockFn:  func() time.Time { return now },
+		validFor: 90 * 24 * time.Hour,
+		onIssue: func(issueCtx context.Context, _ certs.IssueRequest) error {
+			select {
+			case renewStarted <- struct{}{}:
+			default:
+			}
+			select {
+			case <-releaseRenew:
+				return errors.New("simulated renewal failure to populate backoff")
+			case <-issueCtx.Done():
+				return issueCtx.Err()
+			}
+		},
+	}
+
+	mgr, err := NewMirrorManager(MirrorManagerConfig{
+		Store:                   st,
+		Box:                     box,
+		Clients:                 &mirrorTestClientFactory{byNode: map[int64]AgentClient{revNode.ID: fakeAgent}},
+		Providers:               &fakeMirrorProviderResolver{byID: map[int64]ipmgmt.DNSProvider{cfProv.ID: dnsFake}},
+		ACME:                    fakeACME,
+		HasTunnelSession:        func(int64) bool { return true },
+		CheckInterval:           15 * time.Millisecond,
+		RenewCheckInterval:      15 * time.Millisecond,
+		AllowPrivateHealthcheck: true,
+		ProbeDialFn:             dialFn,
+		SystemRoots:             roots,
+		ResolveIPs: func(context.Context, string) ([]netip.Addr, error) {
+			return []netip.Addr{netip.MustParseAddr("192.0.2.50")}, nil
+		},
+		Clock: func() time.Time { return now },
+	})
+	require.NoError(t, err)
+	defer mgr.Close()
+
+	// Seed one healthy custom-PEM mirror and one expiring ACME mirror directly in DB.
+	encHealthy, err := certs.SealPrivateKey(box, []byte(keyHealthy), certs.MirrorKeyAAD)
+	require.NoError(t, err)
+	healthyExp := now.Add(90 * 24 * time.Hour)
+	mHealthy, err := st.CreateMirror(ctx, &store.SubscriptionMirror{
+		NodeID:       revNode.ID,
+		Domain:       "healthy.example.com",
+		ListenMode:   store.MirrorListenModeDedicatedPort,
+		ListenPort:   8443,
+		TLSMode:      store.MirrorTLSModeCustomPEM,
+		CertPEM:      certHealthy,
+		KeyPEMEnc:    encHealthy,
+		CertNotAfter: &healthyExp,
+		Enabled:      true,
+		Status:       store.MirrorStatusProvisioning,
+	})
+	require.NoError(t, err)
+
+	encExpiring, err := certs.SealPrivateKey(box, []byte(keyExpiring), certs.MirrorKeyAAD)
+	require.NoError(t, err)
+	expSoon := now.Add(5 * 24 * time.Hour)
+	_, err = st.CreateMirror(ctx, &store.SubscriptionMirror{
+		NodeID:        revNode.ID,
+		Domain:        "renewing.example.com",
+		ListenMode:    store.MirrorListenModeDedicatedPort,
+		ListenPort:    8444,
+		TLSMode:       store.MirrorTLSModeACMEDNS01,
+		ACMEProvider:  certs.ProviderLetsEncrypt,
+		DNSProviderID: &cfProv.ID,
+		CertPEM:       certExpiring,
+		KeyPEMEnc:     encExpiring,
+		CertNotAfter:  &expSoon,
+		Enabled:       true,
+		Status:        store.MirrorStatusActive,
+	})
+	require.NoError(t, err)
+
+	loopCtx, stopLoops := context.WithCancel(ctx)
+	var loopsWG sync.WaitGroup
+	loopsWG.Add(2)
+	go func() {
+		defer loopsWG.Done()
+		mgr.RunRenewalLoop(loopCtx)
+	}()
+	go func() {
+		defer loopsWG.Done()
+		mgr.RunHealthLoop(loopCtx)
+	}()
+
+	// Wait for the renewal worker to block inside slow ACME issuance.
+	select {
+	case <-renewStarted:
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for RunRenewalLoop to enter ACME Issue")
+	}
+
+	// While RunRenewalLoop is blocked, RunHealthLoop must keep probing and promote mHealthy -> active!
+	require.Eventually(t, func() bool {
+		cur, gerr := st.GetMirror(ctx, mHealthy.ID)
+		if gerr != nil || cur.Status != store.MirrorStatusActive {
+			return false
+		}
+		probeMu.Lock()
+		hits := probeHits
+		probeMu.Unlock()
+		return hits >= 2
+	}, 3*time.Second, 15*time.Millisecond, "RunHealthLoop must not be blocked by slow ACME renewal")
+
+	// Release renewal failure so renewBackoff records an entry, then stop loops.
+	close(releaseRenew)
+	require.Eventually(t, func() bool {
+		_, _, backoffs := mgr.TrackedStateCounts()
+		return backoffs == 1
+	}, 3*time.Second, 15*time.Millisecond)
+
+	stopLoops()
+	loopsWG.Wait()
+
+	// Deleting the node cascades mirrors in PG; OnNodeChanged must evict all in-memory maps cleanly!
+	require.NoError(t, st.DeleteNode(ctx, revNode.ID))
+	mgr.OnNodeChanged(ctx, revNode.ID)
+	slots, jobs, backoffs := mgr.TrackedStateCounts()
+	assert.Equal(t, 0, slots, "provSlots must be empty after node deletion")
+	assert.Equal(t, 0, jobs, "provJobs must be empty after node deletion")
+	assert.Equal(t, 0, backoffs, "renewBackoff must be empty after node deletion")
 }

@@ -1,7 +1,7 @@
 import type { FormEvent } from 'react';
 import { Link } from '@tanstack/react-router';
 import { formatApiError } from '@/common/formatApiError';
-import { Button, FormField, InlineAlertBanner, Skeleton, TextInput, Textarea } from '@/common/ui';
+import { Button, FormField, InlineAlertBanner, Skeleton, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useCombinedDirty } from '../hooks/useCombinedDirty';
 import { useGeneralSettings } from '../hooks/useGeneralSettings';
@@ -167,27 +167,11 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
               />
             </FormField>
 
-            <FormField
-              id="general-sub-mirror-urls"
-              label={t('settings.general.subMirrorUrlsLabel')}
-              optional
-              optionalLabel={t('common.optional')}
-              error={state.fieldErrors.sub_mirror_urls}
-              helperText={t('settings.general.subMirrorUrlsHelper')}
-              className="md:col-span-2"
-            >
-              <Textarea
-                id="general-sub-mirror-urls"
-                name="sub_mirror_urls"
-                rows={3}
-                spellCheck={false}
-                value={state.form.sub_mirror_urls}
-                onChange={(event) => state.updateField('sub_mirror_urls', event.target.value)}
-                placeholder={t('settings.general.subMirrorUrlsPlaceholder')}
-                monospace
-                hasError={Boolean(state.fieldErrors.sub_mirror_urls)}
-              />
-            </FormField>
+            {state.fieldErrors.sub_mirror_urls ? (
+              <div className="md:col-span-2">
+                <InlineAlertBanner severity="error" message={state.fieldErrors.sub_mirror_urls} />
+              </div>
+            ) : null}
 
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-capsule/60 px-3.5 py-2.5 md:col-span-2">
               <span className="type-meta text-fg-secondary">{t('mirrors.generalHint')}</span>

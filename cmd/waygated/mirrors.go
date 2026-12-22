@@ -11,7 +11,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/prorok210/waygate/internal/acme"
+	"github.com/prorok210/waygate/internal/certs"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/server"
@@ -134,7 +134,7 @@ func (a *App) buildMirrorSubProxyFactory(o *appOptions) (tunnel.SubProxyHandlerF
 	}, nil
 }
 
-func (a *App) initMirrorACME(o *appOptions) (*acme.Manager, *http.Client, error) {
+func (a *App) initMirrorACME(o *appOptions) (*certs.Manager, *http.Client, error) {
 	var acmeDirURL string
 	var acmeHTTPClient *http.Client
 	var acmeDNSWait time.Duration
@@ -153,7 +153,7 @@ func (a *App) initMirrorACME(o *appOptions) (*acme.Manager, *http.Client, error)
 		}
 		acmeHTTPClient = ownACMEClient
 	}
-	acmeMgr, err := acme.NewManager(acme.Config{
+	acmeMgr, err := certs.NewManager(certs.Config{
 		Store:              a.store,
 		Box:                a.box,
 		DirectoryURL:       acmeDirURL,
@@ -241,7 +241,7 @@ func (a *App) initMirrors(ctx context.Context, o *appOptions, resolveIPs func(co
 	return a.initNodeTLSCerts(providerResolver, acmeMgr)
 }
 
-func (a *App) initNodeTLSCerts(providerResolver clustersync.MirrorProviderResolver, acmeMgr *acme.Manager) error {
+func (a *App) initNodeTLSCerts(providerResolver clustersync.MirrorProviderResolver, acmeMgr *certs.Manager) error {
 	tlsMgr, err := clustersync.NewNodeTLSCertManager(clustersync.NodeTLSCertManagerConfig{
 		Store:     a.store,
 		Box:       a.box,
@@ -268,4 +268,4 @@ func (a *App) initNodeTLSCerts(providerResolver clustersync.MirrorProviderResolv
 }
 
 // Verify store interface satisfaction explicitly at compile time.
-var _ acme.AccountStore = (*store.Store)(nil)
+var _ certs.AccountStore = (*store.Store)(nil)

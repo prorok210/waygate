@@ -14,6 +14,7 @@ export interface MirrorDomainFieldProps {
   onSelectZone: (zoneKey: string) => void;
   onRegenerate: () => void;
   onSwitchMode: (mode: MirrorDomainInputMode) => void;
+  onBindZonesClick?: () => void;
 }
 
 function buildPreviewUrl(domain: string, listenPort: string): string {
@@ -35,6 +36,7 @@ export function MirrorDomainField({
   onSelectZone,
   onRegenerate,
   onSwitchMode,
+  onBindZonesClick,
 }: MirrorDomainFieldProps) {
   const { t } = useI18n();
   const hasZones = activeZones.length > 0;
@@ -154,8 +156,10 @@ export function MirrorDomainField({
           </button>
         ) : (
           <Link
-            to="/settings"
-            search={{ tab: 'mirrors' }}
+            to="/subscriptions"
+            search={{ tab: 'mirrors', section: 'defaults' }}
+            onClick={onBindZonesClick}
+            data-testid="mirror-bind-zones-link"
             className="type-meta font-medium text-accent-signal hover:underline"
           >
             {t('mirrors.form.bindZonesHintLink')} →

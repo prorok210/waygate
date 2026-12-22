@@ -5,7 +5,7 @@ import type {
   UpdateGeneralSettingsRequest,
 } from '@/api/types';
 
-export type SettingsTabId = 'general' | 'core' | 'sub-page' | 'mirrors' | 'telegram' | 'system';
+export type SettingsTabId = 'general' | 'core' | 'sub-page' | 'telegram' | 'system';
 
 export const MAX_TEMPLATE_BYTES = 256 * 1024;
 export const MAX_JSON_BODY_BYTES = 1024 * 1024;
@@ -29,7 +29,6 @@ export function resolveSettingsTab(raw: string | null): SettingsTabId {
   switch (raw) {
     case 'core':
     case 'sub-page':
-    case 'mirrors':
     case 'telegram':
     case 'system':
       return raw;

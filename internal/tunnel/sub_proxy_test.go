@@ -348,3 +348,213 @@ func newCPAgentClient(t *testing.T, reg *tunnel.Registry, nodeID int64) *proto.A
 	require.NoError(t, err)
 	return client
 }
+
+func startConnectedTunnelClient(
+	t *testing.T,
+	ca *pki.CA,
+	agentCK *pki.CertKey,
+	addr string,
+	reg *tunnel.Registry,
+	nodeID int64,
+	maxReverseStreams int,
+) *tunnel.Client {
+	t.Helper()
+	agentSrv := newTestTunnelAgentServer(t)
+	connected := make(chan string, 2)
+	cli, err := tunnel.NewClient(tunnel.ClientConfig{
+		ServerAddr:        "tls://" + addr,
+		MaxReverseStreams: maxReverseStreams,
+		TLSProvider: func(serverName string) (*tls.Config, error) {
+			return pki.ClientTLSConfig(ca.CertPEM, agentCK.CertPEM, agentCK.KeyPEM, serverName)
+		},
+		InitialBackoff: 50 * time.Millisecond,
+		OnConnected: func(tr string) {
+			select {
+			case connected <- tr:
+			default:
+			}
+		},
+	})
+	require.NoError(t, err)
+
+	cliCtx, stopCli := context.WithCancel(context.Background())
+	cliDone := make(chan struct{})
+	go func() {
+		defer close(cliDone)
+		_ = cli.Run(cliCtx, agentSrv.ServeTunnel)
+	}()
+	t.Cleanup(func() {
+		stopCli()
+		<-cliDone
+	})
+
+	select {
+	case <-connected:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for tunnel client node %d", nodeID)
+	}
+	require.Eventually(t, func() bool {
+		_, ok := reg.GetSessionInfo(nodeID)
+		return ok
+	}, 5*time.Second, 20*time.Millisecond)
+	return cli
+}
+
+func TestReverseTunnelSubProxyFloodIsolatesControlPlaneAndGlobalBudget(t *testing.T) {
+	ca, srvCK, agent1CK := setupTunnelPKI(t)
+	agent2CK, err := pki.IssueNodeClientCert(ca, "agent-node-2")
+	require.NoError(t, err)
+
+	reg := tunnel.NewRegistry(nil, nil)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	started := make(chan struct{}, 8)
+	release := make(chan struct{})
+	srv, err := tunnel.NewServer(tunnel.ServerConfig{
+		CACertPEM:                 ca.CertPEM,
+		ServerCertPEM:             srvCK.CertPEM,
+		ServerKeyPEM:              srvCK.KeyPEM,
+		Registry:                  reg,
+		MaxStreamsPerNode:         16,
+		MaxSubProxyStreamsPerNode: 4,
+		MaxGlobalSubProxyStreams:  4,
+		ResolveNode: func(_ context.Context, agentID string) (int64, error) {
+			switch agentID {
+			case "agent-node-1":
+				return 101, nil
+			case "agent-node-2":
+				return 102, nil
+			default:
+				return 0, errors.New("unknown agent")
+			}
+		},
+		SubProxyHandler: func(nodeID int64) http.Handler {
+			return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/hold" {
+					started <- struct{}{}
+					<-release
+				}
+				_, _ = fmt.Fprintf(w, "ok-%d", nodeID)
+			})
+		},
+	})
+	require.NoError(t, err)
+
+	srvCtx, stopSrv := context.WithCancel(context.Background())
+	srvDone := make(chan struct{})
+	go func() {
+		defer close(srvDone)
+		_ = srv.Serve(srvCtx, ln)
+	}()
+	t.Cleanup(func() {
+		stopSrv()
+		<-srvDone
+	})
+
+	// Node 101 caps local SubProxy streams at 3 (fail-fast ErrStreamLimitReached);
+	// Node 102 allows 6 locally so combined Node 101 + Node 102 saturate server global budget (4).
+	cli1 := startConnectedTunnelClient(t, ca, agent1CK, ln.Addr().String(), reg, 101, 3)
+	cli2 := startConnectedTunnelClient(t, ca, agent2CK, ln.Addr().String(), reg, 102, 6)
+
+	http1 := newSubProxyHTTPClient(cli1)
+	defer http1.CloseIdleConnections()
+	http2 := newSubProxyHTTPClient(cli2)
+	defer http2.CloseIdleConnections()
+
+	heldDone := make(chan error, 4)
+	launchHold := func(c *http.Client) {
+		go func() {
+			req, rerr := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://mirror.example.com/hold", nil)
+			if rerr != nil {
+				heldDone <- rerr
+				return
+			}
+			resp, derr := c.Do(req)
+			if derr != nil {
+				heldDone <- derr
+				return
+			}
+			_ = resp.Body.Close()
+			heldDone <- nil
+		}()
+	}
+
+	for range 3 {
+		launchHold(http1)
+	}
+	for range 3 {
+		<-started
+	}
+
+	// 1. Node 101's 4th DialSubProxy must fail FAST with ErrStreamLimitReached without blocking 5s.
+	fastStart := time.Now()
+	_, limitErr := cli1.DialSubProxy(context.Background())
+	require.ErrorIs(t, limitErr, tunnel.ErrStreamLimitReached)
+	assert.Less(t, time.Since(fastStart), 500*time.Millisecond)
+	assert.GreaterOrEqual(t, cli1.SubProxyBudgetStats().Rejected, uint64(1))
+
+	// 2. Hold 1 stream from Node 102 -> server global SubProxy budget (4/4) is now completely saturated.
+	launchHold(http2)
+	<-started
+	assert.Equal(t, int64(4), srv.SubProxyBudgetStats().Active)
+
+	// 3. Flood Node 102 with 6 excess SubProxy streams while concurrently hammering control-plane Health RPCs on BOTH nodes.
+	var floodWG sync.WaitGroup
+	floodErrs := make(chan error, 6)
+	for range 6 {
+		floodWG.Add(1)
+		go func() {
+			defer floodWG.Done()
+			req, rerr := http.NewRequestWithContext(context.Background(), http.MethodGet, "http://mirror.example.com/flood", nil)
+			if rerr != nil {
+				floodErrs <- rerr
+				return
+			}
+			resp, derr := http2.Do(req)
+			if resp != nil {
+				_ = resp.Body.Close()
+			}
+			floodErrs <- derr
+		}()
+	}
+
+	cp1 := newCPAgentClient(t, reg, 101)
+	defer cp1.CloseIdleConnections()
+	cp2 := newCPAgentClient(t, reg, 102)
+	defer cp2.CloseIdleConnections()
+
+	var rpcWG sync.WaitGroup
+	for range 5 {
+		for _, cp := range []*proto.AgentClient{cp1, cp2} {
+			rpcWG.Add(1)
+			go func(client *proto.AgentClient) {
+				defer rpcWG.Done()
+				rpcCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+				defer cancel()
+				health, herr := client.Health(rpcCtx)
+				if assert.NoError(t, herr, "control-plane RPC must never be starved by SubProxy flood") {
+					assert.Equal(t, "0.9.9-test", health.AgentVersion)
+				}
+			}(cp)
+		}
+	}
+	rpcWG.Wait()
+	floodWG.Wait()
+	close(floodErrs)
+	for ferr := range floodErrs {
+		require.Error(t, ferr, "excess SubProxy stream beyond global budget must be rejected")
+	}
+	assert.GreaterOrEqual(t, srv.SubProxyBudgetStats().Rejected, uint64(1))
+
+	// 4. Releasing held streams drains all budgets back to 0 active cleanly.
+	close(release)
+	for range 4 {
+		require.NoError(t, <-heldDone)
+	}
+	require.Eventually(t, func() bool {
+		return cli1.SubProxyBudgetStats().Active == 0 &&
+			cli2.SubProxyBudgetStats().Active == 0 &&
+			srv.SubProxyBudgetStats().Active == 0
+	}, 5*time.Second, 20*time.Millisecond)
+}

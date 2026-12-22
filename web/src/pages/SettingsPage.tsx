@@ -1,9 +1,9 @@
 import { useCallback, useState } from 'react';
+import { useLocation } from '@tanstack/react-router';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
-import { ConfirmDialog, SubHeaderStrip, Tabs } from '@/common/ui';
+import { ConfirmDialog, RouterRedirect, SubHeaderStrip, Tabs } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useDirtyGuard } from '@/modules/live';
-import { MirrorDefaultsSettingsTab } from '@/modules/mirrors';
 import {
   CoreSettingsTab,
   GeneralSettingsTab,
@@ -16,8 +16,11 @@ import type { SettingsTabId } from '@/modules/settings';
 
 export function SettingsPage() {
   const { t } = useI18n();
+  const pathname = useLocation({ select: (loc) => loc.pathname });
   const [searchParams, updateParams] = useSyncedSearchParams();
-  const activeTab = resolveSettingsTab(searchParams.get('tab'));
+  const rawTab = searchParams.get('tab');
+  const isLegacyMirrorsTab = pathname === '/settings' && rawTab === 'mirrors';
+  const activeTab = resolveSettingsTab(rawTab);
 
   const [tabDirty, setTabDirty] = useState(false);
   const [pendingTab, setPendingTab] = useState<SettingsTabId | null>(null);
@@ -27,9 +30,13 @@ export function SettingsPage() {
   }, []);
 
   useDirtyGuard({
-    isDirty: activeTab !== 'system' && tabDirty,
+    isDirty: !isLegacyMirrorsTab && activeTab !== 'system' && tabDirty,
     message: t('settings.dirtyTabDialog.guardMessage'),
   });
+
+  if (isLegacyMirrorsTab) {
+    return <RouterRedirect to="/subscriptions?tab=mirrors&section=defaults" replace />;
+  }
 
   const commitTab = (nextTab: SettingsTabId) => {
     setTabDirty(false);
@@ -73,12 +80,6 @@ export function SettingsPage() {
             value: 'sub-page',
             label: t('settings.tabs.subPage'),
             content: <SubPageSettingsTab onDirtyChange={handleDirtyChange} />,
-          },
-          {
-            id: 'settings-tab-mirrors',
-            value: 'mirrors',
-            label: t('settings.tabs.mirrors'),
-            content: <MirrorDefaultsSettingsTab onDirtyChange={handleDirtyChange} />,
           },
           {
             id: 'settings-tab-telegram',

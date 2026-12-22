@@ -180,6 +180,8 @@ func checkStaticNodePortCollision(node store.Node, cfg nodeMirrorPorts, listenPo
 	switch cfg.coreType {
 	case core.CoreTypeXray:
 		return checkXrayStaticPortCollision(node.Name, cfg, listenPort)
+	case core.CoreTypeSingbox:
+		return checkSingboxStaticPortCollision(node, listenPort)
 	case core.CoreTypeHAProxy:
 		if listenPort == cfg.haproxyDefaultPort {
 			return &nodePortCollision{
@@ -190,6 +192,115 @@ func checkStaticNodePortCollision(node store.Node, cfg nodeMirrorPorts, listenPo
 		}
 	}
 	return nil
+}
+
+func checkSingboxStaticPortCollision(node store.Node, listenPort int) *nodePortCollision {
+	reg := core.DefaultRegistry()
+	nc := core.NodeContextFromNode(storeNodeToXrayNodeConfig(node))
+	if clientInbs, err := core.ResolveNodeClientInbounds(reg, nc); err == nil {
+		for _, inb := range clientInbs {
+			if !inb.Enabled || inb.Network == core.InboundNetworkUDP {
+				continue
+			}
+			if inb.ListenPort == listenPort {
+				return &nodePortCollision{
+					code:    "port_conflicts_singbox_client_inbound_port",
+					message: fmt.Sprintf("port %d on singbox node %q conflicts with sing-box client inbound %q", listenPort, node.Name, inb.Tag),
+					hint:    "Choose a free unprivileged dedicated_port (e.g. 8443 or 2096) that does not collide with TCP sing-box inbounds.",
+				}
+			}
+		}
+	}
+	if transitInbs, err := core.ResolveNodeTransitInbounds(reg, nc); err == nil {
+		for _, tin := range transitInbs {
+			if !tin.Enabled || tin.Network == core.InboundNetworkUDP {
+				continue
+			}
+			if tin.ListenPort == listenPort {
+				return &nodePortCollision{
+					code:    "port_conflicts_singbox_transit_inbound_port",
+					message: fmt.Sprintf("port %d on singbox node %q conflicts with sing-box transit inbound %q", listenPort, node.Name, tin.Tag),
+					hint:    "Choose a free unprivileged dedicated_port (e.g. 8443 or 2096) that does not collide with TCP sing-box transit inbounds.",
+				}
+			}
+		}
+	}
+	return nil
+}
+
+func proxyCoreOwnsTCPPort443(ctx context.Context, reg *core.Registry, st *store.Store, node store.Node) (string, bool) {
+	ct := normalizeNodeCoreType(node.CoreType)
+	switch ct {
+	case core.CoreTypeNone:
+		return "", false
+	case core.CoreTypeHAProxy:
+		return haproxyOwnsTCPPort443(ctx, st, node)
+	default:
+		if node.ExitSNIMux {
+			return "external SNI proxy (exit_sni_mux=true)", true
+		}
+		nc := core.NodeContextFromNode(storeNodeToXrayNodeConfig(node))
+		if owner, owned := checkDriverInboundsOwnTCP443(reg, nc, ct); owned {
+			return owner, true
+		}
+		return coverTLSOwnsTCPPort443(node, ct)
+	}
+}
+
+func haproxyOwnsTCPPort443(ctx context.Context, st *store.Store, node store.Node) (string, bool) {
+	if effectiveNodeMirrorPorts(node).haproxyDefaultPort == xray.DefaultPublicPort {
+		return "haproxy", true
+	}
+	if st == nil || node.ID <= 0 {
+		return "", false
+	}
+	chains, err := st.ListChainsUsingNode(ctx, node.ID, true)
+	if err != nil {
+		return "", false
+	}
+	for _, ch := range chains {
+		if ch.EntryPort == 0 || ch.EntryPort == xray.DefaultPublicPort {
+			return "haproxy chain frontend", true
+		}
+	}
+	return "", false
+}
+
+func coverTLSOwnsTCPPort443(node store.Node, coreType string) (string, bool) {
+	ports := effectiveNodeMirrorPorts(node)
+	if ports.coverTLSPort == xray.DefaultPublicPort ||
+		ports.namedCoverTLSPorts[xray.DefaultPublicPort] != "" ||
+		ports.namedTransitCoverTLSPorts[xray.DefaultPublicPort] != "" {
+		return coreType + " cover_tls_port", true
+	}
+	return "", false
+}
+
+func checkDriverInboundsOwnTCP443(reg *core.Registry, nc core.NodeContext, coreType string) (string, bool) {
+	if clientInbs, err := core.ResolveNodeClientInbounds(reg, nc); err == nil {
+		for _, inb := range clientInbs {
+			if !inb.Enabled || inb.Network == core.InboundNetworkUDP {
+				continue
+			}
+			if inb.BehindSNIMux {
+				return "external SNI proxy (exit_sni_mux=true)", true
+			}
+			if inb.ListenPort == xray.DefaultPublicPort {
+				return coreType + " client inbound", true
+			}
+		}
+	}
+	if transitInbs, err := core.ResolveNodeTransitInbounds(reg, nc); err == nil {
+		for _, tin := range transitInbs {
+			if !tin.Enabled || tin.Network == core.InboundNetworkUDP {
+				continue
+			}
+			if tin.ListenPort == xray.DefaultPublicPort {
+				return coreType + " transit inbound", true
+			}
+		}
+	}
+	return "", false
 }
 
 func checkXrayStaticPortCollision(nodeName string, cfg nodeMirrorPorts, listenPort int) *nodePortCollision {
@@ -449,7 +560,7 @@ func chainTouchesNodeID(hops []store.ChainHop, nodeID int64) bool {
 }
 
 func resolveXrayL4TargetPortBestEffort(node store.Node, entryPort int, clientInboundTag string) int {
-	port, err := xray.EffectiveChainL4TargetPort(minimalXrayNodeConfig(node), xray.ChainConfig{
+	port, err := xray.EffectiveChainL4TargetPort(storeNodeToXrayNodeConfig(node), xray.ChainConfig{
 		EntryPort:        entryPort,
 		ClientInboundTag: clientInboundTag,
 	})
@@ -478,27 +589,6 @@ func effectiveXrayChainListenPort(node store.Node, c store.Chain) int {
 	return xray.DefaultPublicPort
 }
 
-func minimalXrayNodeConfig(n store.Node) xray.NodeConfig {
-	return xray.NodeConfig{
-		ID:               n.ID,
-		Name:             n.Name,
-		CoreType:         normalizeNodeCoreType(n.CoreType),
-		CoreConfigJSON:   n.CoreConfigJSON,
-		ConfigMode:       normalizeNodeConfigMode(n.ConfigMode),
-		PublicDomain:     n.PublicDomain,
-		RealityMode:      n.RealityMode,
-		RealitySNI:       n.RealitySNI,
-		RealityDest:      n.RealityDest,
-		CoverTLSPort:     n.CoverTLSPort,
-		ExitSNIMux:       n.ExitSNIMux,
-		DirectPort:       n.DirectPort,
-		TransitPort:      n.TransitPort,
-		ClientTransport:  n.ClientTransport,
-		TransitTransport: n.TransitTransport,
-		Enabled:          n.Enabled,
-	}
-}
-
 func chainTerminatingDownstreamSNIs(c store.Chain, nodeID int64, nodeByID map[int64]store.Node) []string {
 	if !c.Enabled || c.EgressMode == xray.ChainModeBlackhole {
 		return nil
@@ -515,7 +605,7 @@ func chainTerminatingDownstreamSNIs(c store.Chain, nodeID int64, nodeByID map[in
 	if !ok {
 		return nil
 	}
-	if inbounds, err := core.ResolveNodeClientInbounds(core.DefaultRegistry(), core.NodeContextFromNode(minimalXrayNodeConfig(termNode))); err == nil {
+	if inbounds, err := core.ResolveNodeClientInbounds(core.DefaultRegistry(), core.NodeContextFromNode(storeNodeToXrayNodeConfig(termNode))); err == nil {
 		if desc, found := core.FindClientInbound(inbounds, c.ClientInboundTag); found {
 			if normSNI := normalizeMirrorDomainInput(desc.SNI); normSNI != "" {
 				return []string{normSNI}

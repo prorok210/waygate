@@ -65,7 +65,11 @@ export { MirrorsTable, type MirrorsTableProps } from './ui/MirrorsTable';
 export { MirrorDeleteDialog, type MirrorDeleteDialogProps } from './ui/MirrorDeleteDialog';
 export { MirrorDomainField, type MirrorDomainFieldProps } from './ui/MirrorDomainField';
 export { MirrorFormDrawer, type MirrorFormDrawerProps } from './ui/MirrorFormDrawer';
-export { MirrorsSettingsTab, type MirrorsSettingsTabProps } from './ui/MirrorsSettingsTab';
+export {
+  MirrorsSettingsTab,
+  type MirrorsSectionView,
+  type MirrorsSettingsTabProps,
+} from './ui/MirrorsSettingsTab';
 export {
   MirrorDefaultsSettingsTab,
   type MirrorDefaultsSettingsTabProps,
