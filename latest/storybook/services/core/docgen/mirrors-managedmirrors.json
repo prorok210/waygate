@@ -72,6 +72,75 @@
               }
             ]
           },
+          "section": {
+            "name": "section",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"managed\" | \"manual\" | \"defaults\"",
+              "value": [
+                {
+                  "value": "\"managed\""
+                },
+                {
+                  "value": "\"manual\""
+                },
+                {
+                  "value": "\"defaults\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "MirrorsSettingsTabProps",
+              "fileName": "src/modules/mirrors/ui/MirrorsSettingsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "MirrorsSettingsTabProps",
+                "fileName": "src/modules/mirrors/ui/MirrorsSettingsTab.tsx"
+              }
+            ]
+          },
+          "onSectionChange": {
+            "name": "onSectionChange",
+            "required": false,
+            "type": {
+              "name": "(next: MirrorsSectionView) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "MirrorsSettingsTabProps",
+              "fileName": "src/modules/mirrors/ui/MirrorsSettingsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "MirrorsSettingsTabProps",
+                "fileName": "src/modules/mirrors/ui/MirrorsSettingsTab.tsx"
+              }
+            ]
+          },
+          "onDefaultsDirtyChange": {
+            "name": "onDefaultsDirtyChange",
+            "required": false,
+            "type": {
+              "name": "(dirty: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "MirrorsSettingsTabProps",
+              "fileName": "src/modules/mirrors/ui/MirrorsSettingsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "MirrorsSettingsTabProps",
+                "fileName": "src/modules/mirrors/ui/MirrorsSettingsTab.tsx"
+              }
+            ]
+          },
           "createOpen": {
             "name": "createOpen",
             "required": false,
@@ -158,6 +227,53 @@
             },
             "defaultValue": {
               "summary": "0"
+            }
+          }
+        },
+        "section": {
+          "name": "section",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"managed\" | \"manual\" | \"defaults\"",
+            "name": "enum",
+            "value": [
+              "managed",
+              "manual",
+              "defaults"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"managed\" | \"manual\" | \"defaults\""
+            }
+          }
+        },
+        "onSectionChange": {
+          "name": "onSectionChange",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(next: MirrorsSectionView) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(next: MirrorsSectionView) => void"
+            }
+          }
+        },
+        "onDefaultsDirtyChange": {
+          "name": "onDefaultsDirtyChange",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(dirty: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(dirty: boolean) => void"
             }
           }
         },

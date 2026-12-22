@@ -7758,7 +7758,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> MirrorsSettingsTab</h2>
       <div class="badges">
-        <label for="c-32-mirrors-managedmirrors-props" class="badge ok as-toggle">5 prop types</label>
+        <label for="c-32-mirrors-managedmirrors-props" class="badge ok as-toggle">8 prop types</label>
         <label for="c-32-mirrors-managedmirrors-info" class="badge info as-toggle">1 info</label>
         <label for="c-32-mirrors-managedmirrors-stories" class="badge ok as-toggle">10 stories · 10 incomplete</label>
         
@@ -7794,7 +7794,7 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">5 prop types</span>
+              <span class="badge ok">8 prop types</span>
             </div>
             <pre><code>Component: src/modules/mirrors/ui/MirrorsSettingsTab.tsx::MirrorsSettingsTab</code></pre>
             <pre><code>Props:</code></pre>
@@ -7806,7 +7806,13 @@ manualUrlsCount?: number = 0
 
 nodes: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }[]
 
-onCreateOpenChange?: (open: boolean) =&gt; void</code></pre>
+onCreateOpenChange?: (open: boolean) =&gt; void
+
+onDefaultsDirtyChange?: (dirty: boolean) =&gt; void
+
+onSectionChange?: (next: MirrorsSectionView) =&gt; void
+
+section?: &quot;managed&quot; | &quot;manual&quot; | &quot;defaults&quot;</code></pre>
           </div>
         </div>
     
@@ -7818,8 +7824,7 @@ onCreateOpenChange?: (open: boolean) =&gt; void</code></pre>
                 <div class="row">
                   <span class="ex-name">Imports</span>
                 </div>
-                <pre><code>import { MirrorDefaultsSettingsTab } from './MirrorDefaultsSettingsTab';
-import { MirrorDeleteDialog } from './MirrorDeleteDialog';
+                <pre><code>import { MirrorDeleteDialog } from './MirrorDeleteDialog';
 import { MirrorFormDrawer } from './MirrorFormDrawer';
 import { MirrorsSettingsTab } from './MirrorsSettingsTab';
 import { MirrorsTable } from './MirrorsTable';
@@ -7919,7 +7924,7 @@ import { NodeMirrorsCard } from './NodeMirrorsCard';</code></pre>
               </div>
               
               
-              <pre><code>const SettingsDefaultsTab = () =&gt; &lt;MirrorDefaultsSettingsTab /&gt;;</code></pre>
+              <pre><code>const SettingsDefaultsTab = () =&gt; &lt;MirrorsSettingsTab nodes={STORY_NODES} section=&quot;defaults&quot; /&gt;;</code></pre>
               <div class="snippet-warning">Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically.</div>
             </div>
             <div class="note ok">

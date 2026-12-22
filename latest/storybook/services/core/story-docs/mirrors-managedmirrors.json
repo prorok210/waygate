@@ -4,7 +4,7 @@
       "id": "mirrors-managedmirrors",
       "name": "MirrorsSettingsTab",
       "path": "./src/modules/mirrors/ui/Mirrors.stories.tsx",
-      "import": "import { MirrorDefaultsSettingsTab } from './MirrorDefaultsSettingsTab';\nimport { MirrorDeleteDialog } from './MirrorDeleteDialog';\nimport { MirrorFormDrawer } from './MirrorFormDrawer';\nimport { MirrorsSettingsTab } from './MirrorsSettingsTab';\nimport { MirrorsTable } from './MirrorsTable';\nimport { NodeMirrorsCard } from './NodeMirrorsCard';",
+      "import": "import { MirrorDeleteDialog } from './MirrorDeleteDialog';\nimport { MirrorFormDrawer } from './MirrorFormDrawer';\nimport { MirrorsSettingsTab } from './MirrorsSettingsTab';\nimport { MirrorsTable } from './MirrorsTable';\nimport { NodeMirrorsCard } from './NodeMirrorsCard';",
       "stories": {
         "mirrors-managedmirrors--settings-tab-default": {
           "id": "mirrors-managedmirrors--settings-tab-default",
@@ -62,9 +62,9 @@
         "mirrors-managedmirrors--settings-defaults-tab": {
           "id": "mirrors-managedmirrors--settings-defaults-tab",
           "name": "Settings Defaults Tab",
-          "snippet": "const SettingsDefaultsTab = () => <MirrorDefaultsSettingsTab />;",
+          "snippet": "const SettingsDefaultsTab = () => <MirrorsSettingsTab nodes={STORY_NODES} section=\"defaults\" />;",
           "template": [
-            "const SettingsDefaultsTab = () => <MirrorDefaultsSettingsTab />;"
+            "const SettingsDefaultsTab = () => <MirrorsSettingsTab nodes={STORY_NODES} section=\"defaults\" />;"
           ],
           "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
         },
