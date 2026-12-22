@@ -325,9 +325,6 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 	if err := a.initMirrors(context.Background(), &o, defaults.resolveIPs); err != nil {
 		return nil, err
 	}
-	if a.syncer != nil && a.mirrorMgr != nil {
-		a.syncer.SetOnTokenDeactivated(a.mirrorMgr.InvalidateTokenCache)
-	}
 	cleanups = append(cleanups, func() {
 		a.mirrorMgr.Close()
 		if a.acmeHTTPClient != nil {

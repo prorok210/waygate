@@ -1756,7 +1756,8 @@ func TestMirrorServerFloodShedsFastToStaleCacheUpToSevenDays(t *testing.T) {
 	unlockSlow := func() { releaseOnce.Do(func() { close(releaseSlow) }) }
 
 	var upstreamHits atomic.Int32
-	dialFn := startPipeUpstreamServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var dialFail atomic.Bool
+	rawDialFn := startPipeUpstreamServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		upstreamHits.Add(1)
 		if strings.Contains(r.URL.Path, "slow-token-") {
 			slowStarted <- struct{}{}
@@ -1765,12 +1766,19 @@ func TestMirrorServerFloodShedsFastToStaleCacheUpToSevenDays(t *testing.T) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = io.WriteString(w, "vless://cached-7d-payload")
 	}))
+	dialFn := func(ctx context.Context) (net.Conn, error) {
+		if dialFail.Load() {
+			return nil, errors.New("simulated tunnel outage")
+		}
+		return rawDialFn(ctx)
+	}
 
 	ms := NewMirrorServer(MirrorServerConfig{
 		ListenHost:       "127.0.0.1",
 		DialSubProxy:     dialFn,
 		Clock:            clockFn,
 		ProxyTimeout:     5 * time.Second,
+		UpstreamSemWait:  50 * time.Millisecond,
 		MaxUpstreamConns: 2,
 		StaleCache: &MirrorStaleCacheConfig{
 			Enabled:  true,
@@ -1821,23 +1829,37 @@ func TestMirrorServerFloodShedsFastToStaleCacheUpToSevenDays(t *testing.T) {
 	<-slowStarted
 	<-slowStarted
 
-	// 3. Excess requests during upstream saturation shed immediately (<500ms) to 7-day stale cache.
+	// 3. MED-01: Excess requests during upstream semaphore saturation MUST return 503 and NEVER serve stale cache.
 	hitsBeforeFlood := upstreamHits.Load()
-	floodStart := time.Now()
-	for range 4 {
+	for range 3 {
 		r, rerr := cli.Get(baseURL + "/sub/token-7d-abcdef123456?format=vless")
 		require.NoError(t, rerr)
 		b, berr := io.ReadAll(r.Body)
 		_ = r.Body.Close()
 		require.NoError(t, berr)
-		assert.Equal(t, http.StatusOK, r.StatusCode)
-		assert.Equal(t, "STALE", r.Header.Get(HeaderMirrorCache))
-		assert.Equal(t, "vless://cached-7d-payload", string(b))
+		assert.Equal(t, http.StatusServiceUnavailable, r.StatusCode)
+		assert.Empty(t, r.Header.Get(HeaderMirrorCache))
+		assert.NotContains(t, string(b), "vless://cached-7d-payload")
 	}
-	assert.Less(t, time.Since(floodStart), 500*time.Millisecond, "saturated mirror must shed fast to stale cache")
 	assert.Equal(t, hitsBeforeFlood, upstreamHits.Load(), "shed flood requests must not dial upstream")
 
-	// 4. Past 7-day MaxMirrorCacheStaleTTL, saturated uncached fallback returns 502 instead of expired snapshot.
+	unlockSlow()
+	<-slowDone
+	<-slowDone
+
+	// 4. Genuine upstream outage still serves stale cache up to 7-day MaxMirrorCacheStaleTTL,
+	// and stops serving past 7 days (502 Bad Gateway).
+	dialFail.Store(true)
+	ms.CloseUpstreamIdleConnections()
+	staleResp, err := cli.Get(baseURL + "/sub/token-7d-abcdef123456?format=vless")
+	require.NoError(t, err)
+	staleBody, err := io.ReadAll(staleResp.Body)
+	_ = staleResp.Body.Close()
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, staleResp.StatusCode)
+	assert.Equal(t, "STALE", staleResp.Header.Get(HeaderMirrorCache))
+	assert.Equal(t, "vless://cached-7d-payload", string(staleBody))
+
 	clockMu.Lock()
 	curNow = now.Add(MaxMirrorCacheStaleTTL + time.Minute)
 	clockMu.Unlock()
@@ -1845,10 +1867,6 @@ func TestMirrorServerFloodShedsFastToStaleCacheUpToSevenDays(t *testing.T) {
 	require.NoError(t, err)
 	_ = expiredResp.Body.Close()
 	assert.Equal(t, http.StatusBadGateway, expiredResp.StatusCode)
-
-	unlockSlow()
-	<-slowDone
-	<-slowDone
 }
 
 func TestFormatMirrorBindErrorDiagnostics(t *testing.T) {

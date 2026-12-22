@@ -89,11 +89,11 @@ type AgentClientFactory interface {
 }
 
 var (
-	_ AgentClient              = (*proto.AgentClient)(nil)
-	_ TLSCertAgentClient       = (*proto.AgentClient)(nil)
-	_ TransitProbeClient       = (*proto.AgentClient)(nil)
-	_ CoreAgentClient          = (*proto.AgentClient)(nil)
-	_ CoreLifecycleClient      = (*proto.AgentClient)(nil)
+	_ AgentClient                  = (*proto.AgentClient)(nil)
+	_ TLSCertAgentClient           = (*proto.AgentClient)(nil)
+	_ TransitProbeClient           = (*proto.AgentClient)(nil)
+	_ CoreAgentClient              = (*proto.AgentClient)(nil)
+	_ CoreLifecycleClient          = (*proto.AgentClient)(nil)
 	_ CoreInstallerAgentClient     = (*proto.AgentClient)(nil)
 	_ MirrorCacheInvalidatorClient = (*proto.AgentClient)(nil)
 	_ AgentClientFactory           = (*MTLSClientFactory)(nil)

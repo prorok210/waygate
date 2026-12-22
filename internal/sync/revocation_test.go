@@ -32,7 +32,7 @@ func TestDirectModeMTLSClientFactoryEnforcesCertRevocation(t *testing.T) {
 	srvTLS, err := pki.ServerTLSConfig(ca.CertPEM, nodeCert.CertPEM, nodeCert.KeyPEM, pki.DefaultClientCN)
 	require.NoError(t, err)
 
-	agentSrv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	agentSrv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"agent_version":"test","role":"node","core_type":"none"}`))
 	}))
@@ -71,6 +71,6 @@ func TestDirectModeMTLSClientFactoryEnforcesCertRevocation(t *testing.T) {
 	require.NoError(t, err)
 	_, err = client2.Health(context.Background())
 	require.Error(t, err)
-	assert.ErrorContains(t, err, ErrPeerCertRevoked.Error())
-	assert.ErrorContains(t, err, nodeSerial)
+	require.ErrorContains(t, err, ErrPeerCertRevoked.Error())
+	require.ErrorContains(t, err, nodeSerial)
 }

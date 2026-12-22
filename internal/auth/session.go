@@ -27,11 +27,11 @@ const (
 	SecureCookiesNever  = "never"
 
 	// Token sizes and default lifetimes.
-	SessionTokenBytes        = 32
-	CSRFTokenBytes           = 32
-	ChallengeTokenBytes      = 32
-	DefaultSessionTTL        = 24 * time.Hour
-	DefaultChallengeTTL      = 5 * time.Minute
+	SessionTokenBytes            = 32
+	CSRFTokenBytes               = 32
+	ChallengeTokenBytes          = 32
+	DefaultSessionTTL            = 24 * time.Hour
+	DefaultChallengeTTL          = 5 * time.Minute
 	DefaultStepUpGraceWindow     = 10 * time.Minute
 	MaxUserAgentRunes            = 256
 	maxPendingChallenges         = 1024

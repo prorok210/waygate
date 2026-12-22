@@ -315,53 +315,13 @@ func (s *Store) RotateSubscriptionCredentials(
 		return "", mapDBError("store: rotate subscription credentials", err)
 	}
 
-	rows, err := tx.Query(ctx, `
-		SELECT chain_id FROM subscription_chains WHERE subscription_id = $1 ORDER BY chain_id FOR UPDATE`, id)
+	chainIDs, err := listSubscriptionChainIDsForUpdateTx(ctx, tx, id)
 	if err != nil {
-		return "", mapDBError("store: lock subscription chains for credential rotation", err)
+		return "", err
 	}
-	var chainIDs []int64
-	for rows.Next() {
-		var cid int64
-		if scanErr := rows.Scan(&cid); scanErr != nil {
-			rows.Close()
-			return "", mapDBError("store: scan subscription chain id for credential rotation", scanErr)
-		}
-		chainIDs = append(chainIDs, cid)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return "", mapDBError("store: iterate subscription chains for credential rotation", err)
-	}
-	rows.Close()
 
-	usedUUIDs := map[string]struct{}{newVLESSUUID: {}}
-	for _, cid := range chainIDs {
-		var nextUUID string
-		for attempts := 0; attempts < 8; attempts++ {
-			candidate, genErr := genChainUUID()
-			if genErr != nil {
-				return "", fmt.Errorf("store: generate chain client_uuid: %w", genErr)
-			}
-			if candidate == "" {
-				return "", fmt.Errorf("%w: generated empty chain client_uuid", ErrInvalidInput)
-			}
-			if _, dup := usedUUIDs[candidate]; !dup {
-				nextUUID = candidate
-				usedUUIDs[candidate] = struct{}{}
-				break
-			}
-		}
-		if nextUUID == "" {
-			return "", fmt.Errorf("%w: failed to allocate unique chain client_uuid", ErrInvalidInput)
-		}
-		if _, err := tx.Exec(ctx, `
-			UPDATE subscription_chains
-			SET client_uuid = $1
-			WHERE subscription_id = $2 AND chain_id = $3`,
-			nextUUID, id, cid); err != nil {
-			return "", mapDBError("store: rotate subscription chain client_uuid", err)
-		}
+	if err := rotateSubscriptionChainUUIDsTx(ctx, tx, id, newVLESSUUID, chainIDs, genChainUUID); err != nil {
+		return "", err
 	}
 
 	if err := tx.Commit(ctx); err != nil {
@@ -369,6 +329,70 @@ func (s *Store) RotateSubscriptionCredentials(
 	}
 	committed = true
 	return oldSubToken, nil
+}
+
+func listSubscriptionChainIDsForUpdateTx(ctx context.Context, tx pgx.Tx, subID int64) ([]int64, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT chain_id FROM subscription_chains WHERE subscription_id = $1 ORDER BY chain_id FOR UPDATE`, subID)
+	if err != nil {
+		return nil, mapDBError("store: lock subscription chains for credential rotation", err)
+	}
+	defer rows.Close()
+
+	var chainIDs []int64
+	for rows.Next() {
+		var cid int64
+		if scanErr := rows.Scan(&cid); scanErr != nil {
+			return nil, mapDBError("store: scan subscription chain id for credential rotation", scanErr)
+		}
+		chainIDs = append(chainIDs, cid)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapDBError("store: iterate subscription chains for credential rotation", err)
+	}
+	return chainIDs, nil
+}
+
+func rotateSubscriptionChainUUIDsTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	subID int64,
+	newVLESSUUID string,
+	chainIDs []int64,
+	genChainUUID func() (string, error),
+) error {
+	usedUUIDs := map[string]struct{}{newVLESSUUID: {}}
+	for _, cid := range chainIDs {
+		nextUUID, err := allocateUniqueChainUUID(usedUUIDs, genChainUUID)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE subscription_chains
+			SET client_uuid = $1
+			WHERE subscription_id = $2 AND chain_id = $3`,
+			nextUUID, subID, cid); err != nil {
+			return mapDBError("store: rotate subscription chain client_uuid", err)
+		}
+	}
+	return nil
+}
+
+func allocateUniqueChainUUID(used map[string]struct{}, gen func() (string, error)) (string, error) {
+	for range 8 {
+		candidate, err := gen()
+		if err != nil {
+			return "", fmt.Errorf("store: generate chain client_uuid: %w", err)
+		}
+		if candidate == "" {
+			return "", fmt.Errorf("%w: generated empty chain client_uuid", ErrInvalidInput)
+		}
+		if _, dup := used[candidate]; !dup {
+			used[candidate] = struct{}{}
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("%w: failed to allocate unique chain client_uuid", ErrInvalidInput)
 }
 
 // DeleteSubscription removes a subscription by ID.

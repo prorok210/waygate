@@ -41,25 +41,9 @@ func (s *Server) routeNodePKIRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	nodeID, err := parsePositiveID(r.PathValue("id"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", "invalid node id")
+	nodeID, req, reason, ok := parseNodePKIRevokeInput(w, r)
+	if !ok {
 		return
-	}
-
-	var req revokeNodePKIRequest
-	if err := decodeStrictJSON(w, r, &req, true); err != nil {
-		handleDecodeError(w, err)
-		return
-	}
-
-	reason, err := validateOptionalText(req.Reason, 256, "reason")
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-		return
-	}
-	if reason == "" {
-		reason = "revoked via admin API"
 	}
 
 	ctx := r.Context()
@@ -113,6 +97,28 @@ func (s *Server) routeNodePKIRevoke(w http.ResponseWriter, r *http.Request) {
 		RevokedAt:      entry.RevokedAt,
 		SessionsClosed: sessionsClosed,
 	})
+}
+
+func parseNodePKIRevokeInput(w http.ResponseWriter, r *http.Request) (int64, revokeNodePKIRequest, string, bool) {
+	nodeID, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid node id")
+		return 0, revokeNodePKIRequest{}, "", false
+	}
+	var req revokeNodePKIRequest
+	if err := decodeStrictJSON(w, r, &req, true); err != nil {
+		handleDecodeError(w, err)
+		return 0, revokeNodePKIRequest{}, "", false
+	}
+	reason, err := validateOptionalText(req.Reason, 256, "reason")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return 0, revokeNodePKIRequest{}, "", false
+	}
+	if reason == "" {
+		reason = "revoked via admin API"
+	}
+	return nodeID, req, reason, true
 }
 
 func (s *Server) resolveNodeCertSerialForRevoke(node *store.Node, rawSerial string) (string, error) {

@@ -29,12 +29,12 @@ import (
 )
 
 const (
-	maxEnrollBodyBytes         = 64 << 10 // 64 KiB
-	wsHandshakeReadLimit       = 64 << 10 // 64 KiB cap until inner mTLS handshake succeeds
-	defaultEnrollRatePerMin    = 10
-	defaultMaxPendingHandshk   = 64
-	defaultMaxPendingPerIP     = 4
-	defaultHTTPReadHeader      = 5 * time.Second
+	maxEnrollBodyBytes            = 64 << 10 // 64 KiB
+	wsHandshakeReadLimit          = 64 << 10 // 64 KiB cap until inner mTLS handshake succeeds
+	defaultEnrollRatePerMin       = 10
+	defaultMaxPendingHandshk      = 64
+	defaultMaxPendingPerIP        = 4
+	defaultHTTPReadHeader         = 5 * time.Second
 	defaultHTTPIdleTimeout        = 60 * time.Second
 	defaultSubProxyIdleTimeout    = 15 * time.Second
 	defaultEnrollDeadline         = 15 * time.Second
@@ -141,46 +141,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if err != nil {
 		return nil, err
 	}
-	handshakeTimeout := cfg.HandshakeTimeout
-	if handshakeTimeout <= 0 {
-		handshakeTimeout = DefaultHandshakeTimeout
-	}
-	maxStreams := cfg.MaxStreamsPerNode
-	if maxStreams <= 0 {
-		maxStreams = DefaultMaxConcurrentStreams
-	}
-	maxSubProxyStreams := cfg.MaxSubProxyStreamsPerNode
-	if maxSubProxyStreams <= 0 {
-		maxSubProxyStreams = DefaultMaxReverseStreams
-	}
-	maxGlobalSubProxyStreams := cfg.MaxGlobalSubProxyStreams
-	if maxGlobalSubProxyStreams <= 0 {
-		maxGlobalSubProxyStreams = DefaultMaxGlobalSubProxyStreams
-	}
-	maxPending := cfg.MaxPendingHandshakes
-	if maxPending <= 0 {
-		maxPending = defaultMaxPendingHandshk
-	}
-	maxPendingPerIP := cfg.MaxPendingPerIP
-	if maxPendingPerIP <= 0 {
-		maxPendingPerIP = defaultMaxPendingPerIP
-	}
-	rateLimit := cfg.EnrollRateLimitMin
-	if rateLimit <= 0 {
-		rateLimit = defaultEnrollRatePerMin
-	}
-	clock := cfg.Clock
-	if clock == nil {
-		clock = func() time.Time { return time.Now().UTC() }
-	}
-	logger := cfg.Logger
-	if logger == nil {
-		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
-	}
-	revSyncInterval := cfg.RevocationSyncInterval
-	if revSyncInterval <= 0 {
-		revSyncInterval = DefaultRevocationSyncInterval
-	}
+	cfg = normalizeTunnelServerConfig(cfg)
 
 	s := &Server{
 		listenAddr:                strings.TrimSpace(cfg.ListenAddr),
@@ -192,27 +153,61 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		listRevokedSerials:        cfg.ListRevokedSerials,
 		watchRevocations:          cfg.WatchRevocations,
 		onCertRevoked:             cfg.OnCertRevoked,
-		revocationSyncInterval:    revSyncInterval,
+		revocationSyncInterval:    cfg.RevocationSyncInterval,
 		trustProxyClient:          cfg.TrustProxyClient,
 		trustedProxies:            append([]netip.Prefix(nil), cfg.TrustedProxies...),
 		keepAliveInterval:         cfg.KeepAliveInterval,
-		handshakeTimeout:          handshakeTimeout,
-		maxStreamsPerNode:         maxStreams,
-		maxSubProxyStreamsPerNode: maxSubProxyStreams,
-		globalSubProxyBudget:      NewStreamBudget(maxGlobalSubProxyStreams),
+		handshakeTimeout:          cfg.HandshakeTimeout,
+		maxStreamsPerNode:         cfg.MaxStreamsPerNode,
+		maxSubProxyStreamsPerNode: cfg.MaxSubProxyStreamsPerNode,
+		globalSubProxyBudget:      NewStreamBudget(cfg.MaxGlobalSubProxyStreams),
 		enrollLimiter: ratelimit.New(ratelimit.Config{
-			Limit:  rateLimit,
+			Limit:  cfg.EnrollRateLimitMin,
 			Window: time.Minute,
-			Now:    clock,
+			Now:    cfg.Clock,
 		}),
-		logger:             logger,
-		directHandshakeSem: make(chan struct{}, maxPending),
-		wssHandshakeSem:    make(chan struct{}, maxPending),
-		maxPendingPerIP:    maxPendingPerIP,
+		logger:             cfg.Logger,
+		directHandshakeSem: make(chan struct{}, cfg.MaxPendingHandshakes),
+		wssHandshakeSem:    make(chan struct{}, cfg.MaxPendingHandshakes),
+		maxPendingPerIP:    cfg.MaxPendingPerIP,
 		pendingPerIP:       make(map[string]int),
 	}
 	s.tlsSnap.Store(snap)
 	return s, nil
+}
+
+func normalizeTunnelServerConfig(cfg ServerConfig) ServerConfig {
+	if cfg.HandshakeTimeout <= 0 {
+		cfg.HandshakeTimeout = DefaultHandshakeTimeout
+	}
+	if cfg.MaxStreamsPerNode <= 0 {
+		cfg.MaxStreamsPerNode = DefaultMaxConcurrentStreams
+	}
+	if cfg.MaxSubProxyStreamsPerNode <= 0 {
+		cfg.MaxSubProxyStreamsPerNode = DefaultMaxReverseStreams
+	}
+	if cfg.MaxGlobalSubProxyStreams <= 0 {
+		cfg.MaxGlobalSubProxyStreams = DefaultMaxGlobalSubProxyStreams
+	}
+	if cfg.MaxPendingHandshakes <= 0 {
+		cfg.MaxPendingHandshakes = defaultMaxPendingHandshk
+	}
+	if cfg.MaxPendingPerIP <= 0 {
+		cfg.MaxPendingPerIP = defaultMaxPendingPerIP
+	}
+	if cfg.EnrollRateLimitMin <= 0 {
+		cfg.EnrollRateLimitMin = defaultEnrollRatePerMin
+	}
+	if cfg.Clock == nil {
+		cfg.Clock = func() time.Time { return time.Now().UTC() }
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	}
+	if cfg.RevocationSyncInterval <= 0 {
+		cfg.RevocationSyncInterval = DefaultRevocationSyncInterval
+	}
+	return cfg
 }
 
 // SubProxyBudgetStats returns live occupancy and cumulative rejections of the

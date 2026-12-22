@@ -240,6 +240,9 @@ func (a *App) initMirrors(ctx context.Context, o *appOptions, resolveIPs func(co
 	a.acmeMgr = acmeMgr
 	a.mirrorMgr = mgr
 	a.settingsMgr.SetOnSubPrefixChanged(mgr.OnSubPrefixChanged)
+	if a.syncer != nil {
+		a.syncer.SetOnTokenDeactivated(mgr.InvalidateTokenCache)
+	}
 	mgr.RefreshEffectiveMirrors(ctx)
 	return a.initNodeTLSCerts(providerResolver, acmeMgr)
 }

@@ -130,53 +130,7 @@ type MirrorServer struct {
 
 // NewMirrorServer constructs an agent-side HTTPS mirror manager.
 func NewMirrorServer(cfg MirrorServerConfig) *MirrorServer {
-	clock := cfg.Clock
-	if clock == nil {
-		clock = time.Now
-	}
-	errLog := cfg.ErrorLog
-	if errLog == nil {
-		errLog = log.New(io.Discard, "", 0)
-	}
-	listenFn := cfg.ListenFn
-	if listenFn == nil {
-		listenFn = func(ctx context.Context, network, address string) (net.Listener, error) {
-			var lc net.ListenConfig
-			return lc.Listen(ctx, network, address) // #nosec G102 -- explicit external HTTPS mirror bind on configured port
-		}
-	}
-	loopbackListenFn := cfg.LoopbackListenFn
-	if loopbackListenFn == nil {
-		loopbackListenFn = func(ctx context.Context, network, address string) (net.Listener, error) {
-			var lc net.ListenConfig
-			return lc.Listen(ctx, network, address)
-		}
-	}
-	defaultHAProxyPort := cfg.HAProxyMirrorPort
-	if defaultHAProxyPort <= 0 || defaultHAProxyPort > 65535 {
-		defaultHAProxyPort = proto.DefaultHAProxyMirrorLoopbackPort
-	}
-	rps := cfg.RateLimitRPS
-	if rps <= 0 {
-		rps = defaultMirrorRateRPS
-	}
-	burst := cfg.RateLimitBurst
-	if burst <= 0 {
-		burst = defaultMirrorRateBurst
-	}
-	proxyTimeout := cfg.ProxyTimeout
-	if proxyTimeout <= 0 {
-		proxyTimeout = defaultProxyTimeout
-	}
-	upstreamSemWait := cfg.UpstreamSemWait
-	if upstreamSemWait <= 0 {
-		upstreamSemWait = defaultUpstreamSemWait
-	}
-	maxUpstream := cfg.MaxUpstreamConns
-	if maxUpstream <= 0 {
-		maxUpstream = defaultMaxUpstreamInFlight
-	}
-
+	cfg = normalizeMirrorServerConfig(cfg)
 	dialFn := cfg.DialSubProxy
 	tr := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -188,7 +142,7 @@ func NewMirrorServer(cfg MirrorServerConfig) *MirrorServer {
 		MaxIdleConns:          defaultMaxSubProxyIdleConns * 2,
 		MaxIdleConnsPerHost:   defaultMaxSubProxyIdleConns,
 		IdleConnTimeout:       defaultSubProxyIdleTimeout,
-		ResponseHeaderTimeout: proxyTimeout,
+		ResponseHeaderTimeout: cfg.ProxyTimeout,
 		DisableCompression:    true,
 	}
 
@@ -196,23 +150,63 @@ func NewMirrorServer(cfg MirrorServerConfig) *MirrorServer {
 		stateDir:           strings.TrimSpace(cfg.StateDir),
 		listenHost:         strings.TrimSpace(cfg.ListenHost),
 		dialSubProxy:       dialFn,
-		listenFn:           listenFn,
-		loopbackListenFn:   loopbackListenFn,
-		defaultHAProxyPort: defaultHAProxyPort,
-		clock:              clock,
-		errorLog:           errLog,
-		proxyTimeout:       proxyTimeout,
-		upstreamSemWait:    upstreamSemWait,
+		listenFn:           cfg.ListenFn,
+		loopbackListenFn:   cfg.LoopbackListenFn,
+		defaultHAProxyPort: cfg.HAProxyMirrorPort,
+		clock:              cfg.Clock,
+		errorLog:           cfg.ErrorLog,
+		proxyTimeout:       cfg.ProxyTimeout,
+		upstreamSemWait:    cfg.UpstreamSemWait,
 		transport:          tr,
 		httpClient:         &http.Client{Transport: tr},
-		upstreamSem:        make(chan struct{}, maxUpstream),
-		limiter:            newMirrorIPRateLimiter(rps, burst),
+		upstreamSem:        make(chan struct{}, cfg.MaxUpstreamConns),
+		limiter:            newMirrorIPRateLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst),
 		cache:              newMirrorStaleCache(cfg.StaleCache),
 		mirrorsByPort:      make(map[int]map[string]*compiledMirror),
 		acmeChallenges:     make(map[string]acmeChallengeEntry),
 		listeners:          make(map[int]*mirrorPortServer),
 		portErrors:         make(map[int]string),
 	}
+}
+
+func normalizeMirrorServerConfig(cfg MirrorServerConfig) MirrorServerConfig {
+	if cfg.Clock == nil {
+		cfg.Clock = time.Now
+	}
+	if cfg.ErrorLog == nil {
+		cfg.ErrorLog = log.New(io.Discard, "", 0)
+	}
+	if cfg.ListenFn == nil {
+		cfg.ListenFn = func(ctx context.Context, network, address string) (net.Listener, error) {
+			var lc net.ListenConfig
+			return lc.Listen(ctx, network, address) // #nosec G102 -- explicit external HTTPS mirror bind on configured port
+		}
+	}
+	if cfg.LoopbackListenFn == nil {
+		cfg.LoopbackListenFn = func(ctx context.Context, network, address string) (net.Listener, error) {
+			var lc net.ListenConfig
+			return lc.Listen(ctx, network, address)
+		}
+	}
+	if cfg.HAProxyMirrorPort <= 0 || cfg.HAProxyMirrorPort > 65535 {
+		cfg.HAProxyMirrorPort = proto.DefaultHAProxyMirrorLoopbackPort
+	}
+	if cfg.RateLimitRPS <= 0 {
+		cfg.RateLimitRPS = defaultMirrorRateRPS
+	}
+	if cfg.RateLimitBurst <= 0 {
+		cfg.RateLimitBurst = defaultMirrorRateBurst
+	}
+	if cfg.ProxyTimeout <= 0 {
+		cfg.ProxyTimeout = defaultProxyTimeout
+	}
+	if cfg.UpstreamSemWait <= 0 {
+		cfg.UpstreamSemWait = defaultUpstreamSemWait
+	}
+	if cfg.MaxUpstreamConns <= 0 {
+		cfg.MaxUpstreamConns = defaultMaxUpstreamInFlight
+	}
+	return cfg
 }
 
 // Start restores previously persisted mirrors from StateDir and starts listeners independently per port/mode.

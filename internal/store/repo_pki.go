@@ -83,9 +83,11 @@ func (s *Store) RevokeCertSerial(ctx context.Context, entry *RevokedCertSerial) 
 	entry.SerialHex = serial
 	entry.RevokedBy = revokedBy
 	entry.RevokedAt = revokedAt
-	_, _ = s.pool.Exec(ctx, `SELECT pg_notify($1, $2)`, PKIRevocationNotifyChannel, serial)
+	_, _ = s.pool.Exec(ctx, `SELECT pg_notify(`+pkiRevocationChannelExpr+`, $1)`, serial)
 	return nil
 }
+
+const pkiRevocationChannelExpr = `CASE WHEN current_schema() = 'public' THEN '` + PKIRevocationNotifyChannel + `' ELSE 'waygate_pki_rev_' || left(md5(current_schema()), 16) END`
 
 // IsCertSerialRevoked reports whether serialHex is present in revoked_cert_serials.
 func (s *Store) IsCertSerialRevoked(ctx context.Context, serialHex string) (bool, error) {
@@ -173,7 +175,11 @@ func (s *Store) listenRevocationsOnce(ctx context.Context, onSerial func(serialH
 	}
 	defer conn.Release()
 
-	if _, err := conn.Exec(ctx, `LISTEN `+PKIRevocationNotifyChannel); err != nil {
+	var channel string
+	if err := conn.QueryRow(ctx, `SELECT `+pkiRevocationChannelExpr).Scan(&channel); err != nil {
+		return err
+	}
+	if _, err := conn.Exec(ctx, `LISTEN `+pgx.Identifier{channel}.Sanitize()); err != nil {
 		return err
 	}
 	for {

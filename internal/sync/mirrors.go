@@ -1919,26 +1919,7 @@ func (m *MirrorManager) InvalidateTokenHashNow(ctx context.Context, tokenHashHex
 	if m == nil || len(tokenHashHex) != sha256.Size*2 {
 		return
 	}
-	enabled := true
-	mirrors, err := m.store.ListMirrors(ctx, store.MirrorFilter{Enabled: &enabled})
-	if err != nil || len(mirrors) == 0 {
-		return
-	}
-	nodeIDs := make([]int64, 0, len(mirrors))
-	seen := make(map[int64]struct{}, len(mirrors))
-	for _, mir := range mirrors {
-		if !mir.NodeEnabled || mir.NodeConnectionMode != store.NodeConnectionModeReverse {
-			continue
-		}
-		if _, dup := seen[mir.NodeID]; dup {
-			continue
-		}
-		if m.hasTunnelSession != nil && !m.hasTunnelSession(mir.NodeID) {
-			continue
-		}
-		seen[mir.NodeID] = struct{}{}
-		nodeIDs = append(nodeIDs, mir.NodeID)
-	}
+	nodeIDs := m.listActiveMirrorNodeIDs(ctx)
 	if len(nodeIDs) == 0 {
 		return
 	}
@@ -1956,22 +1937,54 @@ func (m *MirrorManager) InvalidateTokenHashNow(ctx context.Context, tokenHashHex
 			case <-ctx.Done():
 				return
 			}
-			node, nerr := m.store.GetNodeByID(ctx, nid)
-			if nerr != nil || node == nil || !node.Enabled || node.ConnectionMode != store.NodeConnectionModeReverse {
-				return
-			}
-			cli, cerr := m.clients.ClientForNode(*node)
-			if cerr != nil {
-				return
-			}
-			inv, ok := cli.(MirrorCacheInvalidatorClient)
-			if !ok {
-				return
-			}
-			if _, ierr := inv.InvalidateMirrorCache(ctx, req); ierr != nil && m.logger != nil {
-				m.logger.Debug("mirror cache invalidate RPC failed", "node_id", nid, "error", ierr)
-			}
+			m.invalidateMirrorCacheOnNode(ctx, nid, req)
 		}(nodeID)
 	}
 	wg.Wait()
+}
+
+func (m *MirrorManager) listActiveMirrorNodeIDs(ctx context.Context) []int64 {
+	enabled := true
+	mirrors, err := m.store.ListMirrors(ctx, store.MirrorFilter{Enabled: &enabled})
+	if err != nil || len(mirrors) == 0 {
+		return nil
+	}
+	nodeIDs := make([]int64, 0, len(mirrors))
+	seen := make(map[int64]struct{}, len(mirrors))
+	for _, mir := range mirrors {
+		if !mir.NodeEnabled || mir.NodeConnectionMode != store.NodeConnectionModeReverse {
+			continue
+		}
+		if _, dup := seen[mir.NodeID]; dup {
+			continue
+		}
+		if m.hasTunnelSession != nil && !m.hasTunnelSession(mir.NodeID) {
+			continue
+		}
+		seen[mir.NodeID] = struct{}{}
+		nodeIDs = append(nodeIDs, mir.NodeID)
+	}
+	return nodeIDs
+}
+
+func (m *MirrorManager) invalidateMirrorCacheOnNode(
+	ctx context.Context,
+	nodeID int64,
+	req *proto.InvalidateMirrorCacheRequest,
+) {
+	node, err := m.store.GetNodeByID(ctx, nodeID)
+	if err != nil || node == nil || !node.Enabled || node.ConnectionMode != store.NodeConnectionModeReverse {
+		return
+	}
+	cli, err := m.clients.ClientForNode(*node)
+	if err != nil {
+		return
+	}
+	inv, ok := cli.(MirrorCacheInvalidatorClient)
+	if !ok {
+		return
+	}
+	if _, ierr := inv.InvalidateMirrorCache(ctx, req); ierr != nil && m.logger != nil {
+		m.logger.Debug("mirror cache invalidate RPC failed", "node_id", nodeID, "error", ierr)
+	}
 }

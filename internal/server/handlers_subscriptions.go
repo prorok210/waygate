@@ -435,37 +435,14 @@ func (s *Server) routeSubscriptionRotateToken(w http.ResponseWriter, r *http.Req
 	}
 
 	ctx := r.Context()
-	newToken, err := crypto.RandomToken(16)
+	oldToken, err := s.executeSubscriptionTokenRotation(ctx, id, rotateCredentials)
 	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to generate subscription token")
+		if errors.Is(err, errRotateCryptoGen) {
+			writeError(w, http.StatusInternalServerError, "internal_error", err.Error())
+			return
+		}
+		writeStoreError(w, err, "subscription not found", "")
 		return
-	}
-
-	var oldToken string
-	if rotateCredentials {
-		newVLESSUUID, uuidErr := generateUUIDv4()
-		if uuidErr != nil {
-			writeError(w, http.StatusInternalServerError, "internal_error", "failed to generate vless_uuid")
-			return
-		}
-		unlock := s.lockReconcile()
-		oldToken, err = s.store.RotateSubscriptionCredentials(ctx, id, newToken, newVLESSUUID, generateUUIDv4)
-		unlock()
-		if err != nil {
-			writeStoreError(w, err, "subscription not found", "")
-			return
-		}
-	} else {
-		existing, getErr := s.store.GetSubscriptionByID(ctx, id)
-		if getErr != nil {
-			writeStoreError(w, getErr, "subscription not found", "")
-			return
-		}
-		oldToken = existing.SubToken
-		if err := s.store.RotateSubscriptionToken(ctx, id, newToken); err != nil {
-			writeStoreError(w, err, "subscription not found", "")
-			return
-		}
 	}
 
 	subRec, err := s.store.GetSubscriptionByID(ctx, id)
@@ -489,6 +466,32 @@ func (s *Server) routeSubscriptionRotateToken(w http.ResponseWriter, r *http.Req
 	s.invalidateMirrorTokenCache(oldToken)
 	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "subscription.rotate_token", "subscription", strconv.FormatInt(id, 10), auditMeta)
 	writeJSON(w, http.StatusOK, dto)
+}
+
+var errRotateCryptoGen = errors.New("failed to generate subscription rotation secret")
+
+func (s *Server) executeSubscriptionTokenRotation(ctx context.Context, id int64, rotateCredentials bool) (string, error) {
+	newToken, err := crypto.RandomToken(16)
+	if err != nil {
+		return "", errRotateCryptoGen
+	}
+	if rotateCredentials {
+		newVLESSUUID, uuidErr := generateUUIDv4()
+		if uuidErr != nil {
+			return "", errRotateCryptoGen
+		}
+		unlock := s.lockReconcile()
+		defer unlock()
+		return s.store.RotateSubscriptionCredentials(ctx, id, newToken, newVLESSUUID, generateUUIDv4)
+	}
+	existing, getErr := s.store.GetSubscriptionByID(ctx, id)
+	if getErr != nil {
+		return "", getErr
+	}
+	if err := s.store.RotateSubscriptionToken(ctx, id, newToken); err != nil {
+		return "", err
+	}
+	return existing.SubToken, nil
 }
 
 func (s *Server) routeSubscriptionLinks(w http.ResponseWriter, r *http.Request) {
