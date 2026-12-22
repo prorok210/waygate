@@ -16,5 +16,7 @@ export { BootScreen } from './ui/BootScreen';
 export type { BootScreenProps } from './ui/BootScreen';
 export { SignInCard } from './ui/SignInCard';
 export type { SignInCardProps } from './ui/SignInCard';
+export { StepUpDialog } from './ui/StepUpDialog';
+export type { StepUpDialogProps } from './ui/StepUpDialog';
 export { TotpChallengeCard } from './ui/TotpChallengeCard';
 export type { TotpChallengeCardProps } from './ui/TotpChallengeCard';

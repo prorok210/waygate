@@ -15,10 +15,12 @@ import {
   uniqueSuffix,
 } from '../fixtures/test-data';
 import {
-  type ApiTestClient,
+  ApiTestClient,
   apiSeed,
+  confirmStepUpDialog,
   drainAndCloseContext,
   expect,
+  loginViaAPI,
   test,
 } from '../fixtures/waygated-harness';
 import { expectToast, resetRuntimeSettings } from '../fixtures/auth';
@@ -812,16 +814,18 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
     });
 
     test('T3-16: S05 concurrent Remote Status Updated banner + Reset to Defaults + AddNodeDrawer dirty discard guard', async ({
-      api,
-      harness,
       page,
+      startIsolated,
     }) => {
-      const node = await apiSeed.createNode(api, harness.agentAddr, {
+      const isolated = await startIsolated({ allowUnsafeRawConfig: true });
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      const node = await apiSeed.createNode(api, isolated.agentAddr, {
         name: uniqueSuffix('node-remote'),
       });
 
       await injectSessionCookies(page, api);
-      await page.goto('/nodes');
+      await page.goto(`${isolated.baseURL}/nodes`);
       await page.getByRole('button', { name: 'Add Node' }).click();
       await page.locator('#add-node-name').fill('unsaved-node-draft');
       await page.keyboard.press('Escape');
@@ -832,7 +836,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.getByRole('button', { name: 'Discard Changes' }).click();
       await expect(page.getByRole('dialog')).toBeHidden();
 
-      await page.goto(`/nodes/${node.id}/core/edit`);
+      await page.goto(`${isolated.baseURL}/nodes/${node.id}/core/edit`);
       await expect(page.locator('header').getByText('Live', { exact: true })).toBeVisible();
       await page
         .getByRole('radiogroup', { name: 'Configuration mode' })
@@ -847,7 +851,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.getByRole('button', { name: 'Reload Latest' }).click();
       await expect(page.getByText('Remote Status Updated')).toBeHidden();
 
-      // Switch to raw mode, save valid raw config, and Reset to Defaults
+      // Switch to raw mode, confirm StepUpDialog, save valid raw config, and Reset to Defaults
       await page
         .getByRole('radiogroup', { name: 'Configuration mode' })
         .getByRole('radio', { name: 'Raw' })
@@ -879,6 +883,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         ),
       );
       await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await confirmStepUpDialog(page, isolated.adminCredentials.password);
       await expectToast(page, 'Configuration saved & applied');
       await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?tab=core`));
 
@@ -948,20 +953,37 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         expect(htmlRes.status()).toBe(200);
         expect(await htmlRes.text()).toContain('Edge Access Portal');
 
-        // Sandboxed preview XSS isolation + Reset to Defaults
+        // Active <script> tags are rejected fail-closed; safe custom HTML previews inside sandboxed iframe + Reset to Defaults
         await page1.getByLabel('Enable Custom HTML Template').check();
         await page1
           .locator('#subpage-custom-html')
           .fill(
             '<!DOCTYPE html><html><body><h1>{{.Title}}</h1><script>window.parent.__xss=1</script></body></html>',
           );
+        const badPreview = page1.waitForResponse(
+          (res) =>
+            res.url().endsWith('/api/v1/settings/subscription-page/preview') &&
+            res.request().method() === 'POST',
+        );
         await page1.getByRole('button', { name: 'Refresh Preview' }).click();
+        expect((await badPreview).status()).toBe(400);
+        const parentXss = await page1.evaluate(() => (window as unknown as { __xss?: unknown }).__xss);
+        expect(parentXss).toBeUndefined();
+
+        await page1
+          .locator('#subpage-custom-html')
+          .fill('<!DOCTYPE html><html><body><h1>{{.Title}}</h1><p>Static Safe Portal</p></body></html>');
+        const safePreview = page1.waitForResponse(
+          (res) =>
+            res.url().endsWith('/api/v1/settings/subscription-page/preview') &&
+            res.request().method() === 'POST',
+        );
+        await page1.getByRole('button', { name: 'Refresh Preview' }).click();
+        expect((await safePreview).status()).toBe(200);
 
         const iframe = page1.locator('iframe[sandbox=""][title="Subscription landing page preview"]');
         await expect(iframe).toBeVisible();
-        await expect(iframe).toHaveAttribute('srcdoc', /<script>window\.parent\.__xss=1<\/script>/);
-        const parentXss = await page1.evaluate(() => (window as unknown as { __xss?: unknown }).__xss);
-        expect(parentXss).toBeUndefined();
+        await expect(iframe).toHaveAttribute('srcdoc', /Static Safe Portal/);
 
         await page1.getByRole('button', { name: 'Reset to Defaults' }).click();
         await page1.getByRole('alertdialog').getByRole('button', { name: 'Reset to Defaults' }).click();

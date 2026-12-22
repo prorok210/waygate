@@ -33,9 +33,11 @@ import {
   type HarnessInstance,
   apiSeed,
   expect,
+  confirmStepUpDialog,
   loginViaAPI,
   loginViaUI,
   startIsolatedHarness,
+  stepUpViaAPI,
   test,
 } from '../fixtures/waygated-harness';
 
@@ -46,6 +48,7 @@ async function attachAuthenticatedSession(page: Page, api: ApiTestClient): Promi
 async function setupTotpAdmin(baseURL: string, username: string, password: string): Promise<string> {
   const api = new ApiTestClient(baseURL);
   await loginViaAPI(api, username, password);
+  await stepUpViaAPI(api, password);
   const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
   await waitForSafeTotpWindow();
   const code = generateTotpCode(setup.secret, Date.now() - 30_000);
@@ -552,32 +555,62 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(page.getByText('6.1.0-25-amd64')).toBeVisible();
     });
 
-    test('S05.B6 Reveal Secrets emits node.config.reveal_secrets audit entry', async ({
+    test('S05.B6 Reveal Secrets triggers StepUpDialog, uses POST reveal-secrets, and emits audit entry', async ({
       page,
       api,
       harness,
     }) => {
       const node = await apiSeed.createNode(api, harness.agentAddr);
-      await attachAuthenticatedSession(page, api);
+      // Verify legacy GET ?reveal_secrets=true is rejected fail-closed with 400.
+      const legacyGet = await api.requestRaw('GET', `/api/v1/nodes/${node.id}/config?reveal_secrets=true`);
+      expect(legacyGet.status).toBe(400);
+
+      // Use a fresh unstepped session so StepUpDialog is exercised interactively.
+      const freshApi = new ApiTestClient(harness.baseURL);
+      await loginViaAPI(freshApi, harness.adminUsername, harness.adminPassword);
+      await attachAuthenticatedSession(page, freshApi);
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
       await page.getByTestId('workbench-diff-btn').click();
       await page.getByRole('dialog').getByRole('button', { name: 'Reveal Secrets' }).click();
+      await confirmStepUpDialog(page, harness.adminPassword);
       await expectToast(page, 'Secrets revealed for this session');
 
       const audit = await api.get<AuditListResponse>(`/api/v1/audit?target_kind=node&target_id=${node.id}`);
       expect(audit.items.some((entry) => entry.action.includes('reveal'))).toBe(true);
     });
 
-    test('S05.B8 saving masked template/raw config is blocked until Reveal Secrets and preserves real secrets in DB', async ({
-      page,
+    test('S05.B7 raw config mode is rejected by default with 403 raw_config_disabled', async ({
       api,
       harness,
     }) => {
+      const node = await apiSeed.createNode(api, harness.agentAddr);
+      await stepUpViaAPI(api, harness.adminPassword);
+      const res = await api.requestRaw('PUT', `/api/v1/nodes/${node.id}/config`, {
+        config_mode: 'raw',
+        core_type: 'xray',
+        core_config: node.core_config,
+        config_template: '{"log":{"loglevel":"warning"}}',
+        apply: false,
+      });
+      expect(res.status).toBe(403);
+      expect(await res.text()).toContain('raw_config_disabled');
+    });
+
+    test('S05.B8 saving masked template/raw config is blocked until Reveal Secrets and preserves real secrets in DB', async ({
+      page,
+      startIsolated,
+    }) => {
+      const isolated = await startIsolated({ allowUnsafeRawConfig: true });
+      const api = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await stepUpViaAPI(api, isolated.adminCredentials.password);
+
       // 1. Xray node in template mode with real privateKey
-      const xrayNode = await apiSeed.createNode(api, harness.agentAddr);
-      const unmaskedXray = await api.get<NodeConfigSnapshotDTO>(
-        `/api/v1/nodes/${xrayNode.id}/config?reveal_secrets=true`,
+      const xrayNode = await apiSeed.createNode(api, isolated.agentAddr);
+      const unmaskedXray = await api.post<NodeConfigSnapshotDTO>(
+        `/api/v1/nodes/${xrayNode.id}/config/reveal-secrets`,
+        {},
       );
       expect(unmaskedXray.rendered_config).not.toContain('[REDACTED]');
       await api.put(`/api/v1/nodes/${xrayNode.id}/config`, {
@@ -591,7 +624,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       // 2. HAProxy node in raw mode
       const haproxyNode = await api.post<NodeDTO>(
         '/api/v1/nodes',
-        buildHaproxyNodePayload(harness.secondaryAgentAddr),
+        buildHaproxyNodePayload(isolated.secondaryAgentAddr),
       );
       const validHaproxyRaw = [
         'global',
@@ -621,7 +654,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
 
       // Verify Xray template mode blocks Save & Apply while secrets_masked=true via toast
-      await page.goto(`${harness.baseURL}/nodes/${xrayNode.id}/core/edit`);
+      await page.goto(`${isolated.baseURL}/nodes/${xrayNode.id}/core/edit`);
       await page.getByRole('button', { name: 'Save & Apply' }).click();
       await expectToast(page, 'Secrets are masked');
       await dismissAllToasts(page);
@@ -635,14 +668,15 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expectToast(page, 'Configuration saved & applied');
       await dismissAllToasts(page);
 
-      const afterXray = await api.get<NodeConfigSnapshotDTO>(
-        `/api/v1/nodes/${xrayNode.id}/config?reveal_secrets=true`,
+      const afterXray = await api.post<NodeConfigSnapshotDTO>(
+        `/api/v1/nodes/${xrayNode.id}/config/reveal-secrets`,
+        {},
       );
       expect(afterXray.config_template).toBe(unmaskedXray.rendered_config);
       expect(afterXray.config_template).not.toContain('[REDACTED]');
 
       // Verify HAProxy raw mode also blocks masked [REDACTED] overwrite until Reveal Secrets
-      await page.goto(`${harness.baseURL}/nodes/${haproxyNode.id}/core/edit`);
+      await page.goto(`${isolated.baseURL}/nodes/${haproxyNode.id}/core/edit`);
       await expect(page.locator('#workbench-template-editor')).toHaveValue('[REDACTED]');
       await page.getByRole('button', { name: 'Save & Apply' }).click();
       await expectToast(page, 'Secrets are masked');
@@ -655,8 +689,9 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await page.getByRole('button', { name: 'Save & Apply' }).click();
       await expectToast(page, 'Configuration saved & applied');
 
-      const afterHaproxy = await api.get<NodeConfigSnapshotDTO>(
-        `/api/v1/nodes/${haproxyNode.id}/config?reveal_secrets=true`,
+      const afterHaproxy = await api.post<NodeConfigSnapshotDTO>(
+        `/api/v1/nodes/${haproxyNode.id}/config/reveal-secrets`,
+        {},
       );
       expect(afterHaproxy.config_template).toBe(validHaproxyRaw);
     });
@@ -1477,7 +1512,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       harness,
     }) => {
       const node = await apiSeed.createNode(api, harness.agentAddr);
-      await api.get(`/api/v1/nodes/${node.id}/config?reveal_secrets=true`);
+      await stepUpViaAPI(api, harness.adminPassword);
+      await api.post(`/api/v1/nodes/${node.id}/config/reveal-secrets`, {});
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/audit?target_kind=node&target_id=${node.id}`);
@@ -1498,6 +1534,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
         isolated = await startIsolatedHarness();
         api = new ApiTestClient(isolated.baseURL);
         await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+        await stepUpViaAPI(api, isolated.adminCredentials.password);
       });
 
       test.afterAll(async () => {
@@ -1524,11 +1561,16 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       test('S15.B5 wrong TOTP on password change returns 400 invalid_totp, duplicate setup returns 409, and invalid session ID returns 400/404', async ({
         page,
       }) => {
+        await stepUpViaAPI(api, isolated.adminCredentials.password);
         const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
         await waitForSafeTotpWindow();
-        await api.post('/api/v1/auth/totp/enable', {
-          code: generateTotpCode(setup.secret, Date.now() - 30_000),
-        });
+        const enabled = await api.post<{ totp_enabled: boolean; recovery_codes: string[] }>(
+          '/api/v1/auth/totp/enable',
+          {
+            code: generateTotpCode(setup.secret, Date.now() - 30_000),
+          },
+        );
+        await stepUpViaAPI(api, isolated.adminCredentials.password, enabled.recovery_codes[0]);
 
         const dupSetup = await api.requestRaw('POST', '/api/v1/auth/totp/setup', {});
         expect(dupSetup.status).toBe(409);
@@ -1575,6 +1617,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${isolated.baseURL}/account`);
       await page.getByRole('button', { name: 'Set Up 2FA' }).click();
+      await confirmStepUpDialog(page, isolated.adminCredentials.password);
       const secretText = (
         await page
           .locator('code')
@@ -1594,8 +1637,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       expect(firstEnableRes.status()).toBe(400);
       await expect(totpSection.getByRole('alert')).toContainText('invalid verification code');
 
-      // Exhaust remaining 8 slots of DefaultRateLimitMax (10): 1 login + 1 UI + 8 API = 10
-      for (let i = 0; i < 8; i += 1) {
+      // Exhaust remaining 7 slots of DefaultRateLimitMax (10): 1 login + 1 step-up + 1 UI + 7 API = 10
+      for (let i = 0; i < 7; i += 1) {
         const res = await api.requestRaw('POST', '/api/v1/auth/totp/enable', { code: badCode });
         expect(res.status).toBe(400);
       }
@@ -1619,6 +1662,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       const isolated = await startIsolated();
       const api = new ApiTestClient(isolated.baseURL);
       await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+      await stepUpViaAPI(api, isolated.adminCredentials.password);
       const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
       await waitForSafeTotpWindow();
       await api.post('/api/v1/auth/totp/enable', {
@@ -1647,8 +1691,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       expect(firstDisableRes.status()).toBe(400);
       await expect(dialog.getByRole('alert')).toContainText('invalid current password');
 
-      // Exhaust remaining 5 slots of DefaultRateLimitMax (10): 1 login + 1 enable + 2 loginViaUI + 1 UI + 5 API = 10
-      for (let i = 0; i < 5; i += 1) {
+      // Exhaust remaining 4 slots of DefaultRateLimitMax (10): 1 login + 1 step-up + 1 enable + 2 loginViaUI + 1 UI + 4 API = 10
+      for (let i = 0; i < 4; i += 1) {
         const res = await api.requestRaw('POST', '/api/v1/auth/totp/disable', {
           password: 'WrongDisablePass!2026',
           code: badCode,
@@ -1682,6 +1726,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await page.goto(`${harness.baseURL}/settings/admins`);
       await expect(page.getByRole('button', { name: `Delete admin ${me.admin.username}` })).toBeDisabled();
 
+      await stepUpViaAPI(api, harness.adminPassword);
       const selfDel = await api.requestRaw('DELETE', `/api/v1/admins/${me.admin.id}`);
       expect(selfDel.status).toBe(409);
     });
@@ -1694,6 +1739,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
         isolated = await startIsolatedHarness();
         api = new ApiTestClient(isolated.baseURL);
         await loginViaAPI(api, isolated.adminCredentials.username, isolated.adminCredentials.password);
+        await stepUpViaAPI(api, isolated.adminCredentials.password);
       });
 
       test.afterAll(async () => {
@@ -1722,13 +1768,13 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       test('S16.B4 step-up password reset with wrong acting totp_code returns 400 invalid_totp when 2FA is enabled', async ({
         page,
       }) => {
+        const second = buildCreateAdminPayload({ username: 'ops-stepup-b4' });
+        const createdSecond = await api.post<AdminDTO>('/api/v1/admins', second);
         const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
         await waitForSafeTotpWindow();
         await api.post('/api/v1/auth/totp/enable', {
           code: generateTotpCode(setup.secret, Date.now() - 30_000),
         });
-        const second = buildCreateAdminPayload({ username: 'ops-stepup-b4' });
-        const createdSecond = await api.post<AdminDTO>('/api/v1/admins', second);
 
         await loginViaUI(
           page,
@@ -1771,7 +1817,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await resetRuntimeSettings(api);
     });
 
-    test('S17.B1 sub-page <iframe sandbox=""> isolates script tags across preview/save and rejects invalid Go template on save', async ({
+    test('S17.B1 custom HTML rejects <script> fail-closed, previews safe template in <iframe sandbox=""> with script-src none, and rejects invalid Go template', async ({
       page,
       api,
       harness,
@@ -1784,6 +1830,31 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
         .locator('#subpage-custom-html')
         .fill('<html><body><script>window.top.__waygateXss = true;</script><h1>Safe</h1></body></html>');
 
+      // Active <script> tag must be rejected fail-closed with 400 on both preview and save.
+      const rejectedPreviewPromise = page.waitForResponse(
+        (res) =>
+          res.url().endsWith('/api/v1/settings/subscription-page/preview') &&
+          res.request().method() === 'POST',
+      );
+      await page.getByRole('button', { name: 'Refresh Preview' }).click();
+      expect((await rejectedPreviewPromise).status()).toBe(400);
+
+      const rejectedSavePromise = page.waitForResponse(
+        (res) => res.url().endsWith('/api/v1/settings/subscription-page') && res.request().method() === 'PUT',
+      );
+      await page.getByRole('button', { name: 'Save Page Settings' }).click();
+      expect((await rejectedSavePromise).status()).toBe(400);
+
+      const xssAfterReject = await page.evaluate(
+        () => (window as unknown as { __waygateXss?: boolean }).__waygateXss,
+      );
+      expect(xssAfterReject).toBeUndefined();
+
+      // Safe custom HTML without scripts previews & saves cleanly with script-src 'none' CSP in sandboxed iframe.
+      await page
+        .locator('#subpage-custom-html')
+        .fill('<!DOCTYPE html><html><body><h1>{{.Title}}</h1><p>Safe</p></body></html>');
+
       const previewPromise = page.waitForResponse(
         (res) =>
           res.url().endsWith('/api/v1/settings/subscription-page/preview') &&
@@ -1792,25 +1863,18 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await page.getByRole('button', { name: 'Refresh Preview' }).click();
       const previewRes = await previewPromise;
       expect(previewRes.status()).toBe(200);
+      const previewJson = (await previewRes.json()) as { csp: string };
+      expect(previewJson.csp).toContain("script-src 'none'");
 
       const iframe = page.locator('iframe[title="Subscription landing page preview"]');
       expect(await iframe.getAttribute('sandbox')).toBe('');
-      const xssAfterPreview = await page.evaluate(
-        () => (window as unknown as { __waygateXss?: boolean }).__waygateXss,
-      );
-      expect(xssAfterPreview).toBeUndefined();
 
       const savePromise = page.waitForResponse(
         (res) => res.url().endsWith('/api/v1/settings/subscription-page') && res.request().method() === 'PUT',
       );
       await page.getByRole('button', { name: 'Save Page Settings' }).click();
-      const saveRes = await savePromise;
-      expect(saveRes.status()).toBe(200);
+      expect((await savePromise).status()).toBe(200);
       await expectToast(page, 'Subscription page saved');
-      const xssAfterSave = await page.evaluate(
-        () => (window as unknown as { __waygateXss?: boolean }).__waygateXss,
-      );
-      expect(xssAfterSave).toBeUndefined();
 
       await page.locator('#subpage-custom-html').fill('<html><body>{{.UndefinedField}}</body></html>');
       const invalidSavePromise = page.waitForResponse(

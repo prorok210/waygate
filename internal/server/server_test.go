@@ -199,6 +199,18 @@ func (e *testEnv) currentTime() time.Time {
 	return e.now
 }
 
+func (e *testEnv) stepUp(t *testing.T, sess *clientSession) {
+	t.Helper()
+	rec := e.doReq(http.MethodPost, "/api/v1/auth/step-up", map[string]string{
+		"password": e.adminPwd,
+	}, sess)
+	require.Equal(t, http.StatusOK, rec.Code, "step-up failed: %s", rec.Body.String())
+	var resp StepUpResponse
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+	require.True(t, resp.OK)
+	require.False(t, resp.StepUpExpiresAt.IsZero())
+}
+
 type clientSession struct {
 	cookies []*http.Cookie
 	csrf    string
@@ -484,6 +496,7 @@ func TestAuthTOTPCSRFRateLimitAndStrictJSON(t *testing.T) {
 	assertNoSecretLeak(t, "/auth/me", rec.Body.String(), env.adminPwd)
 
 	// 7. Full TOTP setup -> enable -> logout -> challenge login -> replay reject -> recovery code -> disable.
+	env.stepUp(t, sess)
 	rec = env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", nil, sess)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("totp/setup failed: %d %s", rec.Code, rec.Body.String())
@@ -1430,7 +1443,9 @@ func TestTOTPEnableDisableRateLimitAndSessionRevocation(t *testing.T) {
 	sessStolen := env.login(t)
 	env.advance(2 * time.Minute)
 
-	// Setup TOTP.
+	// Setup TOTP (step-up first, then advance rate-limit window so totp/enable limit starts fresh).
+	env.stepUp(t, sessCaller)
+	env.advance(2 * time.Minute)
 	setupRec := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", nil, sessCaller)
 	if setupRec.Code != http.StatusOK {
 		t.Fatalf("totp/setup failed: %d", setupRec.Code)
@@ -2003,6 +2018,7 @@ func TestAuthBusyMapsTo503WithRetryAfter(t *testing.T) {
 	// 2. Real semaphore saturation on POST /api/v1/auth/totp/disable returns 503 service_busy + Retry-After: 2.
 	env := &testEnv{srv: srv, st: st, box: box, now: now, adminPwd: adminPwd}
 	sess := env.login(t)
+	env.stepUp(t, sess)
 	setupRec := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", nil, sess)
 	if setupRec.Code != http.StatusOK {
 		t.Fatalf("totp/setup failed: %d %s", setupRec.Code, setupRec.Body.String())
@@ -2063,6 +2079,7 @@ func TestTOTPSetupIncludesQRSVGAndNilSafe(t *testing.T) {
 	// 1. Default subPreviewer renders inline <svg QR code in TOTPSetupResponse.
 	env := newTestEnv(t)
 	sess := env.login(t)
+	env.stepUp(t, sess)
 	rec := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", nil, sess)
 	require.Equal(t, http.StatusOK, rec.Code, "totp/setup failed: %s", rec.Body.String())
 	var resp TOTPSetupResponse
@@ -2787,6 +2804,12 @@ func TestAuthChangePasswordWithoutAndWithTOTP(t *testing.T) {
 	}
 
 	// Enable TOTP to test 2FA-enforced change-password + replay protection + UA persistence.
+	suRec := env.doReq(http.MethodPost, "/api/v1/auth/step-up", map[string]string{
+		"password": newPwd1,
+	}, sRotated)
+	if suRec.Code != http.StatusOK {
+		t.Fatalf("step-up before totp setup failed: %d %s", suRec.Code, suRec.Body.String())
+	}
 	setupRec := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", map[string]any{}, sRotated)
 	if setupRec.Code != http.StatusOK {
 		t.Fatalf("totp setup failed: %d %s", setupRec.Code, setupRec.Body.String())
@@ -3587,6 +3610,9 @@ func TestWaveEThreeEntityAdminsGatewaysProvidersAndSettings(t *testing.T) {
 	require.NoError(t, json.Unmarshal(admListRec.Body.Bytes(), &admList))
 	require.Len(t, admList.Items, 1)
 	primaryAdminID := strconv.FormatInt(admList.Items[0].ID, 10)
+	// Step-up required before admin mutations; once verified, 10m grace window covers consecutive calls.
+	require.Equal(t, http.StatusForbidden, env.doReq(http.MethodDelete, "/api/v1/admins/"+primaryAdminID, nil, sess).Code)
+	env.stepUp(t, sess)
 	// Self-delete returns 409 conflict.
 	require.Equal(t, http.StatusConflict, env.doReq(http.MethodDelete, "/api/v1/admins/"+primaryAdminID, nil, sess).Code)
 
@@ -6250,6 +6276,7 @@ func TestAuthTOTPForgedChallengeAndReplayHTTP(t *testing.T) {
 	sess := env.fastLogin(t)
 
 	// Enable TOTP for admin.
+	env.stepUp(t, sess)
 	setupRec := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", map[string]any{}, sess)
 	require.Equal(t, http.StatusOK, setupRec.Code, setupRec.Body.String())
 	var setupResp TOTPSetupResponse

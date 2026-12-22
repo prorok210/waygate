@@ -18,14 +18,15 @@ type Admin struct {
 
 // Session represents a row in the sessions table.
 type Session struct {
-	ID         int64
-	AdminID    int64
-	TokenHash  string
-	CSRFToken  string
-	UserAgent  string
-	ExpiresAt  time.Time
-	LastSeenAt time.Time
-	CreatedAt  time.Time
+	ID              int64
+	AdminID         int64
+	TokenHash       string
+	CSRFToken       string
+	UserAgent       string
+	ExpiresAt       time.Time
+	StepUpExpiresAt *time.Time
+	LastSeenAt      time.Time
+	CreatedAt       time.Time
 }
 
 const (

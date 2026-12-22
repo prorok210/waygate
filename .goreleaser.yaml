@@ -81,6 +81,8 @@ nfpms:
     contents:
       - src: deploy/systemd/waygated.service
         dst: /lib/systemd/system/waygated.service
+      - src: deploy/packaging/waygated.tmpfiles.conf
+        dst: /usr/lib/tmpfiles.d/waygated.conf
       - src: configs/waygated.example.json
         dst: /etc/waygate/waygated.example.json
         type: config|noreplace
@@ -105,6 +107,8 @@ nfpms:
     contents:
       - src: deploy/systemd/waygate-agent.service
         dst: /lib/systemd/system/waygate-agent.service
+      - src: deploy/packaging/waygate-agent.tmpfiles.conf
+        dst: /usr/lib/tmpfiles.d/waygate-agent.conf
       - src: configs/waygate-agent.example.json
         dst: /etc/waygate-agent/agent.example.json
         type: config|noreplace

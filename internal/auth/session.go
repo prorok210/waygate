@@ -26,14 +26,15 @@ const (
 	SecureCookiesNever  = "never"
 
 	// Token sizes and default lifetimes.
-	SessionTokenBytes    = 32
-	CSRFTokenBytes       = 32
-	ChallengeTokenBytes  = 32
-	DefaultSessionTTL    = 24 * time.Hour
-	DefaultChallengeTTL  = 5 * time.Minute
-	MaxUserAgentRunes    = 256
-	maxPendingChallenges = 1024
-	maxChallengeAttempts = 5
+	SessionTokenBytes        = 32
+	CSRFTokenBytes           = 32
+	ChallengeTokenBytes      = 32
+	DefaultSessionTTL        = 24 * time.Hour
+	DefaultChallengeTTL      = 5 * time.Minute
+	DefaultStepUpGraceWindow = 10 * time.Minute
+	MaxUserAgentRunes        = 256
+	maxPendingChallenges     = 1024
+	maxChallengeAttempts     = 5
 )
 
 // SessionInfo is the secret-free representation of an active admin session.
@@ -95,6 +96,8 @@ var (
 	ErrUnauthenticated = errors.New("auth: authentication required")
 	// ErrInvalidChallenge indicates a missing, expired, or already-consumed TOTP login challenge.
 	ErrInvalidChallenge = errors.New("auth: invalid or expired login challenge")
+	// ErrStepUpRequired indicates a sensitive operation requires recent step-up re-authentication.
+	ErrStepUpRequired = errors.New("auth: step-up verification required")
 )
 
 // HashToken computes the hex-encoded SHA-256 hash of a raw bearer/session/challenge token.

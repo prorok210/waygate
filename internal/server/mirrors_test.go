@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -271,6 +272,16 @@ func TestMirrorSubProxyHandlerIsolation(t *testing.T) {
 	disNodeRec := httptest.NewRecorder()
 	node1Proxy.ServeHTTP(disNodeRec, disNodeReq)
 	assert.Equal(t, http.StatusForbidden, disNodeRec.Code)
+
+	// 7. Right-to-left X-Forwarded-For parsing skips trusted proxy hops and rejects spoofed left entries.
+	trusted := []netip.Prefix{
+		netip.MustParsePrefix("127.0.0.0/8"),
+		netip.MustParsePrefix("10.250.0.0/24"),
+	}
+	assert.Equal(t, "198.51.100.77", parseValidForwardedClientIP([]string{"203.0.113.1, 198.51.100.77, 10.250.0.2"}, trusted))
+	assert.Equal(t, "198.51.100.88", parseValidForwardedClientIP([]string{"203.0.113.1", "198.51.100.88, 127.0.0.1"}, trusted))
+	assert.Equal(t, "127.0.0.1", parseValidForwardedClientIP([]string{"203.0.113.9, invalid-hop, 127.0.0.1"}, trusted))
+	assert.Empty(t, parseValidForwardedClientIP([]string{"203.0.113.9, invalid-hop"}, trusted))
 }
 
 func TestRuntimeSettingsMirrorMergeAndPrefixHook(t *testing.T) {

@@ -121,10 +121,9 @@ export const nodesApi = {
   rotateIp: (id: number, body: NodeRotateIPRequest) =>
     apiClient.post<NodeRotateIPResponse>(`/api/v1/nodes/${id}/rotate-ip`, body),
   getConfig: (id: number, revealSecrets = false, options?: RequestOptions) =>
-    apiClient.get<NodeConfigSnapshotDTO>(
-      `/api/v1/nodes/${id}/config${toQueryString({ reveal_secrets: revealSecrets ? true : undefined })}`,
-      options,
-    ),
+    revealSecrets
+      ? apiClient.post<NodeConfigSnapshotDTO>(`/api/v1/nodes/${id}/config/reveal-secrets`, {}, options)
+      : apiClient.get<NodeConfigSnapshotDTO>(`/api/v1/nodes/${id}/config`, options),
   previewConfig: (id: number, body: NodeConfigPreviewRequest) => {
     if (body.core_config) {
       assertByteBudget(body.core_config, MAX_JSON_BODY_BYTES, 'Core config');
@@ -194,6 +193,7 @@ export const nodesQueries = {
     queryOptions({
       queryKey: nodesKeys.config(id, revealSecrets),
       queryFn: ({ signal }) => nodesApi.getConfig(id, revealSecrets, { signal }),
+      ...(revealSecrets ? { retry: false, staleTime: 5_000 } : {}),
     }),
   tlsCerts: (id: number) =>
     queryOptions({

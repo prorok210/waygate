@@ -5,6 +5,7 @@ import type { AdminIdentity, HealthResponse } from '@/api/types';
 import { isSubpathMockMode } from '@/common/router';
 import { authApi } from '../api/auth.queries';
 import { isAuthPath } from '../model/returnUrl';
+import { StepUpDialog } from '../ui/StepUpDialog';
 
 export type AuthStatus = 'booting' | 'unreachable' | 'unauthenticated' | 'totp_required' | 'authenticated';
 
@@ -79,9 +80,32 @@ export function AuthProvider({
   const [bootError, setBootError] = useState<string | null>(null);
   const [returnUrl, setReturnUrl] = useState<string | null>(null);
   const [suppressReturnUrlRedirect, setSuppressReturnUrlRedirect] = useState(false);
+  const [stepUpOpen, setStepUpOpen] = useState(false);
 
   const statusRef = useRef<AuthStatus>(initialStatus);
   const suppressReturnUrlRef = useRef(false);
+  const stepUpPromiseRef = useRef<Promise<boolean> | null>(null);
+  const stepUpResolveRef = useRef<((verified: boolean) => void) | null>(null);
+
+  const settleStepUp = useCallback((verified: boolean) => {
+    const resolve = stepUpResolveRef.current;
+    stepUpResolveRef.current = null;
+    stepUpPromiseRef.current = null;
+    setStepUpOpen(false);
+    resolve?.(verified);
+  }, []);
+
+  const requestStepUp = useCallback((): Promise<boolean> => {
+    if (stepUpPromiseRef.current) {
+      return stepUpPromiseRef.current;
+    }
+    const pending = new Promise<boolean>((resolve) => {
+      stepUpResolveRef.current = resolve;
+    });
+    stepUpPromiseRef.current = pending;
+    setStepUpOpen(true);
+    return pending;
+  }, []);
 
   const syncCsrf = useCallback((token: string) => {
     setCsrfToken(token);
@@ -111,6 +135,7 @@ export function AuthProvider({
 
   const clearSession = useCallback(
     (options?: { preserveReturnUrl?: boolean }) => {
+      settleStepUp(false);
       clearCsrfToken();
       setCsrfTokenState(null);
       setAdmin(null);
@@ -133,7 +158,7 @@ export function AuthProvider({
       setStatus('unauthenticated');
       onSessionCleared?.();
     },
-    [onSessionCleared],
+    [onSessionCleared, settleStepUp],
   );
 
   const clearReturnUrl = useCallback(() => {
@@ -206,8 +231,9 @@ export function AuthProvider({
       onSyncWarning: (warning) => {
         onSyncWarning?.(warning);
       },
+      onStepUpRequired: () => requestStepUp(),
     });
-  }, [clearSession, onSyncWarning]);
+  }, [clearSession, onSyncWarning, requestStepUp]);
 
   useEffect(() => {
     if (skipInitialBoot) return;
@@ -294,7 +320,20 @@ export function AuthProvider({
     ],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+      {stepUpOpen ? (
+        <StepUpDialog
+          open={stepUpOpen}
+          requiresTotp={Boolean(admin?.totp_enabled)}
+          username={admin?.username}
+          onSuccess={() => settleStepUp(true)}
+          onCancel={() => settleStepUp(false)}
+        />
+      ) : null}
+    </AuthContext.Provider>
+  );
 }
 
 // eslint-disable-next-line react-refresh/only-export-components

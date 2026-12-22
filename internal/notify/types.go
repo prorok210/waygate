@@ -284,6 +284,13 @@ type TelegramConfig struct {
 	// AllowedChatIDs is the fail-closed allowlist of chat IDs permitted to receive alerts
 	// and execute read-only commands.
 	AllowedChatIDs []int64
+	// AllowedUserIDs optionally restricts incoming commands and inline callbacks to specific
+	// Telegram sender user IDs (From.ID). When non-empty, messages or callbacks from missing
+	// or unlisted users are silently ignored even inside an allowed group chat.
+	AllowedUserIDs []int64
+	// AllowMutations enables state-changing inline callbacks (toggle subscription/chain,
+	// reset traffic, rotate token, mute/unmute alerts). Defaults to false (read-only).
+	AllowMutations bool
 	// HTTPTimeout bounds standard Bot API requests such as sendMessage (default 10s).
 	HTTPTimeout time.Duration
 	// PollTimeout sets the Telegram long-polling server wait duration (default 25s).
@@ -302,8 +309,8 @@ type TelegramConfig struct {
 // String redacts Token so formatting TelegramConfig never leaks secrets.
 func (c TelegramConfig) String() string {
 	return fmt.Sprintf(
-		"TelegramConfig{BaseURL:%q, BotUsername:%q, AllowedChatCount:%d, Token:[REDACTED]}",
-		c.BaseURL, c.BotUsername, len(c.AllowedChatIDs),
+		"TelegramConfig{BaseURL:%q, BotUsername:%q, AllowedChatCount:%d, AllowedUserCount:%d, AllowMutations:%t, Token:[REDACTED]}",
+		c.BaseURL, c.BotUsername, len(c.AllowedChatIDs), len(c.AllowedUserIDs), c.AllowMutations,
 	)
 }
 
@@ -318,6 +325,8 @@ func (c TelegramConfig) LogValue() slog.Value {
 		slog.String("base_url", c.BaseURL),
 		slog.String("bot_username", c.BotUsername),
 		slog.Int("allowed_chats", len(c.AllowedChatIDs)),
+		slog.Int("allowed_users", len(c.AllowedUserIDs)),
+		slog.Bool("allow_mutations", c.AllowMutations),
 		slog.String("token", "[REDACTED]"),
 	)
 }

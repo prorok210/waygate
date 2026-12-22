@@ -10,7 +10,14 @@ import type {
   ProviderDTO,
   TOTPSetupResponse,
 } from '../../src/api/types';
-import { expectToast, generateTotpCode, resetRuntimeSettings, waitForSafeTotpWindow } from '../fixtures/auth';
+import {
+  confirmStepUpDialog,
+  expectToast,
+  generateTotpCode,
+  resetRuntimeSettings,
+  stepUpViaAPI,
+  waitForSafeTotpWindow,
+} from '../fixtures/auth';
 import { expectRadixSelectValue, selectRadixOption } from '../fixtures/radix-select';
 import {
   RFC_GATEWAY_IPS,
@@ -303,6 +310,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
     async function enableTotpInIsolated(isolatedBaseUrl: string, username: string, password: string) {
       const api = new ApiTestClient(isolatedBaseUrl);
       await loginViaAPI(api, username, password);
+      await stepUpViaAPI(api, password);
       const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
       await waitForSafeTotpWindow();
       const code = generateTotpCode(setup.secret, Date.now() - 30_000);
@@ -3237,6 +3245,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         isolated = await startIsolatedHarness();
         primaryApi = new ApiTestClient(isolated.baseURL);
         await loginViaAPI(primaryApi, isolated.adminCredentials.username, isolated.adminCredentials.password);
+        await stepUpViaAPI(primaryApi, isolated.adminCredentials.password);
       });
 
       test.afterAll(async () => {
@@ -3253,6 +3262,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
         await page.goto(`${isolated.baseURL}/account`);
         await page.getByRole('button', { name: 'Set Up 2FA' }).click();
+        await confirmStepUpDialog(page, disposable.password);
 
         const secretEl = page
           .locator('code')
@@ -3282,6 +3292,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
         await page.goto(`${isolated.baseURL}/account`);
         await page.getByRole('button', { name: 'Set Up 2FA' }).click();
+        await confirmStepUpDialog(page, disposable.password);
         const secretText = (
           await page
             .locator('code')
@@ -3412,6 +3423,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await resetState();
       const assertNoErrors = attachPageErrorGuards(page);
       const secondCreds = buildCreateAdminPayload({ username: 'ops-delete-target' });
+      await stepUpViaAPI(api, harness.adminPassword);
       await api.post<AdminDTO>('/api/v1/admins', secondCreds);
       await attachAuthenticatedSession(page, api);
 
@@ -3451,6 +3463,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         await page.locator('#create-admin-password').fill(newAdminPass);
         await page.locator('#create-admin-confirm-password').fill(newAdminPass);
         await page.getByRole('button', { name: 'Create Admin', exact: true }).click();
+        await confirmStepUpDialog(page, isolated.adminCredentials.password);
 
         await expect(page.locator('table').getByText(newAdminName)).toBeVisible();
         const secondaryApi = new ApiTestClient(isolated.baseURL);
@@ -3489,14 +3502,14 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         page,
       }) => {
         const assertNoErrors = attachPageErrorGuards(page, { allowAuthMe401: true });
+        const secondCreds = buildCreateAdminPayload({ username: 'ops-totp-target' });
+        await api.post<AdminDTO>('/api/v1/admins', secondCreds);
         const setup = await api.post<TOTPSetupResponse>('/api/v1/auth/totp/setup');
         await waitForSafeTotpWindow(10_000);
         const enrollStepMs = Math.floor(Date.now() / 30_000) * 30_000 - 30_000;
         await api.post('/api/v1/auth/totp/enable', {
           code: generateTotpCode(setup.secret, enrollStepMs),
         });
-        const secondCreds = buildCreateAdminPayload({ username: 'ops-totp-target' });
-        await api.post<AdminDTO>('/api/v1/admins', secondCreds);
 
         const loginStepMs = Math.max(Math.floor(Date.now() / 30_000) * 30_000, enrollStepMs + 30_000);
         await loginViaUI(

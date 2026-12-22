@@ -26,6 +26,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -814,4 +815,94 @@ func TestServerShutdownRaceWithConcurrentWSSUpgrades(t *testing.T) {
 		cliWG.Wait()
 		assert.Empty(t, reg.ListSessions())
 	}
+}
+
+func TestTunnelPerIPHandshakeLimitSeparatePoolsAndWSReadLimit(t *testing.T) {
+	ca, srvCK, agentCK := setupTunnelPKI(t)
+
+	// 1. Configure tiny handshake pools (maxPending=4, maxPerIP=2) to verify:
+	//    - A single IP cannot hold more than MaxPendingPerIP pending handshakes.
+	//    - Filling direct mTLS pending handshakes does NOT starve WSS handshakes (separate pools).
+	reg := tunnel.NewRegistry(nil, nil)
+	srv, err := tunnel.NewServer(tunnel.ServerConfig{
+		CACertPEM:            ca.CertPEM,
+		ServerCertPEM:        srvCK.CertPEM,
+		ServerKeyPEM:         srvCK.KeyPEM,
+		Registry:             reg,
+		ResolveNode:          func(_ context.Context, _ string) (int64, error) { return 301, nil },
+		HandshakeTimeout:     3 * time.Second,
+		MaxPendingHandshakes: 4,
+		MaxPendingPerIP:      2,
+	})
+	require.NoError(t, err)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	addr := ln.Addr().String()
+	srvCtx, stopSrv := context.WithCancel(context.Background())
+	srvDone := make(chan struct{})
+	go func() {
+		defer close(srvDone)
+		_ = srv.Serve(srvCtx, ln)
+	}()
+	defer func() {
+		stopSrv()
+		<-srvDone
+	}()
+
+	// Hold 2 raw TCP connections open without sending TLS ClientHello (saturates MaxPendingPerIP=2 for 127.0.0.1).
+	stalled := make([]net.Conn, 2)
+	for i := range stalled {
+		c, derr := net.DialTimeout("tcp", addr, 2*time.Second)
+		require.NoError(t, derr)
+		stalled[i] = c
+	}
+	defer func() {
+		for _, c := range stalled {
+			if c != nil {
+				_ = c.Close()
+			}
+		}
+	}()
+	// Give the accept loop a moment to park both stalled handshakes.
+	time.Sleep(50 * time.Millisecond)
+
+	// A 3rd raw connection from the same IP (127.0.0.1) MUST be closed immediately (per-IP cap enforced BEFORE global pool).
+	third, err := net.DialTimeout("tcp", addr, 2*time.Second)
+	require.NoError(t, err)
+	_ = third.SetReadDeadline(time.Now().Add(500 * time.Millisecond))
+	var b [1]byte
+	_, readErr := third.Read(b[:])
+	_ = third.Close()
+	require.Error(t, readErr, "3rd pending handshake from same IP must be rejected immediately")
+
+	// Release stalled connections and verify oversized (>64 KiB) pre-auth WebSocket frame is rejected BEFORE inner mTLS succeeds.
+	for i, c := range stalled {
+		_ = c.Close()
+		stalled[i] = nil
+	}
+	time.Sleep(50 * time.Millisecond)
+
+	outerTLS, err := pki.ClientTLSConfig(ca.CertPEM, agentCK.CertPEM, agentCK.KeyPEM, "127.0.0.1")
+	require.NoError(t, err)
+	httpClient := &http.Client{
+		Transport: &http.Transport{TLSClientConfig: outerTLS},
+	}
+	dialCtx, dialCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer dialCancel()
+	wsConn, resp, err := websocket.Dial(dialCtx, "wss://"+addr+tunnel.PathTunnelWS, &websocket.DialOptions{
+		HTTPClient: httpClient,
+	})
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
+	require.NoError(t, err)
+	defer func() { _ = wsConn.CloseNow() }()
+
+	// Write a 96 KiB binary frame (> 64 KiB wsHandshakeReadLimit) before inner TLS handshake completes.
+	oversized := bytes.Repeat([]byte{0x42}, 96<<10)
+	_ = wsConn.Write(dialCtx, websocket.MessageBinary, oversized)
+	_, _, wsReadErr := wsConn.Read(dialCtx)
+	require.Error(t, wsReadErr, "oversized (>64 KiB) pre-auth WS frame must terminate connection")
+	assert.Empty(t, reg.ListSessions())
 }

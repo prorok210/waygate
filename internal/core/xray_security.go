@@ -2,8 +2,10 @@ package core
 
 import (
 	"fmt"
+	"net/netip"
 	"strings"
 
+	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -467,15 +469,40 @@ func validateXHTTPDownloadTargetFields(dl *XrayXHTTPDownloadConfig) error {
 	return nil
 }
 
-func validatePlaintextVLESSInboundLoopback(inb map[string]any, requireExplicitSecurity bool, sentinel error) error {
+func collectManagedWGTransitListens(managed *xray.Config) map[string]string {
+	if managed == nil {
+		return nil
+	}
+	allowed := make(map[string]string)
+	for _, inb := range managed.Inbounds {
+		tag := strings.ToLower(strings.TrimSpace(inb.Tag))
+		if tag != "transit-wg" && tag != "transit-wg-tcp" {
+			continue
+		}
+		listen := strings.TrimSpace(inb.Listen)
+		if isStrictPrivateWGIP(listen) {
+			allowed[tag] = listen
+		}
+	}
+	return allowed
+}
+
+func isStrictPrivateWGIP(raw string) bool {
+	ip, err := netip.ParseAddr(raw)
+	if err != nil || ip.Zone() != "" {
+		return false
+	}
+	ip = ip.Unmap()
+	return ip.IsPrivate() && !ip.IsLoopback() && !ip.IsUnspecified() && !ip.IsLinkLocalUnicast()
+}
+
+func validatePlaintextVLESSInboundLoopback(inb map[string]any, requireExplicitSecurity bool, allowedWGListen map[string]string, sentinel error) error {
 	proto, _ := inb["protocol"].(string)
 	if !strings.EqualFold(strings.TrimSpace(proto), "vless") {
 		return nil
 	}
 	tag, _ := inb["tag"].(string)
-	if strings.EqualFold(strings.TrimSpace(tag), "transit-wg") || strings.EqualFold(strings.TrimSpace(tag), "transit-wg-tcp") {
-		return nil
-	}
+	normTag := strings.ToLower(strings.TrimSpace(tag))
 	ss, _ := inb["streamSettings"].(map[string]any)
 	sec := ""
 	if ss != nil {
@@ -489,8 +516,123 @@ func validatePlaintextVLESSInboundLoopback(inb map[string]any, requireExplicitSe
 	}
 	listen, _ := inb["listen"].(string)
 	trimmedListen := strings.TrimSpace(listen)
-	if trimmedListen != "127.0.0.1" && trimmedListen != "::1" {
-		return fmt.Errorf("%w: plaintext VLESS inbound %q (security: %q) must bind strictly to loopback (127.0.0.1 or ::1)", sentinel, tag, xray.SecurityModeNone)
+	if trimmedListen == "127.0.0.1" || trimmedListen == "::1" {
+		return nil
+	}
+	if allowedWGListen != nil {
+		if expectedIP, ok := allowedWGListen[normTag]; ok && expectedIP != "" && trimmedListen == expectedIP && isStrictPrivateWGIP(trimmedListen) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: plaintext VLESS inbound %q (security: %q) must bind strictly to loopback (127.0.0.1 or ::1)", sentinel, tag, xray.SecurityModeNone)
+}
+
+func validateNonLoopbackDangerousXrayInbound(inb map[string]any, sentinel error) error {
+	proto := strings.ToLower(strings.TrimSpace(strVal(inb["protocol"])))
+	switch proto {
+	case "dokodemo-door", "socks", "http":
+	default:
+		return nil
+	}
+	listen := strings.TrimSpace(strVal(inb["listen"]))
+	if listen != "127.0.0.1" && listen != "::1" {
+		return fmt.Errorf("%w: %s inbound %q must bind strictly to loopback (127.0.0.1 or ::1)", sentinel, proto, strVal(inb["tag"]))
+	}
+	return nil
+}
+
+func validateXrayInboundTLSCertPaths(inb map[string]any, sentinel error) error {
+	ss := mapVal(inb["streamSettings"])
+	if ss == nil {
+		return nil
+	}
+	tlsSettings := mapVal(ss["tlsSettings"])
+	if tlsSettings == nil {
+		return nil
+	}
+	certs, _ := tlsSettings["certificates"].([]any)
+	for _, rawCert := range certs {
+		cm, ok := rawCert.(map[string]any)
+		if !ok || cm == nil {
+			continue
+		}
+		if certFile := strVal(cm["certificateFile"]); certFile != "" {
+			if err := xray.ValidateLocalFilePath(certFile, "certificateFile"); err != nil {
+				return fmt.Errorf("%w: %w", sentinel, err)
+			}
+		}
+		if keyFile := strVal(cm["keyFile"]); keyFile != "" {
+			if err := xray.ValidateLocalFilePath(keyFile, "keyFile"); err != nil {
+				return fmt.Errorf("%w: %w", sentinel, err)
+			}
+		}
+	}
+	return nil
+}
+
+func validateBurstObservatoryFields(burstMap map[string]any, sentinel error) error {
+	if err := validateBurstSubjectSelector(burstMap, sentinel); err != nil {
+		return err
+	}
+	pingVal, exists := burstMap["pingConfig"]
+	if !exists || pingVal == nil {
+		return nil
+	}
+	pingMap, ok := pingVal.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: burstObservatory.pingConfig must be a JSON object", sentinel)
+	}
+	return validateBurstPingConfig(pingMap, sentinel)
+}
+
+func validateBurstSubjectSelector(burstMap map[string]any, sentinel error) error {
+	selVal, exists := burstMap["subjectSelector"]
+	if !exists {
+		return nil
+	}
+	selList, ok := selVal.([]any)
+	if !ok {
+		return fmt.Errorf("%w: burstObservatory.subjectSelector must be an array", sentinel)
+	}
+	for _, item := range selList {
+		s, ok := item.(string)
+		if !ok || strings.TrimSpace(s) == "" {
+			return fmt.Errorf("%w: burstObservatory.subjectSelector entries must be non-empty strings", sentinel)
+		}
+	}
+	return nil
+}
+
+func validateBurstPingConfig(pingMap map[string]any, sentinel error) error {
+	if err := validateBurstProbeURLField(pingMap, "destination", false, sentinel); err != nil {
+		return err
+	}
+	if err := validateBurstProbeURLField(pingMap, "connectivity", true, sentinel); err != nil {
+		return err
+	}
+	if intervalVal, hasInterval := pingMap["interval"]; hasInterval {
+		interval, ok := intervalVal.(string)
+		if !ok || strings.TrimSpace(interval) == "" || strings.ContainsAny(interval, "\r\n\t") {
+			return fmt.Errorf("%w: burstObservatory.pingConfig.interval must be a non-empty string", sentinel)
+		}
+	}
+	return nil
+}
+
+func validateBurstProbeURLField(pingMap map[string]any, field string, allowEmpty bool, sentinel error) error {
+	val, exists := pingMap[field]
+	if !exists {
+		return nil
+	}
+	rawURL, ok := val.(string)
+	if !ok {
+		return fmt.Errorf("%w: burstObservatory.pingConfig.%s must be a string", sentinel, field)
+	}
+	if allowEmpty && strings.TrimSpace(rawURL) == "" {
+		return nil
+	}
+	if _, err := upstream.ValidateProbeURL(rawURL, upstream.ValidateOptions{}); err != nil {
+		return fmt.Errorf("%w: invalid burstObservatory.pingConfig.%s: %w", sentinel, field, err)
 	}
 	return nil
 }

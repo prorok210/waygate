@@ -11,6 +11,8 @@ import type {
   OKResponse,
   RevokeOtherSessionsResponse,
   SessionListResponse,
+  StepUpRequest,
+  StepUpResponse,
   TOTPDisableRequest,
   TOTPDisableResponse,
   TOTPEnableRequest,
@@ -35,6 +37,7 @@ export const authApi = {
   login: (body: LoginRequest) => apiClient.post<LoginResponse>('/api/v1/auth/login', body),
   verifyTotp: (body: TOTPVerifyRequest) => apiClient.post<LoginResponse>('/api/v1/auth/totp', body),
   logout: () => apiClient.post<OKResponse>('/api/v1/auth/logout'),
+  stepUp: (body: StepUpRequest) => apiClient.post<StepUpResponse>('/api/v1/auth/step-up', body),
   setupTotp: () => apiClient.post<TOTPSetupResponse>('/api/v1/auth/totp/setup'),
   enableTotp: (body: TOTPEnableRequest) =>
     apiClient.post<TOTPEnableResponse>('/api/v1/auth/totp/enable', body),

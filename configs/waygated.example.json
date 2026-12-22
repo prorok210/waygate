@@ -32,10 +32,13 @@
     "127.0.0.0/8",
     "::1/128"
   ],
+  "allow_unsafe_raw_config": false,
   "telegram": {
     "enabled": false,
     "bot_token_file": "/etc/waygate/telegram.token",
     "allowed_chat_ids": [],
+    "allowed_user_ids": [],
+    "allow_mutations": false,
     "api_base_url": "https://api.telegram.org"
   },
   "security_webhook": {

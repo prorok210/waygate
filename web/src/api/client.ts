@@ -59,6 +59,7 @@ export interface ApiClientCallbacks {
   onUnauthorized?: () => void;
   onCsrfRotated?: (token: string) => void;
   onSyncWarning?: (warning: string) => void;
+  onStepUpRequired?: () => Promise<boolean>;
 }
 
 let clientCallbacks: ApiClientCallbacks = {};
@@ -154,12 +155,17 @@ export interface RequestOptions {
   headers?: Record<string, string>;
 }
 
+interface ExecuteRetryState {
+  csrfRetried?: boolean;
+  stepUpRetried?: boolean;
+}
+
 async function executeRequest<T>(
   method: string,
   path: string,
   body?: unknown,
   options: RequestOptions = {},
-  isRetry = false,
+  retryState: ExecuteRetryState = {},
 ): Promise<T> {
   const normalizedPath = normalizePath(path);
   const isPublicAuth = PUBLIC_AUTH_PATHS.has(normalizedPath);
@@ -201,9 +207,23 @@ async function executeRequest<T>(
       throw apiErr;
     }
 
-    if (res.status === 403 && apiErr.code === 'csrf_failed' && !isRetry && !isPublicAuth) {
+    if (res.status === 403 && apiErr.code === 'csrf_failed' && !retryState.csrfRetried && !isPublicAuth) {
       await refreshCsrfToken();
-      return executeRequest<T>(method, path, body, options, true);
+      return executeRequest<T>(method, path, body, options, { ...retryState, csrfRetried: true });
+    }
+
+    if (
+      res.status === 403 &&
+      apiErr.code === 'step_up_required' &&
+      !retryState.stepUpRetried &&
+      !isPublicAuth &&
+      normalizedPath !== '/api/v1/auth/step-up' &&
+      clientCallbacks.onStepUpRequired
+    ) {
+      const verified = await clientCallbacks.onStepUpRequired();
+      if (verified) {
+        return executeRequest<T>(method, path, body, options, { ...retryState, stepUpRetried: true });
+      }
     }
 
     throw apiErr;

@@ -811,8 +811,15 @@ func renderXrayTemplateMode(managed *xray.Config, templateText string) ([]byte, 
 	}
 
 	merged := mergeXrayTemplateObjects(tmplObj, managedObj, managed)
+	allowedWGListen := collectManagedWGTransitListens(managed)
 	for _, inb := range sliceOfMaps(merged["inbounds"]) {
-		if err := validatePlaintextVLESSInboundLoopback(inb, true, ErrInvalidTemplate); err != nil {
+		if err := validateNonLoopbackDangerousXrayInbound(inb, ErrInvalidTemplate); err != nil {
+			return nil, "", err
+		}
+		if err := validatePlaintextVLESSInboundLoopback(inb, true, allowedWGListen, ErrInvalidTemplate); err != nil {
+			return nil, "", err
+		}
+		if err := validateXrayInboundTLSCertPaths(inb, ErrInvalidTemplate); err != nil {
 			return nil, "", err
 		}
 	}
@@ -865,6 +872,9 @@ func validateTemplateObservatorySection(tmplObj map[string]any, managed *xray.Co
 		if managed != nil && managed.Observatory != nil {
 			return fmt.Errorf("%w: template burstObservatory conflicts with managed observatory required by prefer transit", ErrInvalidTemplate)
 		}
+		if err := validateBurstObservatoryFields(burstMap, ErrInvalidTemplate); err != nil {
+			return err
+		}
 	}
 	obsVal, hasObs := tmplObj["observatory"]
 	if !hasObs {
@@ -874,39 +884,39 @@ func validateTemplateObservatorySection(tmplObj map[string]any, managed *xray.Co
 	if !ok || obsMap == nil {
 		return fmt.Errorf("%w: observatory must be a JSON object", ErrInvalidTemplate)
 	}
-	return validateTemplateObservatoryFields(obsMap)
+	return validateObservatoryFields(obsMap, ErrInvalidTemplate)
 }
 
-func validateTemplateObservatoryFields(obsMap map[string]any) error {
+func validateObservatoryFields(obsMap map[string]any, sentinel error) error {
 	if rawURLVal, exists := obsMap["probeURL"]; exists {
 		rawURL, ok := rawURLVal.(string)
 		if !ok {
-			return fmt.Errorf("%w: observatory.probeURL must be a string", ErrInvalidTemplate)
+			return fmt.Errorf("%w: observatory.probeURL must be a string", sentinel)
 		}
 		if _, err := upstream.ValidateProbeURL(rawURL, upstream.ValidateOptions{}); err != nil {
-			return fmt.Errorf("%w: invalid observatory.probeURL: %w", ErrInvalidTemplate, err)
+			return fmt.Errorf("%w: invalid observatory.probeURL: %w", sentinel, err)
 		}
 	}
 	if intervalVal, exists := obsMap["probeInterval"]; exists {
 		interval, ok := intervalVal.(string)
 		if !ok || strings.TrimSpace(interval) == "" || strings.ContainsAny(interval, "\r\n\t") {
-			return fmt.Errorf("%w: observatory.probeInterval must be a non-empty string", ErrInvalidTemplate)
+			return fmt.Errorf("%w: observatory.probeInterval must be a non-empty string", sentinel)
 		}
 	}
 	if concVal, exists := obsMap["enableConcurrency"]; exists {
 		if _, ok := concVal.(bool); !ok {
-			return fmt.Errorf("%w: observatory.enableConcurrency must be a boolean", ErrInvalidTemplate)
+			return fmt.Errorf("%w: observatory.enableConcurrency must be a boolean", sentinel)
 		}
 	}
 	if selVal, exists := obsMap["subjectSelector"]; exists {
 		selList, ok := selVal.([]any)
 		if !ok {
-			return fmt.Errorf("%w: observatory.subjectSelector must be an array", ErrInvalidTemplate)
+			return fmt.Errorf("%w: observatory.subjectSelector must be an array", sentinel)
 		}
 		for _, item := range selList {
 			s, ok := item.(string)
 			if !ok || strings.TrimSpace(s) == "" {
-				return fmt.Errorf("%w: observatory.subjectSelector entries must be non-empty strings", ErrInvalidTemplate)
+				return fmt.Errorf("%w: observatory.subjectSelector entries must be non-empty strings", sentinel)
 			}
 		}
 	}
@@ -994,7 +1004,13 @@ func validateTemplateInbounds(inbList []any, managed *xray.Config) error {
 			foundAPI = true
 			continue
 		}
-		if err := validatePlaintextVLESSInboundLoopback(m, false, ErrInvalidTemplate); err != nil {
+		if err := validateNonLoopbackDangerousXrayInbound(m, ErrInvalidTemplate); err != nil {
+			return err
+		}
+		if err := validatePlaintextVLESSInboundLoopback(m, false, collectManagedWGTransitListens(managed), ErrInvalidTemplate); err != nil {
+			return err
+		}
+		if err := validateXrayInboundTLSCertPaths(m, ErrInvalidTemplate); err != nil {
 			return err
 		}
 		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(tag)), "client-in-") {
@@ -1244,7 +1260,32 @@ func validateRawXrayStructure(obj map[string]any) error {
 	if err := validateRawXrayInbounds(obj); err != nil {
 		return err
 	}
+	if err := validateRawXrayObservatory(obj); err != nil {
+		return err
+	}
 	return validateRawXrayOutbounds(obj)
+}
+
+func validateRawXrayObservatory(obj map[string]any) error {
+	if obsVal, hasObs := obj["observatory"]; hasObs && obsVal != nil {
+		obsMap, ok := obsVal.(map[string]any)
+		if !ok {
+			return fmt.Errorf("%w: observatory must be a JSON object", ErrInvalidRawConfig)
+		}
+		if err := validateObservatoryFields(obsMap, ErrInvalidRawConfig); err != nil {
+			return err
+		}
+	}
+	if burstVal, hasBurst := obj["burstObservatory"]; hasBurst && burstVal != nil {
+		burstMap, ok := burstVal.(map[string]any)
+		if !ok {
+			return fmt.Errorf("%w: burstObservatory must be a JSON object", ErrInvalidRawConfig)
+		}
+		if err := validateBurstObservatoryFields(burstMap, ErrInvalidRawConfig); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func validateRawXrayInbounds(obj map[string]any) error {
@@ -1269,7 +1310,13 @@ func validateRawXrayInbounds(obj map[string]any) error {
 			foundAPI = true
 			continue
 		}
-		if err := validatePlaintextVLESSInboundLoopback(m, true, ErrInvalidRawConfig); err != nil {
+		if err := validateNonLoopbackDangerousXrayInbound(m, ErrInvalidRawConfig); err != nil {
+			return err
+		}
+		if err := validatePlaintextVLESSInboundLoopback(m, true, nil, ErrInvalidRawConfig); err != nil {
+			return err
+		}
+		if err := validateXrayInboundTLSCertPaths(m, ErrInvalidRawConfig); err != nil {
 			return err
 		}
 	}

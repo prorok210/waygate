@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"path"
 	"strings"
 
 	"github.com/prorok210/waygate/internal/proto"
@@ -64,7 +65,9 @@ func NormalizeTLSALPN(raw []string) ([]string, error) {
 	return out, nil
 }
 
-// ValidateLocalFilePath validates an absolute local filesystem path for TLS certificate/key files.
+// ValidateLocalFilePath validates an absolute local filesystem path for TLS certificate/key files
+// and static masquerade roots, rejecting traversal, Waygate internal config/PKI/state paths,
+// and sensitive host system locations.
 func ValidateLocalFilePath(raw, fieldName string) error {
 	if raw == "" || strings.TrimSpace(raw) != raw {
 		return fmt.Errorf("xray: %s must be a non-empty path without surrounding whitespace", fieldName)
@@ -83,7 +86,41 @@ func ValidateLocalFilePath(raw, fieldName string) error {
 			return fmt.Errorf("xray: %s must not contain '..' path traversal segments", fieldName)
 		}
 	}
+	clean := path.Clean(raw)
+	if isForbiddenLocalPath(clean) {
+		return fmt.Errorf("xray: %s references a forbidden Waygate internal or sensitive system path", fieldName)
+	}
 	return nil
+}
+
+func isForbiddenLocalPath(clean string) bool {
+	lower := strings.ToLower(clean)
+	// Allow managed ACME certificates under /var/lib/waygate-agent/tls-certs/<domain>/...
+	if strings.HasPrefix(lower, "/var/lib/waygate-agent/tls-certs/") {
+		return false
+	}
+	for _, blocked := range []string{
+		"/etc/waygate-agent",
+		"/etc/waygate",
+		"/var/lib/waygate-agent",
+		"/var/lib/waygate",
+		"/proc",
+		"/sys",
+		"/dev",
+		"/run",
+		"/var/run",
+		"/etc/shadow",
+		"/etc/gshadow",
+		"/etc/sudoers",
+		"/etc/passwd",
+		"/etc/ssh",
+		"/root",
+	} {
+		if lower == blocked || strings.HasPrefix(lower, blocked+"/") {
+			return true
+		}
+	}
+	return false
 }
 
 // ValidatePublicEndpointAddress strictly validates a public hostname or public unicast IP literal

@@ -395,34 +395,58 @@ func (d *SingboxDriver) ValidateWireConfig(raw []byte) error {
 }
 
 func validateRawSingboxInboundSecurity(m map[string]any, typ string) error {
-	if typ == xray.ClientProtocolAnyTLS {
+	if tr := mapVal(m["transport"]); tr != nil {
+		if strings.EqualFold(strings.TrimSpace(strVal(tr["type"])), xray.ClientTransportXHTTP) {
+			return fmt.Errorf("%w: singbox inbound %q cannot use xhttp transport", ErrInvalidRawConfig, strVal(m["tag"]))
+		}
+	}
+	if err := validateRawSingboxInboundTLSPaths(m); err != nil {
+		return err
+	}
+	switch typ {
+	case "socks", "http", "mixed", "direct":
+		listen := strings.TrimSpace(strVal(m["listen"]))
+		if listen != "127.0.0.1" && listen != "::1" {
+			return fmt.Errorf("%w: %s inbound %q must bind strictly to loopback (127.0.0.1 or ::1)", ErrInvalidRawConfig, typ, strVal(m["tag"]))
+		}
+		return nil
+	case xray.ClientProtocolAnyTLS:
 		tlsMap := mapVal(m["tls"])
 		tlsEnabled, _ := tlsMap["enabled"].(bool)
 		if !tlsEnabled {
 			return fmt.Errorf("%w: anytls inbound %q requires tls.enabled=true", ErrInvalidRawConfig, strVal(m["tag"]))
 		}
 		return nil
-	}
-	if typ != xray.ClientProtocolVLESS {
+	case xray.ClientProtocolVLESS:
+		tlsMap := mapVal(m["tls"])
+		tlsEnabled, _ := tlsMap["enabled"].(bool)
+		if tlsEnabled {
+			return nil
+		}
+		listen := strings.TrimSpace(strVal(m["listen"]))
+		if listen != "127.0.0.1" && listen != "::1" {
+			return fmt.Errorf("%w: plaintext VLESS inbound %q must bind strictly to loopback (127.0.0.1 or ::1)", ErrInvalidRawConfig, strVal(m["tag"]))
+		}
+		return nil
+	default:
 		return nil
 	}
-	tag := strings.ToLower(strings.TrimSpace(strVal(m["tag"])))
-	if tag == "transit-wg" {
+}
+
+func validateRawSingboxInboundTLSPaths(m map[string]any) error {
+	tlsMap := mapVal(m["tls"])
+	if tlsMap == nil {
 		return nil
 	}
-	if tr := mapVal(m["transport"]); tr != nil {
-		if strings.EqualFold(strings.TrimSpace(strVal(tr["type"])), xray.ClientTransportXHTTP) {
-			return fmt.Errorf("%w: singbox inbound %q cannot use xhttp transport", ErrInvalidRawConfig, strVal(m["tag"]))
+	if certPath := strVal(tlsMap["certificate_path"]); certPath != "" {
+		if err := xray.ValidateLocalFilePath(certPath, "tls.certificate_path"); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidRawConfig, err)
 		}
 	}
-	tlsMap := mapVal(m["tls"])
-	tlsEnabled, _ := tlsMap["enabled"].(bool)
-	if tlsEnabled {
-		return nil
-	}
-	listen := strings.TrimSpace(strVal(m["listen"]))
-	if listen != "127.0.0.1" && listen != "::1" {
-		return fmt.Errorf("%w: plaintext VLESS inbound %q must bind strictly to loopback (127.0.0.1 or ::1)", ErrInvalidRawConfig, strVal(m["tag"]))
+	if keyPath := strVal(tlsMap["key_path"]); keyPath != "" {
+		if err := xray.ValidateLocalFilePath(keyPath, "tls.key_path"); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidRawConfig, err)
+		}
 	}
 	return nil
 }

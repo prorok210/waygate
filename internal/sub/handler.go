@@ -589,11 +589,7 @@ func (h *subHandler) prepareProfileCopy(
 	}
 	reqBase := deriveRequestBaseURL(r, h.trustProxy, h.trustedProxies...)
 	if profileCopy.SubscriptionURL == "" {
-		effectiveBase := runtimeCfg.baseURL
-		if effectiveBase == "" {
-			effectiveBase = reqBase
-		}
-		if effectiveBase != "" {
+		if effectiveBase := h.resolveEffectiveSubscriptionBase(r, reqBase, runtimeCfg); effectiveBase != "" {
 			profileCopy.SubscriptionURL = effectiveBase + runtimeCfg.routePrefix + token
 		}
 	}
@@ -601,21 +597,56 @@ func (h *subHandler) prepareProfileCopy(
 		profileCopy.MirrorURLs = buildRuntimeMirrorURLs(runtimeCfg.mirrorURLs, runtimeCfg.routePrefix, token, profileCopy.SubscriptionURL)
 	}
 	if profileCopy.ActiveSubscriptionURL == "" {
-		active := matchActiveMirrorURL(reqBase, profileCopy.MirrorURLs)
-		if active == "" {
-			primaryOrigin := extractOrigin(profileCopy.SubscriptionURL)
-			if primaryOrigin == "" || !strings.EqualFold(reqBase, primaryOrigin) {
-				if fwdOrigin := deriveTrustedForwardedOrigin(r, h.trustProxy, h.trustedProxies); fwdOrigin != "" {
-					active = matchActiveMirrorURL(fwdOrigin, profileCopy.MirrorURLs)
-				}
-			}
-		}
-		profileCopy.ActiveSubscriptionURL = active
+		profileCopy.ActiveSubscriptionURL = h.resolveActiveMirrorURL(r, reqBase, profileCopy.SubscriptionURL, profileCopy.MirrorURLs)
 	}
 	if profileCopy.PageConfig == nil && runtimeCfg.pageConfig != nil {
 		profileCopy.PageConfig = runtimeCfg.pageConfig
 	}
 	return profileCopy
+}
+
+func (h *subHandler) resolveEffectiveSubscriptionBase(r *http.Request, reqBase string, runtimeCfg resolvedRuntimeConfig) string {
+	if runtimeCfg.baseURL != "" {
+		return runtimeCfg.baseURL
+	}
+	if len(runtimeCfg.mirrorURLs) == 0 {
+		return ""
+	}
+	// Refuse untrusted r.Host when sub_base_url is unconfigured (SEC-08):
+	// only adopt an incoming origin when it matches an explicitly configured mirror.
+	if matched := matchConfiguredMirrorOrigin(reqBase, runtimeCfg.mirrorURLs); matched != "" {
+		return matched
+	}
+	if fwdOrigin := deriveTrustedForwardedOrigin(r, h.trustProxy, h.trustedProxies); fwdOrigin != "" {
+		return matchConfiguredMirrorOrigin(fwdOrigin, runtimeCfg.mirrorURLs)
+	}
+	return ""
+}
+
+func (h *subHandler) resolveActiveMirrorURL(r *http.Request, reqBase, primarySubURL string, mirrorURLs []string) string {
+	if active := matchActiveMirrorURL(reqBase, mirrorURLs); active != "" {
+		return active
+	}
+	primaryOrigin := extractOrigin(primarySubURL)
+	if primaryOrigin != "" && strings.EqualFold(reqBase, primaryOrigin) {
+		return ""
+	}
+	if fwdOrigin := deriveTrustedForwardedOrigin(r, h.trustProxy, h.trustedProxies); fwdOrigin != "" {
+		return matchActiveMirrorURL(fwdOrigin, mirrorURLs)
+	}
+	return ""
+}
+
+func matchConfiguredMirrorOrigin(candidateOrigin string, mirrorBases []string) string {
+	if candidateOrigin == "" || len(mirrorBases) == 0 {
+		return ""
+	}
+	for _, mBase := range mirrorBases {
+		if strings.EqualFold(extractOrigin(mBase), candidateOrigin) {
+			return mBase
+		}
+	}
+	return ""
 }
 
 func buildRuntimeMirrorURLs(mirrorBases []string, routePrefix, token, primarySubURL string) []string {

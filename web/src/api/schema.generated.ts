@@ -12,7 +12,10 @@ export type paths = {
         /** List admin operator accounts */
         get: operations["listAdmins"];
         put?: never;
-        /** Create a new admin operator account */
+        /**
+         * Create a new admin operator account
+         * @description Creates a new admin operator account. Requires an active step-up verification window.
+         */
         post: operations["createAdmin"];
         delete?: never;
         options?: never;
@@ -32,7 +35,7 @@ export type paths = {
         post?: never;
         /**
          * Delete an admin operator account
-         * @description Deletes the target admin atomically. Refuses self-deletion and deletion of the last remaining admin with `409 Conflict`.
+         * @description Deletes the target admin atomically. Requires an active step-up verification window. Refuses self-deletion and deletion of the last remaining admin with `409 Conflict`.
          */
         delete: operations["deleteAdmin"];
         options?: never;
@@ -51,7 +54,7 @@ export type paths = {
         put?: never;
         /**
          * Reset an admin account password
-         * @description Requires acting admin `current_password` and `totp_code` when TOTP is enabled on the acting admin. Revokes all active sessions and TOTP challenges of the target admin.
+         * @description Requires either an active step-up verification window or inline acting admin `current_password` (and `totp_code` or recovery code when TOTP is enabled). Revokes all active sessions and TOTP challenges of the target admin.
          */
         post: operations["resetAdminPassword"];
         delete?: never;
@@ -362,6 +365,28 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/step-up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Verify operator credentials to unlock a 10-minute step-up window
+         * @description Re-verifies the authenticated admin's password and (when TOTP 2FA is enabled) a live TOTP
+         *     or single-use recovery code. Grants a 10-minute step-up window on the current session for
+         *     sensitive operations (admin management, TOTP enrollment, secret reveal, and raw core config changes).
+         */
+        post: operations["verifyStepUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/totp": {
         parameters: {
             query?: never;
@@ -419,7 +444,7 @@ export type paths = {
          * Confirm and enable TOTP 2FA
          * @description Verifies a live 6-digit TOTP code against the pending setup secret, enables TOTP 2FA,
          *     returns 8 single-use recovery codes once, revokes all prior sessions, and rotates session/CSRF cookies.
-         *     Requires `Content-Type: application/json` and is rate-limited.
+         *     Requires an active step-up verification window, `Content-Type: application/json`, and is rate-limited.
          */
         post: operations["enableTOTP"];
         delete?: never;
@@ -439,7 +464,7 @@ export type paths = {
         put?: never;
         /**
          * Begin TOTP 2FA enrollment
-         * @description Generates a pending Base32 TOTP secret, `otpauth://` URI, and optional SVG QR code.
+         * @description Generates a pending Base32 TOTP secret, `otpauth://` URI, and optional SVG QR code. Requires an active step-up verification window.
          */
         post: operations["setupTOTP"];
         delete?: never;
@@ -1062,7 +1087,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Inspect node core config, rendered wire config, and deployed agent config */
+        /**
+         * Inspect node core config, rendered wire config, and deployed agent config (redacted)
+         * @description Returns the node core configuration snapshot with private keys and secrets redacted. Rejects `reveal_secrets` query parameters with `400`; use `POST /api/v1/nodes/{id}/config/reveal-secrets` instead.
+         */
         get: operations["getNodeConfig"];
         /** Update node core type, config mode, core config, or template/raw payload */
         put: operations["updateNodeConfig"];
@@ -1101,6 +1129,26 @@ export type paths = {
         put?: never;
         /** Reset node config_mode to managed and clear stored template/raw overrides */
         post: operations["resetNodeConfig"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/nodes/{id}/config/reveal-secrets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reveal unredacted node core config, private keys, and templates
+         * @description Requires an active step-up verification window and always records a `node.config.reveal_secrets` audit event. Response carries `Cache-Control: no-store`.
+         */
+        post: operations["revealNodeConfigSecrets"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3393,6 +3441,11 @@ export type components = {
             admin: components["schemas"]["AdminIdentity"];
             /** @example example-csrf-token */
             csrf_token: string;
+            /**
+             * Format: date-time
+             * @description UTC timestamp until which the current session's step-up grace window remains valid (omitted when inactive).
+             */
+            step_up_expires_at?: string;
         };
         MetricPointDTO: {
             /** @example 5 */
@@ -4720,7 +4773,7 @@ export type components = {
         ReconcileStage: "validate" | "apply" | "restart" | "rollback";
         ResetAdminPasswordRequest: {
             /** Format: password */
-            current_password: string;
+            current_password?: string;
             /** Format: password */
             new_password: string;
             /** @example 123456 */
@@ -5066,6 +5119,24 @@ export type components = {
             /** @example true */
             xray_up: boolean;
         };
+        StepUpRequest: {
+            /** Format: password */
+            password: string;
+            /**
+             * @description Required when TOTP 2FA is enabled on the acting admin (6-digit TOTP or single-use recovery code).
+             * @example 123456
+             */
+            totp_code?: string;
+        };
+        StepUpResponse: {
+            /** @example true */
+            ok: boolean;
+            /**
+             * Format: date-time
+             * @description UTC timestamp until which step-up verification stays active on the current session.
+             */
+            step_up_expires_at: string;
+        };
         /** @enum {string} */
         SubPageAppId: "happ" | "v2rayng" | "hiddify" | "streisand" | "shadowrocket" | "clash";
         SubscriptionChainDTO: {
@@ -5258,7 +5329,14 @@ export type components = {
             status: "ok" | "degraded";
         };
         TelegramSettingsDTO: {
+            /**
+             * @description Whether state-changing inline callbacks (toggle subscription/chain, reset traffic, rotate token, mute/unmute alerts) are enabled (default false).
+             * @example false
+             */
+            allow_mutations: boolean;
             allowed_chat_ids: number[];
+            /** @description Optional sender user ID allowlist restricting Telegram commands and inline callbacks in shared chats. */
+            allowed_user_ids: number[];
             /** @example https://telegram.example.com */
             api_base_url: string;
             /** @example false */
@@ -5482,7 +5560,14 @@ export type components = {
             title?: string;
         };
         UpdateTelegramSettingsRequest: {
+            /**
+             * @description Optional flag enabling state-changing inline callbacks; omitted preserves the current setting.
+             * @example false
+             */
+            allow_mutations?: boolean;
             allowed_chat_ids: number[];
+            /** @description Optional sender user ID allowlist; omitted preserves the current list. */
+            allowed_user_ids?: number[];
             /** @example https://telegram.example.com */
             api_base_url: string;
             /** Format: password */
@@ -6609,6 +6694,38 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    verifyStepUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StepUpRequest"];
+            };
+        };
+        responses: {
+            /** @description Step-up verification succeeded and session grace window updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepUpResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     verifyTOTP: {
@@ -8029,10 +8146,7 @@ export interface operations {
     };
     getNodeConfig: {
         parameters: {
-            query?: {
-                /** @description Return unredacted private keys, short IDs, and templates (always records a `node.config.reveal_secrets` audit event). */
-                reveal_secrets?: boolean;
-            };
+            query?: never;
             header?: never;
             path: {
                 /** @description Positive numeric cluster node ID. */
@@ -8042,7 +8156,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Inspected node configuration snapshot. */
+            /** @description Inspected node configuration snapshot with secrets redacted. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8158,6 +8272,40 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    revealNodeConfigSecrets: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EmptyObject"];
+            };
+        };
+        responses: {
+            /** @description Unredacted node configuration snapshot. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeConfigSnapshotDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };

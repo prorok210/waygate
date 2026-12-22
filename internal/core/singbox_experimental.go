@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"path"
 	"strconv"
 	"strings"
 
@@ -76,6 +77,20 @@ func validateSingboxExperimentalObject(obj map[string]any, isRaw, includeV2Ray, 
 	if !ok {
 		return singboxAPIPorts{}, fmt.Errorf("%w: experimental must be a JSON object", sentinel)
 	}
+	ports, err := validateSingboxExperimentalAPIs(expMap, isRaw, sentinel)
+	if err != nil {
+		return singboxAPIPorts{}, err
+	}
+	if err := validateSingboxCacheFile(expMap, sentinel); err != nil {
+		return singboxAPIPorts{}, err
+	}
+	if err := checkSingboxEffectiveAPIPortConflict(ports, isRaw, includeV2Ray, includeClash, sentinel); err != nil {
+		return singboxAPIPorts{}, err
+	}
+	return ports, nil
+}
+
+func validateSingboxExperimentalAPIs(expMap map[string]any, isRaw bool, sentinel error) (singboxAPIPorts, error) {
 	v2Port, err := validateSingboxV2RayAPI(expMap, isRaw, sentinel)
 	if err != nil {
 		return singboxAPIPorts{}, err
@@ -84,18 +99,22 @@ func validateSingboxExperimentalObject(obj map[string]any, isRaw, includeV2Ray, 
 	if err != nil {
 		return singboxAPIPorts{}, err
 	}
-	effV2 := v2Port
+	return singboxAPIPorts{v2rayPort: v2Port, clashPort: clashPort}, nil
+}
+
+func checkSingboxEffectiveAPIPortConflict(ports singboxAPIPorts, isRaw, includeV2Ray, includeClash bool, sentinel error) error {
+	effV2 := ports.v2rayPort
 	if !isRaw && includeV2Ray && effV2 == 0 {
 		effV2 = xray.DefaultAPIPort
 	}
-	effClash := clashPort
+	effClash := ports.clashPort
 	if !isRaw && includeClash && effClash == 0 {
 		effClash = xray.DefaultSingboxClashAPIPort
 	}
 	if effV2 > 0 && effClash > 0 && effV2 == effClash {
-		return singboxAPIPorts{}, fmt.Errorf("%w: experimental.v2ray_api and experimental.clash_api cannot share port %d", sentinel, effV2)
+		return fmt.Errorf("%w: experimental.v2ray_api and experimental.clash_api cannot share port %d", sentinel, effV2)
 	}
-	return singboxAPIPorts{v2rayPort: v2Port, clashPort: clashPort}, nil
+	return nil
 }
 
 func validateSingboxV2RayAPI(expMap map[string]any, isRaw bool, sentinel error) (int, error) {
@@ -156,6 +175,13 @@ func validateSingboxClashAPI(expMap map[string]any, isRaw bool, sentinel error) 
 	if !ok {
 		return 0, fmt.Errorf("%w: experimental.clash_api must be a JSON object", sentinel)
 	}
+	for _, forbiddenKey := range []string{"external_ui", "external_ui_download_url", "external_ui_download_detour"} {
+		if val, exists := clashMap[forbiddenKey]; exists && val != nil {
+			if s, isStr := val.(string); !isStr || strings.TrimSpace(s) != "" {
+				return 0, fmt.Errorf("%w: experimental.clash_api.%s is forbidden for security reasons", sentinel, forbiddenKey)
+			}
+		}
+	}
 	if ctrlVal, hasCtrl := clashMap["external_controller"]; hasCtrl {
 		ctrlStr, ok := ctrlVal.(string)
 		if !ok {
@@ -167,6 +193,52 @@ func validateSingboxClashAPI(expMap map[string]any, isRaw bool, sentinel error) 
 		return 0, fmt.Errorf("%w: experimental.clash_api.external_controller must be set to a loopback address", sentinel)
 	}
 	return 0, nil
+}
+
+func validateSingboxCacheFile(expMap map[string]any, sentinel error) error {
+	cacheVal, hasCache := expMap["cache_file"]
+	if !hasCache || cacheVal == nil {
+		return nil
+	}
+	cacheMap, ok := cacheVal.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: experimental.cache_file must be a JSON object", sentinel)
+	}
+	pathVal, hasPath := cacheMap["path"]
+	if !hasPath || pathVal == nil {
+		return nil
+	}
+	rawPath, ok := pathVal.(string)
+	if !ok {
+		return fmt.Errorf("%w: experimental.cache_file.path must be a string", sentinel)
+	}
+	return validateSingboxCacheFilePath(rawPath, sentinel)
+}
+
+func validateSingboxCacheFilePath(rawPath string, sentinel error) error {
+	trimmed := strings.TrimSpace(rawPath)
+	if trimmed == "" {
+		return nil
+	}
+	if trimmed != rawPath || containsControlChars(rawPath) || strings.ContainsAny(rawPath, "\\;\"'`") {
+		return fmt.Errorf("%w: experimental.cache_file.path contains forbidden characters", sentinel)
+	}
+	for _, seg := range strings.Split(rawPath, "/") {
+		if seg == ".." {
+			return fmt.Errorf("%w: experimental.cache_file.path must not contain '..'", sentinel)
+		}
+	}
+	if strings.HasPrefix(rawPath, "/") {
+		clean := path.Clean(rawPath)
+		if !strings.HasPrefix(clean, "/var/lib/waygate-agent/runtime/") {
+			return fmt.Errorf("%w: experimental.cache_file.path must be within /var/lib/waygate-agent/runtime/", sentinel)
+		}
+		return nil
+	}
+	if strings.ContainsRune(rawPath, '/') {
+		return fmt.Errorf("%w: relative experimental.cache_file.path must be a simple filename", sentinel)
+	}
+	return nil
 }
 
 func validateSingboxAPIPortsAgainstWireInbounds(ports singboxAPIPorts, inbs []map[string]any, sentinel error) error {

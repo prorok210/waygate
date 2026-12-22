@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
@@ -110,36 +111,78 @@ func (s *Server) routeNodeConfig(w http.ResponseWriter, r *http.Request) {
 
 	switch r.Method {
 	case http.MethodGet:
-		s.handleGetNodeConfig(w, r, ac.Admin.Username, id)
+		s.handleGetNodeConfig(w, r, id)
 	case http.MethodPut:
-		s.handlePutNodeConfig(w, r, ac.Admin.Username, id)
+		s.handlePutNodeConfig(w, r, ac, id)
 	}
 }
 
-func (s *Server) handleGetNodeConfig(w http.ResponseWriter, r *http.Request, username string, id int64) {
-	revealSecrets, err := parseOptionalBoolQuery(r.URL.Query().Get("reveal_secrets"))
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", "reveal_secrets must be 'true' or 'false'")
+func (s *Server) handleGetNodeConfig(w http.ResponseWriter, r *http.Request, id int64) {
+	if r.URL.Query().Has("reveal_secrets") {
+		writeError(w, http.StatusBadRequest, "bad_request", "reveal_secrets query parameter is removed; use POST /api/v1/nodes/{id}/config/reveal-secrets")
 		return
 	}
-	snap, err := s.nodes.GetNodeConfig(r.Context(), id, revealSecrets)
+	snap, err := s.nodes.GetNodeConfig(r.Context(), id, false)
 	if err != nil {
 		s.writeNodeConfigError(w, err)
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	if revealSecrets {
-		auditCtx, cancel := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
-		defer cancel()
-		_ = s.auth.Audit().Record(auditCtx, username, "node.config.reveal_secrets", "node", strconv.FormatInt(id, 10), map[string]any{
-			"core_type":   snap.CoreType,
-			"config_mode": snap.ConfigMode,
-		})
-	}
 	writeJSON(w, http.StatusOK, snap)
 }
 
-func (s *Server) handlePutNodeConfig(w http.ResponseWriter, r *http.Request, username string, id int64) {
+func (s *Server) routeNodeConfigRevealSecrets(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid node id")
+		return
+	}
+	if s.nodes == nil {
+		writeServiceUnavailable(w, "node controller is not configured")
+		return
+	}
+	if !s.requireStepUp(w, ac) {
+		return
+	}
+	var empty struct{}
+	if err := decodeStrictJSON(w, r, &empty, true); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	snap, err := s.nodes.GetNodeConfig(r.Context(), id, true)
+	if err != nil {
+		s.writeNodeConfigError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	auditCtx, cancel := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
+	defer cancel()
+	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.config.reveal_secrets", "node", strconv.FormatInt(id, 10), map[string]any{
+		"core_type":   snap.CoreType,
+		"config_mode": snap.ConfigMode,
+	})
+	writeJSON(w, http.StatusOK, snap)
+}
+
+func (s *Server) resolveTargetConfigMode(ctx context.Context, id int64, requested *string) string {
+	if requested != nil {
+		return strings.ToLower(strings.TrimSpace(*requested))
+	}
+	if node, err := s.store.GetNodeByID(ctx, id); err == nil && node != nil {
+		return strings.ToLower(strings.TrimSpace(node.ConfigMode))
+	}
+	return ""
+}
+
+func (s *Server) handlePutNodeConfig(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
 	var req nodeConfigUpdateRequest
 	if err := decodeStrictJSONWithLimit(w, r, &req, false, maxNodeConfigBodyBytes); err != nil {
 		handleDecodeError(w, err)
@@ -147,6 +190,10 @@ func (s *Server) handlePutNodeConfig(w http.ResponseWriter, r *http.Request, use
 	}
 	if err := validateOptionalCoreConfigJSON(req.CoreConfig); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	effectiveMode := s.resolveTargetConfigMode(r.Context(), id, req.ConfigMode)
+	if !s.enforceRawConfigPolicy(w, ac, effectiveMode, true) {
 		return
 	}
 	res, err := s.nodes.UpdateNodeConfig(r.Context(), id, clustersync.NodeConfigCandidate{
@@ -163,7 +210,7 @@ func (s *Server) handlePutNodeConfig(w http.ResponseWriter, r *http.Request, use
 
 	postCtx, cancel := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
 	defer cancel()
-	_ = s.auth.Audit().Record(postCtx, username, "node.config.update", "node", strconv.FormatInt(id, 10), map[string]any{
+	_ = s.auth.Audit().Record(postCtx, ac.Admin.Username, "node.config.update", "node", strconv.FormatInt(id, 10), map[string]any{
 		"core_type":            res.CoreType,
 		"config_mode":          res.ConfigMode,
 		"has_template_payload": req.ConfigTemplate != nil && strings.TrimSpace(*req.ConfigTemplate) != "",
@@ -234,6 +281,13 @@ func (s *Server) routeNodeConfigPreview(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
+	if req.RevealSecrets && !s.requireStepUp(w, ac) {
+		return
+	}
+	effectiveMode := s.resolveTargetConfigMode(r.Context(), id, req.ConfigMode)
+	if !s.enforceRawConfigPolicy(w, ac, effectiveMode, false) {
+		return
+	}
 	preview, err := s.nodes.PreviewNodeConfig(r.Context(), id, clustersync.NodeConfigCandidate{
 		CoreType:       req.CoreType,
 		CoreConfig:     req.CoreConfig,
@@ -259,7 +313,8 @@ func (s *Server) routeNodeConfigPreview(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) routeNodeConfigValidate(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requireAuth(w, r); !ok {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -283,6 +338,10 @@ func (s *Server) routeNodeConfigValidate(w http.ResponseWriter, r *http.Request)
 	}
 	if err := validateOptionalCoreConfigJSON(req.CoreConfig); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	effectiveMode := s.resolveTargetConfigMode(r.Context(), id, req.ConfigMode)
+	if !s.enforceRawConfigPolicy(w, ac, effectiveMode, false) {
 		return
 	}
 	res, err := s.nodes.ValidateNodeConfig(r.Context(), id, clustersync.NodeConfigCandidate{

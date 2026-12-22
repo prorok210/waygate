@@ -48,6 +48,8 @@ type TelegramBot struct {
 	botUsername     string
 	allowedChats    map[int64]struct{}
 	allowedChatList []int64
+	allowedUsers    map[int64]struct{}
+	allowMutations  bool
 	status          StatusProvider
 	controlMu       sync.RWMutex
 	control         ControlProvider
@@ -105,6 +107,11 @@ func NewTelegramBot(cfg TelegramConfig, status StatusProvider) (*TelegramBot, er
 	}
 	sort.Slice(allowedList, func(i, j int) bool { return allowedList[i] < allowedList[j] })
 
+	allowedUsers, err := buildAllowedUsersSet(cfg.AllowedUserIDs)
+	if err != nil {
+		return nil, err
+	}
+
 	apiTransport := newHardenedTransport(cfg.HTTPTimeout, isLoopbackBase, cfg.lookupNetIP)
 	pollHTTPTimeout := time.Duration(pollSec)*time.Second + cfg.HTTPTimeout
 	pollTransport := newHardenedTransport(pollHTTPTimeout, isLoopbackBase, cfg.lookupNetIP)
@@ -119,6 +126,8 @@ func NewTelegramBot(cfg TelegramConfig, status StatusProvider) (*TelegramBot, er
 		botUsername:     strings.ToLower(strings.TrimPrefix(strings.TrimSpace(cfg.BotUsername), "@")),
 		allowedChats:    allowedSet,
 		allowedChatList: allowedList,
+		allowedUsers:    allowedUsers,
+		allowMutations:  cfg.AllowMutations,
 		status:          status,
 		control:         cfg.Control,
 		pollTimeoutSec:  pollSec,
@@ -196,10 +205,37 @@ func (b *TelegramBot) IsAllowedChat(chatID int64) bool {
 	return ok
 }
 
+// IsAllowedUser reports whether sender is authorized when allowed_user_ids is configured.
+// When no user allowlist is configured, all non-bot senders in an allowed chat are permitted.
+func (b *TelegramBot) IsAllowedUser(from *User) bool {
+	if len(b.allowedUsers) == 0 {
+		return true
+	}
+	if from == nil || from.ID <= 0 {
+		return false
+	}
+	_, ok := b.allowedUsers[from.ID]
+	return ok
+}
+
+func buildAllowedUsersSet(ids []int64) (map[int64]struct{}, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	set := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
+		if id <= 0 {
+			return nil, errors.New("telegram allowed_user_ids must contain positive user IDs")
+		}
+		set[id] = struct{}{}
+	}
+	return set, nil
+}
+
 const testNotificationHTML = "<b>Waygate</b>\nTest notification: Telegram alerts are configured and reachable."
 
 // SendAlert formats event as escaped HTML and delivers it to every allowed chat.
-// Firing alerts with a valid RuleID include inline Mute 1h / Mute 24h buttons.
+// Firing alerts with a valid RuleID include inline Mute buttons only when AllowMutations is enabled.
 func (b *TelegramBot) SendAlert(ctx context.Context, event metrics.AlertEvent) error {
 	if len(b.allowedChatList) == 0 {
 		return ErrNoAllowedChats
@@ -207,7 +243,7 @@ func (b *TelegramBot) SendAlert(ctx context.Context, event metrics.AlertEvent) e
 	text := FormatAlert(event)
 	var markup *InlineKeyboardMarkup
 	if event.State == metrics.AlertStateFiring && event.RuleID > 0 {
-		markup = alertFiringKeyboard(event.RuleID)
+		markup = alertFiringKeyboard(event.RuleID, b.allowMutations)
 	}
 	var errs []error
 	for _, chatID := range b.allowedChatList {
@@ -469,6 +505,10 @@ func (b *TelegramBot) handleMessage(ctx context.Context, msg *Message) error {
 	}
 	// Ignore messages sent by bots to prevent reply loops.
 	if msg.From != nil && msg.From.IsBot {
+		return nil
+	}
+	// Fail-closed sender allowlist when allowed_user_ids is configured.
+	if !b.IsAllowedUser(msg.From) {
 		return nil
 	}
 

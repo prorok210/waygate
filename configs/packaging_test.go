@@ -20,10 +20,13 @@ type nfpmPackageSpec struct {
 }
 
 type expectedPackageContract struct {
-	id      string
-	user    string
-	homeDir string
-	dirs    []string
+	id           string
+	user         string
+	homeDir      string
+	tmpfilesPath string
+	tmpfilesSpec []string
+	subDirs      []string
+	killAllOnRm  bool
 }
 
 func TestGoreleaserPackagingScripts(t *testing.T) {
@@ -34,31 +37,38 @@ func TestGoreleaserPackagingScripts(t *testing.T) {
 
 	contracts := []expectedPackageContract{
 		{
-			id:      "waygate-agent",
-			user:    "waygate-agent",
-			homeDir: "/var/lib/waygate-agent",
-			dirs: []string{
-				"ensure_dir /etc/waygate-agent waygate-agent:waygate-agent 0700",
-				"ensure_dir /etc/waygate-agent/pki waygate-agent:waygate-agent 0700",
-				"ensure_dir /var/lib/waygate-agent waygate-agent:waygate-agent 0700",
-				"ensure_dir /var/lib/waygate-agent/cores waygate-agent:waygate-agent 0700",
-				"ensure_dir /var/lib/waygate-agent/runtime waygate-agent:waygate-agent 0700",
-				"ensure_dir /var/lib/waygate-agent/runtime/xray waygate-agent:waygate-agent 0700",
-				"ensure_dir /var/lib/waygate-agent/runtime/singbox waygate-agent:waygate-agent 0700",
-				"ensure_dir /var/lib/waygate-agent/runtime/haproxy waygate-agent:waygate-agent 0700",
-				"ensure_dir /var/lib/waygate-agent/logs waygate-agent:waygate-agent 0700",
-				"ensure_dir /var/lib/waygate-agent/tls-certs waygate-agent:waygate-agent 0700",
-				"ensure_dir /var/lib/waygate-agent/mirrors waygate-agent:waygate-agent 0700",
+			id:           "waygate-agent",
+			user:         "waygate-agent",
+			homeDir:      "/var/lib/waygate-agent",
+			tmpfilesPath: "deploy/packaging/waygate-agent.tmpfiles.conf",
+			tmpfilesSpec: []string{
+				"d /etc/waygate-agent 0700 waygate-agent waygate-agent -",
+				"d /var/lib/waygate-agent 0700 waygate-agent waygate-agent -",
 			},
+			subDirs: []string{
+				"/etc/waygate-agent/pki",
+				"/var/lib/waygate-agent/cores",
+				"/var/lib/waygate-agent/runtime",
+				"/var/lib/waygate-agent/runtime/xray",
+				"/var/lib/waygate-agent/runtime/singbox",
+				"/var/lib/waygate-agent/runtime/haproxy",
+				"/var/lib/waygate-agent/logs",
+				"/var/lib/waygate-agent/tls-certs",
+				"/var/lib/waygate-agent/mirrors",
+			},
+			killAllOnRm: true,
 		},
 		{
-			id:      "waygated",
-			user:    "waygate",
-			homeDir: "/var/lib/waygate",
-			dirs: []string{
-				"ensure_dir /etc/waygate root:waygate 0750",
-				"ensure_dir /var/lib/waygate waygate:waygate 0700",
-				"ensure_dir /var/lib/waygate/pki waygate:waygate 0700",
+			id:           "waygated",
+			user:         "waygate",
+			homeDir:      "/var/lib/waygate",
+			tmpfilesPath: "deploy/packaging/waygated.tmpfiles.conf",
+			tmpfilesSpec: []string{
+				"d /etc/waygate 0750 root waygate -",
+				"d /var/lib/waygate 0700 waygate waygate -",
+			},
+			subDirs: []string{
+				"/var/lib/waygate/pki",
 			},
 		},
 	}
@@ -73,6 +83,12 @@ func TestGoreleaserPackagingScripts(t *testing.T) {
 			assert.Empty(t, spec.ForbiddenOwnershipEntries, "nfpm %s contents must not set user/group in tar headers", contract.id)
 			assert.Equal(t, sharedPostremoveScript, spec.Scripts["postremove"], "nfpm %s must use shared postremove script", contract.id)
 
+			tmpfilesRaw, err := os.ReadFile(filepath.Join("..", contract.tmpfilesPath))
+			require.NoErrorf(t, err, "read %s", contract.tmpfilesPath)
+			for _, line := range contract.tmpfilesSpec {
+				assert.Contains(t, string(tmpfilesRaw), line)
+			}
+
 			for _, key := range []string{"postinstall", "preremove", "postremove"} {
 				relPath := spec.Scripts[key]
 				require.NotEmpty(t, relPath, "nfpm %s missing scripts.%s", contract.id, key)
@@ -81,9 +97,9 @@ func TestGoreleaserPackagingScripts(t *testing.T) {
 
 				switch key {
 				case "postinstall":
-					assertPostinstContract(t, script, contract.user, contract.homeDir, contract.dirs)
+					assertPostinstContract(t, script, contract)
 				case "preremove":
-					assertPrermContract(t, script, contract.id+".service")
+					assertPrermContract(t, script, contract.id+".service", contract.killAllOnRm)
 				case "postremove":
 					assertPostrmContract(t, script)
 				}
@@ -128,7 +144,7 @@ func assertNoDestructiveOps(t *testing.T, relPath, script string) {
 	}
 }
 
-func assertPostinstContract(t *testing.T, script, user, homeDir string, dirs []string) {
+func assertPostinstContract(t *testing.T, script string, contract expectedPackageContract) {
 	t.Helper()
 	assert.Contains(t, script, "\nset -eu\numask 077\n")
 
@@ -145,20 +161,21 @@ func assertPostinstContract(t *testing.T, script, user, homeDir string, dirs []s
 	}, "\n")
 	assert.Contains(t, script, nologinBlock)
 
-	assert.Contains(t, script, "getent group "+user)
-	assert.Contains(t, script, "groupadd --system "+user)
-	assert.Contains(t, script, "addgroup --system "+user)
+	assert.Contains(t, script, "getent group "+contract.user)
+	assert.Contains(t, script, "groupadd --system "+contract.user)
+	assert.Contains(t, script, "addgroup --system "+contract.user)
 
-	assert.Contains(t, script, "getent passwd "+user)
-	assert.Contains(t, script, "useradd --system --gid "+user+" --home-dir "+homeDir+" --no-create-home --shell \"$NOLOGIN\" "+user)
+	assert.Contains(t, script, "getent passwd "+contract.user)
+	assert.Contains(t, script, "useradd --system --gid "+contract.user+" --home-dir "+contract.homeDir+" --no-create-home --shell \"$NOLOGIN\" "+contract.user)
 
-	assert.Contains(t, script, "if [ -L \"$d\" ]; then")
-	assert.Contains(t, script, `mkdir -p -m "$mode" "$d"`)
-	assert.Contains(t, script, "if [ ! -L \"$d\" ]; then")
-	assert.Contains(t, script, "exit 1")
+	// Must use systemd-tmpfiles + unprivileged runuser/su instead of root chown TOCTOU.
+	assert.Contains(t, script, "systemd-tmpfiles --create")
+	assert.Contains(t, script, "/usr/lib/tmpfiles.d/"+contract.id+".conf")
+	assert.Contains(t, script, "runuser -u "+contract.user+" -- install -d -m 0700")
+	assert.NotContains(t, script, "chown ", "postinst must never run root chown on user-controlled paths")
 
-	for _, dirLine := range dirs {
-		assert.Contains(t, script, dirLine)
+	for _, dirPath := range contract.subDirs {
+		assert.Contains(t, script, dirPath)
 	}
 
 	assert.NotContains(t, script, "EXAMPLE_CFG")
@@ -167,13 +184,17 @@ func assertPostinstContract(t *testing.T, script, user, homeDir string, dirs []s
 	assert.NotContains(t, script, "waygated.json")
 	assert.Contains(t, script, "if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then")
 	assert.Contains(t, script, "systemctl daemon-reload >/dev/null 2>&1 || true")
+	assert.Contains(t, script, "systemctl try-restart "+contract.id+".service >/dev/null 2>&1 || true")
 }
 
-func assertPrermContract(t *testing.T, script, unitName string) {
+func assertPrermContract(t *testing.T, script, unitName string, killAllOnRm bool) {
 	t.Helper()
 	assert.Contains(t, script, `if [ "${1:-}" = "remove" ] || [ "${1:-}" = "0" ]; then`)
 	assert.Contains(t, script, "if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then")
 	assert.Contains(t, script, "systemctl stop "+unitName+" >/dev/null 2>&1 || true")
+	if killAllOnRm {
+		assert.Contains(t, script, "systemctl kill --kill-who=all "+unitName+" >/dev/null 2>&1 || true")
+	}
 	assert.Contains(t, script, "systemctl disable "+unitName+" >/dev/null 2>&1 || true")
 }
 
