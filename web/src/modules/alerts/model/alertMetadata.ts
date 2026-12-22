@@ -1,16 +1,9 @@
-import type {
-  AlertEventSource,
-  AlertEventState,
-  AlertMetric,
-  AlertMutePreset,
-  AlertOperator,
-  AlertSeverity,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 export type AlertsTab = 'events' | 'rules' | 'mutes' | 'webhook';
 
 export interface AlertMetricOption {
-  value: AlertMetric;
+  value: Schemas['AlertMetric'];
   label: string;
   unit: string;
   helper: string;
@@ -78,7 +71,7 @@ export const ALERT_METRIC_OPTIONS: readonly AlertMetricOption[] = [
   },
 ] as const;
 
-export const ALERT_OPERATOR_OPTIONS: readonly { value: AlertOperator; label: string }[] = [
+export const ALERT_OPERATOR_OPTIONS: readonly { value: Schemas['AlertOperator']; label: string }[] = [
   { value: '>', label: '> (Greater than)' },
   { value: '>=', label: '>= (Greater or equal)' },
   { value: '<', label: '< (Less than)' },
@@ -86,13 +79,13 @@ export const ALERT_OPERATOR_OPTIONS: readonly { value: AlertOperator; label: str
   { value: '==', label: '== (Equal to)' },
 ] as const;
 
-export const ALERT_SEVERITY_OPTIONS: readonly { value: AlertSeverity; label: string }[] = [
+export const ALERT_SEVERITY_OPTIONS: readonly { value: Schemas['AlertSeverity']; label: string }[] = [
   { value: 'info', label: 'Info' },
   { value: 'warning', label: 'Warning' },
   { value: 'critical', label: 'Critical' },
 ] as const;
 
-export const ALERT_MUTE_PRESETS: readonly { value: AlertMutePreset; label: string }[] = [
+export const ALERT_MUTE_PRESETS: readonly { value: Schemas['AlertMutePreset']; label: string }[] = [
   { value: '15m', label: '15m' },
   { value: '1h', label: '1h' },
   { value: '8h', label: '8h' },
@@ -115,12 +108,12 @@ export function parseAlertsTab(raw: string | null): AlertsTab {
   return 'events';
 }
 
-export function parseEventStateFilter(raw: string | null): 'all' | AlertEventState {
+export function parseEventStateFilter(raw: string | null): 'all' | Schemas['AlertEventState'] {
   if (raw === 'firing' || raw === 'resolved') return raw;
   return 'all';
 }
 
-export function parseEventSourceFilter(raw: string | null): 'all' | AlertEventSource {
+export function parseEventSourceFilter(raw: string | null): 'all' | Schemas['AlertEventSource'] {
   if (raw === 'rule' || raw === 'webhook') return raw;
   return 'all';
 }
@@ -131,11 +124,11 @@ export function parseEventLimit(raw: string | null): AlertEventLimit {
   return 100;
 }
 
-const METRIC_BY_KEY = new Map<AlertMetric, AlertMetricOption>(
+const METRIC_BY_KEY = new Map<Schemas['AlertMetric'], AlertMetricOption>(
   ALERT_METRIC_OPTIONS.map((item) => [item.value, item]),
 );
 
-export function getAlertMetricLabel(metric: AlertMetric): string {
+export function getAlertMetricLabel(metric: Schemas['AlertMetric']): string {
   return METRIC_BY_KEY.get(metric)?.label ?? metric;
 }
 

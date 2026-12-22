@@ -73,16 +73,6 @@ const GatewaysPage = lazy(
     import('@/pages/GatewaysPage').then((m) => ({ default: m.GatewaysPage })),
   ),
 );
-const ProvidersPage = lazy(
-  withNamespaces(['providers'], () =>
-    import('@/pages/ProvidersPage').then((m) => ({ default: m.ProvidersPage })),
-  ),
-);
-const AddProviderPage = lazy(
-  withNamespaces(['providers'], () =>
-    import('@/pages/AddProviderPage').then((m) => ({ default: m.AddProviderPage })),
-  ),
-);
 const ChainsPage = lazy(
   withNamespaces(['chains', 'nodes', 'gateways'], () =>
     import('@/pages/ChainsPage').then((m) => ({ default: m.ChainsPage })),
@@ -149,8 +139,6 @@ function resolveDocumentTitleKey(authStatus: AuthStatus, pathname: string): I18n
   if (norm === '/nodes') return 'nav.nodes';
   if (norm.startsWith('/nodes/')) return 'nav.titleNodeDetail';
   if (norm === '/gateways') return 'nav.gateways';
-  if (norm === '/providers') return 'nav.providers';
-  if (norm === '/providers/new') return 'nav.addProvider';
   if (norm === '/chains') return 'nav.chains';
   if (norm === '/chains/new') return 'nav.createChain';
   if (norm.startsWith('/chains/')) return 'nav.titleChainDetail';
@@ -227,12 +215,8 @@ export function GatewaysRouteView() {
   return <GatewaysPage />;
 }
 
-export function ProvidersRouteView() {
-  return <ProvidersPage />;
-}
-
-export function ProviderCreateRouteView() {
-  return <AddProviderPage />;
+export function ProvidersRedirectRoute() {
+  return <RouterRedirect to="/settings?tab=dns" replace />;
 }
 
 export function ChainsInventoryRoute() {

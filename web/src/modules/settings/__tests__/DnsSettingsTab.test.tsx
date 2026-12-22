@@ -3,11 +3,11 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
-import { ProvidersPage } from '@/pages/ProvidersPage';
-import { renderWithProviders, renderWithRoutes } from '@/test/testUtils';
-import { SAMPLE_CATALOG, SAMPLE_PROVIDERS, makeNode } from './fixtures';
+import { SAMPLE_CATALOG, SAMPLE_PROVIDERS, makeNode } from '@/modules/providers/__tests__/fixtures';
+import { DnsSettingsTab } from '@/modules/settings';
+import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
 
-describe('ProvidersPage (S13)', () => {
+describe('DnsSettingsTab (Settings -> DNS)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: SAMPLE_CATALOG });
@@ -27,11 +27,9 @@ describe('ProvidersPage (S13)', () => {
     const user = userEvent.setup({ delay: null });
     const removeSpy = vi.spyOn(providersApi, 'remove').mockResolvedValue({ ok: true });
 
-    renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
+    renderWithProviders(<DnsSettingsTab />, { initialEntries: ['/settings?tab=dns'] });
 
     expect(await screen.findByRole('heading', { name: 'DNS Providers' })).toBeInTheDocument();
-    expect(screen.queryByRole('navigation', { name: 'Infrastructure views' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('navigation', { name: 'Breadcrumb' })).not.toBeInTheDocument();
 
     const table = await screen.findByRole('table');
     expect(within(table).getByText('Provider')).toBeInTheDocument();
@@ -88,7 +86,7 @@ describe('ProvidersPage (S13)', () => {
     );
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: manyNodes });
 
-    renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
+    renderWithProviders(<DnsSettingsTab />, { initialEntries: ['/settings?tab=dns'] });
     const table = await screen.findByRole('table');
     const rows = within(table).getAllByRole('row');
 
@@ -106,18 +104,89 @@ describe('ProvidersPage (S13)', () => {
     expect(within(popover).getByText('edge-cluster-064')).toBeInTheDocument();
   });
 
-  it('navigates to /providers/new when clicking Add Provider', async () => {
+  it('opens Cloudflare create dialog directly from Add Provider, loads zones, tests connection, and creates provider', async () => {
     const user = userEvent.setup({ delay: null });
-    renderWithRoutes(
-      [
-        { path: '/providers', element: <ProvidersPage /> },
-        { path: '/providers/new', element: <div data-testid="add-provider-route">Add Route</div> },
+    const listZonesSpy = vi.spyOn(providersApi, 'listZones').mockResolvedValue({
+      items: [
+        { id: 'zone-example-001', name: 'example.com', status: 'active' },
+        { id: 'zone-example-002', name: 'edge.example.com', status: 'active' },
       ],
-      { initialEntries: ['/providers'] },
+    });
+    const testConfigSpy = vi.spyOn(providersApi, 'testConfig').mockResolvedValue({
+      ok: true,
+      latency_ms: 41,
+      detail: 'Cloudflare zone accessible',
+      account_hint: 'edge.example.com',
+    });
+    const createSpy = vi.spyOn(providersApi, 'create').mockResolvedValue({
+      id: 4,
+      name: 'cloudflare-1',
+      kind: 'cloudflare',
+      category: 'dns',
+      configured_keys: ['api_token', 'zone_id'],
+      public_config: { zone_id: 'zone-example-002' },
+      created_at: '2026-12-01T00:00:00Z',
+      updated_at: '2026-12-01T00:00:00Z',
+    });
+
+    renderWithProviders(<DnsSettingsTab />, { initialEntries: ['/settings?tab=dns'] });
+
+    const addBtn = screen.getByRole('button', { name: /Add Provider/i });
+    await waitFor(() => expect(addBtn).toBeEnabled());
+    await user.click(addBtn);
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByTestId('cloudflare-token-scopes-note')).toHaveTextContent(
+      /Zone → Zone → Read.*Zone → DNS → Edit/i,
     );
 
-    await user.click(await screen.findByRole('button', { name: /Add Provider/i }));
-    expect(await screen.findByTestId('add-provider-route')).toBeInTheDocument();
+    const loadZonesBtn = within(dialog).getByRole('button', { name: 'Load zones' });
+    expect(loadZonesBtn).toBeDisabled();
+    expect(within(dialog).getByLabelText(/Default Zone/i)).toBeDisabled();
+    expect(dialog.querySelector('input[id$="zone_id"]')).toBeNull();
+
+    const tokenInput = within(dialog).getByLabelText(/API Token/i);
+    expect(tokenInput).toHaveAttribute('autocomplete', 'new-password');
+    await user.type(tokenInput, 'cf-create-tok');
+    expect(loadZonesBtn).toBeEnabled();
+    await user.click(loadZonesBtn);
+
+    await waitFor(() =>
+      expect(listZonesSpy).toHaveBeenCalledWith({
+        kind: 'cloudflare',
+        config: { api_token: 'cf-create-tok' },
+      }),
+    );
+
+    await selectRadixOption(user, within(dialog).getByLabelText(/Default Zone/i), /edge\.example\.com/);
+    await user.click(within(dialog).getByRole('button', { name: 'Test Connection' }));
+    await waitFor(() =>
+      expect(testConfigSpy).toHaveBeenCalledWith({
+        kind: 'cloudflare',
+        config: { api_token: 'cf-create-tok', zone_id: 'zone-example-002' },
+      }),
+    );
+    expect(await within(dialog).findByTestId('provider-test-result')).toHaveTextContent(
+      'Cloudflare zone accessible',
+    );
+
+    await user.click(within(dialog).getByRole('button', { name: 'Create Provider' }));
+    await waitFor(() =>
+      expect(createSpy).toHaveBeenCalledWith({
+        kind: 'cloudflare',
+        config: { api_token: 'cf-create-tok', zone_id: 'zone-example-002' },
+      }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('auto-opens create dialog when ?action=new is present and closes cleanly on Cancel', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderWithProviders(<DnsSettingsTab />, { initialEntries: ['/settings?tab=dns&action=new'] });
+
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Configure Cloudflare DNS/i)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
   it('shows Connected and Failed to connect statuses and disables test for unknown provider kinds', async () => {
@@ -156,7 +225,7 @@ describe('ProvidersPage (S13)', () => {
       name: 'cf-dns-updated',
     });
 
-    renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
+    renderWithProviders(<DnsSettingsTab />, { initialEntries: ['/settings?tab=dns'] });
     const table = await screen.findByRole('table');
 
     const rows = within(table).getAllByRole('row');
@@ -188,7 +257,7 @@ describe('ProvidersPage (S13)', () => {
 
   it('filters providers via always-visible inline search including public_config values', async () => {
     const user = userEvent.setup({ delay: null });
-    renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
+    renderWithProviders(<DnsSettingsTab />, { initialEntries: ['/settings?tab=dns'] });
 
     await screen.findByRole('table');
     const searchInput = screen.getByRole('textbox', { name: 'Search providers' });
@@ -200,17 +269,18 @@ describe('ProvidersPage (S13)', () => {
     expect(screen.getAllByText('cf-dns-primary').length).toBeGreaterThan(0);
   });
 
-  it('keeps Test Connection enabled on built-in rows and offers Retry in Edit dialog when catalog fails transiently', async () => {
+  it('keeps Test Connection enabled on built-in rows and offers Retry in banner and Edit dialog when catalog fails transiently', async () => {
     const user = userEvent.setup({ delay: null });
     const catalogSpy = vi
       .spyOn(providersApi, 'catalog')
       .mockRejectedValueOnce(new Error('catalog timeout'))
       .mockResolvedValue({ items: SAMPLE_CATALOG });
 
-    renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
+    renderWithProviders(<DnsSettingsTab />, { initialEntries: ['/settings?tab=dns'] });
     const table = await screen.findByRole('table');
     const rows = within(table).getAllByRole('row');
 
+    expect(await screen.findByText('catalog timeout')).toBeInTheDocument();
     expect(within(rows[1]!).getByRole('button', { name: 'Test Connection' })).toBeEnabled();
     expect(within(rows[2]!).getByRole('button', { name: 'Test Connection' })).toBeEnabled();
 
@@ -243,7 +313,7 @@ describe('ProvidersPage (S13)', () => {
       ],
     });
 
-    renderWithProviders(<ProvidersPage />, { initialEntries: ['/providers'] });
+    renderWithProviders(<DnsSettingsTab />, { initialEntries: ['/settings?tab=dns'] });
     const table = await screen.findByRole('table');
     const rows = within(table).getAllByRole('row');
     expect(within(rows[1]!).getByText('Connected')).toBeInTheDocument();

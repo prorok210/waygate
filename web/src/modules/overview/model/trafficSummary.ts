@@ -1,4 +1,4 @@
-import type { SubscriptionDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatBytes } from '@/common/format';
 
 export interface OverviewTrafficSummary {
@@ -28,7 +28,9 @@ function sanitizeBytes(raw: number): number {
   return Number.isFinite(raw) && raw > 0 ? raw : 0;
 }
 
-export function computeTrafficSummary(subscriptions: readonly SubscriptionDTO[]): OverviewTrafficSummary {
+export function computeTrafficSummary(
+  subscriptions: readonly Schemas['SubscriptionDTO'][],
+): OverviewTrafficSummary {
   let totalUsedBytes = 0;
   let activeUsedBytes = 0;
   let inactiveUsedBytes = 0;

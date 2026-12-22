@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { HealthResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { Button } from '@/common/ui/Button';
@@ -12,7 +12,7 @@ import { useAuth } from '../hooks/AuthContext';
 
 export interface BootScreenProps {
   status?: 'booting' | 'unreachable';
-  health?: HealthResponse | null;
+  health?: Schemas['HealthResponse'] | null;
   bootError?: string | null;
   onRetry?: () => void | Promise<void>;
 }

@@ -1,14 +1,5 @@
 import { z } from 'zod/mini';
-import type {
-  AlertMetric,
-  AlertMutePreset,
-  AlertOperator,
-  AlertRuleDTO,
-  AlertSeverity,
-  CreateAlertMuteRequest,
-  CreateAlertRuleRequest,
-  PatchAlertRuleRequest,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   MAX_MUTE_DURATION_SEC,
   defaultUntilInputValue,
@@ -37,16 +28,16 @@ export type AlertMuteCustomMode = 'duration' | 'until';
 
 export interface AlertRuleFormValues {
   name: string;
-  metric: AlertMetric;
-  operator: AlertOperator;
+  metric: Schemas['AlertMetric'];
+  operator: Schemas['AlertOperator'];
   thresholdInput: string;
   durationSecInput: string;
-  severity: AlertSeverity;
+  severity: Schemas['AlertSeverity'];
   enabled: boolean;
   clearMute: boolean;
 }
 
-export function createAlertRuleFormDefaultValues(rule: AlertRuleDTO | null): AlertRuleFormValues {
+export function createAlertRuleFormDefaultValues(rule: Schemas['AlertRuleDTO'] | null): AlertRuleFormValues {
   return {
     name: rule?.name ?? '',
     metric: rule?.metric ?? 'cpu_pct',
@@ -149,7 +140,7 @@ export const alertRuleFormSchema = z
     }),
   );
 
-export function buildCreateAlertRulePayload(values: AlertRuleFormValues): CreateAlertRuleRequest {
+export function buildCreateAlertRulePayload(values: AlertRuleFormValues): Schemas['CreateAlertRuleRequest'] {
   return {
     name: values.name.trim(),
     metric: values.metric,
@@ -164,8 +155,8 @@ export function buildCreateAlertRulePayload(values: AlertRuleFormValues): Create
 export function buildPatchAlertRulePayload(
   values: AlertRuleFormValues,
   isBuiltin: boolean,
-): PatchAlertRuleRequest {
-  const patch: PatchAlertRuleRequest = {
+): Schemas['PatchAlertRuleRequest'] {
+  const patch: Schemas['PatchAlertRuleRequest'] = {
     name: values.name.trim(),
     threshold: Number(values.thresholdInput.trim()),
     duration_sec: Number(values.durationSecInput.trim()),
@@ -185,7 +176,7 @@ export function buildPatchAlertRulePayload(
 export interface AlertMuteFormValues {
   ruleId: string;
   nodeId: string;
-  preset: AlertMutePreset;
+  preset: Schemas['AlertMutePreset'];
   customMode: AlertMuteCustomMode;
   durationSecInput: string;
   untilInput: string;
@@ -284,12 +275,12 @@ export function createAlertMuteFormSchema(nowMs: number = Date.now()) {
     );
 }
 
-export function buildCreateAlertMutePayload(values: AlertMuteFormValues): CreateAlertMuteRequest {
+export function buildCreateAlertMutePayload(values: AlertMuteFormValues): Schemas['CreateAlertMuteRequest'] {
   const parsedRuleId = values.ruleId ? Number.parseInt(values.ruleId, 10) : null;
   const parsedNodeId = values.nodeId ? Number.parseInt(values.nodeId, 10) : null;
   const trimmedReason = values.reason.trim();
 
-  const payload: CreateAlertMuteRequest = { preset: values.preset };
+  const payload: Schemas['CreateAlertMuteRequest'] = { preset: values.preset };
   if (parsedRuleId && parsedRuleId > 0) payload.rule_id = parsedRuleId;
   if (parsedNodeId && parsedNodeId > 0) payload.node_id = parsedNodeId;
   if (trimmedReason) payload.reason = trimmedReason;

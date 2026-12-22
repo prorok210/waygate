@@ -1,4 +1,4 @@
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatUptime } from '@/common/format';
 import { PillLabel, StatusBadge } from '@/common/ui';
@@ -6,7 +6,7 @@ import { useI18n } from '@/i18n';
 import { isReverseTunnelNode } from '../model/nodeValidation';
 
 export interface NodeConnectionBadgeProps {
-  node: Pick<NodeDTO, 'id' | 'connection_mode' | 'tunnel'>;
+  node: Pick<Schemas['NodeDTO'], 'id' | 'connection_mode' | 'tunnel'>;
   compact?: boolean;
 }
 

@@ -4,7 +4,6 @@ import {
   ByteBudgetError,
   MAX_JSON_BODY_BYTES,
   MAX_TEMPLATE_BYTES,
-  apiClient,
   assertByteBudget,
   clearCsrfToken,
   configureApiClient,
@@ -24,7 +23,7 @@ function jsonResponse(body: unknown, init: ResponseInit = {}): Response {
   return new Response(JSON.stringify(body), { ...init, headers });
 }
 
-describe('apiClient', () => {
+describe('openapiClient', () => {
   beforeEach(() => {
     clearCsrfToken();
     configureApiClient({});
@@ -40,16 +39,22 @@ describe('apiClient', () => {
       .spyOn(globalThis, 'fetch')
       .mockImplementation(async () => jsonResponse({ ok: true }, { status: 200 }));
 
-    await apiClient.post('/api/v1/nodes/1/sync');
+    await unwrapOpenApi(openapiClient.POST('/api/v1/nodes/{id}/sync', { params: { path: { id: 1 } } }));
     const syncInit = fetchSpy.mock.calls[0]?.[1];
     expect(syncInit?.credentials).toBe('same-origin');
     expect((syncInit?.headers as Record<string, string>)['X-Waygate-CSRF']).toBe('csrf-initial-token');
 
-    await apiClient.post('/api/v1/auth/login', { username: 'ops-admin', password: 'synthetic-password' });
+    await unwrapOpenApi(
+      openapiClient.POST('/api/v1/auth/login', {
+        body: { username: 'ops-admin', password: 'synthetic-password' },
+      }),
+    );
     const loginInit = fetchSpy.mock.calls[1]?.[1];
     expect((loginInit?.headers as Record<string, string>)['X-Waygate-CSRF']).toBeUndefined();
 
-    await apiClient.post('/api/v1/auth/totp', { challenge_token: 'chal-1', code: '123456' });
+    await unwrapOpenApi(
+      openapiClient.POST('/api/v1/auth/totp', { body: { challenge_token: 'chal-1', code: '123456' } }),
+    );
     const totpInit = fetchSpy.mock.calls[2]?.[1];
     expect((totpInit?.headers as Record<string, string>)['X-Waygate-CSRF']).toBeUndefined();
   });
@@ -65,19 +70,27 @@ describe('apiClient', () => {
       .mockResolvedValueOnce(jsonResponse({ ok: true, recovery_codes: ['AAAA-BBBB'], csrf_token: 'csrf-v3' }))
       .mockResolvedValueOnce(jsonResponse({ ok: true, csrf_token: 'csrf-v4' }));
 
-    await apiClient.post('/api/v1/auth/change-password', {
-      current_password: 'old-password',
-      new_password: 'new-password-123',
-    });
+    await unwrapOpenApi(
+      openapiClient.POST('/api/v1/auth/change-password', {
+        body: {
+          current_password: 'old-password',
+          new_password: 'new-password-123',
+        },
+      }),
+    );
     expect(getCsrfToken()).toBe('csrf-v2');
 
-    await apiClient.post('/api/v1/auth/totp/enable', { code: '654321' });
+    await unwrapOpenApi(openapiClient.POST('/api/v1/auth/totp/enable', { body: { code: '654321' } }));
     expect(getCsrfToken()).toBe('csrf-v3');
     expect((fetchSpy.mock.calls[1]?.[1]?.headers as Record<string, string>)['X-Waygate-CSRF']).toBe(
       'csrf-v2',
     );
 
-    await apiClient.post('/api/v1/auth/totp/disable', { password: 'new-password-123', code: '111222' });
+    await unwrapOpenApi(
+      openapiClient.POST('/api/v1/auth/totp/disable', {
+        body: { password: 'new-password-123', code: '111222' },
+      }),
+    );
     expect(getCsrfToken()).toBe('csrf-v4');
     expect((fetchSpy.mock.calls[2]?.[1]?.headers as Record<string, string>)['X-Waygate-CSRF']).toBe(
       'csrf-v3',
@@ -107,8 +120,8 @@ describe('apiClient', () => {
     });
 
     const [r1, r2] = await Promise.all([
-      apiClient.post<{ ok: boolean }>('/api/v1/nodes/1/sync'),
-      apiClient.post<{ ok: boolean }>('/api/v1/nodes/2/sync'),
+      unwrapOpenApi(openapiClient.POST('/api/v1/nodes/{id}/sync', { params: { path: { id: 1 } } })),
+      unwrapOpenApi(openapiClient.POST('/api/v1/nodes/{id}/sync', { params: { path: { id: 2 } } })),
     ]);
 
     expect(r1.ok).toBe(true);
@@ -132,16 +145,20 @@ describe('apiClient', () => {
       );
 
     await expect(
-      apiClient.post('/api/v1/auth/login', { username: 'ops-admin', password: 'wrong' }),
+      unwrapOpenApi(
+        openapiClient.POST('/api/v1/auth/login', { body: { username: 'ops-admin', password: 'wrong' } }),
+      ),
     ).rejects.toBeInstanceOf(ApiError);
     expect(onUnauthorized).not.toHaveBeenCalled();
 
     await expect(
-      apiClient.post('/api/v1/auth/totp', { challenge_token: 'c', code: '000000' }),
+      unwrapOpenApi(
+        openapiClient.POST('/api/v1/auth/totp', { body: { challenge_token: 'c', code: '000000' } }),
+      ),
     ).rejects.toBeInstanceOf(ApiError);
     expect(onUnauthorized).not.toHaveBeenCalled();
 
-    await expect(apiClient.get('/api/v1/nodes')).rejects.toBeInstanceOf(ApiError);
+    await expect(unwrapOpenApi(openapiClient.GET('/api/v1/nodes'))).rejects.toBeInstanceOf(ApiError);
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
     expect(getCsrfToken()).toBeNull();
   });
@@ -202,21 +219,31 @@ describe('apiClient', () => {
         ),
       );
 
-    await expect(apiClient.get('/api/v1/nodes')).rejects.toMatchObject({
+    await expect(unwrapOpenApi(openapiClient.GET('/api/v1/nodes'))).rejects.toMatchObject({
       status: 429,
       code: 'rate_limited',
       retryAfterSec: 17,
     });
 
     await expect(
-      apiClient.post('/api/v1/auth/login', { username: 'a', password: 'b' }),
+      unwrapOpenApi(openapiClient.POST('/api/v1/auth/login', { body: { username: 'a', password: 'b' } })),
     ).rejects.toMatchObject({
       status: 503,
       code: 'service_busy',
       retryAfterSec: 2,
     });
 
-    await expect(apiClient.post('/api/v1/chains')).rejects.toMatchObject({
+    await expect(
+      unwrapOpenApi(
+        openapiClient.POST('/api/v1/chains', {
+          body: {
+            name: 'test-chain',
+            label: 'Test Chain',
+            hops: [{ hop_order: 0, kind: 'node', node_id: 1 }],
+          },
+        }),
+      ),
+    ).rejects.toMatchObject({
       status: 502,
       code: 'reconcile_failed',
       error: 'Dial 198.51.100.10:8443 timeout',
@@ -242,9 +269,7 @@ describe('apiClient', () => {
       ),
     );
 
-    const res = await apiClient.get<{ engine: string; status: string; schema_version: number }>(
-      '/api/v1/system/database',
-    );
+    const res = await unwrapOpenApi(openapiClient.GET('/api/v1/system/database'));
     expect(fetchSpy.mock.calls[0]?.[1]?.method).toBe('GET');
     expect(
       (fetchSpy.mock.calls[0]?.[1]?.headers as Record<string, string>)['X-Waygate-CSRF'],

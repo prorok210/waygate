@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { NodeConfigSnapshotDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { NodeConfigWorkbench } from '@/modules/node-config';
 import { nodesApi } from '@/modules/nodes';
 import { selectRadixOption } from '@/test/testUtils';
 import { SAMPLE_CORES, makeNode, renderWithProviders } from '@/test/nodeTestHelpers';
 
-function makeManagedSnapshot(overrides: Partial<NodeConfigSnapshotDTO> = {}): NodeConfigSnapshotDTO {
+function makeManagedSnapshot(
+  overrides: Partial<Schemas['NodeConfigSnapshotDTO']> = {},
+): Schemas['NodeConfigSnapshotDTO'] {
   return {
     node_id: 1,
     core_type: 'xray',

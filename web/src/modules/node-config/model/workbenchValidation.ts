@@ -1,10 +1,4 @@
-import type {
-  NodeConfigMode,
-  NodeConfigPreviewDTO,
-  NodeConfigSnapshotDTO,
-  NodeDTO,
-  ProviderZoneDTO,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { validateAllClientInbounds } from './clientInboundsValidation';
 import { validateAllTransitInbounds } from './transitInboundsValidation';
@@ -22,9 +16,9 @@ import { findXraySecurityValidationCode } from './xraySecurityModel';
 import { findXrayTransitValidationCode } from './xrayTransitModel';
 
 export function buildWorkbenchDiffState(input: {
-  snapshot?: NodeConfigSnapshotDTO;
-  previewResult: NodeConfigPreviewDTO | null;
-  draftMode: NodeConfigMode;
+  snapshot?: Schemas['NodeConfigSnapshotDTO'];
+  previewResult: Schemas['NodeConfigPreviewDTO'] | null;
+  draftMode: Schemas['NodeConfigMode'];
   draftTemplate: string;
   hasTemplateOverride: boolean;
   isDirty: boolean;
@@ -54,9 +48,9 @@ export function buildWorkbenchDiffState(input: {
 }
 
 export interface WorkbenchValidationInput {
-  node?: NodeDTO;
-  dnsZones?: readonly ProviderZoneDTO[];
-  draftMode: NodeConfigMode;
+  node?: Schemas['NodeDTO'];
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
+  draftMode: Schemas['NodeConfigMode'];
   draftCoreType?: string;
   draftCoreConfig?: Record<string, unknown>;
   fallbackClientTransport?: string;
@@ -265,7 +259,7 @@ export function findWorkbenchValidationIssue(
 }
 
 export function computeWorkbenchBudgets(params: {
-  draftMode: NodeConfigMode;
+  draftMode: Schemas['NodeConfigMode'];
   draftCoreType: string;
   draftCoreConfig: Record<string, unknown>;
   draftTemplate: string;
@@ -302,7 +296,7 @@ export function computeWorkbenchBudgets(params: {
 }
 
 export function resolveEditorJsonError(params: {
-  draftMode: NodeConfigMode;
+  draftMode: Schemas['NodeConfigMode'];
   managedJsonText: string | null;
   draftTemplate: string;
   isJsonEditor: boolean;
@@ -327,9 +321,9 @@ export function resolveEditorJsonError(params: {
 }
 
 export function computeWorkbenchDirty(params: {
-  snapshot?: NodeConfigSnapshotDTO;
+  snapshot?: Schemas['NodeConfigSnapshotDTO'];
   isInitialSetup: boolean;
-  draftMode: NodeConfigMode;
+  draftMode: Schemas['NodeConfigMode'];
   draftCoreType: string;
   draftTemplate: string;
   managedJsonError: string | null;
@@ -371,16 +365,16 @@ export function replaceShortIdInConfig(
 }
 
 export function resolveWorkbenchDriverState(params: {
-  snapshot?: NodeConfigSnapshotDTO;
+  snapshot?: Schemas['NodeConfigSnapshotDTO'];
   nodeCoreType?: string;
   initialDriver?: 'xray' | 'haproxy' | 'singbox';
   initialMode?: 'managed' | 'raw';
-  overrideMode?: NodeConfigMode;
+  overrideMode?: Schemas['NodeConfigMode'];
   overrideCoreType?: string;
 }): {
   savedCoreType: string;
   isInitialSetup: boolean;
-  draftMode: NodeConfigMode;
+  draftMode: Schemas['NodeConfigMode'];
   draftCoreType: string;
   isCoreChanging: boolean;
 } {
@@ -388,7 +382,7 @@ export function resolveWorkbenchDriverState(params: {
   const savedCoreType = snapshot?.core_type ?? nodeCoreType ?? 'xray';
   const isInitialSetup = savedCoreType === 'none' || savedCoreType === '';
   const defaultCoreType = isInitialSetup ? (initialDriver ?? 'xray') : (initialDriver ?? savedCoreType);
-  const draftMode: NodeConfigMode =
+  const draftMode: Schemas['NodeConfigMode'] =
     overrideMode ??
     (initialMode === 'raw' ? 'raw' : initialMode === 'managed' ? 'managed' : undefined) ??
     snapshot?.config_mode ??

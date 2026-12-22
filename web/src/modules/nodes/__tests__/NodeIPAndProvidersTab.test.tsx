@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import { ApiError } from '@/api/client';
-import type { IPCheckDTO, NodeDetailDTO, ProviderDescriptorDTO, ProviderDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { AuthProvider } from '@/modules/auth';
 import { ipApi } from '@/modules/ip';
 import { NodeIPAndProvidersTab, NodeProvidersCard, nodesApi, useProviderZones } from '@/modules/nodes';
@@ -9,7 +9,7 @@ import { providersApi } from '@/modules/providers';
 import { createUser, selectRadixOption } from '@/test/testUtils';
 import { makeNode, makeNodeDetail, renderWithProviders } from '@/test/nodeTestHelpers';
 
-const CATALOG: ProviderDescriptorDTO[] = [
+const CATALOG: Schemas['ProviderDescriptorDTO'][] = [
   {
     kind: 'cloudflare',
     display_name: 'Cloudflare DNS',
@@ -52,7 +52,7 @@ const CATALOG: ProviderDescriptorDTO[] = [
   },
 ];
 
-const PROVIDERS: ProviderDTO[] = [
+const PROVIDERS: Schemas['ProviderDTO'][] = [
   {
     id: 8,
     name: 'cf-dns',
@@ -65,7 +65,7 @@ const PROVIDERS: ProviderDTO[] = [
   },
 ];
 
-const BOUND_DNS_PROVIDER: NonNullable<NodeDetailDTO['dns_provider']> = {
+const BOUND_DNS_PROVIDER: NonNullable<Schemas['NodeDetailDTO']['dns_provider']> = {
   id: 8,
   name: 'cf-dns',
   kind: 'cloudflare',
@@ -562,7 +562,7 @@ describe('NodeIPAndProvidersTab', () => {
   });
 
   it('wraps full 45-char IPv6 endpoints cleanly inside the widened Endpoint cell without overflow', async () => {
-    const fullIpv6Checks: IPCheckDTO[] = [
+    const fullIpv6Checks: Schemas['IPCheckDTO'][] = [
       {
         id: 301,
         node_id: 42,

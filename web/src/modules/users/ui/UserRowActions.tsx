@@ -1,13 +1,13 @@
-import type { UserDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, Plus } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface UserRowActionsProps {
-  user: UserDTO;
+  user: Schemas['UserDTO'];
   layout: 'desktop' | 'mobile';
   onAddSubscription: (userId: number) => void;
-  onEdit: (user: UserDTO) => void;
-  onDelete: (user: UserDTO) => void;
+  onEdit: (user: Schemas['UserDTO']) => void;
+  onDelete: (user: Schemas['UserDTO']) => void;
 }
 
 function EditRowIcon() {

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ChainDTO, CoreSpecDTO, NodeConfigSnapshotDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { hasDirtyGuardForNode } from '@/modules/live';
 import {
   HAProxyActiveRoutesTable,
@@ -13,7 +13,9 @@ import { nodesApi } from '@/modules/nodes';
 import { selectRadixOption } from '@/test/testUtils';
 import { SAMPLE_CORES, makeNode, renderWithProviders } from '@/test/nodeTestHelpers';
 
-function makeSnapshot(overrides: Partial<NodeConfigSnapshotDTO> = {}): NodeConfigSnapshotDTO {
+function makeSnapshot(
+  overrides: Partial<Schemas['NodeConfigSnapshotDTO']> = {},
+): Schemas['NodeConfigSnapshotDTO'] {
   return {
     node_id: 1,
     core_type: 'xray',
@@ -209,7 +211,7 @@ describe('NodeConfigWorkbench', () => {
 
   it('confirms core driver switch on Save & Apply and clears incompatible core_config keys (xray -> haproxy & haproxy -> xray)', async () => {
     const user = userEvent.setup({ delay: null });
-    const coresWithDefaults: CoreSpecDTO[] = [
+    const coresWithDefaults: Schemas['CoreSpecDTO'][] = [
       SAMPLE_CORES[0]!,
       {
         ...SAMPLE_CORES[1]!,
@@ -567,7 +569,7 @@ describe('NodeConfigWorkbench', () => {
 
   it('validates object, string_array, and integer fields in GenericCoreFieldsSection without coercing 1e3 or decimals (M-01)', async () => {
     const user = userEvent.setup({ delay: null });
-    const customCore: CoreSpecDTO = {
+    const customCore: Schemas['CoreSpecDTO'] = {
       type: 'customcore',
       display_name: 'Custom Core',
       config_format: 'json',
@@ -790,7 +792,7 @@ describe('NodeConfigWorkbench', () => {
       reality_sni: 'cdn.example.com',
       public_ipv4: '198.51.100.42',
     });
-    const chain: ChainDTO = {
+    const chain: Schemas['ChainDTO'] = {
       id: 20,
       name: 'eu-xhttp',
       label: 'EU XHTTP',

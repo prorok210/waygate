@@ -1,4 +1,4 @@
-import type { ClientTransport, NodeDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import {
   type InboundFieldErrors,
@@ -19,7 +19,7 @@ import {
   setXraySecurityModeConfig,
 } from './nodeCoreModel';
 
-function normalizeTransport(raw: string): ClientTransport {
+function normalizeTransport(raw: string): Schemas['ClientTransport'] {
   const s = raw.trim().toLowerCase();
   if (s === 'vision' || s === 'ws' || s === 'grpc' || s === 'httpupgrade') return s;
   return 'xhttp';
@@ -42,7 +42,7 @@ function setOrDeleteStr(target: Record<string, unknown>, key: string, raw: strin
 
 export function draftFromPrimaryCoreConfig(
   coreConfig: Record<string, unknown>,
-  node?: NodeDTO,
+  node?: Schemas['NodeDTO'],
 ): XrayClientInboundDraft {
   const values = resolveXrayFormValues(node, coreConfig);
 
@@ -205,8 +205,8 @@ export function applyPrimaryInboundDraftToCoreConfig(
 export function validatePrimaryInboundDraft(params: {
   draft: XrayClientInboundDraft;
   coreConfig: Record<string, unknown>;
-  node?: NodeDTO;
-  dnsZones?: readonly ProviderZoneDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
   t: TranslateFn;
 }): InboundFieldErrors {
   const { draft, coreConfig, node, dnsZones, t } = params;
@@ -324,7 +324,7 @@ export function setPrimaryInboundEnabledConfig(
 export function isPrimaryInboundStagedDiff(
   coreConfig: Record<string, unknown>,
   savedCoreConfig: Record<string, unknown> | undefined,
-  node?: NodeDTO,
+  node?: Schemas['NodeDTO'],
 ): boolean {
   if (!savedCoreConfig) return false;
   const draftEnabled = isPrimaryInboundEnabled(coreConfig);

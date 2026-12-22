@@ -1,6 +1,6 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import type { SSEConnectionState } from '@/api/sseClient';
-import type { AdminIdentity } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   BrandLockupHorizontal,
@@ -17,7 +17,7 @@ import { LangSwitcher, useI18n, usePlural } from '@/i18n';
 import { ShellLiveStatus, ShellLiveStatusCompactButton } from './ShellLiveStatus';
 
 export interface TopPillNavBarProps {
-  admin: AdminIdentity | null;
+  admin: Schemas['AdminIdentity'] | null;
   sseState: SSEConnectionState;
   ssePaused?: boolean;
   onTogglePauseSSE?: () => void;

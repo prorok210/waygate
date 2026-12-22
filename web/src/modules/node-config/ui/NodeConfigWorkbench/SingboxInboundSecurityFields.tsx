@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { NodeDTO, ProviderDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { FormField, InlineAlertBanner, SegmentedControl, Select, Switch, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -18,9 +18,9 @@ export interface SingboxInboundSecurityFieldsProps {
   idPrefix: string;
   draft: SingboxInboundDraft;
   errors: SingboxInboundFieldErrors;
-  node?: NodeDTO;
-  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
-  dnsZones?: readonly ProviderZoneDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsProvider?: Pick<Schemas['ProviderDTO'], 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
   dnsZonesError?: string | null;
   onChange: (updater: (prev: SingboxInboundDraft) => SingboxInboundDraft) => void;
 }

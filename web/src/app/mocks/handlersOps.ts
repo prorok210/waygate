@@ -1,18 +1,5 @@
 import { HttpResponse, http } from 'msw';
-import type {
-  AdminRole,
-  AlertEventDTO,
-  AlertMuteDTO,
-  AlertRuleDTO,
-  CoreInstallStatusDTO,
-  CreateAlertMuteRequest,
-  CreateAlertRuleRequest,
-  GeneralSettingsDTO,
-  InstallNodeCoreRequest,
-  ProbeAgentRequest,
-  SwitchNodeCoreRequest,
-  TimeseriesRange,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_SYSTEM_DATABASE, STORY_NOW } from './fixtures';
 import { MOCK_CORE_RELEASES } from './fixturesCoreReleases';
 import { buildMockSubPagePreviewHtml, type MockSubPagePreviewOptions } from './subPagePreviewMock';
@@ -43,12 +30,12 @@ import {
 import { markAllEnabledMockNodesPending } from './pendingStore';
 import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils';
 
-let mockGeneralSettingsState: GeneralSettingsDTO = {
+let mockGeneralSettingsState: Schemas['GeneralSettingsDTO'] = {
   ...MOCK_GENERAL_SETTINGS,
   sub_mirror_urls: [...MOCK_GENERAL_SETTINGS.sub_mirror_urls],
 };
 
-export function getMockGeneralSettings(): GeneralSettingsDTO {
+export function getMockGeneralSettings(): Schemas['GeneralSettingsDTO'] {
   return {
     ...mockGeneralSettingsState,
     sub_mirror_urls: [...mockGeneralSettingsState.sub_mirror_urls],
@@ -62,13 +49,13 @@ export function resetMockGeneralSettings(): void {
   };
 }
 
-function parseRange(raw: string | null): TimeseriesRange {
+function parseRange(raw: string | null): Schemas['TimeseriesRange'] {
   if (raw === '1h' || raw === '6h' || raw === '24h' || raw === '7d') return raw;
   return '1h';
 }
 
 interface MockInstallJob {
-  status: CoreInstallStatusDTO;
+  status: Schemas['CoreInstallStatusDTO'];
   pollsRemaining: number;
 }
 
@@ -104,8 +91,8 @@ export const opsHandlers = [
   // Alerts, Mutes & Webhook
   http.get('/api/v1/alerts/rules', () => HttpResponse.json({ items: MOCK_ALERT_RULES })),
   http.post('/api/v1/alerts/rules', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<CreateAlertRuleRequest>;
-    const created: AlertRuleDTO = {
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['CreateAlertRuleRequest']>;
+    const created: Schemas['AlertRuleDTO'] = {
       id: 99,
       name: body.name || 'Custom Alert',
       builtin_key: null,
@@ -123,7 +110,7 @@ export const opsHandlers = [
   http.patch('/api/v1/alerts/rules/:id', async ({ params, request }) => {
     const rule = MOCK_ALERT_RULES.find((r) => r.id === parseId(params.id));
     if (!rule) return notFound('alert rule');
-    const patch = (await request.json().catch(() => ({}))) as Partial<AlertRuleDTO>;
+    const patch = (await request.json().catch(() => ({}))) as Partial<Schemas['AlertRuleDTO']>;
     return HttpResponse.json({ ...rule, ...patch });
   }),
   http.delete('/api/v1/alerts/rules/:id', () => HttpResponse.json({ ok: true })),
@@ -131,15 +118,15 @@ export const opsHandlers = [
     const url = new URL(request.url);
     const state = url.searchParams.get('state');
     const source = url.searchParams.get('source');
-    let items: AlertEventDTO[] = MOCK_ALERT_EVENTS;
+    let items: Schemas['AlertEventDTO'][] = MOCK_ALERT_EVENTS;
     if (state === 'firing' || state === 'resolved') items = items.filter((e) => e.state === state);
     if (source === 'rule' || source === 'webhook') items = items.filter((e) => e.source === source);
     return HttpResponse.json({ items });
   }),
   http.get('/api/v1/alerts/mutes', () => HttpResponse.json({ items: MOCK_ALERT_MUTES })),
   http.post('/api/v1/alerts/mutes', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<CreateAlertMuteRequest>;
-    const created: AlertMuteDTO = {
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['CreateAlertMuteRequest']>;
+    const created: Schemas['AlertMuteDTO'] = {
       id: 399,
       rule_id: body.rule_id ?? null,
       rule_name: body.rule_id ? (MOCK_ALERT_RULES.find((r) => r.id === body.rule_id)?.name ?? '') : '',
@@ -177,7 +164,10 @@ export const opsHandlers = [
   http.get('/api/v1/audit', () => HttpResponse.json({ items: MOCK_AUDIT_LOGS })),
   http.get('/api/v1/admins', () => HttpResponse.json({ items: MOCK_ADMINS })),
   http.post('/api/v1/admins', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as { username?: string; role?: AdminRole };
+    const body = (await request.json().catch(() => ({}))) as {
+      username?: string;
+      role?: Schemas['AdminRole'];
+    };
     return HttpResponse.json(
       {
         id: 99,
@@ -193,7 +183,7 @@ export const opsHandlers = [
   http.patch('/api/v1/admins/:id', async ({ params, request }) => {
     const target = MOCK_ADMINS.find((item) => item.id === parseId(params.id));
     if (!target) return notFound('admin');
-    const body = (await request.json().catch(() => ({}))) as { role?: AdminRole };
+    const body = (await request.json().catch(() => ({}))) as { role?: Schemas['AdminRole'] };
     const nextRole = body.role ?? target.role;
     const ownerCount = MOCK_ADMINS.filter((item) => item.role === 'owner').length;
     if (target.role === 'owner' && nextRole !== 'owner' && ownerCount <= 1) {
@@ -218,7 +208,7 @@ export const opsHandlers = [
   }),
   http.get('/api/v1/settings/general', () => HttpResponse.json(getMockGeneralSettings())),
   http.put('/api/v1/settings/general', async ({ request }) => {
-    const patch = (await request.json().catch(() => ({}))) as Partial<GeneralSettingsDTO>;
+    const patch = (await request.json().catch(() => ({}))) as Partial<Schemas['GeneralSettingsDTO']>;
     mockGeneralSettingsState = {
       ...mockGeneralSettingsState,
       ...patch,
@@ -252,7 +242,7 @@ export const opsHandlers = [
   }),
   http.post('/api/v1/settings/subscription-page/reset', () => HttpResponse.json(MOCK_SUB_PAGE_SETTINGS)),
   http.post('/api/v1/nodes/probe-agent', async ({ request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<ProbeAgentRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['ProbeAgentRequest']>;
     return HttpResponse.json({
       agent_addr: body.agent_addr || '10.250.0.10:9223',
       reachable: true,
@@ -274,7 +264,7 @@ export const opsHandlers = [
     });
   }),
   http.post('/api/v1/nodes/:id/core/switch', async ({ params, request }) => {
-    const body = (await request.json().catch(() => ({}))) as Partial<SwitchNodeCoreRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['SwitchNodeCoreRequest']>;
     const target = normalizeMockCoreType(body.core_type || 'none');
     const switched = switchMockNodeCore(parseId(params.id), target);
     if (!switched) {
@@ -324,7 +314,7 @@ export const opsHandlers = [
     if (!node) {
       return notFound('node');
     }
-    const body = (await request.json().catch(() => ({}))) as Partial<InstallNodeCoreRequest>;
+    const body = (await request.json().catch(() => ({}))) as Partial<Schemas['InstallNodeCoreRequest']>;
     if (body.core_type !== 'xray' && body.core_type !== 'singbox') {
       return HttpResponse.json(
         { code: 'bad_request', error: 'core binary installation is only supported for xray and singbox' },
@@ -394,7 +384,7 @@ export const opsHandlers = [
     }
     const job = mockCoreInstallJobs.get(nodeId);
     if (!job) {
-      return HttpResponse.json({ state: 'idle', progress_pct: 0 } satisfies CoreInstallStatusDTO);
+      return HttpResponse.json({ state: 'idle', progress_pct: 0 } satisfies Schemas['CoreInstallStatusDTO']);
     }
     if (job.pollsRemaining === 3) {
       job.pollsRemaining = 2;

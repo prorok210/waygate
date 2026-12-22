@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { clusterKeys } from '@/modules/cluster';
@@ -26,7 +26,7 @@ export type { ProbeAutoFilledField };
 export interface UseAddNodeFormOptions {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  onCreated?: (node: NodeDTO) => void;
+  onCreated?: (node: Schemas['NodeDTO']) => void;
 }
 
 type AddNodeErrorField = 'name' | 'agentAddr';

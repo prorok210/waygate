@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from '@tanstack/react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { TimeseriesRange } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
@@ -43,7 +43,7 @@ export function useNodeDetail(rawId: string | undefined) {
   const validNodeId = Number.isSafeInteger(parsedId) && parsedId > 0 ? parsedId : null;
 
   const activeTab = parseNodeDetailTab(searchParams.get('tab'));
-  const [chartRange, setChartRange] = useState<TimeseriesRange>('24h');
+  const [chartRange, setChartRange] = useState<Schemas['TimeseriesRange']>('24h');
   const [configDirty, setConfigDirty] = useState(false);
   const [pendingTabSwitch, setPendingTabSwitch] = useState<NodeDetailTab | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);

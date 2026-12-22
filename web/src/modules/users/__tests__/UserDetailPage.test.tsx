@@ -3,7 +3,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
-import type { SubscriptionDTO, UserDetailDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { chainsApi } from '@/modules/chains';
 import { nodesApi } from '@/modules/nodes';
 import { subscriptionsApi } from '@/modules/subscriptions';
@@ -11,7 +11,7 @@ import { UserDetailPage } from '@/pages/UserDetailPage';
 import { renderWithRoutes } from '@/test/testUtils';
 import { usersApi, usersKeys } from '../api/users.queries';
 
-const sampleSub: SubscriptionDTO = {
+const sampleSub: Schemas['SubscriptionDTO'] = {
   id: 21,
   user_id: 1,
   username: 'alice.ops',
@@ -43,7 +43,7 @@ const sampleSub: SubscriptionDTO = {
   updated_at: '2026-11-10T00:00:00Z',
 };
 
-function makeUserDetail(overrides: Partial<UserDetailDTO> = {}): UserDetailDTO {
+function makeUserDetail(overrides: Partial<Schemas['UserDetailDTO']> = {}): Schemas['UserDetailDTO'] {
   return {
     id: 1,
     username: 'alice.ops',
@@ -229,7 +229,7 @@ describe('UserDetailPage', () => {
   });
 
   it('renders unified compact summary with profile metadata, traffic KPI, paired IP activity entries, and Online IPs multi-chips without duplicate cards', async () => {
-    const secondSub: SubscriptionDTO = {
+    const secondSub: Schemas['SubscriptionDTO'] = {
       ...sampleSub,
       id: 22,
       name: 'phone-travel',

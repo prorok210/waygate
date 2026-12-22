@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AdminIdentity } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { clearProbePreferences, readProbePreferences } from '@/common/probePreferences';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
@@ -20,7 +20,7 @@ function SubscriptionsRedirectProbe() {
   return <div data-testid="subscriptions-redirect-target">{`${loc.pathname}${searchStr}`}</div>;
 }
 
-function renderSettingsPage(initialEntry = '/settings', admin?: AdminIdentity) {
+function renderSettingsPage(initialEntry = '/settings', admin?: Schemas['AdminIdentity']) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
@@ -67,7 +67,7 @@ describe('SettingsPage (S17)', () => {
     vi.unstubAllGlobals();
   });
 
-  it('supports accessible Tabs keyboard navigation across all 5 settings sections', async () => {
+  it('supports accessible Tabs keyboard navigation across all 6 settings sections including DNS', async () => {
     const user = userEvent.setup({ delay: null });
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = typeof input === 'string' ? input : input.toString();
@@ -124,7 +124,9 @@ describe('SettingsPage (S17)', () => {
 
     const generalTab = screen.getByRole('tab', { name: 'General & Routing' });
     const coreTab = screen.getByRole('tab', { name: 'Core & Templates' });
+    const dnsTab = screen.getByRole('tab', { name: 'DNS' });
     const systemTab = screen.getByRole('tab', { name: 'System' });
+    expect(dnsTab).toBeInTheDocument();
 
     expect(generalTab).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('tabpanel')).toBeInTheDocument();
@@ -266,8 +268,9 @@ describe('SettingsPage (S17)', () => {
     ).toBe(false);
   });
 
-  it('enforces 256 KiB byte budget on all three core templates including xray_json_template before API call', async () => {
+  it('collapses Go-template overrides under Expert Override by default, shows Customized badge when non-empty, and enforces 256 KiB budget on expand', async () => {
     const user = userEvent.setup({ delay: null });
+    let initialClashTemplate = 'proxies: []';
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/api/v1/settings') && (!init?.method || init.method === 'GET')) {
@@ -276,7 +279,7 @@ describe('SettingsPage (S17)', () => {
           xhttp_path: '/xhttp',
           xhttp_mode: 'stream-one',
           x_padding_bytes: '100-1000',
-          clash_template: '',
+          clash_template: initialClashTemplate,
           singbox_template: '',
           xray_json_template: '',
         });
@@ -286,13 +289,29 @@ describe('SettingsPage (S17)', () => {
         xhttp_path: '/xhttp',
         xhttp_mode: 'stream-one',
         x_padding_bytes: '100-1000',
-        clash_template: '',
+        clash_template: initialClashTemplate,
         singbox_template: '',
         xray_json_template: '{"outbounds":[]}',
       });
     });
 
+    const { unmount } = renderSettingsPage('/settings?tab=core');
+
+    const toggleBtn = await screen.findByTestId('core-expert-override-toggle');
+    expect(toggleBtn).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByTestId('core-expert-override-customized')).toHaveTextContent('Customized');
+    expect(screen.queryByLabelText(/Xray JSON Template Source/i)).not.toBeInTheDocument();
+
+    unmount();
+    initialClashTemplate = '';
     renderSettingsPage('/settings?tab=core');
+
+    const cleanToggle = await screen.findByTestId('core-expert-override-toggle');
+    expect(cleanToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('core-expert-override-customized')).not.toBeInTheDocument();
+
+    await user.click(cleanToggle);
+    expect(cleanToggle).toHaveAttribute('aria-expanded', 'true');
 
     const xrayInput = await screen.findByLabelText(/Xray JSON Template Source/i);
     expect(screen.getAllByText('0.0 KiB / 256.0 KiB')).toHaveLength(3);

@@ -1,5 +1,5 @@
 import type { FormEvent } from 'react';
-import type { StepUpRequest, StepUpResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button } from '@/common/ui/Button';
 import { Dialog } from '@/common/ui/Dialog';
 import { FormField, TextInput } from '@/common/ui/FormField';
@@ -13,7 +13,7 @@ export interface StepUpDialogProps {
   open: boolean;
   requiresTotp: boolean;
   username?: string | null;
-  onVerify?: (payload: StepUpRequest) => Promise<StepUpResponse | void>;
+  onVerify?: (payload: Schemas['StepUpRequest']) => Promise<Schemas['StepUpResponse'] | void>;
   onSuccess: (expiresAt?: string) => void;
   onCancel: () => void;
 }

@@ -1,4 +1,4 @@
-import type { NodeDTO, XrayXHTTPDownloadTargetMode } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { parseOptionalUnsignedInt } from '@/common/numericInput';
 import { FormField, InlineAlertBanner, Select, Switch, TextInput } from '@/common/ui';
@@ -17,7 +17,7 @@ export interface XrayInboundSplitFieldsProps {
   idPrefix: string;
   draft: XrayClientInboundDraft;
   error?: string;
-  nodes?: readonly NodeDTO[];
+  nodes?: readonly Schemas['NodeDTO'][];
   onChange: (updater: (prev: XrayClientInboundDraft) => XrayClientInboundDraft) => void;
 }
 
@@ -84,7 +84,7 @@ export function XrayInboundSplitFields({
                 onChange={(e) => {
                   const nextMode = (
                     e.target.value === 'node' ? 'node' : 'explicit'
-                  ) as XrayXHTTPDownloadTargetMode;
+                  ) as Schemas['XrayXHTTPDownloadTargetMode'];
                   onChange((p) => ({
                     ...p,
                     xhttp_download: {

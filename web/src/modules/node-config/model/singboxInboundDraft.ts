@@ -1,10 +1,4 @@
-import type {
-  NodeDTO,
-  ProviderZoneDTO,
-  SingboxInboundConfig,
-  XrayTLSACMEChallenge,
-  XrayTLSCertSource,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { stableJson } from './configSyntax';
 import { parseShortIdsInput } from './nodeCoreModel';
@@ -38,8 +32,8 @@ export interface SingboxInboundDraft extends SingboxMasqueradeFormState {
   listen: string;
   accept_proxy_protocol: boolean;
   security_mode: 'tls' | 'reality' | 'none';
-  tls_cert_source: '' | XrayTLSCertSource;
-  tls_acme_challenge: '' | XrayTLSACMEChallenge;
+  tls_cert_source: '' | Schemas['XrayTLSCertSource'];
+  tls_acme_challenge: '' | Schemas['XrayTLSACMEChallenge'];
   tls_cert_file: string;
   tls_key_file: string;
   tls_sni: string;
@@ -113,7 +107,7 @@ function normalizeTlsAlpn(raw: readonly string[] | undefined): SingboxAlpnToken[
   return SINGBOX_ALPN_OPTIONS.filter((opt) => selected.has(opt));
 }
 
-export function draftFromSingboxInbound(ib: SingboxInboundConfig): SingboxInboundDraft {
+export function draftFromSingboxInbound(ib: Schemas['SingboxInboundConfig']): SingboxInboundDraft {
   const protocol = (ib.protocol as SingboxProtocol) || 'hysteria2';
   const sec =
     protocol === 'vless'
@@ -171,7 +165,7 @@ export function draftFromSingboxInbound(ib: SingboxInboundConfig): SingboxInboun
 
 export function createSingboxInboundDraft(
   protocol: SingboxProtocol,
-  existing: readonly SingboxInboundConfig[],
+  existing: readonly Schemas['SingboxInboundConfig'][],
 ): SingboxInboundDraft {
   return draftFromSingboxInbound(createDefaultSingboxInbound(protocol, existing));
 }
@@ -179,7 +173,7 @@ export function createSingboxInboundDraft(
 export function switchSingboxDraftProtocol(
   prev: SingboxInboundDraft,
   nextProtocol: SingboxProtocol,
-  existing: readonly SingboxInboundConfig[],
+  existing: readonly Schemas['SingboxInboundConfig'][],
   touched: { tag: boolean; port: boolean },
 ): SingboxInboundDraft {
   const fresh = createSingboxInboundDraft(nextProtocol, existing);
@@ -200,8 +194,8 @@ export function switchSingboxDraftProtocol(
   };
 }
 
-export function singboxInboundFromDraft(draft: SingboxInboundDraft): SingboxInboundConfig {
-  const out: SingboxInboundConfig = {
+export function singboxInboundFromDraft(draft: SingboxInboundDraft): Schemas['SingboxInboundConfig'] {
+  const out: Schemas['SingboxInboundConfig'] = {
     tag: draft.tag.trim(),
     protocol: draft.protocol,
     port: parseOptionalInt(draft.port) ?? 8443,
@@ -255,7 +249,7 @@ export function singboxInboundFromDraft(draft: SingboxInboundDraft): SingboxInbo
   return out;
 }
 
-function applyProtocolFieldsToInbound(out: SingboxInboundConfig, draft: SingboxInboundDraft) {
+function applyProtocolFieldsToInbound(out: Schemas['SingboxInboundConfig'], draft: SingboxInboundDraft) {
   if (draft.protocol === 'hysteria2') {
     if (draft.port_hopping.trim()) out.port_hopping = draft.port_hopping.trim();
     const masq = buildSingboxMasqueradeFromForm(draft);
@@ -312,11 +306,11 @@ export function validateSingboxInboundDraft({
   t,
 }: {
   draft: SingboxInboundDraft;
-  existingInbounds: readonly SingboxInboundConfig[];
+  existingInbounds: readonly Schemas['SingboxInboundConfig'][];
   transitPort: number;
   editingIndex?: number;
-  node?: NodeDTO;
-  dnsZones?: readonly ProviderZoneDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
   t: TranslateFn;
 }): SingboxInboundFieldErrors {
   const errs: SingboxInboundFieldErrors = {};
@@ -433,8 +427,8 @@ export function validateSingboxInboundDraft({
 }
 
 export function isSingboxInboundStagedDiff(
-  ib: SingboxInboundConfig,
-  savedInbounds: readonly SingboxInboundConfig[],
+  ib: Schemas['SingboxInboundConfig'],
+  savedInbounds: readonly Schemas['SingboxInboundConfig'][],
 ): boolean {
   const prev = savedInbounds.find((item) => item.tag === ib.tag);
   if (!prev) return true;

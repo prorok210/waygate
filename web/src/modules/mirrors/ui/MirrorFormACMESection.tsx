@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import type { MirrorACMEProvider, ProviderDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   Button,
   FormField,
@@ -20,7 +20,7 @@ import {
 } from '../model/mirrorValidation';
 
 export interface DnsProviderChoice {
-  provider: ProviderDTO;
+  provider: Schemas['ProviderDTO'];
   canManageTxt: boolean;
 }
 
@@ -89,7 +89,7 @@ export function MirrorFormACMESection({
               <Select
                 id="mirror-acme-provider"
                 value={values.acme_provider}
-                onValueChange={(next) => updateField('acme_provider', next as MirrorACMEProvider)}
+                onValueChange={(next) => updateField('acme_provider', next as Schemas['MirrorACMEProvider'])}
                 options={acmeProviderOptions}
               />
             </FormField>
@@ -149,7 +149,11 @@ export function MirrorFormACMESection({
             {dnsProviders.length === 0 && requiresDnsProvider ? (
               <div className="flex flex-col gap-1.5">
                 <InlineAlertBanner severity="warning" message={t('mirrors.form.noDnsProvidersHint')} />
-                <Link to="/providers" className="type-meta w-fit text-accent-signal hover:underline">
+                <Link
+                  to="/settings"
+                  search={{ tab: 'dns' }}
+                  className="type-meta w-fit text-accent-signal hover:underline"
+                >
                   {t('mirrors.form.manageProvidersLink')}
                 </Link>
               </div>

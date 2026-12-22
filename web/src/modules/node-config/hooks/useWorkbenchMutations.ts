@@ -1,14 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, ByteBudgetError } from '@/api/client';
-import type {
-  NodeConfigMode,
-  NodeConfigPreviewDTO,
-  NodeConfigValidationDTO,
-  NodeDTO,
-  NodeDetailDTO,
-  NodeListResponse,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatApiError } from '@/common/formatApiError';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -17,7 +10,7 @@ import { ensureNodeRealityIdentity } from '@/modules/nodes';
 import { nodesApi, nodesKeys } from '@/modules/nodes';
 
 export interface WorkbenchConfigPayload {
-  config_mode: NodeConfigMode;
+  config_mode: Schemas['NodeConfigMode'];
   core_type: string;
   core_config: Record<string, unknown>;
   config_template?: string;
@@ -25,13 +18,13 @@ export interface WorkbenchConfigPayload {
 
 export interface UseWorkbenchMutationsOptions {
   nodeId: number;
-  node?: NodeDTO;
+  node?: Schemas['NodeDTO'];
   revealSecrets: boolean;
   savedCoreType: string;
   validateBeforeAction: () => boolean;
   buildPayload: () => WorkbenchConfigPayload;
-  onSetPreviewResult: (res: NodeConfigPreviewDTO | null) => void;
-  onSetValidationResult: (res: NodeConfigValidationDTO | null) => void;
+  onSetPreviewResult: (res: Schemas['NodeConfigPreviewDTO'] | null) => void;
+  onSetValidationResult: (res: Schemas['NodeConfigValidationDTO'] | null) => void;
   onResetDraftState: () => void;
   onCloseResetDialog: () => void;
   onCloseCoreSwitchDialog?: () => void;
@@ -281,10 +274,10 @@ export function useWorkbenchMutations({
       return { kp, patchedNode };
     },
     onSuccess: ({ kp, patchedNode }) => {
-      queryClient.setQueryData<NodeDetailDTO>(nodesKeys.detail(nodeId), (prev) =>
+      queryClient.setQueryData<Schemas['NodeDetailDTO']>(nodesKeys.detail(nodeId), (prev) =>
         prev ? { ...prev, node: { ...prev.node, ...patchedNode } } : prev,
       );
-      queryClient.setQueriesData<NodeListResponse>({ queryKey: ['nodes', 'list'] }, (prev) =>
+      queryClient.setQueriesData<Schemas['NodeListResponse']>({ queryKey: ['nodes', 'list'] }, (prev) =>
         prev
           ? {
               ...prev,

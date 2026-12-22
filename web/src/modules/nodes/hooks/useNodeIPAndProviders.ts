@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { IPCheckDTO, NodeDetailDTO, PatchNodeRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { clusterKeys } from '@/modules/cluster';
@@ -17,7 +17,7 @@ import {
 import { useNodeDnsSync } from './useNodeDnsSync';
 import { useNodeProviderBindings } from './useNodeProviderBindings';
 
-export function useNodeIPAndProviders(detail: NodeDetailDTO) {
+export function useNodeIPAndProviders(detail: Schemas['NodeDetailDTO']) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { t } = useI18n();
@@ -65,7 +65,7 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
 
   const checksQuery = useQuery(ipQueries.checks({ node_id: node.id, limit: 50 }));
 
-  const checks: IPCheckDTO[] = useMemo(() => {
+  const checks: Schemas['IPCheckDTO'][] = useMemo(() => {
     const fetched = checksQuery.data?.items;
     if (fetched && fetched.length > 0) {
       return fetched;
@@ -114,7 +114,7 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO) {
 
   const applyDetectedIpMutation = useMutation({
     mutationFn: async (syncDnsAfter: boolean) => {
-      const patch: PatchNodeRequest = {};
+      const patch: Schemas['PatchNodeRequest'] = {};
       if (node.ipv4_drift && node.detected_ipv4) {
         patch.public_ipv4 = node.detected_ipv4;
       }

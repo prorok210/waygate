@@ -1,4 +1,4 @@
-import type { SubscriptionFormatsDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   Button,
   Copy,
@@ -23,7 +23,7 @@ const FORMAT_TABS: ReadonlyArray<{ id: DeliveryFormatTab; label: string }> = [
 export interface SubscriptionFormatPreviewProps {
   activeTab: DeliveryFormatTab;
   onTabChange: (tab: DeliveryFormatTab) => void;
-  formats?: SubscriptionFormatsDTO;
+  formats?: Schemas['SubscriptionFormatsDTO'];
   xrayUrl?: string;
   xrayJsonUrl?: string;
   loading: boolean;

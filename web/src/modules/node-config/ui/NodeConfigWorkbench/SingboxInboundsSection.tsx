@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { ChainDTO, NodeDTO, ProviderDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Button, InlineAlertBanner, Plus } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -21,12 +21,12 @@ import { SingboxClientInboundDrawer } from './SingboxClientInboundDrawer';
 import { SINGBOX_INBOUNDS_GRID_COLS_CLASS, SingboxInboundRow } from './SingboxInboundRow';
 
 export interface SingboxInboundsSectionProps {
-  node?: NodeDTO;
-  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
-  dnsZones?: readonly ProviderZoneDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsProvider?: Pick<Schemas['ProviderDTO'], 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
   dnsZonesError?: string | null;
-  nodes?: readonly NodeDTO[];
-  chains?: readonly ChainDTO[];
+  nodes?: readonly Schemas['NodeDTO'][];
+  chains?: readonly Schemas['ChainDTO'][];
   coreConfig: Record<string, unknown>;
   savedCoreConfig?: Record<string, unknown>;
   onChangeConfig: (next: Record<string, unknown>) => void;

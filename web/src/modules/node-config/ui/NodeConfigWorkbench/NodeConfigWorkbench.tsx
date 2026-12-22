@@ -1,4 +1,4 @@
-import type { ChainDTO, NodeConfigMode, NodeDTO, ProviderDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
@@ -25,10 +25,10 @@ import { NodeCoreJsonEditor } from './NodeCoreJsonEditor';
 export interface NodeConfigWorkbenchProps {
   nodeId: number;
   agentAddr: string;
-  node?: NodeDTO;
-  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
-  chains?: readonly ChainDTO[];
-  nodes?: readonly NodeDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsProvider?: Pick<Schemas['ProviderDTO'], 'id' | 'name' | 'kind'>;
+  chains?: readonly Schemas['ChainDTO'][];
+  nodes?: readonly Schemas['NodeDTO'][];
   initialDriver?: 'xray' | 'haproxy' | 'singbox';
   initialMode?: 'managed' | 'raw';
   onDirtyChange?: (dirty: boolean) => void;
@@ -83,7 +83,7 @@ export function NodeConfigWorkbench({
   }
 
   const showLegacyTemplate = wb.snapshot?.config_mode === 'template' || wb.draftMode === 'template';
-  const modeOptions: Array<{ value: NodeConfigMode; label: string }> = [
+  const modeOptions: Array<{ value: Schemas['NodeConfigMode']; label: string }> = [
     { value: 'managed', label: t('nodes.configModes.managed') },
     ...(showLegacyTemplate ? [{ value: 'template' as const, label: t('nodes.configModes.template') }] : []),
     { value: 'raw', label: t('nodes.configModes.raw') },
@@ -110,7 +110,7 @@ export function NodeConfigWorkbench({
 
       <div className="waygate-card overflow-hidden rounded-lg border border-line-hairline bg-surface">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-divider bg-elevated/45 px-5">
-          <SegmentedControl<NodeConfigMode>
+          <SegmentedControl<Schemas['NodeConfigMode']>
             variant="underline"
             aria-label={t('nodes.configModes.ariaLabel')}
             value={wb.draftMode}

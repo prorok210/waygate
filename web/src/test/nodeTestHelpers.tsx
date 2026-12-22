@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
-import type { ChainDTO, CoreSpecDTO, NodeDTO, NodeDetailDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider, type Lang } from '@/i18n';
 import { SSEProvider } from '@/modules/live';
@@ -45,7 +45,7 @@ export function renderWithProviders(
   };
 }
 
-export function makeNode(overrides: Partial<NodeDTO> = {}): NodeDTO {
+export function makeNode(overrides: Partial<Schemas['NodeDTO']> = {}): Schemas['NodeDTO'] {
   return {
     id: 1,
     name: 'edge-eu-01',
@@ -87,7 +87,7 @@ export function makeNode(overrides: Partial<NodeDTO> = {}): NodeDTO {
   };
 }
 
-export function makeChain(overrides: Partial<ChainDTO> = {}): ChainDTO {
+export function makeChain(overrides: Partial<Schemas['ChainDTO']> = {}): Schemas['ChainDTO'] {
   return {
     id: 10,
     name: 'eu-transit-01',
@@ -117,7 +117,7 @@ export function makeChain(overrides: Partial<ChainDTO> = {}): ChainDTO {
   };
 }
 
-export function makeNodeDetail(overrides: Partial<NodeDetailDTO> = {}): NodeDetailDTO {
+export function makeNodeDetail(overrides: Partial<Schemas['NodeDetailDTO']> = {}): Schemas['NodeDetailDTO'] {
   return {
     node: makeNode(),
     dns_provider: null,
@@ -152,7 +152,7 @@ export function makeNodeDetail(overrides: Partial<NodeDetailDTO> = {}): NodeDeta
   };
 }
 
-export const SAMPLE_CORES: CoreSpecDTO[] = [
+export const SAMPLE_CORES: Schemas['CoreSpecDTO'][] = [
   {
     type: 'xray',
     display_name: 'Xray (VLESS)',

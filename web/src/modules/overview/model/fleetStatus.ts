@@ -1,8 +1,8 @@
-import type { NodeDTO, NodeMetricSummaryDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatBitsPerSec } from '@/common/format';
 import type { FormattedBitsPerSec } from '@/common/format';
 
-export type NodeWithOptionalApplyError = NodeDTO & {
+export type NodeWithOptionalApplyError = Schemas['NodeDTO'] & {
   apply_error?: string | null;
 };
 
@@ -11,7 +11,7 @@ export type NodeHealthState = 'up' | 'degraded' | 'unreachable' | 'pending' | 'd
 
 export interface FleetNodeStatus {
   node: NodeWithOptionalApplyError;
-  metric?: NodeMetricSummaryDTO;
+  metric?: Schemas['NodeMetricSummaryDTO'];
   coreType: NodeCoreType;
   healthState: NodeHealthState;
   needsAttention: boolean;
@@ -39,7 +39,9 @@ export interface FleetAggregates {
   attentionNodeNames: string[];
 }
 
-export function getNodeCoreType(node: Pick<NodeDTO, 'core_type' | 'core_configured'>): NodeCoreType {
+export function getNodeCoreType(
+  node: Pick<Schemas['NodeDTO'], 'core_type' | 'core_configured'>,
+): NodeCoreType {
   if (node.core_configured === false) return 'none';
   const raw = (node.core_type ?? '').trim().toLowerCase();
   if (raw === 'none') return 'none';
@@ -50,7 +52,7 @@ export function getNodeCoreType(node: Pick<NodeDTO, 'core_type' | 'core_configur
 
 export function getNodeEffectiveError(
   node: Pick<NodeWithOptionalApplyError, 'last_error' | 'apply_error'>,
-  metric?: Pick<NodeMetricSummaryDTO, 'last_error'>,
+  metric?: Pick<Schemas['NodeMetricSummaryDTO'], 'last_error'>,
 ): string {
   const candidates = [node.last_error, metric?.last_error, node.apply_error];
   for (const candidate of candidates) {
@@ -69,7 +71,7 @@ export function getNodeEffectiveError(
  */
 export function evaluateFleetNodeStatus(
   node: NodeWithOptionalApplyError,
-  metric?: NodeMetricSummaryDTO,
+  metric?: Schemas['NodeMetricSummaryDTO'],
 ): FleetNodeStatus {
   const coreType = getNodeCoreType(node);
 
@@ -170,7 +172,7 @@ export function evaluateFleetNodeStatus(
 
 export function buildSortedFleetRows(
   nodes: readonly NodeWithOptionalApplyError[],
-  metricsById: ReadonlyMap<number, NodeMetricSummaryDTO>,
+  metricsById: ReadonlyMap<number, Schemas['NodeMetricSummaryDTO']>,
 ): FleetNodeStatus[] {
   return nodes
     .map((node) => evaluateFleetNodeStatus(node, metricsById.get(node.id)))

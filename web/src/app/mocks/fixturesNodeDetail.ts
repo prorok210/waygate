@@ -1,4 +1,4 @@
-import type { NodeConfigSnapshotDTO, NodeDTO, NodeDetailDTO, NodeHostInfoDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { listMockChains } from './chainStore';
 import { renderMockNamedInboundBlocks } from './clientInboundsProjection';
 import { MOCK_PROVIDER_CATALOG, STORY_NOW_UNIX } from './fixtures';
@@ -7,7 +7,7 @@ import { buildMockNodeMetricSummary, getMockNode, isMockNodeConfigured } from '.
 import { isMockNodePending } from './pendingStore';
 import { listMockProviders } from './providerStore';
 
-export function buildMockNodeDetail(nodeId: number): NodeDetailDTO | null {
+export function buildMockNodeDetail(nodeId: number): Schemas['NodeDetailDTO'] | null {
   const node = getMockNode(nodeId);
   if (!node) return null;
   const metric = buildMockNodeMetricSummary(node);
@@ -71,7 +71,7 @@ const MOCK_DISTRO_PROFILES = [
   { distro: 'Arch Linux', distro_id: 'arch', kernel: '6.12.4-arch1-1' },
 ] as const;
 
-export function buildMockNodeHostInfo(nodeId: number): NodeHostInfoDTO | null {
+export function buildMockNodeHostInfo(nodeId: number): Schemas['NodeHostInfoDTO'] | null {
   const node = getMockNode(nodeId);
   if (!node) return null;
   const metric = buildMockNodeMetricSummary(node);
@@ -138,7 +138,7 @@ export function buildMockNodeHostInfo(nodeId: number): NodeHostInfoDTO | null {
 }
 
 export function renderMockCoreConfig(
-  node: NodeDTO,
+  node: Schemas['NodeDTO'],
   coreType: string,
   coreConfig: Record<string, unknown> = {},
 ): string {
@@ -310,7 +310,7 @@ export function renderMockCoreConfig(
   );
 }
 
-export function buildMockNodeConfig(nodeId: number): NodeConfigSnapshotDTO | null {
+export function buildMockNodeConfig(nodeId: number): Schemas['NodeConfigSnapshotDTO'] | null {
   const node = getMockNode(nodeId);
   if (!node) return null;
   if (!isMockNodeConfigured(node)) {

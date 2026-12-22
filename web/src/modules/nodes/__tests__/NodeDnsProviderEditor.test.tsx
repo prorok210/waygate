@@ -2,16 +2,16 @@ import { useState } from 'react';
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { NodeDnsProviderEditor } from '../ui/NodeDnsProviderEditor';
 import { renderWithProviders } from '@/test/nodeTestHelpers';
 
-const ZONES: ProviderZoneDTO[] = [
+const ZONES: Schemas['ProviderZoneDTO'][] = [
   { id: 'z-1', name: 'example.com', status: 'active' },
   { id: 'z-2', name: 'example.net', status: 'active' },
 ];
 
-const CF_PROVIDER: ProviderDTO = {
+const CF_PROVIDER: Schemas['ProviderDTO'] = {
   id: 8,
   name: 'cf-dns',
   kind: 'cloudflare',
@@ -22,7 +22,7 @@ const CF_PROVIDER: ProviderDTO = {
   updated_at: '2026-12-01T00:00:00Z',
 };
 
-const CF_DESCRIPTOR: ProviderDescriptorDTO = {
+const CF_DESCRIPTOR: Schemas['ProviderDescriptorDTO'] = {
   kind: 'cloudflare',
   display_name: 'Cloudflare DNS',
   category: 'dns',
@@ -51,8 +51,8 @@ function Harness({
   initialEntries = {},
   publicDomain = '',
 }: {
-  provider?: ProviderDTO;
-  descriptor?: ProviderDescriptorDTO;
+  provider?: Schemas['ProviderDTO'];
+  descriptor?: Schemas['ProviderDescriptorDTO'];
   initialEntries?: Record<string, string>;
   publicDomain?: string;
 }) {
@@ -107,13 +107,13 @@ describe('NodeDnsProviderEditor', () => {
 
   it('hides Cloudflare Proxied toggle for non-Cloudflare DNS providers without proxied field', async () => {
     const user = userEvent.setup({ delay: null });
-    const customProv: ProviderDTO = {
+    const customProv: Schemas['ProviderDTO'] = {
       ...CF_PROVIDER,
       id: 9,
       name: 'custom-dns',
       kind: 'powerdns',
     };
-    const customDesc: ProviderDescriptorDTO = {
+    const customDesc: Schemas['ProviderDescriptorDTO'] = {
       ...CF_DESCRIPTOR,
       kind: 'powerdns',
       display_name: 'PowerDNS',

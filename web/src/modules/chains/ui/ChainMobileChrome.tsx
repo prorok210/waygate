@@ -1,4 +1,4 @@
-import type { ChainEgressMode } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { EgressBlackhole, GatewayHex, Pill, StatusCrit, StatusOk } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -57,7 +57,7 @@ export function MobileEgressCard({
   egressLabel,
   egressIp,
 }: {
-  egressMode: ChainEgressMode;
+  egressMode: Schemas['ChainEgressMode'];
   egressNodeState: InlineProbeState;
   egressLabel: string;
   egressIp?: string;

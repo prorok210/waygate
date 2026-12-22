@@ -1,14 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type {
-  ChainDTO,
-  NodeDTO,
-  PatchSubscriptionRequest,
-  SubscriptionDTO,
-  SubscriptionFormatsDTO,
-  SubscriptionPreviewDTO,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { sanitizeSvgToDataUri } from '@/common/sanitizeSvg';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -16,7 +9,7 @@ import { useOptionalAuth } from '@/modules/auth';
 import { subscriptionsApi, subscriptionsKeys } from '../api/subscriptions.queries';
 import { buildDerivedFormatUrl, detectBoundChainUsesXhttp } from '../model/formatters';
 
-export type DeliveryFormatTab = keyof SubscriptionFormatsDTO;
+export type DeliveryFormatTab = keyof Schemas['SubscriptionFormatsDTO'];
 
 export const PRIMARY_DELIVERY_SOURCE_ID = 'primary';
 const DEFAULT_SUB_ORIGIN_STORAGE_KEY = 'waygate.sub_delivery.default_origin';
@@ -27,7 +20,7 @@ export interface DeliverySourceOption {
   index: number;
   host: string;
   subUrl: string;
-  formats?: SubscriptionFormatsDTO;
+  formats?: Schemas['SubscriptionFormatsDTO'];
   qrSvg?: string;
 }
 
@@ -74,9 +67,9 @@ async function writeClipboardText(text: string): Promise<boolean> {
 export interface UseSubscriptionDeliveryOptions {
   open: boolean;
   subscriptionId: number | null;
-  initialSubscription?: SubscriptionDTO | null;
-  chains?: readonly ChainDTO[];
-  nodes?: readonly NodeDTO[];
+  initialSubscription?: Schemas['SubscriptionDTO'] | null;
+  chains?: readonly Schemas['ChainDTO'][];
+  nodes?: readonly Schemas['NodeDTO'][];
 }
 
 export function useSubscriptionDelivery({
@@ -119,7 +112,7 @@ export function useSubscriptionDelivery({
       initialSubscription && initialSubscription.id === subscriptionId ? initialSubscription : undefined,
   });
 
-  const linksQuery = useQuery<SubscriptionPreviewDTO>({
+  const linksQuery = useQuery<Schemas['SubscriptionPreviewDTO']>({
     queryKey: subscriptionsKeys.links(subscriptionId ?? 0),
     queryFn: () => subscriptionsApi.links(subscriptionId!),
     enabled: enabled && canMutate,
@@ -256,7 +249,7 @@ export function useSubscriptionDelivery({
   });
 
   const quickReactivateMutation = useMutation({
-    mutationFn: (payload: { id: number; patch: PatchSubscriptionRequest }) =>
+    mutationFn: (payload: { id: number; patch: Schemas['PatchSubscriptionRequest'] }) =>
       subscriptionsApi.patch(payload.id, payload.patch),
     onSuccess: async (updated) => {
       queryClient.setQueryData(subscriptionsKeys.detail(updated.id), updated);

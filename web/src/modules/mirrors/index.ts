@@ -22,13 +22,7 @@ export {
   resolveEffectiveDefaultTlsMode,
   validateMirrorSettingsDraft,
   zoneSelectionKey,
-  type BoundMirrorZoneDTO,
-  type BoundMirrorZoneInput,
-  type MirrorDefaultTLSMode,
-  type MirrorSettingsDTO,
   type MirrorSettingsValidationErrors,
-  type MirrorSubdomainStrategy,
-  type UpdateMirrorSettingsRequest,
 } from './model/mirrorSettings';
 export {
   composeMirrorDomain,

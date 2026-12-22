@@ -1,16 +1,16 @@
-import type { NodeDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { ProviderConnectionTestState } from '../model/providerHelpers';
 import { ProviderConfigDialog } from './ProviderConfigDialog';
 
 export interface EditProviderDrawerProps {
-  provider: ProviderDTO | null;
-  descriptor?: ProviderDescriptorDTO;
+  provider: Schemas['ProviderDTO'] | null;
+  descriptor?: Schemas['ProviderDescriptorDTO'];
   catalogLoading?: boolean;
   catalogError?: string | null;
   onRetryCatalog?: () => void;
-  boundNodes?: readonly NodeDTO[];
-  onSelectNode?: (node: NodeDTO) => void;
-  onUpdated?: (updated: ProviderDTO) => void;
+  boundNodes?: readonly Schemas['NodeDTO'][];
+  onSelectNode?: (node: Schemas['NodeDTO']) => void;
+  onUpdated?: (updated: Schemas['ProviderDTO']) => void;
   onConnectionTested?: (providerId: number, state: ProviderConnectionTestState, persisted: boolean) => void;
   onClose: () => void;
 }

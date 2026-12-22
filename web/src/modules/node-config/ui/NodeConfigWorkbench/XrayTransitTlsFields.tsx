@@ -1,11 +1,5 @@
 import { useState } from 'react';
-import type {
-  NodeDTO,
-  ProviderDTO,
-  ProviderZoneDTO,
-  XrayTLSACMEChallenge,
-  XrayTLSCertSource,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { parseOptionalUnsignedInt } from '@/common/numericInput';
 import { FormField, InlineAlertBanner, SegmentedControl, Select, TextInput } from '@/common/ui';
@@ -27,9 +21,9 @@ import { UnsignedIntInput } from './NumericFieldInput';
 
 export interface XrayTransitTlsFieldsProps {
   values: XrayResolvedConfig;
-  node?: NodeDTO;
-  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
-  dnsZones?: readonly ProviderZoneDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsProvider?: Pick<Schemas['ProviderDTO'], 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
   dnsZonesError?: string | null;
   coreConfig: Record<string, unknown>;
   onChangeConfig: (next: Record<string, unknown>) => void;
@@ -50,7 +44,7 @@ export function XrayTransitTlsFields({
   const isTls = values.transit_security_mode === 'tls';
   const isNone = values.transit_security_mode === 'none';
   const effectiveSource = values.transit_tls_cert_source;
-  const effectiveChallenge: XrayTLSACMEChallenge =
+  const effectiveChallenge: Schemas['XrayTLSACMEChallenge'] =
     values.transit_tls_acme_challenge === 'tls_alpn01' ? 'tls_alpn01' : 'dns01';
   const effectiveDomain = resolveEffectiveManagedTlsDomain(values.transit_sni, node?.public_domain);
   const hasValidDomain = isValidManagedTlsDomain(effectiveDomain);
@@ -125,7 +119,7 @@ export function XrayTransitTlsFields({
           <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
             <FormField id="core-xray-transit-tls-source" label={t('cores.xrayForm.tlsCertSourceLabel')}>
               <div className="flex h-11 items-center md:h-9">
-                <SegmentedControl<XrayTLSCertSource>
+                <SegmentedControl<Schemas['XrayTLSCertSource']>
                   aria-label={t('cores.xrayForm.tlsCertSourceAria')}
                   size="sm"
                   className="w-fit"
@@ -170,7 +164,7 @@ export function XrayTransitTlsFields({
                     onChangeConfig({
                       ...coreConfig,
                       transit_tls_cert_source: 'managed_acme',
-                      transit_tls_acme_challenge: e.target.value as XrayTLSACMEChallenge,
+                      transit_tls_acme_challenge: e.target.value as Schemas['XrayTLSACMEChallenge'],
                     })
                   }
                 >

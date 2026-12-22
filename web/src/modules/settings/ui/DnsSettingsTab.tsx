@@ -1,13 +1,15 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import type { NodeDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
-import { Button, ConfirmDialog, Plus, SubHeaderStrip, useToast } from '@/common/ui';
+import type { Schemas } from '@/api/types';
+import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
+import { Button, ConfirmDialog, InlineAlertBanner, Plus, useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { nodesQueries } from '@/modules/nodes';
 import {
   EditProviderDrawer,
+  ProviderConfigDialog,
   ProvidersTable,
   groupBoundNodesByProvider,
   providersQueries,
@@ -15,15 +17,19 @@ import {
   useProviderConnectionTest,
 } from '@/modules/providers';
 
-export function ProvidersPage() {
+export function DnsSettingsTab() {
   const { t } = useI18n();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { toast } = useToast();
+  const [searchParams, updateParams] = useSyncedSearchParams();
+
+  const actionNew = searchParams.get('action') === 'new';
 
   const [search, setSearch] = useState('');
-  const [editTarget, setEditTarget] = useState<ProviderDTO | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<ProviderDTO | null>(null);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [editTarget, setEditTarget] = useState<Schemas['ProviderDTO'] | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Schemas['ProviderDTO'] | null>(null);
   const [conflictDialog, setConflictDialog] = useState<{
     title: string;
     description: string;
@@ -35,13 +41,19 @@ export function ProvidersPage() {
   const nodesQuery = useQuery(nodesQueries.list());
   const connectionTest = useProviderConnectionTest();
 
+  const allDescriptors = useMemo(() => catalogQuery.data?.items ?? [], [catalogQuery.data]);
   const descriptorByKind = useMemo(() => {
-    const map = new Map<string, ProviderDescriptorDTO>();
-    for (const d of catalogQuery.data?.items ?? []) {
+    const map = new Map<string, Schemas['ProviderDescriptorDTO']>();
+    for (const d of allDescriptors) {
       map.set(d.kind.toLowerCase(), d);
     }
     return map;
-  }, [catalogQuery.data]);
+  }, [allDescriptors]);
+
+  const defaultDescriptor = useMemo(
+    () => descriptorByKind.get('cloudflare') ?? allDescriptors[0] ?? null,
+    [descriptorByKind, allDescriptors],
+  );
 
   const nodes = useMemo(() => nodesQuery.data?.items ?? [], [nodesQuery.data]);
   const boundNodesByProvider = useMemo(() => groupBoundNodesByProvider(nodes), [nodes]);
@@ -101,27 +113,55 @@ export function ProvidersPage() {
     : null;
   const deleteBoundNodes = deleteTarget ? (boundNodesByProvider.get(deleteTarget.id) ?? []) : [];
 
-  const handleSelectNode = (node: NodeDTO) => {
+  const isCreateDialogOpen = (createOpen || actionNew) && defaultDescriptor !== null;
+
+  const handleOpenCreate = () => {
+    if (catalogQuery.isError) {
+      void catalogQuery.refetch();
+      return;
+    }
+    setCreateOpen(true);
+  };
+
+  const handleCreateOpenChange = (next: boolean) => {
+    setCreateOpen(next);
+    if (!next && actionNew) {
+      updateParams({ action: null }, { replace: true });
+    }
+  };
+
+  const handleSelectNode = (node: Schemas['NodeDTO']) => {
     setEditTarget(null);
     void navigate({ to: '/nodes/$id', params: { id: String(node.id) } });
   };
 
   return (
-    <div className="flex flex-col gap-5">
-      <SubHeaderStrip
-        title={t('providers.title')}
-        freshness={t('providers.freshness', { count: allProviders.length })}
-        actions={
-          <Button
-            variant="primary"
-            size="md"
-            leftIcon={<Plus size={16} />}
-            onClick={() => void navigate({ to: '/providers/new' })}
-          >
-            {t('providers.add')}
-          </Button>
-        }
-      />
+    <div className="flex flex-col gap-4" data-testid="settings-dns-tab">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1">
+          <h2 className="type-heading-display text-fg">{t('providers.title')}</h2>
+          <p className="type-body text-fg-secondary">{t('providers.subtitle')}</p>
+        </div>
+        <Button
+          variant="primary"
+          size="md"
+          leftIcon={<Plus size={16} />}
+          loading={catalogQuery.isLoading}
+          disabled={!catalogQuery.isLoading && !catalogQuery.isError && !defaultDescriptor}
+          onClick={handleOpenCreate}
+        >
+          {t('providers.add')}
+        </Button>
+      </div>
+
+      {catalogError ? (
+        <InlineAlertBanner
+          severity="error"
+          title={t('providers.catalogLoadErrorTitle')}
+          message={catalogError}
+          action={{ label: t('common.retry'), onClick: () => void catalogQuery.refetch() }}
+        />
+      ) : null}
 
       <ProvidersTable
         providers={filteredProviders}
@@ -136,11 +176,19 @@ export function ProvidersPage() {
         loading={providersQuery.isLoading}
         error={providersQuery.error instanceof Error ? providersQuery.error.message : null}
         onRetry={() => void providersQuery.refetch()}
-        onAdd={() => void navigate({ to: '/providers/new' })}
+        onAdd={handleOpenCreate}
         onSelectNode={handleSelectNode}
         onTestConnection={(prov) => void connectionTest.runConnectionTest(prov)}
         onEdit={setEditTarget}
         onDelete={setDeleteTarget}
+      />
+
+      <ProviderConfigDialog
+        mode="create"
+        open={isCreateDialogOpen}
+        descriptor={defaultDescriptor}
+        onCreated={() => handleCreateOpenChange(false)}
+        onOpenChange={handleCreateOpenChange}
       />
 
       <EditProviderDrawer

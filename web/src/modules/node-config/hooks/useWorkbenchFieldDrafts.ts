@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
-import type { CoreFieldMetadataDTO, CoreSpecDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 export interface UseWorkbenchFieldDraftsOptions {
   nodeId: number;
-  activeCoreSpec?: CoreSpecDTO;
+  activeCoreSpec?: Schemas['CoreSpecDTO'];
   onClearPreview: () => void;
   onUpdateCoreConfig: (updater: (prev: Record<string, unknown>) => Record<string, unknown>) => void;
 }
@@ -75,11 +75,11 @@ export function useWorkbenchFieldDrafts({
     return errs;
   }, [activeCoreSpec, activeRawIntegers]);
 
-  const handleDriverFieldChange = (field: CoreFieldMetadataDTO, rawVal: unknown) => {
+  const handleDriverFieldChange = (field: Schemas['CoreFieldMetadataDTO'], rawVal: unknown) => {
     onUpdateCoreConfig((prev) => ({ ...prev, [field.name]: rawVal }));
   };
 
-  const handleObjectFieldChange = (field: CoreFieldMetadataDTO, text: string) => {
+  const handleObjectFieldChange = (field: Schemas['CoreFieldMetadataDTO'], text: string) => {
     onClearPreview();
     setFieldRawDrafts((prev) => {
       const base = prev?.nodeId === nodeId ? prev : { nodeId, objects: {}, arrays: {}, integers: {} };
@@ -103,7 +103,7 @@ export function useWorkbenchFieldDrafts({
     }
   };
 
-  const handleStringArrayFieldChange = (field: CoreFieldMetadataDTO, text: string) => {
+  const handleStringArrayFieldChange = (field: Schemas['CoreFieldMetadataDTO'], text: string) => {
     onClearPreview();
     setFieldRawDrafts((prev) => {
       const base = prev?.nodeId === nodeId ? prev : { nodeId, objects: {}, arrays: {}, integers: {} };
@@ -116,7 +116,7 @@ export function useWorkbenchFieldDrafts({
     onUpdateCoreConfig((prev) => ({ ...prev, [field.name]: parsedItems }));
   };
 
-  const handleIntegerFieldChange = (field: CoreFieldMetadataDTO, text: string) => {
+  const handleIntegerFieldChange = (field: Schemas['CoreFieldMetadataDTO'], text: string) => {
     onClearPreview();
     setFieldRawDrafts((prev) => {
       const base = prev?.nodeId === nodeId ? prev : { nodeId, objects: {}, arrays: {}, integers: {} };

@@ -1,13 +1,13 @@
 import { expect, fn } from 'storybook/test';
-import type { GatewayDTO, UpstreamProtocol } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import preview from '../../../../.storybook/preview';
 import { GatewaysTable } from './GatewaysTable';
 
 function makeStoryGateway(
   id: number,
-  protocol: UpstreamProtocol,
+  protocol: Schemas['UpstreamProtocol'],
   probeState: 'healthy' | 'failed' | 'unprobed',
-): GatewayDTO {
+): Schemas['GatewayDTO'] {
   return {
     id,
     name: `gw-${protocol}-0${id}`,
@@ -37,7 +37,7 @@ function makeStoryGateway(
   };
 }
 
-const ALL_PROTOCOL_ROWS: GatewayDTO[] = [
+const ALL_PROTOCOL_ROWS: Schemas['GatewayDTO'][] = [
   makeStoryGateway(1, 'vless', 'healthy'),
   makeStoryGateway(2, 'shadowsocks', 'healthy'),
   makeStoryGateway(3, 'vmess', 'unprobed'),

@@ -1,5 +1,5 @@
 import { ApiError, openapiClient, unwrapOpenApi } from './client';
-import type { AlertEventListResponse, MetricsSummaryResponse, SSEEventMap, SSEEventType } from './types';
+import type { Schemas, SSEEventMap, SSEEventType } from './types';
 
 export type SSEConnectionState = 'connecting' | 'live' | 'reconnecting' | 'paused' | 'polling';
 
@@ -22,10 +22,18 @@ export interface SSEClientOptions {
   sseRetryMaxMs?: number;
   onStateChange?: (state: SSEConnectionState, consecutiveErrors: number) => void;
   onEvent?: <K extends SSEEventType>(eventType: K, payload: SSEEventMap[K], ts: number) => void;
-  onPollData?: (summary: MetricsSummaryResponse, firingAlerts: AlertEventListResponse, ts: number) => void;
+  onPollData?: (
+    summary: Schemas['MetricsSummaryResponse'],
+    firingAlerts: Schemas['AlertEventListResponse'],
+    ts: number,
+  ) => void;
   onUnauthorized?: () => void;
   onRoleChanged?: () => void;
   onResume?: () => void;
+}
+
+function isDocumentHidden(): boolean {
+  return typeof document !== 'undefined' && document.hidden;
 }
 
 export class SSEClient {
@@ -349,23 +357,19 @@ export class SSEClient {
       }
     } finally {
       this.probing = false;
-      if (this.probeController === controller) {
-        this.probeController = null;
-      }
+      if (this.probeController === controller) this.probeController = null;
     }
   }
 
   private scheduleSseRetry(): void {
     this.clearSseRetryTimer();
     if (!this.started || this.manualPaused || this.state !== 'polling') return;
-    if (typeof EventSource === 'undefined') return;
-    if (typeof document !== 'undefined' && document.hidden) return;
+    if (typeof EventSource === 'undefined' || isDocumentHidden()) return;
 
     const delayMs = Math.min(this.sseRetryMaxMs, this.sseRetryBaseMs * 2 ** this.sseRetryAttempt);
     this.sseRetryTimer = setTimeout(() => {
       this.sseRetryTimer = null;
-      if (!this.started || this.manualPaused || this.state !== 'polling') return;
-      if (typeof document !== 'undefined' && document.hidden) return;
+      if (!this.started || this.manualPaused || this.state !== 'polling' || isDocumentHidden()) return;
       this.sseRetryAttempt += 1;
       this.recoveringFromPolling = true;
       this.stopPolling();
@@ -384,21 +388,19 @@ export class SSEClient {
 
   private startPolling(): void {
     this.stopPolling();
-    if (!this.started || this.manualPaused) return;
-    if (typeof document !== 'undefined' && document.hidden) return;
+    if (!this.started || this.manualPaused || isDocumentHidden()) return;
 
     void this.runPoll();
     this.pollTimer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
+      if (isDocumentHidden()) return;
       void this.runPoll();
     }, this.pollIntervalMs);
   }
 
   private stopPolling(): void {
-    if (this.pollTimer !== null) {
-      clearInterval(this.pollTimer);
-      this.pollTimer = null;
-    }
+    if (this.pollTimer === null) return;
+    clearInterval(this.pollTimer);
+    this.pollTimer = null;
   }
 
   private async runPoll(): Promise<void> {
@@ -407,9 +409,7 @@ export class SSEClient {
       const [summary, firing] = await Promise.all([
         unwrapOpenApi(openapiClient.GET('/api/v1/metrics/summary')),
         unwrapOpenApi(
-          openapiClient.GET('/api/v1/alerts/events', {
-            params: { query: { state: 'firing', limit: 50 } },
-          }),
+          openapiClient.GET('/api/v1/alerts/events', { params: { query: { state: 'firing', limit: 50 } } }),
         ),
       ]);
       if (this.manualPaused || !this.started) return;

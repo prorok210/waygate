@@ -1,17 +1,17 @@
 import { expect, fn, within } from 'storybook/test';
-import type { NodeBoundProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_NODES, MOCK_PROVIDER_CATALOG, MOCK_PROVIDERS } from '@/app/mocks/fixtures';
 import { MOCK_CLOUDFLARE_ZONES } from '@/app/mocks/fixturesProviders';
 import preview from '../../../../.storybook/preview';
 import { NodeProvidersCard } from './NodeProvidersCard';
 
-const DESCRIPTOR_BY_KIND = new Map<string, ProviderDescriptorDTO>(
+const DESCRIPTOR_BY_KIND = new Map<string, Schemas['ProviderDescriptorDTO']>(
   MOCK_PROVIDER_CATALOG.map((d) => [d.kind, d]),
 );
 
 const CLOUDFLARE_DESC = DESCRIPTOR_BY_KIND.get('cloudflare')!;
 
-const BOUND_DNS_PROVIDER: NodeBoundProviderDTO = {
+const BOUND_DNS_PROVIDER: Schemas['NodeBoundProviderDTO'] = {
   id: 2,
   name: 'cf-example-dns',
   kind: 'cloudflare',

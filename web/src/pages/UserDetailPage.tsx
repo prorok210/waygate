@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { SubscriptionDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   Button,
   DataTable,
@@ -95,7 +95,7 @@ export function UserDetailPage() {
   const trimmedDisplayName = (user.display_name ?? '').trim();
   const freshnessText = trimmedDisplayName ? `${trimmedDisplayName} · ${onlineSummary}` : onlineSummary;
 
-  const columns: DataTableColumn<SubscriptionDTO>[] = [
+  const columns: DataTableColumn<Schemas['SubscriptionDTO']>[] = [
     {
       key: 'name',
       header: t('common.name'),

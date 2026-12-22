@@ -6,12 +6,13 @@ export const settingsRu = {
   breadcrumbSettings: 'Настройки',
   title: 'Настройки системы',
   subtitle:
-    'Конфигурация панели управления, шаблоны клиентов, страница подписки, уведомления Telegram и состояние системы.',
+    'Конфигурация панели управления, шаблоны клиентов, страница подписки, DNS-провайдеры, уведомления Telegram и состояние системы.',
   tabsAria: 'Разделы настроек системы',
   tabs: {
     general: 'Общие и маршрутизация',
     core: 'Ядро и шаблоны',
     subPage: 'Страница подписки',
+    dns: 'DNS',
     telegram: 'Telegram-бот',
     system: 'Система',
   },
@@ -107,6 +108,10 @@ export const settingsRu = {
     xPaddingPlaceholder: '100-1000…',
     templateSourceLabel: 'Исходник «{{title}}»',
     templateBudget: '{{used}} / 256.0 KiB',
+    expertOverrideTitle: 'Расширенное переопределение',
+    expertOverrideDescription:
+      'Необязательные Go-шаблоны для клиентских подписок Clash, sing-box и Xray. Оставьте пустыми для использования встроенных шаблонов.',
+    expertOverrideCustomized: 'Настроено',
     clashTitle: 'Шаблон Clash YAML',
     clashDescription: 'Необязательный Go-шаблон для подписок Clash (макс. 256 КиБ).',
     clashPlaceholder: 'Оставьте пустым для использования встроенного шаблона Clash…',

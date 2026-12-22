@@ -1,12 +1,12 @@
 import { useRef } from 'react';
 import type { FormEvent } from 'react';
-import type { AdminDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, Dialog, FormField, InlineAlertBanner, Lock, SecretInput, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useStepUpResetPassword } from '../hooks/useStepUpResetPassword';
 
 export interface StepUpResetPasswordDialogProps {
-  target: AdminDTO | null;
+  target: Schemas['AdminDTO'] | null;
   onOpenChange: (open: boolean) => void;
 }
 

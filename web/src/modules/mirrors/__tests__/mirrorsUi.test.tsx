@@ -2,7 +2,7 @@ import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { MirrorDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { resetMockState } from '@/app/mocks/handlers';
 import { server, startServerMocks } from '@/app/mocks/node';
@@ -12,7 +12,7 @@ import { MirrorDefaultsSettingsTab } from '../ui/MirrorDefaultsSettingsTab';
 import { MirrorsSettingsTab } from '../ui/MirrorsSettingsTab';
 import { NodeMirrorIndicator } from '../ui/NodeMirrorIndicator';
 
-const REVERSE_NODE: NodeDTO = {
+const REVERSE_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[3]!,
   connection_mode: 'reverse',
   tunnel: {
@@ -23,12 +23,12 @@ const REVERSE_NODE: NodeDTO = {
   },
 };
 
-const DIRECT_NODE: NodeDTO = {
+const DIRECT_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   connection_mode: 'direct',
 };
 
-const MIXED_NODES: NodeDTO[] = [DIRECT_NODE, REVERSE_NODE];
+const MIXED_NODES: Schemas['NodeDTO'][] = [DIRECT_NODE, REVERSE_NODE];
 
 describe('Mirrors UI flows (MSW)', () => {
   beforeAll(() => {
@@ -143,7 +143,6 @@ describe('Mirrors UI flows (MSW)', () => {
       route: '/',
       routes: [
         { path: '/nodes/$id', element: <div>Node detail</div> },
-        { path: '/providers', element: <div>Providers</div> },
         { path: '/settings', element: <div>Settings</div> },
       ],
     });
@@ -178,21 +177,21 @@ describe('Mirrors UI flows (MSW)', () => {
 
   it('auto-selects :443 listen modes by core_type and renders Stage 3 preflight drop-in & exit_sni_mux hints', async () => {
     const user = userEvent.setup({ delay: null });
-    const xrayMuxNode: NodeDTO = {
+    const xrayMuxNode: Schemas['NodeDTO'] = {
       ...MOCK_NODES[0]!,
       id: 1,
       connection_mode: 'reverse',
       core_type: 'xray',
       exit_sni_mux: true,
     };
-    const haproxyRevNode: NodeDTO = {
+    const haproxyRevNode: Schemas['NodeDTO'] = {
       ...MOCK_NODES[1]!,
       id: 2,
       connection_mode: 'reverse',
       core_type: 'haproxy',
       tunnel: { connected: true, transport: 'mtls', remote_addr: '198.51.100.42:5000', uptime_sec: 500 },
     };
-    const xrayNoMuxNode: NodeDTO = {
+    const xrayNoMuxNode: Schemas['NodeDTO'] = {
       ...MOCK_NODES[2]!,
       id: 3,
       connection_mode: 'reverse',
@@ -321,7 +320,7 @@ describe('Mirrors UI flows (MSW)', () => {
     renderWithProviders(<MirrorDefaultsSettingsTab />, {
       route: '/subscriptions',
       routes: [
-        { path: '/providers', element: <div>Providers</div> },
+        { path: '/settings', element: <div>Settings</div> },
         { path: '/subscriptions', element: <div>Subscriptions</div> },
       ],
     });
@@ -350,7 +349,7 @@ describe('Mirrors UI flows (MSW)', () => {
 
   it('smoothly transitions mirror row from Provisioning to Active and Error when mirrors query refreshes after SSE update', async () => {
     const user = userEvent.setup({ delay: null });
-    let currentMirror: MirrorDTO | null = null;
+    let currentMirror: Schemas['MirrorDTO'] | null = null;
 
     server.use(
       http.get('/api/v1/mirrors', () => HttpResponse.json({ items: currentMirror ? [currentMirror] : [] })),

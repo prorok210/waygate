@@ -1,12 +1,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { NodeHostInfoDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { nodesQueries } from '../api/nodes.queries';
 
-function isValidHostInfo(raw: unknown): raw is NodeHostInfoDTO {
+function isValidHostInfo(raw: unknown): raw is Schemas['NodeHostInfoDTO'] {
   if (!raw || typeof raw !== 'object') return false;
-  const candidate = raw as Partial<NodeHostInfoDTO>;
+  const candidate = raw as Partial<Schemas['NodeHostInfoDTO']>;
   return Boolean(
     candidate.cpu &&
     typeof candidate.cpu === 'object' &&

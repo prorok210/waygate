@@ -1,24 +1,19 @@
 import { mutationOptions } from '@tanstack/react-query';
-import type {
-  UpdateCoreSettingsRequest,
-  UpdateGeneralSettingsRequest,
-  UpdateSubscriptionPageSettingsRequest,
-  UpdateTelegramSettingsRequest,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { settingsApi } from './settings.queries';
 
 export const settingsMutations = {
   updateCore: () =>
     mutationOptions({
-      mutationFn: (body: UpdateCoreSettingsRequest) => settingsApi.updateCore(body),
+      mutationFn: (body: Schemas['UpdateCoreSettingsRequest']) => settingsApi.updateCore(body),
     }),
   updateGeneral: () =>
     mutationOptions({
-      mutationFn: (body: UpdateGeneralSettingsRequest) => settingsApi.updateGeneral(body),
+      mutationFn: (body: Schemas['UpdateGeneralSettingsRequest']) => settingsApi.updateGeneral(body),
     }),
   updateTelegram: () =>
     mutationOptions({
-      mutationFn: (body: UpdateTelegramSettingsRequest) => settingsApi.updateTelegram(body),
+      mutationFn: (body: Schemas['UpdateTelegramSettingsRequest']) => settingsApi.updateTelegram(body),
     }),
   testNotify: () =>
     mutationOptions({
@@ -26,11 +21,12 @@ export const settingsMutations = {
     }),
   updateSubPage: () =>
     mutationOptions({
-      mutationFn: (body: UpdateSubscriptionPageSettingsRequest) => settingsApi.updateSubPage(body),
+      mutationFn: (body: Schemas['UpdateSubscriptionPageSettingsRequest']) => settingsApi.updateSubPage(body),
     }),
   previewSubPage: () =>
     mutationOptions({
-      mutationFn: (body: UpdateSubscriptionPageSettingsRequest) => settingsApi.previewSubPage(body),
+      mutationFn: (body: Schemas['UpdateSubscriptionPageSettingsRequest']) =>
+        settingsApi.previewSubPage(body),
     }),
   resetSubPage: () =>
     mutationOptions({

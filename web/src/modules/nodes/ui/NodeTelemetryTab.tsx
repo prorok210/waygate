@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { MetricPointDTO, NodeDetailDTO, TimeseriesRange } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatBytes, formatThroughputBitsPerSec } from '@/common/format';
 import { SegmentedControl } from '@/common/ui';
 import { TelemetryChart } from '@/common/ui/TelemetryChart';
@@ -9,13 +9,13 @@ import { buildNodeTelemetryViewModel } from '../model/nodeTelemetry';
 import { getNodeCoreStatus, isNodeCoreConfigured } from '../model/nodeValidation';
 import { NodeCoreAvailabilityStrip } from './NodeCoreAvailabilityStrip';
 
-const RANGE_OPTIONS: readonly TimeseriesRange[] = ['1h', '6h', '24h', '7d'];
+const RANGE_OPTIONS: readonly Schemas['TimeseriesRange'][] = ['1h', '6h', '24h', '7d'];
 
 export interface NodeTelemetryTabProps {
-  detail: NodeDetailDTO;
-  points: readonly MetricPointDTO[];
-  range: TimeseriesRange;
-  onRangeChange: (next: TimeseriesRange) => void;
+  detail: Schemas['NodeDetailDTO'];
+  points: readonly Schemas['MetricPointDTO'][];
+  range: Schemas['TimeseriesRange'];
+  onRangeChange: (next: Schemas['TimeseriesRange']) => void;
   loading: boolean;
   error?: string | null;
   onRetry?: () => void;
@@ -248,7 +248,7 @@ export function NodeTelemetryTab({
           {t('nodes.overview.telemetrySectionTitle')}
         </h2>
 
-        <SegmentedControl<TimeseriesRange>
+        <SegmentedControl<Schemas['TimeseriesRange']>
           aria-label={`${t('nodes.overview.telemetrySectionTitle')} ${chartLabels.timeRange}`}
           value={range}
           onValueChange={onRangeChange}

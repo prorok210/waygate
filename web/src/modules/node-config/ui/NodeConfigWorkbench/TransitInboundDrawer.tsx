@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import type { ChainDTO, NodeDTO, ProviderZoneDTO, XraySecurityMode } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, Drawer, FormField, InlineAlertBanner, Select, Switch, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { stableJson } from '../../model/configSyntax';
@@ -20,10 +20,10 @@ export interface TransitInboundDrawerProps {
   tagLocked: boolean;
   initialDraft: TransitInboundDraft;
   editingIndex?: number;
-  boundChains: readonly ChainDTO[];
+  boundChains: readonly Schemas['ChainDTO'][];
   coreConfig: Record<string, unknown>;
-  node?: NodeDTO;
-  dnsZones?: readonly ProviderZoneDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
   onOpenChange: (open: boolean) => void;
   onApplyDraft: (draft: TransitInboundDraft) => void;
 }
@@ -215,7 +215,9 @@ export function TransitInboundDrawer({
               id={`${idPrefix}-security`}
               disabled={isAnytls}
               value={isAnytls ? 'tls' : draft.security_mode}
-              onValueChange={(val) => setDraft((p) => ({ ...p, security_mode: val as XraySecurityMode }))}
+              onValueChange={(val) =>
+                setDraft((p) => ({ ...p, security_mode: val as Schemas['XraySecurityMode'] }))
+              }
               options={
                 isAnytls
                   ? [{ value: 'tls', label: t('cores.xrayForm.securityModeTls') }]

@@ -1,4 +1,4 @@
-import type { ChainEgressMode, ChainHopProbeResultDTO, ChainProbeResultDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { ChainHopDraft } from './chainDraft';
 import {
   findInterHopProbe,
@@ -15,7 +15,7 @@ export type ProbeFailureSummary =
   | { kind: 'generic'; error: string };
 
 export function summarizeProbeFailure(
-  result?: ChainProbeResultDTO | null,
+  result?: Schemas['ChainProbeResultDTO'] | null,
   requestError?: { message: string } | null,
 ): ProbeFailureSummary | null {
   if (result) {
@@ -114,8 +114,8 @@ function makeEdgeView(
 export function resolveCanvasEdgeView(params: {
   edgeIndex: number;
   hops: readonly ChainHopDraft[];
-  egressMode: ChainEgressMode;
-  probeResult: ChainProbeResultDTO | null;
+  egressMode: Schemas['ChainEgressMode'];
+  probeResult: Schemas['ChainProbeResultDTO'] | null;
   probing: boolean;
   labels: CanvasEdgeLabels;
 }): CanvasEdgeView {
@@ -180,7 +180,7 @@ export function resolveCanvasEdgeView(params: {
   const rawFamily = hops[edgeIndex]?.transitFamily ?? 'ipv4';
   const family = formatTransitFamilyLabel(rawFamily, labels.privateOverlay);
   const hopOrder = edgeIndex - 1;
-  const hopProbe: ChainHopProbeResultDTO | undefined = findInterHopProbe(probeResult, edgeIndex);
+  const hopProbe: Schemas['ChainHopProbeResultDTO'] | undefined = findInterHopProbe(probeResult, edgeIndex);
   const hopState = resolveHopProbeState(probing, hopProbe);
   const attr = String(hopOrder);
 
@@ -214,7 +214,7 @@ export function resolveCanvasEdgeView(params: {
 
 export function resolveCanvasHopProbeState(params: {
   hopIndex: number;
-  probeResult: ChainProbeResultDTO | null;
+  probeResult: Schemas['ChainProbeResultDTO'] | null;
   probing: boolean;
 }): InlineProbeState {
   const { hopIndex, probeResult, probing } = params;
@@ -249,8 +249,8 @@ export function resolveCanvasHopProbeState(params: {
 }
 
 export function resolveCanvasEgressNodeState(params: {
-  egressMode: ChainEgressMode;
-  probeResult: ChainProbeResultDTO | null;
+  egressMode: Schemas['ChainEgressMode'];
+  probeResult: Schemas['ChainProbeResultDTO'] | null;
   probing: boolean;
 }): InlineProbeState {
   const { egressMode, probeResult, probing } = params;

@@ -1,4 +1,4 @@
-import type { ChainHopKind, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { ChainDraft, ChainHopDraft, PuzzleDragPayload } from './chainDraft';
 import {
   MAX_CHAIN_HOPS,
@@ -31,7 +31,7 @@ export function parseDropSlotId(id: string): number | null {
 }
 
 export type ChainDragItemData =
-  | { source: 'palette'; kind: ChainHopKind; id: number }
+  | { source: 'palette'; kind: Schemas['ChainHopKind']; id: number }
   | { source: 'track'; type: 'hop'; hopKey: string; index: number };
 
 export type ChainDropTargetData =
@@ -50,7 +50,7 @@ export interface ResolvedDropFeedback {
 }
 
 export type ResolvedDropAction =
-  | { type: 'insert'; kind: ChainHopKind; id: number; insertAt: number }
+  | { type: 'insert'; kind: Schemas['ChainHopKind']; id: number; insertAt: number }
   | { type: 'reorder'; fromIdx: number; toIdx: number }
   | null;
 
@@ -101,11 +101,11 @@ export interface CatalogInsertBlockedReason {
 }
 
 export function validateCatalogInsert(
-  kind: ChainHopKind,
+  kind: Schemas['ChainHopKind'],
   id: number,
   targetIdx: number,
   draft: ChainDraft,
-  nodesById?: ReadonlyMap<number, NodeDTO>,
+  nodesById?: ReadonlyMap<number, Schemas['NodeDTO']>,
 ): CatalogInsertBlockedReason | null {
   if (draft.hops.length >= MAX_CHAIN_HOPS) {
     return { key: 'chains.catalogInsertMaxHops', vars: { max: MAX_CHAIN_HOPS } };
@@ -131,12 +131,12 @@ export function validateCatalogInsert(
 }
 
 export function buildCatalogInsertedHop(params: {
-  kind: ChainHopKind;
+  kind: Schemas['ChainHopKind'];
   id: number;
   seq: number;
   targetIdx: number;
   draft: ChainDraft;
-  nodesById: ReadonlyMap<number, NodeDTO>;
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>;
 }): {
   hop: ChainHopDraft;
   preferIpv6: boolean;
@@ -193,7 +193,7 @@ export function resolveDropFeedback(
   overId: string | null,
   overData: Partial<ChainDropTargetData> | undefined,
   draft: ChainDraft,
-  nodesById: ReadonlyMap<number, NodeDTO>,
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
 ): ResolvedDropFeedback {
   const empty: ResolvedDropFeedback = { dropSlot: null, dropCardIdx: null };
   if (!activeData || !overId) return empty;

@@ -1,5 +1,5 @@
 import type { Dispatch, SetStateAction } from 'react';
-import type { NodeDTO, XrayTLSACMEChallenge, XrayTLSCertSource } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { FormField, Select, Textarea, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
@@ -16,7 +16,7 @@ export interface TransitInboundDrawerFieldsProps {
   coreConfig: Record<string, unknown>;
   draft: TransitInboundDraft;
   visibleErrors: TransitInboundFieldErrors;
-  node?: NodeDTO;
+  node?: Schemas['NodeDTO'];
   setDraft: Dispatch<SetStateAction<TransitInboundDraft>>;
 }
 
@@ -105,7 +105,7 @@ export function TransitInboundDrawerFields({
               id={`${idPrefix}-cert-src`}
               value={draft.tls_cert_source}
               onValueChange={(val) =>
-                setDraft((p) => ({ ...p, tls_cert_source: val as '' | XrayTLSCertSource }))
+                setDraft((p) => ({ ...p, tls_cert_source: val as '' | Schemas['XrayTLSCertSource'] }))
               }
               options={[
                 { value: '', label: t('nodes.coreTab.defaultValue') },
@@ -120,7 +120,7 @@ export function TransitInboundDrawerFields({
                 id={`${idPrefix}-acme-ch`}
                 value={draft.tls_acme_challenge}
                 onValueChange={(val) =>
-                  setDraft((p) => ({ ...p, tls_acme_challenge: val as '' | XrayTLSACMEChallenge }))
+                  setDraft((p) => ({ ...p, tls_acme_challenge: val as '' | Schemas['XrayTLSACMEChallenge'] }))
                 }
                 options={[
                   { value: '', label: t('nodes.coreTab.defaultValue') },

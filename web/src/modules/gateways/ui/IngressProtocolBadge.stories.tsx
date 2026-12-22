@@ -1,5 +1,5 @@
 import { expect } from 'storybook/test';
-import type { UpstreamProtocol } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   ProtocolHttpIcon,
   ProtocolShadowsocksIcon,
@@ -12,7 +12,7 @@ import {
 import preview from '../../../../.storybook/preview';
 import { IngressProtocolBadge } from './IngressProtocolBadge';
 
-const ALL_PROTOCOLS: readonly UpstreamProtocol[] = [
+const ALL_PROTOCOLS: readonly Schemas['UpstreamProtocol'][] = [
   'vless',
   'shadowsocks',
   'vmess',

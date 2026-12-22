@@ -1,11 +1,5 @@
 import { z } from 'zod/mini';
-import type {
-  CreateSubscriptionRequest,
-  PatchSubscriptionRequest,
-  SubscriptionDTO,
-  SubscriptionStatus,
-  TrafficResetStrategy,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   areIdArraysEqual,
   bytesToGiBValue,
@@ -22,9 +16,9 @@ export type SubscriptionFormErrorCode =
 export interface SubscriptionFormValues {
   userIdStr: string;
   name: string;
-  status: SubscriptionStatus;
+  status: Schemas['SubscriptionStatus'];
   limitGiB: string;
-  resetStrategy: TrafficResetStrategy;
+  resetStrategy: Schemas['TrafficResetStrategy'];
   expireDate: string;
   expiryMode: SubscriptionExpiryMode;
   selectedChainIds: number[];
@@ -34,7 +28,7 @@ export interface SubscriptionFormValues {
 
 export function createSubscriptionFormDefaultValues(
   mode: 'create' | 'edit',
-  subscription?: SubscriptionDTO | null,
+  subscription?: Schemas['SubscriptionDTO'] | null,
   defaultUserId?: number,
 ): SubscriptionFormValues {
   return {
@@ -140,8 +134,10 @@ export function createSubscriptionFormSchema(mode: 'create' | 'edit') {
     );
 }
 
-export function buildCreateSubscriptionPayload(values: SubscriptionFormValues): CreateSubscriptionRequest {
-  const body: CreateSubscriptionRequest = {
+export function buildCreateSubscriptionPayload(
+  values: SubscriptionFormValues,
+): Schemas['CreateSubscriptionRequest'] {
+  const body: Schemas['CreateSubscriptionRequest'] = {
     user_id: Number.parseInt(values.userIdStr, 10),
     name: values.name.trim() || 'default',
     status: values.status,
@@ -161,12 +157,12 @@ export function buildCreateSubscriptionPayload(values: SubscriptionFormValues): 
 
 export function buildPatchSubscriptionPayload(
   values: SubscriptionFormValues,
-  subscription: SubscriptionDTO,
+  subscription: Schemas['SubscriptionDTO'],
   initialLimitGiB: string,
   initialChainIds: readonly number[],
-): PatchSubscriptionRequest {
+): Schemas['PatchSubscriptionRequest'] {
   const trimmedName = values.name.trim() || 'default';
-  const patch: PatchSubscriptionRequest = {};
+  const patch: Schemas['PatchSubscriptionRequest'] = {};
 
   if (trimmedName !== subscription.name) patch.name = trimmedName;
   if (values.status !== subscription.status) patch.status = values.status;

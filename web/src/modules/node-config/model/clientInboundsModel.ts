@@ -1,11 +1,4 @@
-import type {
-  ClientTransport,
-  NodeDTO,
-  XrayClientInboundConfig,
-  XraySecurityMode,
-  XrayTLSACMEChallenge,
-  XrayTLSCertSource,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cloneConfigObject, isRecord, parseShortIdsInput } from './nodeCoreModel';
 import { normalizeOptionalTlsCertSource, normalizeTlsAcmeChallenge } from './tlsCertsModel';
 import {
@@ -42,8 +35,8 @@ export interface XrayClientInboundDraft {
   label: string;
   enabled: boolean;
   port: string;
-  transport: ClientTransport;
-  security_mode: XraySecurityMode;
+  transport: Schemas['ClientTransport'];
+  security_mode: Schemas['XraySecurityMode'];
   behind_sni_mux: boolean;
   accept_proxy_mode: InboundAcceptProxyMode;
   reality_mode: '' | 'self_steal' | 'external';
@@ -53,8 +46,8 @@ export interface XrayClientInboundDraft {
   short_ids: string[];
   client_fingerprint: string;
   spider_x: string;
-  tls_cert_source: '' | XrayTLSCertSource;
-  tls_acme_challenge: '' | XrayTLSACMEChallenge;
+  tls_cert_source: '' | Schemas['XrayTLSCertSource'];
+  tls_acme_challenge: '' | Schemas['XrayTLSACMEChallenge'];
   tls_cert_file: string;
   tls_key_file: string;
   tls_sni: string;
@@ -98,7 +91,7 @@ function asOptPosInt(v: unknown): number | undefined {
   return typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.trunc(v) : undefined;
 }
 
-function asTransport(v: unknown): ClientTransport {
+function asTransport(v: unknown): Schemas['ClientTransport'] {
   const s = asStr(v, 'xhttp').trim().toLowerCase();
   if (s === 'vision' || s === 'ws' || s === 'grpc' || s === 'httpupgrade') return s;
   return 'xhttp';
@@ -135,17 +128,19 @@ export function isValidInboundTagFormat(tag: string): boolean {
   return INBOUND_TAG_RE.test(tag);
 }
 
-export function parseXrayClientInbounds(coreConfig: Record<string, unknown>): XrayClientInboundConfig[] {
+export function parseXrayClientInbounds(
+  coreConfig: Record<string, unknown>,
+): Schemas['XrayClientInboundConfig'][] {
   const raw = coreConfig.client_inbounds;
   if (!Array.isArray(raw)) return [];
-  const items: XrayClientInboundConfig[] = [];
+  const items: Schemas['XrayClientInboundConfig'][] = [];
   for (const entry of raw) {
     if (!isRecord(entry)) continue;
     const enabled = typeof entry.enabled === 'boolean' ? entry.enabled : true;
     const behindSniMux = typeof entry.behind_sni_mux === 'boolean' ? entry.behind_sni_mux : false;
     const port = typeof entry.port === 'number' && Number.isFinite(entry.port) ? Math.trunc(entry.port) : 0;
-    const cfg: XrayClientInboundConfig = {
-      ...(entry as Partial<XrayClientInboundConfig>),
+    const cfg: Schemas['XrayClientInboundConfig'] = {
+      ...(entry as Partial<Schemas['XrayClientInboundConfig']>),
       tag: asStr(entry.tag).trim(),
       enabled,
       behind_sni_mux: behindSniMux,
@@ -159,20 +154,23 @@ export function parseXrayClientInbounds(coreConfig: Record<string, unknown>): Xr
 
 export function writeXrayClientInbounds(
   coreConfig: Record<string, unknown>,
-  inbounds: readonly XrayClientInboundConfig[],
+  inbounds: readonly Schemas['XrayClientInboundConfig'][],
 ): Record<string, unknown> {
   const next = cloneConfigObject(coreConfig);
   if (inbounds.length === 0) {
     delete next.client_inbounds;
   } else {
     next.client_inbounds = inbounds.map(
-      (item) => JSON.parse(JSON.stringify(item)) as XrayClientInboundConfig,
+      (item) => JSON.parse(JSON.stringify(item)) as Schemas['XrayClientInboundConfig'],
     );
   }
   return next;
 }
 
-export function resolvePrimaryListenPort(coreConfig: Record<string, unknown>, node?: NodeDTO): number {
+export function resolvePrimaryListenPort(
+  coreConfig: Record<string, unknown>,
+  node?: Schemas['NodeDTO'],
+): number {
   const secMode = normalizeXraySecurityMode(coreConfig.security_mode);
   const sniMux =
     typeof coreConfig.exit_sni_mux === 'boolean'
@@ -190,7 +188,7 @@ export function isDomainHostname(host: string): boolean {
 
 export function resolveNodeOccupiedPorts(
   coreConfig: Record<string, unknown>,
-  node?: NodeDTO,
+  node?: Schemas['NodeDTO'],
   excludeInboundIndex?: number,
 ): {
   primaryPort: number | null;
@@ -230,7 +228,10 @@ export function resolveNodeOccupiedPorts(
   return { primaryPort, transitPort, primaryCoverPort, primaryUsesMux, otherInboundPorts, otherCoverPorts };
 }
 
-export function suggestNextInboundPort(coreConfig: Record<string, unknown>, node?: NodeDTO): number {
+export function suggestNextInboundPort(
+  coreConfig: Record<string, unknown>,
+  node?: Schemas['NodeDTO'],
+): number {
   const { primaryPort, transitPort, primaryCoverPort, otherInboundPorts, otherCoverPorts } =
     resolveNodeOccupiedPorts(coreConfig, node);
   const busy = new Set<number>([
@@ -290,7 +291,7 @@ export function createEmptyInboundDraft(suggestedPort: number): XrayClientInboun
   };
 }
 
-export function draftFromInboundConfig(cfg: XrayClientInboundConfig): XrayClientInboundDraft {
+export function draftFromInboundConfig(cfg: Schemas['XrayClientInboundConfig']): XrayClientInboundDraft {
   const sec = resolveXraySecurityValues(cfg as unknown as Record<string, unknown>);
   const acceptProxyMode: InboundAcceptProxyMode =
     cfg.accept_proxy_protocol === true ? 'on' : cfg.accept_proxy_protocol === false ? 'off' : 'auto';
@@ -339,9 +340,9 @@ export function draftFromInboundConfig(cfg: XrayClientInboundConfig): XrayClient
   };
 }
 
-export function inboundConfigFromDraft(draft: XrayClientInboundDraft): XrayClientInboundConfig {
+export function inboundConfigFromDraft(draft: XrayClientInboundDraft): Schemas['XrayClientInboundConfig'] {
   const port = parseStrictPortString(draft.port) ?? 0;
-  const out: XrayClientInboundConfig = {
+  const out: Schemas['XrayClientInboundConfig'] = {
     tag: draft.tag.trim().toLowerCase(),
     enabled: draft.enabled,
     behind_sni_mux: draft.behind_sni_mux,

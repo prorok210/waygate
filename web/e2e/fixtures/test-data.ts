@@ -1,21 +1,5 @@
 import crypto from 'node:crypto';
-import type {
-  ChainHopInput,
-  CreateAdminRequest,
-  CreateAlertMuteRequest,
-  CreateAlertRuleRequest,
-  CreateChainRequest,
-  CreateGatewayRequest,
-  CreateNodeRequest,
-  CreateProviderRequest,
-  CreateSubscriptionRequest,
-  CreateUserRequest,
-  UpdateCoreSettingsRequest,
-  UpdateGeneralSettingsRequest,
-  UpdateSubscriptionPageSettingsRequest,
-  UpdateTelegramSettingsRequest,
-  UpstreamProtocol,
-} from '../../src/api/types';
+import type { Schemas } from '../../src/api/types';
 
 export const RFC_NODES = {
   alpha: {
@@ -80,8 +64,8 @@ export function syntheticX25519PrivateKey(): string {
 
 export function buildCreateNodePayload(
   agentAddr: string,
-  overrides: Partial<CreateNodeRequest> = {},
-): CreateNodeRequest {
+  overrides: Partial<Schemas['CreateNodeRequest']> = {},
+): Schemas['CreateNodeRequest'] {
   const isXray = (overrides.core_type ?? 'xray') === 'xray';
   return {
     name: overrides.name ?? RFC_NODES.alpha.name,
@@ -114,8 +98,8 @@ export function buildCreateNodePayload(
 
 export function buildHaproxyNodePayload(
   agentAddr: string,
-  overrides: Partial<CreateNodeRequest> = {},
-): CreateNodeRequest {
+  overrides: Partial<Schemas['CreateNodeRequest']> = {},
+): Schemas['CreateNodeRequest'] {
   return {
     name: overrides.name ?? RFC_NODES.beta.name,
     agent_addr: agentAddr,
@@ -132,7 +116,7 @@ export function buildHaproxyNodePayload(
 }
 
 export function buildGatewayRawConfig(
-  protocol: UpstreamProtocol,
+  protocol: Schemas['UpstreamProtocol'],
   host: string = RFC_GATEWAY_IPS.primary,
 ): string {
   const label = uniqueSuffix(`gw-${protocol}`);
@@ -190,9 +174,9 @@ export function buildGatewayRawConfig(
 }
 
 export function buildCreateGatewayPayload(
-  protocol: UpstreamProtocol = 'socks',
-  overrides: Partial<CreateGatewayRequest> & { host?: string } = {},
-): CreateGatewayRequest {
+  protocol: Schemas['UpstreamProtocol'] = 'socks',
+  overrides: Partial<Schemas['CreateGatewayRequest']> & { host?: string } = {},
+): Schemas['CreateGatewayRequest'] {
   const { host, ...rest } = overrides;
   return {
     name: rest.name ?? uniqueSuffix(`gw-${protocol}`),
@@ -201,8 +185,8 @@ export function buildCreateGatewayPayload(
 }
 
 export function buildCreateProviderPayload(
-  overrides: Partial<CreateProviderRequest> = {},
-): CreateProviderRequest {
+  overrides: Partial<Schemas['CreateProviderRequest']> = {},
+): Schemas['CreateProviderRequest'] {
   const kind = overrides.kind ?? 'cloudflare';
   const config = overrides.config ?? { api_token: `synthetic-${kind}-token` };
   return {
@@ -213,9 +197,9 @@ export function buildCreateProviderPayload(
 }
 
 export function buildCreateChainPayload(
-  hops: ChainHopInput[],
-  overrides: Partial<CreateChainRequest> = {},
-): CreateChainRequest {
+  hops: Schemas['ChainHopInput'][],
+  overrides: Partial<Schemas['CreateChainRequest']> = {},
+): Schemas['CreateChainRequest'] {
   return {
     name: overrides.name ?? uniqueSuffix('chain'),
     label: overrides.label ?? 'E2E Test Route',
@@ -227,7 +211,9 @@ export function buildCreateChainPayload(
   };
 }
 
-export function buildCreateUserPayload(overrides: Partial<CreateUserRequest> = {}): CreateUserRequest {
+export function buildCreateUserPayload(
+  overrides: Partial<Schemas['CreateUserRequest']> = {},
+): Schemas['CreateUserRequest'] {
   return {
     username: overrides.username ?? uniqueSuffix('user'),
     display_name: overrides.display_name ?? 'Test Operator',
@@ -240,8 +226,8 @@ export function buildCreateUserPayload(overrides: Partial<CreateUserRequest> = {
 
 export function buildCreateSubscriptionPayload(
   userId: number,
-  overrides: Partial<CreateSubscriptionRequest> = {},
-): CreateSubscriptionRequest {
+  overrides: Partial<Schemas['CreateSubscriptionRequest']> = {},
+): Schemas['CreateSubscriptionRequest'] {
   return {
     user_id: userId,
     name: overrides.name ?? 'laptop',
@@ -255,8 +241,8 @@ export function buildCreateSubscriptionPayload(
 }
 
 export function buildCreateAlertRulePayload(
-  overrides: Partial<CreateAlertRuleRequest> = {},
-): CreateAlertRuleRequest {
+  overrides: Partial<Schemas['CreateAlertRuleRequest']> = {},
+): Schemas['CreateAlertRuleRequest'] {
   return {
     name: overrides.name ?? uniqueSuffix('alert-rule'),
     metric: overrides.metric ?? 'cpu_pct',
@@ -269,10 +255,14 @@ export function buildCreateAlertRulePayload(
   };
 }
 
-export type CreateAlertMuteOverrides = Partial<Omit<CreateAlertMuteRequest, 'rule_id' | 'node_id'>> &
+export type CreateAlertMuteOverrides = Partial<
+  Omit<Schemas['CreateAlertMuteRequest'], 'rule_id' | 'node_id'>
+> &
   ({ rule_id: number; node_id?: number | null } | { node_id: number; rule_id?: number | null });
 
-export function buildCreateAlertMutePayload(overrides: CreateAlertMuteOverrides): CreateAlertMuteRequest {
+export function buildCreateAlertMutePayload(
+  overrides: CreateAlertMuteOverrides,
+): Schemas['CreateAlertMuteRequest'] {
   return {
     preset: overrides.preset ?? '1h',
     reason: overrides.reason ?? 'Scheduled E2E maintenance window',
@@ -283,7 +273,9 @@ export function buildCreateAlertMutePayload(overrides: CreateAlertMuteOverrides)
   };
 }
 
-export function buildCreateAdminPayload(overrides: Partial<CreateAdminRequest> = {}): CreateAdminRequest {
+export function buildCreateAdminPayload(
+  overrides: Partial<Schemas['CreateAdminRequest']> = {},
+): Schemas['CreateAdminRequest'] {
   return {
     username: overrides.username ?? uniqueSuffix('admin'),
     password: overrides.password ?? 'E2eOperatorPass!2026',
@@ -291,8 +283,8 @@ export function buildCreateAdminPayload(overrides: Partial<CreateAdminRequest> =
 }
 
 export function buildUpdateGeneralSettingsPayload(
-  overrides: Partial<UpdateGeneralSettingsRequest> = {},
-): UpdateGeneralSettingsRequest {
+  overrides: Partial<Schemas['UpdateGeneralSettingsRequest']> = {},
+): Schemas['UpdateGeneralSettingsRequest'] {
   return {
     profile_title: overrides.profile_title ?? 'Waygate E2E',
     profile_update_hours: overrides.profile_update_hours ?? 12,
@@ -303,8 +295,8 @@ export function buildUpdateGeneralSettingsPayload(
 }
 
 export function buildUpdateCoreSettingsPayload(
-  overrides: Partial<UpdateCoreSettingsRequest> = {},
-): UpdateCoreSettingsRequest {
+  overrides: Partial<Schemas['UpdateCoreSettingsRequest']> = {},
+): Schemas['UpdateCoreSettingsRequest'] {
   return {
     default_fingerprint: overrides.default_fingerprint ?? 'chrome',
     xhttp_path: overrides.xhttp_path ?? '/xhttp',
@@ -315,8 +307,8 @@ export function buildUpdateCoreSettingsPayload(
 }
 
 export function buildUpdateTelegramSettingsPayload(
-  overrides: Partial<UpdateTelegramSettingsRequest> = {},
-): UpdateTelegramSettingsRequest {
+  overrides: Partial<Schemas['UpdateTelegramSettingsRequest']> = {},
+): Schemas['UpdateTelegramSettingsRequest'] {
   return {
     enabled: overrides.enabled ?? false,
     allowed_chat_ids: overrides.allowed_chat_ids ?? [],
@@ -327,8 +319,8 @@ export function buildUpdateTelegramSettingsPayload(
 }
 
 export function buildUpdateSubscriptionPageSettingsPayload(
-  overrides: Partial<UpdateSubscriptionPageSettingsRequest> = {},
-): UpdateSubscriptionPageSettingsRequest {
+  overrides: Partial<Schemas['UpdateSubscriptionPageSettingsRequest']> = {},
+): Schemas['UpdateSubscriptionPageSettingsRequest'] {
   return {
     title: overrides.title ?? 'Waygate E2E Access',
     subtitle: overrides.subtitle ?? 'Synthetic subscription landing page',

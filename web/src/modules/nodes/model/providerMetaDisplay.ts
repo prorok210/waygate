@@ -1,4 +1,4 @@
-import type { ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { I18nKey, Lang, TranslateFn } from '@/i18n';
 
 const ACRONYM_MAP: Readonly<Record<string, string>> = {
@@ -71,7 +71,7 @@ export function humanizeMetaKey(key: string): string {
  */
 export function resolveMetaFieldLabel(
   key: string,
-  descriptor: ProviderDescriptorDTO | undefined,
+  descriptor: Schemas['ProviderDescriptorDTO'] | undefined,
   t: TranslateFn,
   lang: Lang = 'en',
 ): string {
@@ -105,8 +105,8 @@ export function resolveMetaFieldLabel(
  */
 export function resolveProviderMetaDisplayItems(params: {
   pairs: readonly ProviderMetaPair[];
-  descriptor?: ProviderDescriptorDTO;
-  dnsZones?: readonly ProviderZoneDTO[];
+  descriptor?: Schemas['ProviderDescriptorDTO'];
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
   t: TranslateFn;
   lang?: Lang;
 }): ProviderMetaDisplayItem[] {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   formatChainEntryPortSummary,
   formatHopMetadataLine,
@@ -11,7 +11,7 @@ import { makeGateway, makeNode } from './fixtures';
 describe('chainEntryPort', () => {
   it('resolves entry_port=0 to 443 default for Xray entry node', () => {
     const xrayEntry = makeNode({ id: 1, name: 'edge-xray-01', core_type: 'xray' });
-    const nodesById = new Map<number, NodeDTO>([[1, xrayEntry]]);
+    const nodesById = new Map<number, Schemas['NodeDTO']>([[1, xrayEntry]]);
 
     const info = resolveChainEntryPort({
       entryPort: 0,
@@ -34,7 +34,7 @@ describe('chainEntryPort', () => {
       core_type: 'haproxy',
       core_config: { default_listen_port: 8443, sni_routing_mode: 'auto' },
     });
-    const nodesById = new Map<number, NodeDTO>([[2, haproxyEntry]]);
+    const nodesById = new Map<number, Schemas['NodeDTO']>([[2, haproxyEntry]]);
 
     const info = resolveChainEntryPort({
       entryPort: 0,
@@ -60,7 +60,7 @@ describe('chainEntryPort', () => {
       core_type: 'haproxy',
       core_config: {},
     });
-    const nodesById = new Map<number, NodeDTO>([[3, haproxyNoPort]]);
+    const nodesById = new Map<number, Schemas['NodeDTO']>([[3, haproxyNoPort]]);
 
     expect(
       resolveChainEntryPort({
@@ -91,7 +91,7 @@ describe('chainEntryPort', () => {
 
   it('marks positive entry_port (including explicit 443 and custom 10443) as custom', () => {
     const xrayEntry = makeNode({ id: 1, name: 'edge-xray-01', core_type: 'xray' });
-    const nodesById = new Map<number, NodeDTO>([[1, xrayEntry]]);
+    const nodesById = new Map<number, Schemas['NodeDTO']>([[1, xrayEntry]]);
 
     expect(
       resolveChainEntryPort({
@@ -332,7 +332,7 @@ describe('chainEntryPort', () => {
         },
       ],
     });
-    const nodesById = new Map<number, NodeDTO>([[sbNode.id, sbNode]]);
+    const nodesById = new Map<number, Schemas['NodeDTO']>([[sbNode.id, sbNode]]);
 
     expect(
       resolveChainEntryPort({

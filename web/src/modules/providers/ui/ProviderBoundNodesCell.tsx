@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { HoverPopover, Pill, PillLabel, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -8,8 +8,8 @@ const FILTER_THRESHOLD = 10;
 const MAX_VISIBLE_NODES = 50;
 
 export interface ProviderBoundNodesCellProps {
-  nodes: readonly NodeDTO[];
-  onSelectNode?: (node: NodeDTO) => void;
+  nodes: readonly Schemas['NodeDTO'][];
+  onSelectNode?: (node: Schemas['NodeDTO']) => void;
   className?: string;
 }
 

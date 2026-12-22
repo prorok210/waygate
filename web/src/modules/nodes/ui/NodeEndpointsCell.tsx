@@ -1,11 +1,11 @@
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useCopyFeedback } from '@/common/hooks/useCopyFeedback';
 import { Check, Copy, useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface NodeEndpointsCellProps {
-  node: Pick<NodeDTO, 'id' | 'public_ipv4' | 'public_ipv6' | 'public_domain'>;
+  node: Pick<Schemas['NodeDTO'], 'id' | 'public_ipv4' | 'public_ipv6' | 'public_domain'>;
   variant?: 'table' | 'mobile';
 }
 

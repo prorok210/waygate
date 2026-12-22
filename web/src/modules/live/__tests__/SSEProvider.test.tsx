@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { MetricsSummaryResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { SSEProvider, useDirtyGuard, useSSE, useSSEConnectionState, useSSESubscribe } from '@/modules/live';
 
 class MockProviderEventSource {
@@ -78,7 +78,7 @@ describe('SSEProvider', () => {
 
   it('ignores missing or non-array nodes and invalid active_alerts_count in metric_tick', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
-    const initialSummary: MetricsSummaryResponse = {
+    const initialSummary: Schemas['MetricsSummaryResponse'] = {
       total_users: 2,
       active_users: 2,
       total_subscriptions: 2,
@@ -121,7 +121,7 @@ describe('SSEProvider', () => {
     act(() => {
       es?.emitNamed('metric_tick', { ts: 1796083210, active_alerts_count: 3 });
     });
-    const afterMissing = queryClient.getQueryData<MetricsSummaryResponse>(['metrics', 'summary']);
+    const afterMissing = queryClient.getQueryData<Schemas['MetricsSummaryResponse']>(['metrics', 'summary']);
     expect(Array.isArray(afterMissing?.nodes)).toBe(true);
     expect(afterMissing?.nodes).toHaveLength(1);
     expect(afterMissing?.active_alerts_count).toBe(3);
@@ -130,7 +130,7 @@ describe('SSEProvider', () => {
     act(() => {
       es?.emitNamed('metric_tick', { ts: 1796083220, active_alerts_count: 'bad', nodes: 'not-an-array' });
     });
-    const afterInvalid = queryClient.getQueryData<MetricsSummaryResponse>(['metrics', 'summary']);
+    const afterInvalid = queryClient.getQueryData<Schemas['MetricsSummaryResponse']>(['metrics', 'summary']);
     expect(Array.isArray(afterInvalid?.nodes)).toBe(true);
     expect(afterInvalid?.nodes).toHaveLength(1);
     expect(afterInvalid?.active_alerts_count).toBe(3);

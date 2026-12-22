@@ -1,19 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { MirrorACMEProvider, ProviderDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { providersApi, providersKeys, providersQueries } from '@/modules/providers';
 import { mirrorsMutations } from '../api/mirrors.mutations';
 import { mirrorsKeys, mirrorsQueries } from '../api/mirrors.queries';
 import {
-  type BoundMirrorZoneDTO,
   DEFAULT_MIRROR_SETTINGS,
-  type MirrorDefaultTLSMode,
-  type MirrorSettingsDTO,
   type MirrorSettingsValidationErrors,
-  type MirrorSubdomainStrategy,
   areMirrorSettingsEqual,
   getDefaultBoundZone,
   isValidZoneName,
@@ -24,7 +20,7 @@ import {
 import { generateSubdomainLabel } from '../model/subdomainGenerator';
 
 export interface DnsProviderOption {
-  provider: ProviderDTO;
+  provider: Schemas['ProviderDTO'];
   canManageTxt: boolean;
   supportsZoneListing: boolean;
 }
@@ -55,7 +51,7 @@ export function useMirrorSettings(onDirtyChange?: (dirty: boolean) => void) {
   }, [dnsProvidersQuery.data?.items, dnsCatalogQuery.data?.items]);
 
   const baseline = settingsQuery.data ?? DEFAULT_MIRROR_SETTINGS;
-  const [draft, setDraft] = useState<MirrorSettingsDTO | null>(null);
+  const [draft, setDraft] = useState<Schemas['MirrorSettingsDTO'] | null>(null);
   const form = draft ?? baseline;
 
   const [validationErrors, setValidationErrors] = useState<MirrorSettingsValidationErrors>({});
@@ -95,7 +91,7 @@ export function useMirrorSettings(onDirtyChange?: (dirty: boolean) => void) {
   );
 
   const regeneratePreview = (
-    nextStrategy: MirrorSubdomainStrategy = form.subdomain_strategy,
+    nextStrategy: Schemas['MirrorSubdomainStrategy'] = form.subdomain_strategy,
     nextPrefix: string = form.subdomain_prefix,
   ) => {
     setPreviewLabel((cur) =>
@@ -114,12 +110,12 @@ export function useMirrorSettings(onDirtyChange?: (dirty: boolean) => void) {
     onDirtyChange?.(isDirty);
   }, [isDirty, onDirtyChange]);
 
-  const mutateDraft = (updater: (cur: MirrorSettingsDTO) => MirrorSettingsDTO) => {
+  const mutateDraft = (updater: (cur: Schemas['MirrorSettingsDTO']) => Schemas['MirrorSettingsDTO']) => {
     setDraft((prev) => updater(prev ?? baseline));
     setApiError(null);
   };
 
-  const setStrategy = (strategy: MirrorSubdomainStrategy) => {
+  const setStrategy = (strategy: Schemas['MirrorSubdomainStrategy']) => {
     mutateDraft((cur) => ({ ...cur, subdomain_strategy: strategy }));
     setValidationErrors((prev) => ({ ...prev, subdomain_prefix: undefined }));
     regeneratePreview(strategy, form.subdomain_prefix);
@@ -133,7 +129,7 @@ export function useMirrorSettings(onDirtyChange?: (dirty: boolean) => void) {
     }
   };
 
-  const setDefaultTlsMode = (mode: MirrorDefaultTLSMode) => {
+  const setDefaultTlsMode = (mode: Schemas['MirrorDefaultTLSMode']) => {
     mutateDraft((cur) => ({
       ...cur,
       default_tls_mode: mode,
@@ -141,7 +137,7 @@ export function useMirrorSettings(onDirtyChange?: (dirty: boolean) => void) {
     }));
   };
 
-  const setDefaultAcmeProvider = (provider: MirrorACMEProvider) => {
+  const setDefaultAcmeProvider = (provider: Schemas['MirrorACMEProvider']) => {
     mutateDraft((cur) => ({ ...cur, default_acme_provider: provider }));
   };
 
@@ -173,7 +169,7 @@ export function useMirrorSettings(onDirtyChange?: (dirty: boolean) => void) {
       if (cur.zones.some((existing) => zoneSelectionKey(existing) === key)) {
         return cur;
       }
-      const nextZone: BoundMirrorZoneDTO = {
+      const nextZone: Schemas['BoundMirrorZoneDTO'] = {
         dns_provider_id: entry.provider.id,
         zone_id: zone.id.trim(),
         zone_name: cleanName,
@@ -187,7 +183,7 @@ export function useMirrorSettings(onDirtyChange?: (dirty: boolean) => void) {
     });
   };
 
-  const bindProviderZone = (zone: ProviderZoneDTO) => {
+  const bindProviderZone = (zone: Schemas['ProviderZoneDTO']) => {
     if (!selectedProviderEntry) return;
     bindZone(selectedProviderEntry, zone);
   };

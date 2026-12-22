@@ -1,13 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type {
-  CreateGatewayRequest,
-  GatewayDTO,
-  PatchGatewayRequest,
-  ProbeGatewayRequest,
-  ProbeRawGatewayRequest,
-  ProbeResultDTO,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { gatewaysApi, gatewaysKeys } from '../api/gateways.queries';
 import { useI18n } from '@/i18n';
 import { clusterKeys } from '@/modules/cluster';
@@ -24,14 +17,18 @@ export function isGatewayConflictError(err: unknown): err is ApiError {
 }
 
 export function useSaveGatewayMutation(options: {
-  onSuccess: (gateway: GatewayDTO) => void;
+  onSuccess: (gateway: Schemas['GatewayDTO']) => void;
   onError: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
   const { t } = useI18n();
 
   return useMutation({
-    mutationFn: (vars: { id?: number; create?: CreateGatewayRequest; patch?: PatchGatewayRequest }) => {
+    mutationFn: (vars: {
+      id?: number;
+      create?: Schemas['CreateGatewayRequest'];
+      patch?: Schemas['PatchGatewayRequest'];
+    }) => {
       if (vars.id !== undefined && vars.patch) {
         return gatewaysApi.patch(vars.id, vars.patch);
       }
@@ -49,15 +46,15 @@ export function useSaveGatewayMutation(options: {
 }
 
 export function useDeleteGatewayMutation(options: {
-  onSuccess: (gw: GatewayDTO) => void;
-  onConflict: (gw: GatewayDTO, errorMessage: string) => void;
+  onSuccess: (gw: Schemas['GatewayDTO']) => void;
+  onConflict: (gw: Schemas['GatewayDTO'], errorMessage: string) => void;
   onError: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
   const { t } = useI18n();
 
   return useMutation({
-    mutationFn: (gw: GatewayDTO) => gatewaysApi.remove(gw.id),
+    mutationFn: (gw: Schemas['GatewayDTO']) => gatewaysApi.remove(gw.id),
     onSuccess: (_, gw) => {
       void queryClient.invalidateQueries({ queryKey: gatewaysKeys.all() });
       void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
@@ -74,14 +71,15 @@ export function useDeleteGatewayMutation(options: {
 }
 
 export function useProbeGatewayMutation(options: {
-  onSuccess: (res: ProbeResultDTO) => void;
+  onSuccess: (res: Schemas['ProbeResultDTO']) => void;
   onError: (message: string) => void;
 }) {
   const queryClient = useQueryClient();
   const { t } = useI18n();
 
   return useMutation({
-    mutationFn: ({ id, body }: { id: number; body?: ProbeGatewayRequest }) => gatewaysApi.probe(id, body),
+    mutationFn: ({ id, body }: { id: number; body?: Schemas['ProbeGatewayRequest'] }) =>
+      gatewaysApi.probe(id, body),
     onSuccess: (res) => {
       void queryClient.invalidateQueries({ queryKey: gatewaysKeys.all() });
       options.onSuccess(res);
@@ -93,13 +91,13 @@ export function useProbeGatewayMutation(options: {
 }
 
 export function useProbeRawGatewayMutation(options: {
-  onSuccess: (res: ProbeResultDTO) => void;
+  onSuccess: (res: Schemas['ProbeResultDTO']) => void;
   onError: (message: string) => void;
 }) {
   const { t } = useI18n();
 
   return useMutation({
-    mutationFn: (body: ProbeRawGatewayRequest) => gatewaysApi.probeRaw(body),
+    mutationFn: (body: Schemas['ProbeRawGatewayRequest']) => gatewaysApi.probeRaw(body),
     onSuccess: (res) => {
       options.onSuccess(res);
     },

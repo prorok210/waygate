@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { CreateNodeJoinTokenResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useCopyFeedback } from '@/common/hooks/useCopyFeedback';
 import { Button, Check, Chevron, Copy, InlineAlertBanner, Pill, PillLabel, StatusBadge } from '@/common/ui';
@@ -8,7 +8,7 @@ import { formatCountdown } from '../hooks/useReverseJoinToken';
 import { formatJoinCommandMultiline } from '../model/joinCommandFormat';
 
 export interface JoinCommandBoxProps {
-  generated: CreateNodeJoinTokenResponse;
+  generated: Schemas['CreateNodeJoinTokenResponse'];
   appliedPresetTags?: readonly string[];
   remainingSec: number;
   isExpired: boolean;

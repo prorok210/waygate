@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Meta, StoryObj } from '@storybook/react-vite';
 import { expect, userEvent, within } from 'storybook/test';
-import type { ChainDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_CHAINS, MOCK_NODES, MOCK_PROVIDERS } from '@/app/mocks/fixtures';
 import { MOCK_CLOUDFLARE_ZONES } from '@/app/mocks/fixturesProviders';
 import { XrayClientInboundsSection } from './XrayClientInboundsSection';
@@ -15,9 +15,9 @@ function InteractiveWrapper({
 }: {
   initialConfig: Record<string, unknown>;
   savedConfig?: Record<string, unknown>;
-  node?: NodeDTO;
+  node?: Schemas['NodeDTO'];
   dnsZones?: typeof MOCK_CLOUDFLARE_ZONES;
-  chains?: ChainDTO[];
+  chains?: Schemas['ChainDTO'][];
 }) {
   const [cfg, setCfg] = useState<Record<string, unknown>>(initialConfig);
   return (

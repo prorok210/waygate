@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { NodeDetailDTO, NodeHostInfoDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatBps, formatBytes } from '@/common/format';
 import { Button, RingGauge } from '@/common/ui';
@@ -12,11 +12,11 @@ import { NodeEndpointsCard, NodeRelationsCard } from './NodeHeaderColumns';
 import { NodeHostTablesSection } from './NodeHostTablesSection';
 
 export interface NodeOverviewTabProps {
-  detail: NodeDetailDTO;
+  detail: Schemas['NodeDetailDTO'];
   mirrorsSlot?: ReactNode;
   onOpenCoreTab?: () => void;
   onOpenProvidersTab?: () => void;
-  hostInfo?: NodeHostInfoDTO;
+  hostInfo?: Schemas['NodeHostInfoDTO'];
   hostInfoLoading?: boolean;
   hostInfoFetching?: boolean;
   hostInfoError?: { code: string; message: string } | null;

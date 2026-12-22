@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { AlertEventDTO, NodeDTO, NodeMetricSummaryDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
@@ -41,7 +41,7 @@ export function useClusterOverview() {
 
   const [nodeBusyActions, setNodeBusyActions] = useState<Record<number, 'sync' | 'restart'>>({});
   const [nodeRowErrors, setNodeRowErrors] = useState<Record<number, string>>({});
-  const [restartTarget, setRestartTarget] = useState<NodeDTO | null>(null);
+  const [restartTarget, setRestartTarget] = useState<Schemas['NodeDTO'] | null>(null);
   const [mutingAlertId, setMutingAlertId] = useState<number | null>(null);
   const [mutedAlertIds, setMutedAlertIds] = useState<Set<number>>(() => new Set());
 
@@ -64,7 +64,7 @@ export function useClusterOverview() {
   const recentAudit = useMemo(() => auditQuery.data?.items ?? [], [auditQuery.data?.items]);
 
   const metricsById = useMemo(() => {
-    const map = new Map<number, NodeMetricSummaryDTO>();
+    const map = new Map<number, Schemas['NodeMetricSummaryDTO']>();
     for (const m of summary?.nodes ?? []) {
       map.set(m.node_id, m);
     }
@@ -112,8 +112,8 @@ export function useClusterOverview() {
   const trafficSummary = useMemo(() => computeTrafficSummary(subscriptions), [subscriptions]);
 
   const alertSummary = useMemo(() => {
-    const firing: AlertEventDTO[] = [];
-    const resolved: AlertEventDTO[] = [];
+    const firing: Schemas['AlertEventDTO'][] = [];
+    const resolved: Schemas['AlertEventDTO'][] = [];
     let critical = 0;
     let warning = 0;
 
@@ -218,7 +218,7 @@ export function useClusterOverview() {
   });
 
   const muteAlertMutation = useMutation({
-    mutationFn: async (ev: AlertEventDTO) => {
+    mutationFn: async (ev: Schemas['AlertEventDTO']) => {
       setMutingAlertId(ev.id);
       return alertsApi.createMute({
         ...(ev.rule_id !== null ? { rule_id: ev.rule_id } : {}),
@@ -321,6 +321,6 @@ export function useClusterOverview() {
       }
     },
     restarting: restartMutation.isPending,
-    muteAlert1h: (ev: AlertEventDTO) => muteAlertMutation.mutate(ev),
+    muteAlert1h: (ev: Schemas['AlertEventDTO']) => muteAlertMutation.mutate(ev),
   };
 }

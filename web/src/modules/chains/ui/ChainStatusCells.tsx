@@ -1,4 +1,4 @@
-import type { ChainDTO, ChainProbeResultDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { CoreHaproxy, CoreSingbox, CoreXray, GatewayHex, Pill, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainProbeError } from '../hooks/useChainProbes';
@@ -10,8 +10,8 @@ export function ChainCoreBadges({
   chain,
   nodesById,
 }: {
-  chain: ChainDTO;
-  nodesById: ReadonlyMap<number, NodeDTO>;
+  chain: Schemas['ChainDTO'];
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>;
 }) {
   const badges = getChainCoreBadges(chain, nodesById);
   const inboundTag = (chain.client_inbound_tag ?? '').trim();
@@ -76,7 +76,7 @@ export function ChainLastProbeCell({
 }: {
   chainId: number;
   probing: boolean;
-  result?: ChainProbeResultDTO;
+  result?: Schemas['ChainProbeResultDTO'];
   requestError?: ChainProbeError;
 }) {
   const { t } = useI18n();

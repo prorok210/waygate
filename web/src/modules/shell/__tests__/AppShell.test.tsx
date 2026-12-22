@@ -1,13 +1,13 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AlertEventDTO, AlertMuteDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { I18nProvider } from '@/i18n';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { AppShell, CommandPalette, NAV_ITEMS } from '../index';
 
-const MOCK_ALERT: AlertEventDTO = {
+const MOCK_ALERT: Schemas['AlertEventDTO'] = {
   id: 42,
   rule_id: 3,
   rule_name: 'node_unreachable',
@@ -23,7 +23,7 @@ const MOCK_ALERT: AlertEventDTO = {
   resolved_at: null,
 };
 
-const MOCK_MUTED_ALERT: AlertEventDTO = {
+const MOCK_MUTED_ALERT: Schemas['AlertEventDTO'] = {
   id: 43,
   rule_id: 4,
   rule_name: 'cpu_high',
@@ -39,7 +39,7 @@ const MOCK_MUTED_ALERT: AlertEventDTO = {
   resolved_at: null,
 };
 
-const MOCK_ACTIVE_MUTE: AlertMuteDTO = {
+const MOCK_ACTIVE_MUTE: Schemas['AlertMuteDTO'] = {
   id: 7,
   rule_id: 4,
   rule_name: 'cpu_high',
@@ -162,8 +162,15 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(railNav).toBeInTheDocument();
     expect(within(railNav).queryByRole('link', { name: 'Cores & Templates' })).not.toBeInTheDocument();
     expect(within(railNav).queryByRole('link', { name: 'IP Lifecycle' })).not.toBeInTheDocument();
+    expect(within(railNav).queryByRole('link', { name: 'Providers' })).not.toBeInTheDocument();
     expect(NAV_ITEMS.some((item) => item.to === '/cores')).toBe(false);
     expect(NAV_ITEMS.some((item) => item.to === '/ip-lifecycle')).toBe(false);
+    expect(NAV_ITEMS.some((item) => item.to === '/providers')).toBe(false);
+    // Single-item groups omit redundant group headers while multi-item groups retain headers
+    const groupHeadersEn = Array.from(railNav.querySelectorAll('.type-header')).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(groupHeadersEn).toEqual(['Infrastructure', 'Users', 'Operations']);
     expect(within(railNav).getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/users');
     expect(within(railNav).getByRole('link', { name: 'Subscriptions' })).toHaveAttribute(
       'href',
@@ -197,11 +204,15 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     await user.click(within(sidebar).getByTestId('sidebar-toggle'));
     expect(within(sidebar).getByTestId('rail-alerts-dot')).toHaveTextContent('1');
 
-    // LangSwitcher toggles EN -> RU live
+    // LangSwitcher toggles EN -> RU live and keeps single-item headers omitted in RU
     const ruRadio = screen.getByRole('radio', { name: 'Русский' });
     await user.click(ruRadio);
     expect(screen.getByRole('button', { name: 'Уведомления: 1 активный' })).toBeInTheDocument();
     expect(screen.queryByText('Обзор · Состояние кластера')).not.toBeInTheDocument();
+    const groupHeadersRu = Array.from(railNav.querySelectorAll('.type-header')).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(groupHeadersRu).toEqual(['Инфраструктура', 'Пользователи', 'Операции']);
   });
 
   it('excludes muted firing alerts from Bell count and renders Muted until badge inside NotificationsDrawer', async () => {
@@ -450,6 +461,11 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const reopened = await screen.findByRole('dialog', { name: 'Mobile navigation' });
     expect(within(reopened).getByRole('link', { name: 'Users' })).toBeInTheDocument();
     expect(within(reopened).getByRole('link', { name: 'Subscriptions' })).toBeInTheDocument();
+    expect(within(reopened).queryByRole('link', { name: 'Providers' })).not.toBeInTheDocument();
+    const mobileHeaders = Array.from(reopened.querySelectorAll('.type-header')).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(mobileHeaders).toEqual(['Infrastructure', 'Users', 'Operations', 'System']);
     await user.click(within(reopened).getByRole('button', { name: 'Close navigation' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Mobile navigation' })).not.toBeInTheDocument();

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import type { AlertEventDTO, AlertMuteDTO, AlertRuleDTO, AlertSeverity } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import type { SearchParamUpdates } from '@/common/hooks/useSyncedSearchParams';
 import {
@@ -57,7 +57,7 @@ export function AlertsPage() {
   const focusedEventParam = searchParams.get('event');
   const focusedEventId = focusedEventParam ? Number.parseInt(focusedEventParam, 10) : null;
 
-  const [clientSeverityFilter, setClientSeverityFilter] = useState<'all' | AlertSeverity>('all');
+  const [clientSeverityFilter, setClientSeverityFilter] = useState<'all' | Schemas['AlertSeverity']>('all');
   const [clientNodeFilter, setClientNodeFilter] = useState('');
   const [clientRuleFilter, setClientRuleFilter] = useState('');
   const [clientSearch, setClientSearch] = useState('');
@@ -68,14 +68,15 @@ export function AlertsPage() {
   }>({ open: false, ruleId: null, nodeId: null });
   const [ruleDrawerState, setRuleDrawerState] = useState<{
     open: boolean;
-    rule: AlertRuleDTO | null;
+    rule: Schemas['AlertRuleDTO'] | null;
   }>({ open: false, rule: null });
-  const [inspectedEventOverride, setInspectedEventOverride] = useState<AlertEventDTO | null>(null);
-  const [deleteRuleTarget, setDeleteRuleTarget] = useState<AlertRuleDTO | null>(null);
-  const [conflict409Rule, setConflict409Rule] = useState<{ rule: AlertRuleDTO; message: string } | null>(
-    null,
-  );
-  const [unmuteTarget, setUnmuteTarget] = useState<AlertMuteDTO | null>(null);
+  const [inspectedEventOverride, setInspectedEventOverride] = useState<Schemas['AlertEventDTO'] | null>(null);
+  const [deleteRuleTarget, setDeleteRuleTarget] = useState<Schemas['AlertRuleDTO'] | null>(null);
+  const [conflict409Rule, setConflict409Rule] = useState<{
+    rule: Schemas['AlertRuleDTO'];
+    message: string;
+  } | null>(null);
+  const [unmuteTarget, setUnmuteTarget] = useState<Schemas['AlertMuteDTO'] | null>(null);
 
   const eventsParams = useMemo(
     () => ({

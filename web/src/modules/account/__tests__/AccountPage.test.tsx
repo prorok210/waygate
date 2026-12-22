@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AdminIdentity } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { toSafeSvgDataUrl } from '@/modules/account';
@@ -16,9 +16,13 @@ function AuthTestHarness({
   initialCsrf = 'csrf-initial-1',
   onAuthSnapshot,
 }: {
-  initialAdmin: AdminIdentity;
+  initialAdmin: Schemas['AdminIdentity'];
   initialCsrf?: string;
-  onAuthSnapshot?: (snap: { admin: AdminIdentity | null; csrfToken: string | null; status: string }) => void;
+  onAuthSnapshot?: (snap: {
+    admin: Schemas['AdminIdentity'] | null;
+    csrfToken: string | null;
+    status: string;
+  }) => void;
 }) {
   const { setSession, admin, csrfToken, status } = useAuth();
 
@@ -35,9 +39,13 @@ function AuthTestHarness({
 
 function renderAccountPage(options?: {
   initialEntry?: string;
-  admin?: AdminIdentity;
+  admin?: Schemas['AdminIdentity'];
   initialCsrf?: string;
-  onAuthSnapshot?: (snap: { admin: AdminIdentity | null; csrfToken: string | null; status: string }) => void;
+  onAuthSnapshot?: (snap: {
+    admin: Schemas['AdminIdentity'] | null;
+    csrfToken: string | null;
+    status: string;
+  }) => void;
 }) {
   const queryClient = new QueryClient({
     defaultOptions: {
@@ -46,7 +54,7 @@ function renderAccountPage(options?: {
     },
   });
 
-  const admin: AdminIdentity = options?.admin ?? {
+  const admin: Schemas['AdminIdentity'] = options?.admin ?? {
     id: 1,
     username: 'ops-admin',
     role: 'owner',
@@ -160,7 +168,7 @@ describe('AccountPage (S15)', () => {
   it('validates password strength, conditionally renders totp_code, and syncs CSRF on change-password', async () => {
     const user = userEvent.setup({ delay: null });
     let latestSnap: {
-      admin: AdminIdentity | null;
+      admin: Schemas['AdminIdentity'] | null;
       csrfToken: string | null;
       status: string;
     } | null = null;
@@ -220,7 +228,7 @@ describe('AccountPage (S15)', () => {
   it('handles TOTP setup QR safely, syncs admin.totp_enabled + CSRF, and enforces blocking 8 recovery codes dialog', async () => {
     const user = userEvent.setup({ delay: null });
     let latestSnap: {
-      admin: AdminIdentity | null;
+      admin: Schemas['AdminIdentity'] | null;
       csrfToken: string | null;
       status: string;
     } | null = null;
@@ -336,7 +344,7 @@ describe('AccountPage (S15)', () => {
   it('keeps disable 2FA dialog open on 400 error and syncs AuthContext on 200', async () => {
     const user = userEvent.setup({ delay: null });
     let latestSnap: {
-      admin: AdminIdentity | null;
+      admin: Schemas['AdminIdentity'] | null;
       csrfToken: string | null;
       status: string;
     } | null = null;

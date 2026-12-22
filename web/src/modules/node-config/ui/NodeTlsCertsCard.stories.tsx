@@ -1,10 +1,10 @@
 import { http, HttpResponse } from 'msw';
 import preview from '../../../../.storybook/preview';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
-import type { NodeDTO, NodeTLSCertDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { NodeTlsCertsCard } from './NodeTlsCertsCard';
 
-const baseNode: NodeDTO = {
+const baseNode: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   public_domain: 'edge.example.com',
   dns_provider_id: 2,
@@ -16,7 +16,7 @@ const baseNode: NodeDTO = {
   },
 };
 
-const sampleCerts: NodeTLSCertDTO[] = [
+const sampleCerts: Schemas['NodeTLSCertDTO'][] = [
   {
     id: 1,
     node_id: baseNode.id,

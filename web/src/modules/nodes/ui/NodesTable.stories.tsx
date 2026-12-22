@@ -1,11 +1,11 @@
 import { expect, fn, userEvent, within } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { StatusBadge } from '@/common/ui';
 import { NodesTable } from './NodesTable';
 
-const MIXED_CLUSTER_NODES: NodeDTO[] = [
+const MIXED_CLUSTER_NODES: Schemas['NodeDTO'][] = [
   {
     ...MOCK_NODES[0]!,
     core_running: true,
@@ -27,7 +27,7 @@ const MIXED_CLUSTER_NODES: NodeDTO[] = [
   },
 ];
 
-const NO_DOMAIN_NODES: NodeDTO[] = [
+const NO_DOMAIN_NODES: Schemas['NodeDTO'][] = [
   {
     ...MOCK_NODES[0]!,
     id: 11,
@@ -59,7 +59,7 @@ const NO_DOMAIN_NODES: NodeDTO[] = [
   },
 ];
 
-const LONG_STRINGS_NODES: NodeDTO[] = [
+const LONG_STRINGS_NODES: Schemas['NodeDTO'][] = [
   {
     ...MOCK_NODES[0]!,
     id: 31,
@@ -84,7 +84,7 @@ const LONG_STRINGS_NODES: NodeDTO[] = [
   },
 ];
 
-const PENDING_DISABLED_RAW_NODES: NodeDTO[] = [
+const PENDING_DISABLED_RAW_NODES: Schemas['NodeDTO'][] = [
   {
     ...MOCK_NODES[0]!,
     id: 41,
@@ -107,7 +107,7 @@ const PENDING_DISABLED_RAW_NODES: NodeDTO[] = [
   },
 ];
 
-const SINGBOX_MULTIPROTOCOL_NODES: NodeDTO[] = [
+const SINGBOX_MULTIPROTOCOL_NODES: Schemas['NodeDTO'][] = [
   {
     ...MOCK_NODES[0]!,
     id: 51,
@@ -197,7 +197,7 @@ const SINGBOX_MULTIPROTOCOL_NODES: NodeDTO[] = [
   ...MIXED_CLUSTER_NODES.slice(0, 2),
 ];
 
-function computeCounts(nodes: NodeDTO[]) {
+function computeCounts(nodes: Schemas['NodeDTO'][]) {
   return {
     total: nodes.length,
     online: nodes.filter((n) => n.enabled && n.last_seen_at !== null && !n.last_error).length,

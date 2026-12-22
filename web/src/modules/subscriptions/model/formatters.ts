@@ -1,4 +1,4 @@
-import type { ChainDTO, NodeDTO, SubscriptionDTO, TrafficResetStrategy } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 
 const KIB = 1024;
@@ -72,7 +72,7 @@ export function dateInputValueToRFC3339(dateStr: string): string | null {
   return `${trimmed}T00:00:00Z`;
 }
 
-export function formatResetStrategy(strategy: TrafficResetStrategy): string {
+export function formatResetStrategy(strategy: Schemas['TrafficResetStrategy']): string {
   switch (strategy) {
     case 'day':
       return 'Resets daily';
@@ -160,13 +160,13 @@ export function extractSubscriptionOnlineIps(sub: SubscriptionIpSource): string[
 }
 
 export function detectBoundChainUsesXhttp(
-  sub: SubscriptionDTO | undefined,
-  chains: readonly ChainDTO[] | undefined,
-  nodes: readonly NodeDTO[] | undefined,
+  sub: Schemas['SubscriptionDTO'] | undefined,
+  chains: readonly Schemas['ChainDTO'][] | undefined,
+  nodes: readonly Schemas['NodeDTO'][] | undefined,
 ): boolean {
   if (!sub || !chains || !nodes || sub.chain_ids.length === 0) return false;
   const boundChainIds = new Set(sub.chain_ids);
-  const nodeById = new Map<number, NodeDTO>();
+  const nodeById = new Map<number, Schemas['NodeDTO']>();
   for (const node of nodes) {
     nodeById.set(node.id, node);
   }

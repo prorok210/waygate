@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import type { ChainDTO, ClientTransport, NodeDTO, ProviderDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, Drawer, FormField, InlineAlertBanner, Select, Switch, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { InboundAcceptProxyMode, XrayClientInboundDraft } from '../../model/clientInboundsModel';
@@ -15,13 +15,13 @@ export interface XrayClientInboundDrawerProps {
   tagLocked: boolean;
   initialDraft: XrayClientInboundDraft;
   editingIndex?: number;
-  boundChains: readonly ChainDTO[];
+  boundChains: readonly Schemas['ChainDTO'][];
   coreConfig: Record<string, unknown>;
-  node?: NodeDTO;
-  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
-  dnsZones?: readonly ProviderZoneDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsProvider?: Pick<Schemas['ProviderDTO'], 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
   dnsZonesError?: string | null;
-  nodes?: readonly NodeDTO[];
+  nodes?: readonly Schemas['NodeDTO'][];
   onOpenChange: (open: boolean) => void;
   onApplyDraft: (draft: XrayClientInboundDraft) => void;
 }
@@ -161,7 +161,7 @@ export function XrayClientInboundDrawer({
               hasError={Boolean(visibleErrors.transport)}
               value={draft.transport}
               onChange={(e) => {
-                const nextTransport = e.target.value as ClientTransport;
+                const nextTransport = e.target.value as Schemas['ClientTransport'];
                 setDraft((p) => ({
                   ...p,
                   transport: nextTransport,

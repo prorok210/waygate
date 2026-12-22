@@ -1,9 +1,26 @@
 import type { FormEvent } from 'react';
 import { Button, Select, TextInput } from '@/common/ui';
 import type { SelectOption } from '@/common/ui';
-import { useI18n } from '@/i18n';
-import { AUDIT_PAGE_SIZES, parseAuditPageSize } from '../model/auditFormat';
-import type { AuditPageSize } from '../model/auditFormat';
+import { type I18nKey, useI18n } from '@/i18n';
+import {
+  AUDIT_ACTION_GROUPS,
+  AUDIT_PAGE_SIZES,
+  AUDIT_TARGET_KINDS,
+  KNOWN_AUDIT_ACTIONS,
+  KNOWN_AUDIT_TARGET_KINDS,
+  collectExtraAuditValues,
+  parseAuditPageSize,
+} from '../model/auditFormat';
+import type { AuditActionGroupKey, AuditPageSize } from '../model/auditFormat';
+
+const ACTION_GROUP_LABEL_KEY: Record<AuditActionGroupKey, I18nKey> = {
+  nodes: 'audit.actionGroups.nodes',
+  routing: 'audit.actionGroups.routing',
+  users: 'audit.actionGroups.users',
+  alerts: 'audit.actionGroups.alerts',
+  dnsSettings: 'audit.actionGroups.dnsSettings',
+  authAdmins: 'audit.actionGroups.authAdmins',
+};
 
 export interface AuditFiltersBarProps {
   draftActor: string;
@@ -12,6 +29,8 @@ export interface AuditFiltersBarProps {
   draftTargetId: string;
   pageSize: AuditPageSize;
   isFiltered?: boolean;
+  observedActions?: readonly string[];
+  observedTargetKinds?: readonly string[];
   onDraftActorChange: (value: string) => void;
   onDraftActionChange: (value: string) => void;
   onDraftTargetKindChange: (value: string) => void;
@@ -28,6 +47,8 @@ export function AuditFiltersBar({
   draftTargetId,
   pageSize,
   isFiltered = false,
+  observedActions = [],
+  observedTargetKinds = [],
   onDraftActorChange,
   onDraftActionChange,
   onDraftTargetKindChange,
@@ -41,6 +62,18 @@ export function AuditFiltersBar({
   const hasFilters =
     isFiltered ||
     Boolean(draftActor.trim() || draftAction.trim() || draftTargetKind.trim() || draftTargetId.trim());
+
+  const extraActions = collectExtraAuditValues(KNOWN_AUDIT_ACTIONS, [draftAction, ...observedActions]);
+  const extraTargetKinds = collectExtraAuditValues(KNOWN_AUDIT_TARGET_KINDS, [
+    draftTargetKind,
+    ...observedTargetKinds,
+  ]);
+
+  const targetKindOptions: SelectOption[] = [
+    { value: '', label: t('audit.allTargetKinds') },
+    ...AUDIT_TARGET_KINDS.map((kind) => ({ value: kind, label: kind })),
+    ...extraTargetKinds.map((kind) => ({ value: kind, label: kind })),
+  ];
 
   const pageSizeOptions: SelectOption[] = AUDIT_PAGE_SIZES.map((size) => ({
     value: String(size),
@@ -71,39 +104,54 @@ export function AuditFiltersBar({
         />
       </div>
 
-      <div className="min-w-[155px] flex-1">
+      <div className="min-w-[175px] flex-1">
         <label htmlFor="audit-filter-action" className="sr-only">
           {t('audit.filterAction')}
         </label>
-        <TextInput
+        <Select
           id="audit-filter-action"
           name="action"
-          type="text"
-          monospace
-          spellCheck={false}
-          autoComplete="off"
+          size="sm"
+          aria-label={t('audit.filterAction')}
           value={draftAction}
-          onChange={(e) => onDraftActionChange(e.target.value)}
-          placeholder={t('audit.placeholderAction')}
-          className="h-9 text-[0.8125rem] md:h-9 md:text-[0.8125rem]"
-        />
+          onValueChange={onDraftActionChange}
+          className="h-9 text-[0.8125rem]"
+        >
+          <option value="">{t('audit.allActions')}</option>
+          {AUDIT_ACTION_GROUPS.map((group) => (
+            <optgroup key={group.key} label={t(ACTION_GROUP_LABEL_KEY[group.key])}>
+              {group.actions.map((action) => (
+                <option key={action} value={action}>
+                  {action}
+                </option>
+              ))}
+            </optgroup>
+          ))}
+          {extraActions.length > 0 ? (
+            <optgroup label={t('audit.actionGroups.other')}>
+              {extraActions.map((action) => (
+                <option key={action} value={action}>
+                  {action}
+                </option>
+              ))}
+            </optgroup>
+          ) : null}
+        </Select>
       </div>
 
-      <div className="min-w-[140px] flex-1">
+      <div className="min-w-[150px] flex-1">
         <label htmlFor="audit-filter-target-kind" className="sr-only">
           {t('audit.filterTargetKind')}
         </label>
-        <TextInput
+        <Select
           id="audit-filter-target-kind"
           name="target_kind"
-          type="text"
-          monospace
-          spellCheck={false}
-          autoComplete="off"
+          size="sm"
+          aria-label={t('audit.filterTargetKind')}
           value={draftTargetKind}
-          onChange={(e) => onDraftTargetKindChange(e.target.value)}
-          placeholder={t('audit.placeholderTargetKind')}
-          className="h-9 text-[0.8125rem] md:h-9 md:text-[0.8125rem]"
+          options={targetKindOptions}
+          onValueChange={onDraftTargetKindChange}
+          className="h-9 text-[0.8125rem]"
         />
       </div>
 
@@ -137,6 +185,7 @@ export function AuditFiltersBar({
           value={String(pageSize)}
           options={pageSizeOptions}
           onValueChange={(next) => onPageSizeChange(parseAuditPageSize(next))}
+          className="h-9 text-[0.8125rem]"
         />
       </div>
 

@@ -1,15 +1,15 @@
 import { mutationOptions } from '@tanstack/react-query';
-import type { LoginRequest, TOTPVerifyRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { authApi } from './auth.queries';
 
 export const authMutations = {
   login: () =>
     mutationOptions({
-      mutationFn: (body: LoginRequest) => authApi.login(body),
+      mutationFn: (body: Schemas['LoginRequest']) => authApi.login(body),
     }),
   verifyTotp: () =>
     mutationOptions({
-      mutationFn: (body: TOTPVerifyRequest) => authApi.verifyTotp(body),
+      mutationFn: (body: Schemas['TOTPVerifyRequest']) => authApi.verifyTotp(body),
     }),
   logout: () =>
     mutationOptions({

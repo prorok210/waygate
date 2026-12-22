@@ -1,16 +1,12 @@
-import type {
-  CreateGatewayRequest,
-  GatewayDTO,
-  PatchGatewayRequest,
-  ProbeGatewayRequest,
-  ProbeRawGatewayRequest,
-  ProbeResultDTO,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { parseIngressConfig } from '@/modules/gateways';
 import { MOCK_GATEWAYS, STORY_NOW } from './fixtures';
 import { getMockNode } from './nodeStore';
 
-let mockGateways: GatewayDTO[] = MOCK_GATEWAYS.map((gw) => ({ ...gw, summary: { ...gw.summary } }));
+let mockGateways: Schemas['GatewayDTO'][] = MOCK_GATEWAYS.map((gw) => ({
+  ...gw,
+  summary: { ...gw.summary },
+}));
 let nextGatewayId = 100;
 
 export function resetMockGatewayStore(): void {
@@ -18,11 +14,11 @@ export function resetMockGatewayStore(): void {
   nextGatewayId = 100;
 }
 
-export function listMockGateways(): GatewayDTO[] {
+export function listMockGateways(): Schemas['GatewayDTO'][] {
   return mockGateways.map((gw) => ({ ...gw, summary: { ...gw.summary } }));
 }
 
-export function getMockGateway(id: number): GatewayDTO | undefined {
+export function getMockGateway(id: number): Schemas['GatewayDTO'] | undefined {
   const gw = mockGateways.find((g) => g.id === id);
   return gw ? { ...gw, summary: { ...gw.summary } } : undefined;
 }
@@ -66,7 +62,7 @@ interface MockValidationError {
 function parseMockGatewayRaw(rawConfig: string):
   | {
       ok: true;
-      protocol: GatewayDTO['protocol'];
+      protocol: Schemas['GatewayDTO']['protocol'];
       host: string;
       port: number;
       transport: string;
@@ -163,8 +159,8 @@ function checkMockProbeNode(nodeId?: number): MockValidationError | null {
 }
 
 export function createMockGateway(
-  body: Partial<CreateGatewayRequest>,
-): { status: 201; data: GatewayDTO } | { status: number; data: { code: string; error: string } } {
+  body: Partial<Schemas['CreateGatewayRequest']>,
+): { status: 201; data: Schemas['GatewayDTO'] } | { status: number; data: { code: string; error: string } } {
   const parsed = parseMockGatewayRaw(body.raw_config ?? '');
   if (!parsed.ok) {
     return { status: parsed.err.status, data: { code: parsed.err.code, error: parsed.err.error } };
@@ -173,7 +169,7 @@ export function createMockGateway(
   if (mockGateways.some((g) => g.name.toLowerCase() === name.toLowerCase())) {
     return { status: 409, data: { code: 'conflict', error: 'gateway with this name already exists' } };
   }
-  const created: GatewayDTO = {
+  const created: Schemas['GatewayDTO'] = {
     id: nextGatewayId++,
     name,
     protocol: parsed.protocol,
@@ -199,14 +195,14 @@ export function createMockGateway(
 
 export function patchMockGateway(
   id: number,
-  body: Partial<PatchGatewayRequest>,
-): { status: number; data: GatewayDTO | { code: string; error: string } } {
+  body: Partial<Schemas['PatchGatewayRequest']>,
+): { status: number; data: Schemas['GatewayDTO'] | { code: string; error: string } } {
   const idx = mockGateways.findIndex((g) => g.id === id);
   if (idx === -1) {
     return { status: 404, data: { code: 'not_found', error: 'gateway not found' } };
   }
   const current = mockGateways[idx]!;
-  let next: GatewayDTO = { ...current, summary: { ...current.summary }, updated_at: STORY_NOW };
+  let next: Schemas['GatewayDTO'] = { ...current, summary: { ...current.summary }, updated_at: STORY_NOW };
 
   if (body.name !== undefined) {
     const clean = body.name.trim();
@@ -242,9 +238,9 @@ export function deleteMockGateway(id: number): boolean {
   return true;
 }
 
-export function probeMockRawGateway(body: Partial<ProbeRawGatewayRequest>): {
+export function probeMockRawGateway(body: Partial<Schemas['ProbeRawGatewayRequest']>): {
   status: number;
-  data: ProbeResultDTO | { code: string; error: string };
+  data: Schemas['ProbeResultDTO'] | { code: string; error: string };
 } {
   const parsed = parseMockGatewayRaw(body.raw_config ?? '');
   if (!parsed.ok) {
@@ -279,8 +275,8 @@ export function probeMockRawGateway(body: Partial<ProbeRawGatewayRequest>): {
 
 export function probeMockSavedGateway(
   id: number,
-  body: Partial<ProbeGatewayRequest>,
-): { status: number; data: ProbeResultDTO | { code: string; error: string } } {
+  body: Partial<Schemas['ProbeGatewayRequest']>,
+): { status: number; data: Schemas['ProbeResultDTO'] | { code: string; error: string } } {
   const gw = mockGateways.find((g) => g.id === id);
   if (!gw) {
     return { status: 404, data: { code: 'not_found', error: 'gateway not found' } };
@@ -289,7 +285,7 @@ export function probeMockSavedGateway(
   if (nodeErr) {
     return { status: nodeErr.status, data: { code: nodeErr.code, error: nodeErr.error } };
   }
-  const result: ProbeResultDTO = {
+  const result: Schemas['ProbeResultDTO'] = {
     ok: true,
     rtt_ms: 26,
     egress_ip: gw.summary?.host || '203.0.113.55',

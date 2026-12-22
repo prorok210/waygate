@@ -1,9 +1,9 @@
-import type { UpstreamProtocol } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatHostPort } from '@/common/format';
 import { parseStrictPort } from '@/common/parsePort';
 
 export interface IngressBuilderState {
-  protocol: UpstreamProtocol;
+  protocol: Schemas['UpstreamProtocol'];
   host: string;
   port: string;
   // VLESS / VMess
@@ -34,7 +34,7 @@ export interface IngressBuilderState {
   wgPresharedKey: string;
 }
 
-export function getDefaultPortPlaceholder(protocol: UpstreamProtocol): string {
+export function getDefaultPortPlaceholder(protocol: Schemas['UpstreamProtocol']): string {
   switch (protocol) {
     case 'wireguard':
       return '51820';
@@ -54,7 +54,9 @@ export function getDefaultPortPlaceholder(protocol: UpstreamProtocol): string {
  * endpoint, credential, and key fields (C3 fix: never pre-fill sample IPs, UUIDs,
  * or domains into form state; show RFC 5737 / example.com hints as placeholders only).
  */
-export function createDefaultIngressState(protocol: UpstreamProtocol = 'vless'): IngressBuilderState {
+export function createDefaultIngressState(
+  protocol: Schemas['UpstreamProtocol'] = 'vless',
+): IngressBuilderState {
   return {
     protocol,
     host: '',

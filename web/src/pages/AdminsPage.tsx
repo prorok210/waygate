@@ -1,4 +1,4 @@
-import type { AdminDTO, AdminRole } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatDateTime } from '@/common/format';
 import {
   Button,
@@ -41,19 +41,19 @@ export function AdminsPage() {
   }
 
   const roleOptions: SelectOption[] = [
-    { value: 'owner' satisfies AdminRole, label: t('admins.roles.owner') },
-    { value: 'operator' satisfies AdminRole, label: t('admins.roles.operator') },
-    { value: 'viewer' satisfies AdminRole, label: t('admins.roles.viewer') },
+    { value: 'owner' satisfies Schemas['AdminRole'], label: t('admins.roles.owner') },
+    { value: 'operator' satisfies Schemas['AdminRole'], label: t('admins.roles.operator') },
+    { value: 'viewer' satisfies Schemas['AdminRole'], label: t('admins.roles.viewer') },
   ];
 
-  const getDeleteDisabledReason = (row: AdminDTO): string | undefined => {
+  const getDeleteDisabledReason = (row: Schemas['AdminDTO']): string | undefined => {
     if (page.currentAdmin?.id === row.id) return t('admins.deleteSelfDisabled');
     if (page.isLastAdmin) return t('admins.deleteLastDisabled');
     if (page.isLastOwner(row)) return t('admins.deleteLastOwnerDisabled');
     return undefined;
   };
 
-  const columns: DataTableColumn<AdminDTO>[] = [
+  const columns: DataTableColumn<Schemas['AdminDTO']>[] = [
     {
       key: 'id',
       header: t('admins.columns.id'),
@@ -170,7 +170,7 @@ export function AdminsPage() {
     },
   ];
 
-  const renderMobileCard = (row: AdminDTO) => {
+  const renderMobileCard = (row: Schemas['AdminDTO']) => {
     const isSelf = page.currentAdmin?.id === row.id;
     const disabledReason = getDeleteDisabledReason(row);
     const deleteDisabled = Boolean(disabledReason);

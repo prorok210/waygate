@@ -1,14 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MAX_JSON_BODY_BYTES, MAX_TEMPLATE_BYTES, getUtf8ByteLength } from '@/api/client';
-import type {
-  NodeConfigMode,
-  NodeConfigPreviewDTO,
-  NodeConfigSnapshotDTO,
-  NodeConfigValidationDTO,
-  NodeDTO,
-  ProviderDTO,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { useDirtyGuard } from '@/modules/live';
 import { nodesKeys, nodesQueries } from '@/modules/nodes';
@@ -38,8 +31,8 @@ import { useWorkbenchMutations } from './useWorkbenchMutations';
 
 export interface UseNodeConfigWorkbenchOptions {
   nodeId: number;
-  node?: NodeDTO;
-  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
+  node?: Schemas['NodeDTO'];
+  dnsProvider?: Pick<Schemas['ProviderDTO'], 'id' | 'name' | 'kind'>;
   initialDriver?: 'xray' | 'haproxy' | 'singbox';
   initialMode?: 'managed' | 'raw';
   onDirtyChange?: (dirty: boolean) => void;
@@ -69,19 +62,19 @@ export function useNodeConfigWorkbench({
 
   const [draftOverrides, setDraftOverrides] = useState<{
     nodeId: number;
-    mode?: NodeConfigMode;
+    mode?: Schemas['NodeConfigMode'];
     coreType?: string;
     coreConfig?: Record<string, unknown>;
     template?: string;
   } | null>(null);
-  const [previewResult, setPreviewResult] = useState<NodeConfigPreviewDTO | null>(null);
-  const [validationResult, setValidationResult] = useState<NodeConfigValidationDTO | null>(null);
+  const [previewResult, setPreviewResult] = useState<Schemas['NodeConfigPreviewDTO'] | null>(null);
+  const [validationResult, setValidationResult] = useState<Schemas['NodeConfigValidationDTO'] | null>(null);
   const configQuery = useQuery({
     ...nodesQueries.config(nodeId, revealSecrets),
     placeholderData: (prev) => (prev?.node_id === nodeId ? prev : undefined),
   });
   const coresQuery = useQuery(nodesQueries.cores());
-  const snapshot: NodeConfigSnapshotDTO | undefined = configQuery.data;
+  const snapshot: Schemas['NodeConfigSnapshotDTO'] | undefined = configQuery.data;
   const cores = useMemo(() => coresQuery.data?.items ?? [], [coresQuery.data]);
 
   const activeOverrides = draftOverrides?.nodeId === nodeId ? draftOverrides : null;
@@ -323,7 +316,7 @@ export function useNodeConfigWorkbench({
     });
   };
 
-  const setDraftMode = (mode: NodeConfigMode) => {
+  const setDraftMode = (mode: Schemas['NodeConfigMode']) => {
     if (mode === draftMode) return;
     if (mode === 'raw' && activeOverrides?.template === undefined) {
       const needsRenderFromBuilder =

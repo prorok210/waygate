@@ -1,4 +1,4 @@
-import type { ChainDTO, NodeDTO, ProviderZoneDTO, XrayClientInboundConfig } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { resolveTerminatingHopIdx } from '@/modules/chains';
 import {
@@ -29,8 +29,8 @@ function asStr(v: unknown): string {
 export function validateInboundDraft(params: {
   draft: XrayClientInboundDraft;
   coreConfig: Record<string, unknown>;
-  node?: NodeDTO;
-  dnsZones?: readonly ProviderZoneDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
   editingIndex?: number;
   t: TranslateFn;
 }): InboundFieldErrors {
@@ -173,9 +173,9 @@ export function validateInboundDraft(params: {
 
 export function validateAllClientInbounds(
   coreConfig: Record<string, unknown>,
-  node: NodeDTO | undefined,
+  node: Schemas['NodeDTO'] | undefined,
   t: TranslateFn,
-  dnsZones?: readonly ProviderZoneDTO[],
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][],
 ): string | null {
   const inbounds = parseXrayClientInbounds(coreConfig);
   if (inbounds.length > MAX_XRAY_CLIENT_INBOUNDS) {
@@ -198,12 +198,12 @@ export function validateAllClientInbounds(
 
 export function countBoundChainsByInboundTag(
   nodeId: number | undefined,
-  chains: readonly ChainDTO[],
-  nodes: readonly NodeDTO[],
-): Map<string, ChainDTO[]> {
-  const byTag = new Map<string, ChainDTO[]>();
+  chains: readonly Schemas['ChainDTO'][],
+  nodes: readonly Schemas['NodeDTO'][],
+): Map<string, Schemas['ChainDTO'][]> {
+  const byTag = new Map<string, Schemas['ChainDTO'][]>();
   if (!nodeId) return byTag;
-  const nodesById = new Map<number, NodeDTO>(nodes.map((n) => [n.id, n]));
+  const nodesById = new Map<number, Schemas['NodeDTO']>(nodes.map((n) => [n.id, n]));
 
   for (const chain of chains) {
     const sorted = [...chain.hops].sort((a, b) => a.hop_order - b.hop_order);
@@ -224,8 +224,8 @@ export function countBoundChainsByInboundTag(
 }
 
 export function isInboundStagedDiff(
-  inbound: XrayClientInboundConfig,
-  savedInbounds: readonly XrayClientInboundConfig[],
+  inbound: Schemas['XrayClientInboundConfig'],
+  savedInbounds: readonly Schemas['XrayClientInboundConfig'][],
 ): boolean {
   const saved = savedInbounds.find((item) => item.tag === inbound.tag);
   if (!saved) return true;

@@ -1,4 +1,4 @@
-import type { AlertRuleDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
@@ -17,8 +17,8 @@ import { ALERT_MUTE_PRESETS, MAX_MUTE_DURATION_SEC } from '../model/alertMetadat
 export interface MuteDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  rules: readonly AlertRuleDTO[];
-  nodes: readonly NodeDTO[];
+  rules: readonly Schemas['AlertRuleDTO'][];
+  nodes: readonly Schemas['NodeDTO'][];
   initialRuleId?: number | null;
   initialNodeId?: number | null;
 }
@@ -26,8 +26,8 @@ export interface MuteDrawerProps {
 export type MuteModalProps = MuteDrawerProps;
 
 interface MuteDrawerFormProps {
-  rules: readonly AlertRuleDTO[];
-  nodes: readonly NodeDTO[];
+  rules: readonly Schemas['AlertRuleDTO'][];
+  nodes: readonly Schemas['NodeDTO'][];
   initialRuleId: number | null;
   initialNodeId: number | null;
   onClose: () => void;

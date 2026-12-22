@@ -1,11 +1,4 @@
-import type {
-  NodeDTO,
-  ProviderCapabilitiesDTO,
-  ProviderDTO,
-  ProviderDescriptorDTO,
-  ProviderFieldDTO,
-  ProviderTestResponse,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 
 export type ProviderCapabilityBadgeKey = 'providers.capManageDns' | 'providers.capManageTxt';
 
@@ -20,7 +13,9 @@ export interface ProviderCapabilityItem {
   tone: ProviderCapabilityTone;
 }
 
-export function listProviderCapabilities(capabilities: ProviderCapabilitiesDTO): ProviderCapabilityItem[] {
+export function listProviderCapabilities(
+  capabilities: Schemas['ProviderCapabilitiesDTO'],
+): ProviderCapabilityItem[] {
   const items: ProviderCapabilityItem[] = [];
   if (capabilities.can_manage_dns) {
     items.push({
@@ -41,8 +36,10 @@ export function listProviderCapabilities(capabilities: ProviderCapabilitiesDTO):
   return items;
 }
 
-export function groupProvidersByKind(providers: readonly ProviderDTO[]): Map<string, ProviderDTO[]> {
-  const map = new Map<string, ProviderDTO[]>();
+export function groupProvidersByKind(
+  providers: readonly Schemas['ProviderDTO'][],
+): Map<string, Schemas['ProviderDTO'][]> {
+  const map = new Map<string, Schemas['ProviderDTO'][]>();
   for (const prov of providers) {
     const key = prov.kind.toLowerCase();
     const list = map.get(key) ?? [];
@@ -65,12 +62,12 @@ export type ProviderConnectionTestState =
       detail: string;
     };
 
-export function isSecretProviderField(field: ProviderFieldDTO): boolean {
+export function isSecretProviderField(field: Schemas['ProviderFieldDTO']): boolean {
   return field.secret || field.type === 'password';
 }
 
 export function buildInitialFieldValues(
-  descriptor: ProviderDescriptorDTO | undefined,
+  descriptor: Schemas['ProviderDescriptorDTO'] | undefined,
 ): Record<string, string> {
   const out: Record<string, string> = {};
   if (!descriptor) return out;
@@ -85,8 +82,8 @@ export function buildInitialFieldValues(
 }
 
 export function buildEditFieldValues(
-  descriptor: ProviderDescriptorDTO | undefined,
-  provider: ProviderDTO,
+  descriptor: Schemas['ProviderDescriptorDTO'] | undefined,
+  provider: Schemas['ProviderDTO'],
 ): Record<string, string> {
   const out: Record<string, string> = {};
   const publicCfg = provider.public_config ?? {};
@@ -114,7 +111,7 @@ export function buildEditFieldValues(
   return out;
 }
 
-export function toConnectionTestState(res: ProviderTestResponse): ProviderConnectionTestState {
+export function toConnectionTestState(res: Schemas['ProviderTestResponse']): ProviderConnectionTestState {
   if (res.ok) {
     return {
       ok: true,
@@ -131,7 +128,7 @@ export function toConnectionTestState(res: ProviderTestResponse): ProviderConnec
 }
 
 export function resolveProviderConnectionState(
-  provider: ProviderDTO,
+  provider: Schemas['ProviderDTO'],
   liveState?: ProviderConnectionTestState,
 ): ProviderConnectionTestState | undefined {
   if (liveState !== undefined) return liveState;
@@ -151,8 +148,10 @@ export function resolveProviderConnectionState(
   return undefined;
 }
 
-export function groupBoundNodesByProvider(nodes: readonly NodeDTO[]): Map<number, NodeDTO[]> {
-  const map = new Map<number, NodeDTO[]>();
+export function groupBoundNodesByProvider(
+  nodes: readonly Schemas['NodeDTO'][],
+): Map<number, Schemas['NodeDTO'][]> {
+  const map = new Map<number, Schemas['NodeDTO'][]>();
   for (const node of nodes) {
     if (node.dns_provider_id !== null) {
       const list = map.get(node.dns_provider_id) ?? [];

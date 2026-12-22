@@ -1,4 +1,4 @@
-import type { ChainDTO, SubscriptionStatus, TrafficResetStrategy, UserDTO, UserStatus } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   Button,
   Chevron,
@@ -17,17 +17,17 @@ export interface UserFormDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   mode: 'create' | 'edit';
-  user?: UserDTO | null;
-  chains?: readonly ChainDTO[];
-  onSuccess?: (user: UserDTO) => void;
+  user?: Schemas['UserDTO'] | null;
+  chains?: readonly Schemas['ChainDTO'][];
+  onSuccess?: (user: Schemas['UserDTO']) => void;
 }
 
 interface UserFormBodyProps {
   mode: 'create' | 'edit';
-  user?: UserDTO | null;
-  chains: readonly ChainDTO[];
+  user?: Schemas['UserDTO'] | null;
+  chains: readonly Schemas['ChainDTO'][];
   onClose: () => void;
-  onSuccess?: (user: UserDTO) => void;
+  onSuccess?: (user: Schemas['UserDTO']) => void;
 }
 
 function firstErrorString(errors: readonly unknown[]): string | undefined {
@@ -176,7 +176,7 @@ function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyPr
                 id="user-status"
                 name="status"
                 value={field.state.value}
-                onChange={(e) => field.handleChange(e.target.value as UserStatus)}
+                onChange={(e) => field.handleChange(e.target.value as Schemas['UserStatus'])}
               >
                 <option value="active">{t('common.active')}</option>
                 <option value="disabled">{t('common.disabled')}</option>
@@ -254,7 +254,9 @@ function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyPr
                         <Select
                           id="init-sub-status"
                           value={field.state.value}
-                          onChange={(e) => field.handleChange(e.target.value as SubscriptionStatus)}
+                          onChange={(e) =>
+                            field.handleChange(e.target.value as Schemas['SubscriptionStatus'])
+                          }
                         >
                           <option value="active">{t('common.active')}</option>
                           <option value="disabled">{t('common.disabled')}</option>
@@ -316,7 +318,9 @@ function UserFormBody({ mode, user, chains, onClose, onSuccess }: UserFormBodyPr
                         <Select
                           id="init-sub-reset"
                           value={field.state.value}
-                          onChange={(e) => field.handleChange(e.target.value as TrafficResetStrategy)}
+                          onChange={(e) =>
+                            field.handleChange(e.target.value as Schemas['TrafficResetStrategy'])
+                          }
                         >
                           <option value="none">{t('subscriptions.resetScheduleOptions.none')}</option>
                           <option value="day">{t('subscriptions.resetScheduleOptions.day')}</option>

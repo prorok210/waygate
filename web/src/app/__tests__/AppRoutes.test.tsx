@@ -3,7 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useLocation, useNavigate } from '@tanstack/react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { apiClient, setCsrfToken } from '@/api/client';
+import { openapiClient, setCsrfToken, unwrapOpenApi } from '@/api/client';
 import { formatLocationHref } from '@/common/router';
 import { isAuthPath, resolveOptionalReturnUrl, resolveSafeReturnUrl } from '@/modules/auth';
 import { App, AppRoot } from '../App';
@@ -503,12 +503,13 @@ describe('AppRoot & routes integration', () => {
     { path: '/nodes/2/core/edit', expectedTitle: 'waygate · Node Detail', expectedText: /Configure Xray/i },
     { path: '/cores', expectedTitle: 'waygate · System Settings', expectedText: /Core & Templates/i },
     { path: '/gateways', expectedTitle: 'waygate · Gateways', expectedText: /External Gateways/i },
-    { path: '/providers', expectedTitle: 'waygate · Providers', expectedText: /DNS Providers/i },
+    { path: '/providers', expectedTitle: 'waygate · System Settings', expectedText: /DNS Providers/i },
     {
       path: '/providers/new',
-      expectedTitle: 'waygate · Add Provider',
-      expectedText: /Add DNS Provider/i,
+      expectedTitle: 'waygate · System Settings',
+      expectedText: /DNS Providers/i,
     },
+    { path: '/settings?tab=dns', expectedTitle: 'waygate · System Settings', expectedText: /DNS Providers/i },
     { path: '/chains', expectedTitle: 'waygate · Chains', expectedText: /Chains/i },
     { path: '/chains/1', expectedTitle: 'waygate · Chain Detail', expectedText: /eu-primary/i },
     { path: '/chains?chain=1', expectedTitle: 'waygate · Chain Detail', expectedText: /eu-primary/i },
@@ -939,7 +940,7 @@ describe('AppRoot & routes integration', () => {
             type="button"
             data-testid="trigger-401-btn"
             onClick={() => {
-              void apiClient.get('/api/v1/nodes').catch(() => undefined);
+              void unwrapOpenApi(openapiClient.GET('/api/v1/nodes')).catch(() => undefined);
             }}
           >
             Trigger 401

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { NodeDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import {
   draftFromSingboxInbound,
@@ -246,7 +246,7 @@ describe('singboxModel', () => {
   });
 
   it('supports managed_acme TLS validation, draft round-trip, and node detection', () => {
-    const zones: ProviderZoneDTO[] = [{ id: 'zone-1', name: 'example.com', status: 'active' }];
+    const zones: Schemas['ProviderZoneDTO'][] = [{ id: 'zone-1', name: 'example.com', status: 'active' }];
     const boundNode = {
       id: 5,
       name: 'sb-edge',
@@ -254,12 +254,12 @@ describe('singboxModel', () => {
       public_domain: 'sb.example.com',
       dns_provider_id: 2,
       dns_provider_meta: { zone_id: 'zone-1', zone_name: 'example.com' },
-    } as unknown as NodeDTO;
+    } as unknown as Schemas['NodeDTO'];
     const unboundNode = {
       ...boundNode,
       dns_provider_id: null,
       dns_provider_meta: {},
-    } as unknown as NodeDTO;
+    } as unknown as Schemas['NodeDTO'];
 
     // Valid managed_acme across hysteria2 (dns01), anytls (tls_alpn01), and vless tls.
     expect(

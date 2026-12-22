@@ -1,8 +1,8 @@
-import type { MirrorStatus } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { StatusBadge, type StatusTone } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
-const TONE_BY_STATUS: Record<MirrorStatus, StatusTone> = {
+const TONE_BY_STATUS: Record<Schemas['MirrorStatus'], StatusTone> = {
   active: 'ok',
   provisioning: 'info',
   degraded: 'warn',
@@ -11,7 +11,7 @@ const TONE_BY_STATUS: Record<MirrorStatus, StatusTone> = {
 };
 
 export interface MirrorStatusBadgeProps {
-  status: MirrorStatus;
+  status: Schemas['MirrorStatus'];
   size?: 'sm' | 'md';
 }
 

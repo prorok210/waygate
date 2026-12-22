@@ -1,11 +1,11 @@
 import { Link } from '@tanstack/react-router';
-import type { SubscriptionChainDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { HoverPopover, NavChains, Pill, PillLabel } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface SubscriptionChainsBadgeProps {
-  chains: readonly SubscriptionChainDTO[];
+  chains: readonly Schemas['SubscriptionChainDTO'][];
   maxVisible?: number;
   className?: string;
 }

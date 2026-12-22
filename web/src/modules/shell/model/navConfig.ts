@@ -1,4 +1,4 @@
-import type { AdminRole } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { normalizePath } from '@/common/router';
 import type { I18nKey } from '@/i18n';
 
@@ -10,7 +10,6 @@ export type NavIconId =
   | 'overview'
   | 'nodes'
   | 'gateways'
-  | 'providers'
   | 'chains'
   | 'users'
   | 'subscriptions'
@@ -31,7 +30,7 @@ export interface NavItemDef {
   to: string;
   group: NavGroupId;
   iconId: NavIconId;
-  requiredRole?: AdminRole;
+  requiredRole?: Schemas['AdminRole'];
   matchPrefixes?: string[];
   exact?: boolean;
 }
@@ -69,17 +68,6 @@ export const NAV_ITEMS: NavItemDef[] = [
     group: 'infrastructure',
     iconId: 'gateways',
     matchPrefixes: ['/gateways'],
-  },
-  {
-    id: 'providers',
-    label: 'Providers',
-    labelKey: 'nav.providers',
-    sectionLabel: 'Infrastructure · Providers',
-    sectionLabelKey: 'nav.sectionProviders',
-    to: '/providers',
-    group: 'infrastructure',
-    iconId: 'providers',
-    matchPrefixes: ['/providers'],
   },
   {
     id: 'chains',
@@ -189,13 +177,24 @@ export const MAIN_NAV_GROUPS: Array<{
 // 4 direct route slots + 5th "More" drawer trigger in FloatingIconRail
 export const MOBILE_QUICK_IDS = new Set(['overview', 'nodes', 'chains', 'alerts']);
 
-const NAV_ROLE_RANK: Record<AdminRole, number> = {
+const NAV_ROLE_RANK: Record<Schemas['AdminRole'], number> = {
   viewer: 1,
   operator: 2,
   owner: 3,
 };
 
-export function isNavItemVisible(item: NavItemDef, role?: AdminRole | null): boolean {
+export function shouldShowNavGroupHeader(
+  group: { labelKey: I18nKey },
+  items: readonly NavItemDef[],
+): boolean {
+  if (items.length === 0) return false;
+  if (items.length === 1 && items[0]?.labelKey === group.labelKey) {
+    return false;
+  }
+  return true;
+}
+
+export function isNavItemVisible(item: NavItemDef, role?: Schemas['AdminRole'] | null): boolean {
   if (!item.requiredRole) return true;
   if (!role) return true;
   return NAV_ROLE_RANK[role] >= NAV_ROLE_RANK[item.requiredRole];
@@ -227,9 +226,6 @@ export function resolveActiveSectionKey(pathname: string): I18nKey {
   if (norm === '/subscriptions' || norm.startsWith('/subscriptions/')) {
     return 'nav.sectionSubscriptions';
   }
-  if (norm === '/providers/new') {
-    return 'nav.sectionAddProvider';
-  }
   if (norm === '/chains/new') {
     return 'nav.sectionCreateChain';
   }
@@ -258,9 +254,6 @@ export function resolveActiveSectionLabel(pathname: string): string {
   }
   if (norm === '/subscriptions' || norm.startsWith('/subscriptions/')) {
     return 'Users · Subscriptions';
-  }
-  if (norm === '/providers/new') {
-    return 'Infrastructure · Add Provider';
   }
   if (norm === '/chains/new') {
     return 'Chains · Create Chain';

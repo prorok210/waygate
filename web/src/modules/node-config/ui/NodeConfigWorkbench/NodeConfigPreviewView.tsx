@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { NodeSubscriptionPreviewsDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   Button,
   CloseButton,
@@ -25,7 +25,7 @@ export interface NodeConfigPreviewViewProps {
   secretsMasked: boolean;
   revealSecrets?: boolean;
   previewPending?: boolean;
-  subscriptionPreviews?: NodeSubscriptionPreviewsDTO | null;
+  subscriptionPreviews?: Schemas['NodeSubscriptionPreviewsDTO'] | null;
   onToggleRevealSecrets?: () => void;
   onCopy: (text: string, isConfig: boolean) => void;
   onClose?: () => void;

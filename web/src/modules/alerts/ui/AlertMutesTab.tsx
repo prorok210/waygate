@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router';
-import type { AlertMuteDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import {
   ArrowUpRight,
@@ -16,12 +16,12 @@ import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 
 export interface AlertMutesTabProps {
-  mutes: AlertMuteDTO[];
+  mutes: Schemas['AlertMuteDTO'][];
   loading: boolean;
   error: string | null;
   onRetry: () => void;
   onCreateMute: () => void;
-  onRequestUnmute: (mute: AlertMuteDTO) => void;
+  onRequestUnmute: (mute: Schemas['AlertMuteDTO']) => void;
 }
 
 export function AlertMutesTab({
@@ -35,7 +35,7 @@ export function AlertMutesTab({
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
 
-  const columns: DataTableColumn<AlertMuteDTO>[] = [
+  const columns: DataTableColumn<Schemas['AlertMuteDTO']>[] = [
     {
       key: 'target',
       header: t('alerts.mutes.colTarget'),

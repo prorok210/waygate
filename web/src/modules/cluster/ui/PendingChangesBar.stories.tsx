@@ -1,8 +1,8 @@
 import preview from '../../../../.storybook/preview';
-import type { ClusterPendingChangesResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { PendingChangesBar } from './PendingChangesBar';
 
-const multiDisruptivePending: ClusterPendingChangesResponse = {
+const multiDisruptivePending: Schemas['ClusterPendingChangesResponse'] = {
   has_pending: true,
   pending_count: 4,
   disruptive_count: 3,
@@ -43,7 +43,7 @@ const multiDisruptivePending: ClusterPendingChangesResponse = {
   ],
 };
 
-const gracefulOnlyPending: ClusterPendingChangesResponse = {
+const gracefulOnlyPending: Schemas['ClusterPendingChangesResponse'] = {
   has_pending: true,
   pending_count: 1,
   disruptive_count: 0,

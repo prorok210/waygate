@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { SubPageAppId, SubscriptionPagePreviewResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useOptionalAuth } from '@/modules/auth';
@@ -71,7 +71,7 @@ export function useSubPagePreview(onDirtyChange: (dirty: boolean) => void) {
   const [draft, setDraft] = useState<SubPageFormState | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof SubPageFormState, string>>>({});
   const [apiError, setApiError] = useState<{ code?: string; message: string } | null>(null);
-  const [manualPreview, setManualPreview] = useState<SubscriptionPagePreviewResponse | null>(null);
+  const [manualPreview, setManualPreview] = useState<Schemas['SubscriptionPagePreviewResponse'] | null>(null);
   const [previewError, setPreviewError] = useState<{ code?: string; message: string } | null>(null);
   const [viewport, setViewport] = useState<PreviewViewport>('desktop');
   const [resetDialogOpen, setResetDialogOpen] = useState(false);
@@ -111,7 +111,7 @@ export function useSubPagePreview(onDirtyChange: (dirty: boolean) => void) {
     }
   };
 
-  const toggleApp = (appId: SubPageAppId) => {
+  const toggleApp = (appId: Schemas['SubPageAppId']) => {
     const exists = form.enabled_apps.includes(appId);
     const nextApps = exists
       ? form.enabled_apps.filter((item) => item !== appId)

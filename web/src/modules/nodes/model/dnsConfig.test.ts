@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   applyDnsZoneSelection,
   composeFqdnForZone,
@@ -11,7 +11,7 @@ import {
   splitRecordNameForZone,
 } from './dnsConfig';
 
-const ZONES: ProviderZoneDTO[] = [
+const ZONES: Schemas['ProviderZoneDTO'][] = [
   { id: 'z-root', name: 'example.com', status: 'active' },
   { id: 'z-edge', name: 'edge.example.com', status: 'active' },
   { id: 'z-vpn', name: 'vpn.example.com', status: 'active' },
@@ -90,7 +90,7 @@ describe('dnsConfig', () => {
   });
 
   it('determines DNS zone listing and proxy support from provider descriptor capabilities/fields', () => {
-    const provider: ProviderDTO = {
+    const provider: Schemas['ProviderDTO'] = {
       id: 9,
       name: 'custom-dns-prod',
       kind: 'custom-dns',
@@ -100,7 +100,7 @@ describe('dnsConfig', () => {
       created_at: '2026-12-01T00:00:00Z',
       updated_at: '2026-12-01T00:00:00Z',
     };
-    const withDnsCap: ProviderDescriptorDTO = {
+    const withDnsCap: Schemas['ProviderDescriptorDTO'] = {
       kind: 'custom-dns',
       display_name: 'Custom DNS',
       category: 'dns',

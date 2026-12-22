@@ -1,5 +1,5 @@
 import { Link, useNavigate } from '@tanstack/react-router';
-import type { AuditDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatRelativeTime } from '@/common/format';
 import { InlineAlertBanner, Skeleton, StatusBadge } from '@/common/ui';
@@ -8,7 +8,7 @@ import { classifyAuditActionTone } from '@/modules/audit';
 import { handleCardSurfaceClick } from './cardInteraction';
 
 export interface RecentAuditCardProps {
-  entries: readonly AuditDTO[];
+  entries: readonly Schemas['AuditDTO'][];
   loading?: boolean;
   error?: string | null;
   onRetry?: () => void;

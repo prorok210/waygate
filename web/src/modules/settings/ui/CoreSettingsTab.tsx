@@ -1,8 +1,10 @@
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { cn } from '@/common/cn';
 import { formatApiError } from '@/common/formatApiError';
 import {
   Button,
+  Chevron,
   FormField,
   InlineAlertBanner,
   Pill,
@@ -50,13 +52,13 @@ function TemplateEditorCard({
   const counterColor = tone === 'over' ? 'text-crit' : tone === 'warn' ? 'text-warn' : 'text-fg-muted';
 
   return (
-    <section className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5 sm:p-6">
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-line-divider pb-3.5">
+    <div className="flex flex-col gap-3.5 rounded-md border border-line-hairline bg-capsule/50 p-4 sm:p-5">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-line-divider pb-3">
         <div className="flex flex-col gap-0.5">
           <h3 className="type-heading text-fg">{title}</h3>
           <p className="type-meta text-fg-secondary">{description}</p>
         </div>
-        <Pill size="sm" translate="no" className={cn('mono bg-capsule', counterColor)}>
+        <Pill size="sm" translate="no" className={cn('mono bg-surface', counterColor)}>
           {t('settings.core.templateBudget', { used: formatKiB(bytes) })}
         </Pill>
       </div>
@@ -80,13 +82,14 @@ function TemplateEditorCard({
           hasError={Boolean(error) || tone === 'over'}
         />
       </FormField>
-    </section>
+    </div>
   );
 }
 
 export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
   const { t, lang } = useI18n();
   const state = useCoreSettings(onDirtyChange);
+  const [expertOpen, setExpertOpen] = useState(false);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
@@ -123,6 +126,18 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
   const formattedApiError = state.apiError
     ? formatApiError({ code: state.apiError.code, message: state.apiError.message, lang })
     : null;
+
+  const hasCustomizedTemplates = Boolean(
+    state.form.clash_template.trim() ||
+    state.form.singbox_template.trim() ||
+    state.form.xray_json_template.trim(),
+  );
+  const hasTemplateError = Boolean(
+    state.fieldErrors.clash_template ||
+    state.fieldErrors.singbox_template ||
+    state.fieldErrors.xray_json_template,
+  );
+  const isExpertExpanded = expertOpen || hasTemplateError;
 
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
@@ -226,35 +241,78 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
         </div>
       </section>
 
-      <TemplateEditorCard
-        id="core-clash-template"
-        title={t('settings.core.clashTitle')}
-        description={t('settings.core.clashDescription')}
-        value={state.form.clash_template}
-        error={state.fieldErrors.clash_template}
-        placeholder={t('settings.core.clashPlaceholder')}
-        onChange={(value) => state.updateField('clash_template', value)}
-      />
+      <section className="waygate-card overflow-hidden rounded-lg border border-line-hairline bg-surface">
+        <button
+          type="button"
+          id="core-expert-override-toggle"
+          data-testid="core-expert-override-toggle"
+          aria-expanded={isExpertExpanded}
+          aria-controls="core-expert-override-panel"
+          onClick={() => setExpertOpen((prev) => !prev)}
+          className="waygate-touch-target flex w-full items-center justify-between gap-4 px-5 py-4 text-left transition-colors hover:bg-elevated/60 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring sm:px-6"
+        >
+          <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="type-heading text-fg">{t('settings.core.expertOverrideTitle')}</span>
+              {hasCustomizedTemplates ? (
+                <Pill
+                  size="sm"
+                  data-testid="core-expert-override-customized"
+                  className="border-accent-signal/25 bg-accent-tint text-accent-signal"
+                >
+                  {t('settings.core.expertOverrideCustomized')}
+                </Pill>
+              ) : null}
+            </div>
+            <p className="type-meta text-fg-secondary">{t('settings.core.expertOverrideDescription')}</p>
+          </div>
+          <Chevron
+            size={16}
+            className={cn(
+              'shrink-0 text-fg-secondary transition-transform duration-150',
+              isExpertExpanded && 'rotate-180',
+            )}
+          />
+        </button>
 
-      <TemplateEditorCard
-        id="core-singbox-template"
-        title={t('settings.core.singboxTitle')}
-        description={t('settings.core.singboxDescription')}
-        value={state.form.singbox_template}
-        error={state.fieldErrors.singbox_template}
-        placeholder={t('settings.core.singboxPlaceholder')}
-        onChange={(value) => state.updateField('singbox_template', value)}
-      />
+        {isExpertExpanded ? (
+          <div
+            id="core-expert-override-panel"
+            data-testid="core-expert-override-panel"
+            className="flex flex-col gap-4 border-t border-line-divider p-5 sm:p-6"
+          >
+            <TemplateEditorCard
+              id="core-clash-template"
+              title={t('settings.core.clashTitle')}
+              description={t('settings.core.clashDescription')}
+              value={state.form.clash_template}
+              error={state.fieldErrors.clash_template}
+              placeholder={t('settings.core.clashPlaceholder')}
+              onChange={(value) => state.updateField('clash_template', value)}
+            />
 
-      <TemplateEditorCard
-        id="core-xray-json-template"
-        title={t('settings.core.xrayTitle')}
-        description={t('settings.core.xrayDescription')}
-        value={state.form.xray_json_template}
-        error={state.fieldErrors.xray_json_template}
-        placeholder={t('settings.core.xrayPlaceholder')}
-        onChange={(value) => state.updateField('xray_json_template', value)}
-      />
+            <TemplateEditorCard
+              id="core-singbox-template"
+              title={t('settings.core.singboxTitle')}
+              description={t('settings.core.singboxDescription')}
+              value={state.form.singbox_template}
+              error={state.fieldErrors.singbox_template}
+              placeholder={t('settings.core.singboxPlaceholder')}
+              onChange={(value) => state.updateField('singbox_template', value)}
+            />
+
+            <TemplateEditorCard
+              id="core-xray-json-template"
+              title={t('settings.core.xrayTitle')}
+              description={t('settings.core.xrayDescription')}
+              value={state.form.xray_json_template}
+              error={state.fieldErrors.xray_json_template}
+              placeholder={t('settings.core.xrayPlaceholder')}
+              onChange={(value) => state.updateField('xray_json_template', value)}
+            />
+          </div>
+        ) : null}
+      </section>
 
       <div className="flex flex-wrap items-center justify-end gap-2">
         {state.isDirty ? (

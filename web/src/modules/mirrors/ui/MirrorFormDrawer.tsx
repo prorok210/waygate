@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   Button,
   Drawer,
@@ -13,7 +13,7 @@ import { useI18n } from '@/i18n';
 import { providersQueries } from '@/modules/providers';
 import { type MirrorRecordDTO, mirrorsQueries } from '../api/mirrors.queries';
 import { useMirrorForm } from '../hooks/useMirrorForm';
-import { DEFAULT_MIRROR_SETTINGS, type MirrorSettingsDTO } from '../model/mirrorSettings';
+import { DEFAULT_MIRROR_SETTINGS } from '../model/mirrorSettings';
 import { MirrorDomainField } from './MirrorDomainField';
 import type { DnsProviderChoice } from './MirrorFormACMESection';
 import { MirrorFormAdvancedSection } from './MirrorFormAdvancedSection';
@@ -24,7 +24,7 @@ export interface MirrorFormDrawerProps {
   onOpenChange: (open: boolean) => void;
   editingMirror: MirrorRecordDTO | null;
   defaultNodeId?: number;
-  nodes: readonly NodeDTO[];
+  nodes: readonly Schemas['NodeDTO'][];
   existingMirrors?: readonly MirrorRecordDTO[];
   onSaved?: (mirror: MirrorRecordDTO) => void;
   onRenew?: (mirror: MirrorRecordDTO) => void;
@@ -75,7 +75,7 @@ export function MirrorFormDrawer({
     );
   }
 
-  const resolvedSettings: MirrorSettingsDTO = settingsQuery.data ?? DEFAULT_MIRROR_SETTINGS;
+  const resolvedSettings: Schemas['MirrorSettingsDTO'] = settingsQuery.data ?? DEFAULT_MIRROR_SETTINGS;
 
   return (
     <MirrorFormDrawerBody
@@ -112,8 +112,8 @@ function MirrorFormDrawerBody({
   onOpenChange: (open: boolean) => void;
   editingMirror: MirrorRecordDTO | null;
   defaultNodeId?: number;
-  reverseNodes: readonly NodeDTO[];
-  mirrorSettings: MirrorSettingsDTO;
+  reverseNodes: readonly Schemas['NodeDTO'][];
+  mirrorSettings: Schemas['MirrorSettingsDTO'];
   existingMirrors: readonly MirrorRecordDTO[];
   onSaved?: (mirror: MirrorRecordDTO) => void;
   onRenew?: (mirror: MirrorRecordDTO) => void;

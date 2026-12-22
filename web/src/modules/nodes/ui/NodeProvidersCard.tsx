@@ -1,10 +1,4 @@
-import type {
-  NodeBoundProviderDTO,
-  NodeDNSSyncResponse,
-  NodeDTO,
-  ProviderDTO,
-  ProviderDescriptorDTO,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, EditIcon, Plus, Refresh } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { ProviderCapabilityBadges, ProviderLogo } from '@/modules/providers';
@@ -19,7 +13,7 @@ export interface NodeProvidersDnsSyncState {
   disabledReason?: string;
   dialogOpen: boolean;
   isPending: boolean;
-  lastResult: NodeDNSSyncResponse | null;
+  lastResult: Schemas['NodeDNSSyncResponse'] | null;
   lastError: string | null;
   syncOnSave: boolean;
   onSyncOnSaveChange: (checked: boolean) => void;
@@ -30,16 +24,16 @@ export interface NodeProvidersDnsSyncState {
 }
 
 export interface NodeProvidersCardProps {
-  node: NodeDTO;
-  boundDnsProvider: NodeBoundProviderDTO | null;
+  node: Schemas['NodeDTO'];
+  boundDnsProvider: Schemas['NodeBoundProviderDTO'] | null;
   editing: boolean;
   saving: boolean;
-  allProviders: ProviderDTO[];
-  descriptorByKind: ReadonlyMap<string, ProviderDescriptorDTO>;
+  allProviders: Schemas['ProviderDTO'][];
+  descriptorByKind: ReadonlyMap<string, Schemas['ProviderDescriptorDTO']>;
   dnsProviderId: string;
   dnsMeta: Record<string, string>;
-  selectedDnsProvider?: ProviderDTO;
-  selectedDnsDescriptor?: ProviderDescriptorDTO;
+  selectedDnsProvider?: Schemas['ProviderDTO'];
+  selectedDnsDescriptor?: Schemas['ProviderDescriptorDTO'];
   dnsZones: NodeDnsZonesState;
   onStartEdit: () => void;
   onCancelEdit: () => void;

@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AdminIdentity } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { AuthProvider, useAuth } from '@/modules/auth';
@@ -14,7 +14,7 @@ function AuthHarness({
   initialAdmin,
   onStatusChange,
 }: {
-  initialAdmin: AdminIdentity;
+  initialAdmin: Schemas['AdminIdentity'];
   onStatusChange?: (status: string) => void;
 }) {
   const { setSession, status } = useAuth();
@@ -31,7 +31,7 @@ function AuthHarness({
 }
 
 function renderAdminsPage(options?: {
-  currentAdmin?: AdminIdentity;
+  currentAdmin?: Schemas['AdminIdentity'];
   onStatusChange?: (status: string) => void;
 }) {
   const queryClient = new QueryClient({
@@ -41,7 +41,7 @@ function renderAdminsPage(options?: {
     },
   });
 
-  const currentAdmin: AdminIdentity = options?.currentAdmin ?? {
+  const currentAdmin: Schemas['AdminIdentity'] = options?.currentAdmin ?? {
     id: 1,
     username: 'primary-admin',
     role: 'owner',

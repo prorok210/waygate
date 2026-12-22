@@ -11,7 +11,7 @@ import {
 } from 'react';
 import type { ReactNode } from 'react';
 import { ApiError, clearCsrfToken, configureApiClient, setCsrfToken } from '@/api/client';
-import type { AdminIdentity, AdminRole, HealthResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { isSubpathMockMode } from '@/common/router';
 import { authApi } from '../api/auth.queries';
 import { isOperatorRole, isOwnerRole, isViewerRole } from '../model/rbac';
@@ -28,21 +28,21 @@ export interface TotpChallengeState {
 
 export interface AuthContextValue {
   status: AuthStatus;
-  admin: AdminIdentity | null;
-  role: AdminRole | null;
+  admin: Schemas['AdminIdentity'] | null;
+  role: Schemas['AdminRole'] | null;
   isOwner: boolean;
   isOperator: boolean;
   isViewer: boolean;
   canMutate: boolean;
   csrfToken: string | null;
   totpChallenge: TotpChallengeState | null;
-  health: HealthResponse | null;
+  health: Schemas['HealthResponse'] | null;
   bootError: string | null;
   returnUrl: string | null;
   suppressReturnUrlRedirect: boolean;
   retryBoot: () => Promise<void>;
   refreshSession: () => Promise<void>;
-  setSession: (admin: AdminIdentity, csrfToken: string) => void;
+  setSession: (admin: Schemas['AdminIdentity'], csrfToken: string) => void;
   setTotpChallenge: (challenge: TotpChallengeState | null) => void;
   clearSession: (options?: { preserveReturnUrl?: boolean }) => void;
   clearReturnUrl: () => void;
@@ -79,7 +79,7 @@ function captureReturnUrl(): string | null {
 export interface AuthProviderProps {
   children: ReactNode;
   skipInitialBoot?: boolean;
-  initialAdmin?: AdminIdentity | null;
+  initialAdmin?: Schemas['AdminIdentity'] | null;
   onSyncWarning?: (warning: string) => void;
   onSessionCleared?: () => void;
 }
@@ -97,10 +97,10 @@ export function AuthProvider({
       ? 'unauthenticated'
       : 'booting';
   const [status, setStatus] = useState<AuthStatus>(initialStatus);
-  const [admin, setAdmin] = useState<AdminIdentity | null>(initialAdmin);
+  const [admin, setAdmin] = useState<Schemas['AdminIdentity'] | null>(initialAdmin);
   const [csrfToken, setCsrfTokenState] = useState<string | null>(null);
   const [totpChallenge, setTotpChallengeState] = useState<TotpChallengeState | null>(null);
-  const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [health, setHealth] = useState<Schemas['HealthResponse'] | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
   const [returnUrl, setReturnUrl] = useState<string | null>(null);
   const [suppressReturnUrlRedirect, setSuppressReturnUrlRedirect] = useState(false);
@@ -136,7 +136,7 @@ export function AuthProvider({
     setCsrfTokenState(token);
   }, []);
 
-  const setSession = useCallback((nextAdmin: AdminIdentity, nextCsrfToken: string) => {
+  const setSession = useCallback((nextAdmin: Schemas['AdminIdentity'], nextCsrfToken: string) => {
     setCsrfToken(nextCsrfToken);
     setCsrfTokenState(nextCsrfToken);
     setAdmin(nextAdmin);
@@ -394,8 +394,8 @@ export function useAuth(): AuthContextValue {
 }
 
 export interface OptionalAuthState {
-  admin: AdminIdentity | null;
-  role: AdminRole | null;
+  admin: Schemas['AdminIdentity'] | null;
+  role: Schemas['AdminRole'] | null;
   isOwner: boolean;
   isOperator: boolean;
   isViewer: boolean;

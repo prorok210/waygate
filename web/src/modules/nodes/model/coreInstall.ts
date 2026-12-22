@@ -1,12 +1,4 @@
-import type {
-  CoreInstallDelivery,
-  CoreInstallState,
-  CoreReleaseCatalogDTO,
-  CoreReleaseItemDTO,
-  InstallNodeCoreRequest,
-  InstalledCoreInfoDTO,
-  NodeDTO,
-} from '@/api/types';
+import type { Schemas, CoreInstallDelivery, CoreInstallState } from '@/api/types';
 
 export const CORE_INSTALL_VERSION_RE = /^v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*$/;
 export const CORE_INSTALL_SHA256_RE = /^[0-9a-fA-F]{64}$/;
@@ -14,8 +6,8 @@ export const GITHUB_XRAY_RELEASES_PREFIX = '/XTLS/Xray-core/releases/download/';
 export const GITHUB_SINGBOX_RELEASES_PREFIX = '/SagerNet/sing-box/releases/download/';
 
 export type InstallableCoreType = 'xray' | 'singbox';
-export type CoreReleaseItem = CoreReleaseItemDTO;
-export type CoreReleaseCatalog = CoreReleaseCatalogDTO;
+export type CoreReleaseItem = Schemas['CoreReleaseItemDTO'];
+export type CoreReleaseCatalog = Schemas['CoreReleaseCatalogDTO'];
 
 export interface CoreReleaseCatalogState {
   items: readonly CoreReleaseItem[];
@@ -81,12 +73,12 @@ export interface InstalledXrayInfo {
   state: 'installed' | 'not_installed' | 'unknown';
   version?: string;
   managed: boolean;
-  entry?: InstalledCoreInfoDTO;
+  entry?: Schemas['InstalledCoreInfoDTO'];
 }
 
 export function resolveInstalledCoreInfo(
   node: Pick<
-    NodeDTO,
+    Schemas['NodeDTO'],
     'core_type' | 'installed_cores' | 'last_core_version' | 'last_xray_version' | 'last_seen_at'
   >,
   targetCore: InstallableCoreType | 'haproxy',
@@ -126,7 +118,7 @@ export interface SingboxTelemetrySupport {
 
 export function resolveSingboxTelemetrySupport(
   node: Pick<
-    NodeDTO,
+    Schemas['NodeDTO'],
     | 'core_type'
     | 'installed_cores'
     | 'last_core_version'
@@ -154,7 +146,7 @@ export function resolveSingboxTelemetrySupport(
 
 export function resolveInstalledXrayInfo(
   node: Pick<
-    NodeDTO,
+    Schemas['NodeDTO'],
     'core_type' | 'installed_cores' | 'last_core_version' | 'last_xray_version' | 'last_seen_at'
   >,
 ): InstalledXrayInfo {
@@ -325,7 +317,7 @@ export function classifyCoreInstallError(err: unknown): ClassifiedCoreInstallErr
   };
 }
 
-export function buildInstallNodeCoreRequest(input: CoreInstallFormInput): InstallNodeCoreRequest {
+export function buildInstallNodeCoreRequest(input: CoreInstallFormInput): Schemas['InstallNodeCoreRequest'] {
   const sourceUrl = input.sourceUrl.trim();
   return {
     core_type: input.coreType ?? 'xray',

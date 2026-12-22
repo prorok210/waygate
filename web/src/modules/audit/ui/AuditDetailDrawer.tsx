@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import type { AuditDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import { Button, Copy, Drawer, InsetMiniTile, StatusBadge, useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { classifyAuditActionTone } from '../model/auditFormat';
 
 export interface AuditDetailDrawerProps {
-  entry: AuditDTO | null;
+  entry: Schemas['AuditDTO'] | null;
   onClose: () => void;
 }
 

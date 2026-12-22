@@ -1,24 +1,16 @@
 import { mutationOptions } from '@tanstack/react-query';
-import type {
-  CreateNodeJoinTokenRequest,
-  CreateNodeRequest,
-  InstallNodeCoreRequest,
-  NodeConfigPreviewRequest,
-  NodeConfigResetRequest,
-  NodeConfigUpdateRequest,
-  NodeConfigValidateRequest,
-  PatchNodeRequest,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { nodesApi } from './nodes.queries';
 
 export const nodesMutations = {
   create: () =>
     mutationOptions({
-      mutationFn: (body: CreateNodeRequest) => nodesApi.create(body),
+      mutationFn: (body: Schemas['CreateNodeRequest']) => nodesApi.create(body),
     }),
   patch: () =>
     mutationOptions({
-      mutationFn: ({ id, patch }: { id: number; patch: PatchNodeRequest }) => nodesApi.patch(id, patch),
+      mutationFn: ({ id, patch }: { id: number; patch: Schemas['PatchNodeRequest'] }) =>
+        nodesApi.patch(id, patch),
     }),
   remove: () =>
     mutationOptions({
@@ -50,12 +42,12 @@ export const nodesMutations = {
     }),
   installCore: () =>
     mutationOptions({
-      mutationFn: ({ id, body }: { id: number; body: InstallNodeCoreRequest }) =>
+      mutationFn: ({ id, body }: { id: number; body: Schemas['InstallNodeCoreRequest'] }) =>
         nodesApi.installCore(id, body),
     }),
   previewConfig: () =>
     mutationOptions({
-      mutationFn: ({ id, body }: { id: number; body: NodeConfigPreviewRequest }) =>
+      mutationFn: ({ id, body }: { id: number; body: Schemas['NodeConfigPreviewRequest'] }) =>
         nodesApi.previewConfig(id, body),
     }),
   validateConfig: () =>
@@ -66,23 +58,23 @@ export const nodesMutations = {
         dryRunAgent = false,
       }: {
         id: number;
-        body: NodeConfigValidateRequest;
+        body: Schemas['NodeConfigValidateRequest'];
         dryRunAgent?: boolean;
       }) => nodesApi.validateConfig(id, body, dryRunAgent),
     }),
   updateConfig: () =>
     mutationOptions({
-      mutationFn: ({ id, body }: { id: number; body: NodeConfigUpdateRequest }) =>
+      mutationFn: ({ id, body }: { id: number; body: Schemas['NodeConfigUpdateRequest'] }) =>
         nodesApi.updateConfig(id, body),
     }),
   resetConfig: () =>
     mutationOptions({
-      mutationFn: ({ id, body }: { id: number; body?: NodeConfigResetRequest }) =>
+      mutationFn: ({ id, body }: { id: number; body?: Schemas['NodeConfigResetRequest'] }) =>
         nodesApi.resetConfig(id, body),
     }),
   createJoinToken: () =>
     mutationOptions({
-      mutationFn: (body?: CreateNodeJoinTokenRequest) => nodesApi.createJoinToken(body),
+      mutationFn: (body?: Schemas['CreateNodeJoinTokenRequest']) => nodesApi.createJoinToken(body),
     }),
   revokeJoinToken: () =>
     mutationOptions({

@@ -1,7 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { ProviderDTO, ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useOptionalAuth } from '@/modules/auth';
 import { providersApi, providersKeys } from '@/modules/providers';
 import { providerSupportsZoneListing } from '../model/dnsConfig';
@@ -15,7 +15,7 @@ function formatProviderQueryError(err: unknown): string | null {
 
 export interface UseProviderZonesResult {
   supported: boolean;
-  zones: ProviderZoneDTO[];
+  zones: Schemas['ProviderZoneDTO'][];
   isLoading: boolean;
   isFetching: boolean;
   error: string | null;
@@ -23,9 +23,9 @@ export interface UseProviderZonesResult {
 }
 
 export function useProviderZones(
-  provider: Pick<ProviderDTO, 'id' | 'kind'> | undefined,
+  provider: Pick<Schemas['ProviderDTO'], 'id' | 'kind'> | undefined,
   enabled: boolean,
-  descriptor?: ProviderDescriptorDTO,
+  descriptor?: Schemas['ProviderDescriptorDTO'],
 ): UseProviderZonesResult {
   const queryClient = useQueryClient();
   const { canMutate } = useOptionalAuth();

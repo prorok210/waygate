@@ -1,15 +1,15 @@
 import { mutationOptions } from '@tanstack/react-query';
-import type { CreateAdminRequest, ResetAdminPasswordRequest, UpdateAdminRoleRequest } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { adminsApi } from './admins.queries';
 
 export const adminsMutations = {
   create: () =>
     mutationOptions({
-      mutationFn: (body: CreateAdminRequest) => adminsApi.create(body),
+      mutationFn: (body: Schemas['CreateAdminRequest']) => adminsApi.create(body),
     }),
   updateRole: () =>
     mutationOptions({
-      mutationFn: ({ id, body }: { id: number; body: UpdateAdminRoleRequest }) =>
+      mutationFn: ({ id, body }: { id: number; body: Schemas['UpdateAdminRoleRequest'] }) =>
         adminsApi.updateRole(id, body),
     }),
   remove: () =>
@@ -18,7 +18,7 @@ export const adminsMutations = {
     }),
   resetPassword: () =>
     mutationOptions({
-      mutationFn: ({ id, body }: { id: number; body: ResetAdminPasswordRequest }) =>
+      mutationFn: ({ id, body }: { id: number; body: Schemas['ResetAdminPasswordRequest'] }) =>
         adminsApi.resetPassword(id, body),
     }),
 };

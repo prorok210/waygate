@@ -1,4 +1,4 @@
-import type { CreateNodeJoinTokenResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, FormField, InlineAlertBanner, Select, Terminal, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { JoinCommandBox } from './JoinCommandBox';
@@ -12,7 +12,7 @@ export interface ReverseTunnelJoinSectionProps {
   onTtlMinutesChange: (val: string) => void;
   appliedPresetTags?: readonly string[];
   hideActions?: boolean;
-  generated: CreateNodeJoinTokenResponse | null;
+  generated: Schemas['CreateNodeJoinTokenResponse'] | null;
   remainingSec: number;
   isExpired: boolean;
   copied: boolean;

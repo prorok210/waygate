@@ -1,4 +1,4 @@
-import type { ProviderDescriptorDTO, ProviderZoneDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { resolveProviderMetaDisplayItems } from '../model/providerMetaDisplay';
 
@@ -11,8 +11,8 @@ export function ProviderMetaStrip({
 }: {
   providerId: number;
   pairs: ReadonlyArray<{ key: string; value: string }>;
-  descriptor?: ProviderDescriptorDTO;
-  dnsZones: readonly ProviderZoneDTO[];
+  descriptor?: Schemas['ProviderDescriptorDTO'];
+  dnsZones: readonly Schemas['ProviderZoneDTO'][];
   showEmpty: boolean;
 }) {
   const { t, lang } = useI18n();

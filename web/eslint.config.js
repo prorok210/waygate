@@ -35,7 +35,7 @@ const NO_EFFECTS_IN_VIEW = {
 
 const NO_API_CLIENT_IN_VIEW = {
   name: '@/api/client',
-  message: 'Use module api/ + hooks/, not apiClient directly in UI.',
+  message: 'Use module api/ + hooks/, not `@/api/client` directly in UI.',
 };
 
 const NO_COMMON_UI = {
@@ -300,7 +300,7 @@ export default tseslint.config(
       ],
     },
   },
-  // Module ui/ (no UI vendor libs, no effects, no direct apiClient, no pages/ or app/ imports)
+  // Module ui/ (no UI vendor libs, no effects, no direct @/api/client, no pages/ or app/ imports)
   {
     files: ['src/modules/*/ui/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}', '**/*.stories.{ts,tsx}'],
@@ -314,7 +314,7 @@ export default tseslint.config(
       ],
     },
   },
-  // Pages (no UI vendor libs, no effects, no direct apiClient, no app/ imports)
+  // Pages (no UI vendor libs, no effects, no direct @/api/client, no app/ imports)
   {
     files: ['src/pages/**/*.{ts,tsx}'],
     ignores: ['**/*.test.{ts,tsx}', '**/*.stories.{ts,tsx}'],
@@ -380,6 +380,20 @@ export default tseslint.config(
         process: 'readonly',
         URL: 'readonly',
       },
+    },
+  },
+  // Ban reintroduction of legacy untyped apiClient anywhere under src/
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        {
+          selector: 'Identifier[name="apiClient"]',
+          message:
+            'Legacy `apiClient` has been removed. Use typed `openapiClient` + `unwrapOpenApi` from `@/api/client`.',
+        },
+      ],
     },
   },
   eslintConfigPrettier,

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatUptime, formatUtcTimestamp } from '@/common/format';
 import { LiveDot } from '@/common/ui';
@@ -12,7 +12,7 @@ import {
 } from '../model/nodeValidation';
 
 export interface NodeAgentStatusCellProps {
-  node: NodeDTO;
+  node: Schemas['NodeDTO'];
   showStatusDot?: boolean;
   middleSlot?: ReactNode;
 }

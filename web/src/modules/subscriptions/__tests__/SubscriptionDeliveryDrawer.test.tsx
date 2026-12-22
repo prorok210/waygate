@@ -1,13 +1,13 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ChainDTO, NodeDTO, SubscriptionDTO, SubscriptionPreviewDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { AuthProvider } from '@/modules/auth';
 import { renderWithProviders } from '@/test/testUtils';
 import { subscriptionsApi } from '../api/subscriptions.queries';
 import { SubscriptionDeliveryDrawer } from '../ui/SubscriptionDeliveryDrawer';
 
-function makeSub(overrides: Partial<SubscriptionDTO> = {}): SubscriptionDTO {
+function makeSub(overrides: Partial<Schemas['SubscriptionDTO']> = {}): Schemas['SubscriptionDTO'] {
   return {
     id: 10,
     user_id: 1,
@@ -42,7 +42,9 @@ function makeSub(overrides: Partial<SubscriptionDTO> = {}): SubscriptionDTO {
   };
 }
 
-function makePreview(overrides: Partial<SubscriptionPreviewDTO> = {}): SubscriptionPreviewDTO {
+function makePreview(
+  overrides: Partial<Schemas['SubscriptionPreviewDTO']> = {},
+): Schemas['SubscriptionPreviewDTO'] {
   return {
     sub_url: 'https://sub.example.com/sub/tok_example_01',
     qr_svg:
@@ -58,7 +60,7 @@ function makePreview(overrides: Partial<SubscriptionPreviewDTO> = {}): Subscript
   };
 }
 
-const sampleChains: ChainDTO[] = [
+const sampleChains: Schemas['ChainDTO'][] = [
   {
     id: 1,
     name: 'eu-xhttp-relay',
@@ -87,7 +89,7 @@ const sampleChains: ChainDTO[] = [
   },
 ];
 
-const sampleNodes: NodeDTO[] = [
+const sampleNodes: Schemas['NodeDTO'][] = [
   {
     id: 7,
     name: 'edge-eu-01',
@@ -124,7 +126,7 @@ const sampleNodes: NodeDTO[] = [
   },
 ];
 
-function renderDrawer(sub: SubscriptionDTO) {
+function renderDrawer(sub: Schemas['SubscriptionDTO']) {
   return renderWithProviders(
     <SubscriptionDeliveryDrawer
       open

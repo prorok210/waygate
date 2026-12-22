@@ -292,8 +292,7 @@ export const scenarios: Scenario[] = [
       await page.getByRole('dialog').waitFor({ state: 'visible' });
     },
   },
-  { name: 'providers', path: '/providers', viewports: ['desktop', 'mobile'] },
-  { name: 'providers-new', path: '/providers/new', viewports: ['desktop', 'mobile'] },
+  { name: 'settings-dns', path: '/settings?tab=dns', viewports: ['desktop', 'mobile'] },
   {
     name: 'add-provider-dialog',
     path: '/providers',
@@ -342,6 +341,7 @@ export const scenarios: Scenario[] = [
   },
   { name: 'audit', path: '/audit', viewports: ['desktop'] },
   { name: 'settings', path: '/settings', viewports: ['desktop'] },
+  { name: 'settings-core', path: '/settings?tab=core', viewports: ['desktop', 'mobile'] },
   { name: 'settings-system', path: '/settings?tab=system', viewports: ['desktop', 'mobile'] },
   { name: 'subscriptions-mirrors', path: '/subscriptions?tab=mirrors', viewports: ['desktop', 'mobile'] },
   {

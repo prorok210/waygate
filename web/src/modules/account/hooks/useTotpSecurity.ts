@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { TOTPSetupResponse } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { authKeys, useAuth } from '@/modules/auth';
@@ -16,7 +16,7 @@ export function useTotpSecurity() {
   const { t } = useI18n();
   const queryClient = useQueryClient();
 
-  const [setupData, setSetupData] = useState<TOTPSetupResponse | null>(null);
+  const [setupData, setSetupData] = useState<Schemas['TOTPSetupResponse'] | null>(null);
   const [verificationCode, setVerificationCode] = useState('');
   const [setupError, setSetupError] = useState<{ code?: string; message: string } | null>(null);
   const [enableError, setEnableError] = useState<AccountApiErrorState | null>(null);

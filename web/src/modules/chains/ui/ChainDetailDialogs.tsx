@@ -1,4 +1,4 @@
-import type { ChainDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { ConfirmDialog, EmptyState, NavChains, Skeleton, SubHeaderStrip } from '@/common/ui';
 import { useI18n, usePlural } from '@/i18n';
 import { ApplyChangesModal, useClusterPending } from '@/modules/cluster';
@@ -69,7 +69,7 @@ export function ChainDetailGuardView({
 }
 
 export interface ChainDetailDialogsProps {
-  chain: ChainDTO | null;
+  chain: Schemas['ChainDTO'] | null;
   boundSubCount: number;
   leaveConfirmOpen: boolean;
   onLeaveConfirmOpenChange: (open: boolean) => void;

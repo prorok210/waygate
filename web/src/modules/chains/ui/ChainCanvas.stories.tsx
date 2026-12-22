@@ -1,13 +1,13 @@
 import { DndContext } from '@dnd-kit/core';
 import { expect, fn } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_CHAINS, MOCK_GATEWAYS, MOCK_NODES } from '@/app/mocks/fixtures';
 import { type ChainDraft, draftFromChain } from '../model/chainDraft';
 import { analyzeChainDraft } from '../model/graphValidation';
 import { ChainCanvas, type ChainCanvasProps } from './ChainCanvas';
 
-const HAPROXY_CUSTOM_DEFAULT_NODE: NodeDTO = {
+const HAPROXY_CUSTOM_DEFAULT_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[1]!,
   id: 20,
   name: 'edge-ha-8443',

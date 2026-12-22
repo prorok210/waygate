@@ -3,12 +3,12 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/api/client';
-import type { ChainDTO, NodeDTO, SubscriptionDTO, UserDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { renderWithProviders } from '@/test/testUtils';
 import { subscriptionsApi } from '../api/subscriptions.queries';
 import { SubscriptionFormDrawer } from '../ui/SubscriptionFormDrawer';
 
-const sampleChains: ChainDTO[] = [
+const sampleChains: Schemas['ChainDTO'][] = [
   {
     id: 1,
     name: 'eu-relay',
@@ -35,7 +35,7 @@ const sampleChains: ChainDTO[] = [
   },
 ];
 
-const sampleUsers: UserDTO[] = [
+const sampleUsers: Schemas['UserDTO'][] = [
   {
     id: 1,
     username: 'alice.ops',
@@ -52,7 +52,7 @@ const sampleUsers: UserDTO[] = [
   },
 ];
 
-function makeSub(overrides: Partial<SubscriptionDTO> = {}): SubscriptionDTO {
+function makeSub(overrides: Partial<Schemas['SubscriptionDTO']> = {}): Schemas['SubscriptionDTO'] {
   return {
     id: 5,
     user_id: 1,
@@ -279,9 +279,9 @@ describe('SubscriptionFormDrawer', () => {
       wg_ip: '10.250.0.91',
       created_at: '2026-10-01T00:00:00Z',
       updated_at: '2026-10-01T00:00:00Z',
-    } as NodeDTO;
+    } as Schemas['NodeDTO'];
 
-    const autoHaChain: ChainDTO = {
+    const autoHaChain: Schemas['ChainDTO'] = {
       ...sampleChains[0]!,
       id: 10,
       name: 'ha-auto-chain',
@@ -303,7 +303,7 @@ describe('SubscriptionFormDrawer', () => {
       ],
     };
 
-    const autoXrayChain: ChainDTO = {
+    const autoXrayChain: Schemas['ChainDTO'] = {
       ...sampleChains[0]!,
       id: 11,
       name: 'xray-auto-chain',

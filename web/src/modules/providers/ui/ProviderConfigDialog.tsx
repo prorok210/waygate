@@ -1,4 +1,4 @@
-import type { NodeDTO, ProviderDTO, ProviderDescriptorDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, Dialog, FormField, InlineAlertBanner, Probe, Skeleton, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useCreateProviderConfigForm } from '../hooks/useCreateProviderConfigForm';
@@ -13,23 +13,23 @@ import { ProviderLogo } from './ProviderLogo';
 export interface ProviderConfigCreateProps {
   mode: 'create';
   open: boolean;
-  descriptor: ProviderDescriptorDTO | null;
+  descriptor: Schemas['ProviderDescriptorDTO'] | null;
   onOpenChange: (open: boolean) => void;
-  onCreated?: (created: ProviderDTO) => void;
+  onCreated?: (created: Schemas['ProviderDTO']) => void;
 }
 
 export interface ProviderConfigEditProps {
   mode: 'edit';
   open: boolean;
-  provider: ProviderDTO | null;
-  descriptor?: ProviderDescriptorDTO;
+  provider: Schemas['ProviderDTO'] | null;
+  descriptor?: Schemas['ProviderDescriptorDTO'];
   catalogLoading?: boolean;
   catalogError?: string | null;
   onRetryCatalog?: () => void;
-  boundNodes?: readonly NodeDTO[];
-  onSelectNode?: (node: NodeDTO) => void;
+  boundNodes?: readonly Schemas['NodeDTO'][];
+  onSelectNode?: (node: Schemas['NodeDTO']) => void;
   onOpenChange: (open: boolean) => void;
-  onUpdated?: (updated: ProviderDTO) => void;
+  onUpdated?: (updated: Schemas['ProviderDTO']) => void;
   onConnectionTested?: (providerId: number, state: ProviderConnectionTestState, persisted: boolean) => void;
 }
 
@@ -45,8 +45,8 @@ function CreateProviderConfigBody({
   onCreated,
   onClose,
 }: {
-  descriptor: ProviderDescriptorDTO;
-  onCreated?: (created: ProviderDTO) => void;
+  descriptor: Schemas['ProviderDescriptorDTO'];
+  onCreated?: (created: Schemas['ProviderDTO']) => void;
   onClose: () => void;
 }) {
   const { t } = useI18n();
@@ -194,14 +194,14 @@ function EditProviderConfigBody({
   onConnectionTested,
   onClose,
 }: {
-  provider: ProviderDTO;
-  descriptor?: ProviderDescriptorDTO;
+  provider: Schemas['ProviderDTO'];
+  descriptor?: Schemas['ProviderDescriptorDTO'];
   catalogLoading?: boolean;
   catalogError?: string | null;
   onRetryCatalog?: () => void;
-  boundNodes?: readonly NodeDTO[];
-  onSelectNode?: (node: NodeDTO) => void;
-  onUpdated?: (updated: ProviderDTO) => void;
+  boundNodes?: readonly Schemas['NodeDTO'][];
+  onSelectNode?: (node: Schemas['NodeDTO']) => void;
+  onUpdated?: (updated: Schemas['ProviderDTO']) => void;
   onConnectionTested?: (providerId: number, state: ProviderConnectionTestState, persisted: boolean) => void;
   onClose: () => void;
 }) {

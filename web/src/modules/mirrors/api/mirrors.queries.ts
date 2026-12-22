@@ -2,20 +2,13 @@ import { queryOptions } from '@tanstack/react-query';
 import { openapiClient, triStatePatch, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
 import { mirrorsKeys } from '@/api/queryKeys';
-import type {
-  CreateMirrorRequest,
-  MirrorDTO,
-  MirrorListResponse,
-  MirrorPreflightRequest,
-  UpdateMirrorRequest,
-} from '@/api/types';
-import type { MirrorSettingsDTO, UpdateMirrorSettingsRequest } from '../model/mirrorSettings';
+import type { Schemas } from '@/api/types';
 
-export type MirrorRecordDTO = MirrorDTO;
-export type MirrorListWithZoneResponse = MirrorListResponse;
-export type CreateMirrorPayload = CreateMirrorRequest;
-export type UpdateMirrorPayload = UpdateMirrorRequest;
-export type MirrorPreflightPayload = MirrorPreflightRequest;
+export type MirrorRecordDTO = Schemas['MirrorDTO'];
+export type MirrorListWithZoneResponse = Schemas['MirrorListResponse'];
+export type CreateMirrorPayload = Schemas['CreateMirrorRequest'];
+export type UpdateMirrorPayload = Schemas['UpdateMirrorRequest'];
+export type MirrorPreflightPayload = Schemas['MirrorPreflightRequest'];
 
 export { mirrorsKeys };
 
@@ -46,9 +39,9 @@ export const mirrorsApi = {
     unwrapOpenApi(openapiClient.POST('/api/v1/mirrors/{id}/check', { params: { path: { id } } })),
   renew: (id: number) =>
     unwrapOpenApi(openapiClient.POST('/api/v1/mirrors/{id}/renew', { params: { path: { id } } })),
-  getSettings: (options?: RequestOptions): Promise<MirrorSettingsDTO> =>
+  getSettings: (options?: RequestOptions): Promise<Schemas['MirrorSettingsDTO']> =>
     unwrapOpenApi(openapiClient.GET('/api/v1/settings/mirrors', options)),
-  updateSettings: (body: UpdateMirrorSettingsRequest): Promise<MirrorSettingsDTO> =>
+  updateSettings: (body: Schemas['UpdateMirrorSettingsRequest']): Promise<Schemas['MirrorSettingsDTO']> =>
     unwrapOpenApi(openapiClient.PUT('/api/v1/settings/mirrors', { body })),
 };
 

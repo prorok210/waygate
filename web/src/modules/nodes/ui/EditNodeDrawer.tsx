@@ -1,4 +1,4 @@
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { Button, Drawer, FormField, Switch, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useNodeTopologyForm } from '../hooks/useNodeTopologyForm';
@@ -8,7 +8,7 @@ import { AddNodeProvidersSection } from './AddNodeProvidersSection';
 export interface EditNodeDrawerProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  node: NodeDTO;
+  node: Schemas['NodeDTO'];
 }
 
 export function EditNodeDrawer({ open, onOpenChange, node }: EditNodeDrawerProps) {

@@ -1,11 +1,4 @@
-import type {
-  NodeDTO,
-  ProviderZoneDTO,
-  XraySecurityMode,
-  XrayTLSACMEChallenge,
-  XrayTLSCertSource,
-  XrayXHTTPDownloadTargetMode,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   isValidManagedTlsDomain,
   normalizeTlsAcmeChallenge,
@@ -21,7 +14,7 @@ export const XRAY_ALPN_OPTIONS: readonly XrayAlpnToken[] = ['h2', 'http/1.1', 'h
 
 export interface XraySplitDownloadValues {
   enabled: boolean;
-  target_mode: XrayXHTTPDownloadTargetMode;
+  target_mode: Schemas['XrayXHTTPDownloadTargetMode'];
   node_id: number | undefined;
   address: string;
   port: number | undefined;
@@ -38,9 +31,9 @@ export interface XraySplitDownloadValues {
 }
 
 export interface XraySecurityResolvedConfig {
-  security_mode: XraySecurityMode;
-  tls_cert_source: XrayTLSCertSource;
-  tls_acme_challenge: '' | XrayTLSACMEChallenge;
+  security_mode: Schemas['XraySecurityMode'];
+  tls_cert_source: Schemas['XrayTLSCertSource'];
+  tls_acme_challenge: '' | Schemas['XrayTLSACMEChallenge'];
   tls_cert_file: string;
   tls_key_file: string;
   tls_sni: string;
@@ -82,7 +75,7 @@ function readStrArray(val: unknown): string[] {
   return val.filter((item): item is string => typeof item === 'string');
 }
 
-export function normalizeXraySecurityMode(raw: unknown): XraySecurityMode {
+export function normalizeXraySecurityMode(raw: unknown): Schemas['XraySecurityMode'] {
   const s = readStr(raw, 'reality').trim().toLowerCase();
   if (s === 'tls' || s === 'none') return s;
   return 'reality';
@@ -95,7 +88,7 @@ export function resolveXraySecurityValues(coreConfig: Record<string, unknown>): 
 
   const dlRaw = isPlainRecord(coreConfig.xhttp_download) ? coreConfig.xhttp_download : {};
   const targetRaw = readStr(dlRaw.target_mode, 'explicit').trim().toLowerCase();
-  const targetMode: XrayXHTTPDownloadTargetMode = targetRaw === 'node' ? 'node' : 'explicit';
+  const targetMode: Schemas['XrayXHTTPDownloadTargetMode'] = targetRaw === 'node' ? 'node' : 'explicit';
   const secRaw = readStr(dlRaw.security, '').trim().toLowerCase();
   const dlSecurity: XrayDownloadSecurityOption =
     secRaw === 'tls' || secRaw === 'reality' ? secRaw : targetMode === 'explicit' ? 'tls' : '';
@@ -141,7 +134,7 @@ export function toggleAlpnList(current: readonly string[], token: XrayAlpnToken)
 
 export function setXraySecurityModeConfig(
   coreConfig: Record<string, unknown>,
-  mode: XraySecurityMode,
+  mode: Schemas['XraySecurityMode'],
 ): Record<string, unknown> {
   const next = clonePlainObject(coreConfig);
   if (mode === 'reality') {
@@ -177,7 +170,7 @@ export function setXhttpDownloadEnabledConfig(
 
 export function setXhttpDownloadTargetModeConfig(
   coreConfig: Record<string, unknown>,
-  mode: XrayXHTTPDownloadTargetMode,
+  mode: Schemas['XrayXHTTPDownloadTargetMode'],
 ): Record<string, unknown> {
   const next = clonePlainObject(coreConfig);
   const existing = isPlainRecord(next.xhttp_download) ? { ...next.xhttp_download } : {};
@@ -234,8 +227,8 @@ export function findXraySecurityValidationCode(
   coreConfig: Record<string, unknown>,
   fallbackClientTransport = 'xhttp',
   nodePublicDomain?: string | null,
-  node?: NodeDTO,
-  dnsZones?: readonly ProviderZoneDTO[],
+  node?: Schemas['NodeDTO'],
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][],
 ): XraySecurityValidationCode | null {
   if (coreConfig.primary_inbound_enabled === false) {
     return null;

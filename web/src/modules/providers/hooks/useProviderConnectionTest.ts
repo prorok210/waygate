@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { ProviderDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { providersApi } from '../api/providers.queries';
@@ -48,7 +48,7 @@ export function useProviderConnectionTest() {
   );
 
   const runConnectionTest = useCallback(
-    async (provider: ProviderDTO) => {
+    async (provider: Schemas['ProviderDTO']) => {
       if (inFlightRef.current.has(provider.id)) return;
       inFlightRef.current.add(provider.id);
 

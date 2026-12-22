@@ -1,22 +1,22 @@
-import type { IPCheckDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_IP_CHECKS } from './fixturesOps';
 import { getMockNode, listMockNodes } from './nodeStore';
 
 let checkSeq = 750;
-let mockChecks: IPCheckDTO[] = MOCK_IP_CHECKS.map((c) => ({ ...c }));
+let mockChecks: Schemas['IPCheckDTO'][] = MOCK_IP_CHECKS.map((c) => ({ ...c }));
 
 export function resetMockIpStore(): void {
   checkSeq = 750;
   mockChecks = MOCK_IP_CHECKS.map((c) => ({ ...c }));
 }
 
-export function listMockIpChecks(params?: { nodeId?: number; limit?: number }): IPCheckDTO[] {
+export function listMockIpChecks(params?: { nodeId?: number; limit?: number }): Schemas['IPCheckDTO'][] {
   const filtered = params?.nodeId ? mockChecks.filter((c) => c.node_id === params.nodeId) : [...mockChecks];
   const sorted = [...filtered].sort((a, b) => b.id - a.id);
   return params?.limit && params.limit > 0 ? sorted.slice(0, params.limit) : sorted;
 }
 
-export function runMockIpChecks(nodeId?: number): IPCheckDTO[] {
+export function runMockIpChecks(nodeId?: number): Schemas['IPCheckDTO'][] {
   const targets = nodeId
     ? (() => {
         const node = getMockNode(nodeId);
@@ -24,13 +24,13 @@ export function runMockIpChecks(nodeId?: number): IPCheckDTO[] {
       })()
     : listMockNodes().filter((n) => n.enabled);
 
-  const created: IPCheckDTO[] = [];
+  const created: Schemas['IPCheckDTO'][] = [];
   const now = new Date().toISOString();
   for (const node of targets) {
     if (!node.public_ipv4 && !node.public_ipv6) continue;
     if (node.public_ipv4) {
       checkSeq += 1;
-      const item: IPCheckDTO = {
+      const item: Schemas['IPCheckDTO'] = {
         id: checkSeq,
         node_id: node.id,
         node_name: node.name,
@@ -46,7 +46,7 @@ export function runMockIpChecks(nodeId?: number): IPCheckDTO[] {
     }
     if (node.publish_ipv6 && node.public_ipv6) {
       checkSeq += 1;
-      const item: IPCheckDTO = {
+      const item: Schemas['IPCheckDTO'] = {
         id: checkSeq,
         node_id: node.id,
         node_name: node.name,

@@ -1,12 +1,5 @@
 import { useMemo } from 'react';
-import type {
-  ChainDTO,
-  CoreFieldMetadataDTO,
-  CoreSpecDTO,
-  NodeDTO,
-  ProviderDTO,
-  ProviderZoneDTO,
-} from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { InlineAlertBanner } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { resolveHAProxyFormValues, resolveXrayFormValues } from '../../model/nodeCoreModel';
@@ -24,16 +17,16 @@ import { XrayRoutingSniffingSection } from './XrayRoutingSniffingSection';
 import { XrayTransitIdentitySection } from './XrayTransitIdentitySection';
 
 export interface NodeCoreFormProps {
-  node?: NodeDTO;
-  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
-  dnsZones?: readonly ProviderZoneDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsProvider?: Pick<Schemas['ProviderDTO'], 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
   dnsZonesError?: string | null;
-  nodes?: readonly NodeDTO[];
-  chains?: readonly ChainDTO[];
+  nodes?: readonly Schemas['NodeDTO'][];
+  chains?: readonly Schemas['ChainDTO'][];
   coreType: string;
   coreConfig: Record<string, unknown>;
   savedCoreConfig?: Record<string, unknown>;
-  coreSpec?: CoreSpecDTO;
+  coreSpec?: Schemas['CoreSpecDTO'];
   hasJsonError: boolean;
   realityPublicKey?: string;
   keygenPending: boolean;
@@ -44,10 +37,10 @@ export interface NodeCoreFormProps {
   activeRawIntegers: Record<string, string>;
   objectFieldErrors: Record<string, string>;
   integerFieldErrors: Record<string, string>;
-  onDriverFieldChange: (field: CoreFieldMetadataDTO, rawVal: unknown) => void;
-  onObjectFieldChange: (field: CoreFieldMetadataDTO, text: string) => void;
-  onStringArrayFieldChange: (field: CoreFieldMetadataDTO, text: string) => void;
-  onIntegerFieldChange: (field: CoreFieldMetadataDTO, text: string) => void;
+  onDriverFieldChange: (field: Schemas['CoreFieldMetadataDTO'], rawVal: unknown) => void;
+  onObjectFieldChange: (field: Schemas['CoreFieldMetadataDTO'], text: string) => void;
+  onStringArrayFieldChange: (field: Schemas['CoreFieldMetadataDTO'], text: string) => void;
+  onIntegerFieldChange: (field: Schemas['CoreFieldMetadataDTO'], text: string) => void;
 }
 
 export function NodeCoreForm({

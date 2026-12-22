@@ -4,7 +4,7 @@ import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MOCK_NODES, MOCK_PROVIDERS } from '@/app/mocks/fixtures';
 import { MOCK_CLOUDFLARE_ZONES } from '@/app/mocks/fixturesProviders';
-import type { NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { renderWithProviders } from '@/test/testUtils';
 import { createEmptyInboundDraft, type XrayClientInboundDraft } from '../../model/clientInboundsModel';
 import { XrayTlsCertSourceFields } from './XrayTlsCertSourceFields';
@@ -17,7 +17,7 @@ const BASE_DRAFT: XrayClientInboundDraft = {
   tls_acme_challenge: 'dns01',
 };
 
-function Harness({ node, withZones = true }: { node: NodeDTO; withZones?: boolean }) {
+function Harness({ node, withZones = true }: { node: Schemas['NodeDTO']; withZones?: boolean }) {
   const [draft, setDraft] = useState<XrayClientInboundDraft>(BASE_DRAFT);
   return (
     <div>
@@ -40,7 +40,7 @@ function Harness({ node, withZones = true }: { node: NodeDTO; withZones?: boolea
 describe('XrayTlsCertSourceFields', () => {
   it('preserves dots while typing multi-label subdomains in the zone picker and hides dot on mobile', async () => {
     const user = userEvent.setup({ delay: null });
-    const boundNode: NodeDTO = {
+    const boundNode: Schemas['NodeDTO'] = {
       ...MOCK_NODES[0]!,
       public_domain: '',
       dns_provider_id: 2,
@@ -62,7 +62,7 @@ describe('XrayTlsCertSourceFields', () => {
   });
 
   it('shows non-contradictory TLS SNI hint when dns01 is selected without a bound DNS provider', () => {
-    const unboundNode: NodeDTO = {
+    const unboundNode: Schemas['NodeDTO'] = {
       ...MOCK_NODES[0]!,
       public_domain: '',
       dns_provider_id: null,
@@ -76,7 +76,7 @@ describe('XrayTlsCertSourceFields', () => {
 
   it('shows UDP-specific TLS-ALPN-01 notice and supports custom testIdPrefix', async () => {
     const user = userEvent.setup({ delay: null });
-    const singboxNode: NodeDTO = {
+    const singboxNode: Schemas['NodeDTO'] = {
       ...MOCK_NODES[0]!,
       core_type: 'singbox',
       public_domain: 'hy2.example.com',

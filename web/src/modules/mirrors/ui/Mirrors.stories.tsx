@@ -1,6 +1,6 @@
 import { expect, fn, waitFor } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
-import type { MirrorDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { handlers } from '@/app/mocks/handlers';
 import { MOCK_MIRRORS } from '@/app/mocks/mirrorStore';
@@ -10,7 +10,7 @@ import { MirrorsSettingsTab } from './MirrorsSettingsTab';
 import { MirrorsTable } from './MirrorsTable';
 import { NodeMirrorsCard } from './NodeMirrorsCard';
 
-const REVERSE_NODE: NodeDTO = {
+const REVERSE_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[3]!,
   connection_mode: 'reverse',
   tunnel: {
@@ -21,14 +21,14 @@ const REVERSE_NODE: NodeDTO = {
   },
 };
 
-const DIRECT_NODE: NodeDTO = {
+const DIRECT_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[0]!,
   connection_mode: 'direct',
 };
 
-const STORY_NODES: NodeDTO[] = [DIRECT_NODE, REVERSE_NODE];
+const STORY_NODES: Schemas['NodeDTO'][] = [DIRECT_NODE, REVERSE_NODE];
 
-const ALL_STATUS_MIRRORS: MirrorDTO[] = [
+const ALL_STATUS_MIRRORS: Schemas['MirrorDTO'][] = [
   MOCK_MIRRORS[0]!,
   {
     ...MOCK_MIRRORS[0]!,
@@ -240,7 +240,7 @@ export const SettingsTabRussian = meta.story({
   },
 });
 
-const XRAY_NO_MUX_REVERSE_NODE: NodeDTO = {
+const XRAY_NO_MUX_REVERSE_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[2]!,
   connection_mode: 'reverse',
   core_type: 'xray',
@@ -254,7 +254,7 @@ const XRAY_NO_MUX_REVERSE_NODE: NodeDTO = {
   },
 };
 
-const HAPROXY_REVERSE_NODE: NodeDTO = {
+const HAPROXY_REVERSE_NODE: Schemas['NodeDTO'] = {
   ...MOCK_NODES[1]!,
   connection_mode: 'reverse',
   core_type: 'haproxy',

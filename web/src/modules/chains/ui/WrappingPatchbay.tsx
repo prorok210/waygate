@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import type { ChainEgressMode, ChainProbeResultDTO, GatewayDTO, NodeDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { Pill, PillLabel } from '@/common/ui';
@@ -17,12 +17,12 @@ export type { PatchbayHopSpec } from '../model/edgePillView';
 export interface WrappingPatchbayProps {
   entryPort: number;
   clientInboundTag?: string;
-  egressMode: ChainEgressMode;
+  egressMode: Schemas['ChainEgressMode'];
   egressGatewayId: number | null;
   hops: PatchbayHopSpec[];
-  nodesById: ReadonlyMap<number, NodeDTO>;
-  gatewaysById: ReadonlyMap<number, GatewayDTO>;
-  probeResult?: ChainProbeResultDTO | null;
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>;
+  gatewaysById: ReadonlyMap<number, Schemas['GatewayDTO']>;
+  probeResult?: Schemas['ChainProbeResultDTO'] | null;
   mode: PatchbayMode;
   maxPerRow?: number;
   animatePulse?: boolean;

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import type { ChainDTO } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { formatUtcTime } from '@/common/format';
 import { Button, ConfirmDialog, InlineAlertBanner, Plus, Probe, SubHeaderStrip, useToast } from '@/common/ui';
 import { useI18n, usePlural } from '@/i18n';
@@ -28,7 +28,7 @@ export function ChainsPage() {
 
   const [statusFilter, setStatusFilter] = useState<ChainStatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [deleteTarget, setDeleteTarget] = useState<ChainDTO | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Schemas['ChainDTO'] | null>(null);
   const [deleteError, setDeleteError] = useState<ChainDeleteError | null>(null);
 
   const chainsQuery = useQuery(chainsQueries.list());

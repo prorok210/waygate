@@ -1,4 +1,4 @@
-import type { MirrorSubdomainStrategy } from './mirrorSettings';
+import type { Schemas } from '@/api/types';
 import { normalizeZoneName } from './mirrorSettings';
 
 const ADJECTIVES = [
@@ -208,7 +208,7 @@ function sanitizePrefix(raw?: string): string {
 }
 
 export interface GenerateSubdomainOptions {
-  strategy?: MirrorSubdomainStrategy;
+  strategy?: Schemas['MirrorSubdomainStrategy'];
   prefix?: string;
   zoneName?: string;
   existingDomains?: readonly string[] | ReadonlySet<string>;

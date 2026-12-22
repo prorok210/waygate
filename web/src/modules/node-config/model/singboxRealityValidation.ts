@@ -1,4 +1,4 @@
-import type { SingboxInboundConfig } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { XRAY_API_PORT, isDomainHostname } from './clientInboundsModel';
 import { isRecord } from './nodeCoreModel';
@@ -35,7 +35,7 @@ export function isValidRealityHostPort(raw: string): boolean {
 
 function findEnabledSingboxInboundCollision(
   port: number,
-  clientInbounds: readonly SingboxInboundConfig[],
+  clientInbounds: readonly Schemas['SingboxInboundConfig'][],
   coreConfig: Record<string, unknown>,
 ): boolean {
   if (clientInbounds.length === 0) {
@@ -89,7 +89,7 @@ export function formatSingboxCoverTlsPortError(
   params: {
     realityMode: 'self_steal' | 'external';
     transitPort: number;
-    clientInbounds: readonly SingboxInboundConfig[];
+    clientInbounds: readonly Schemas['SingboxInboundConfig'][];
     coreConfig: Record<string, unknown>;
   },
   t: TranslateFn,
@@ -120,7 +120,7 @@ export function validateSingboxNodeReality(
     cover_tls_port: number;
     transit_port: number;
   },
-  clientInbounds: readonly SingboxInboundConfig[],
+  clientInbounds: readonly Schemas['SingboxInboundConfig'][],
   coreConfig: Record<string, unknown>,
   t: TranslateFn,
 ): string | null {

@@ -1,4 +1,4 @@
-import type { MirrorACMEProvider } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import {
   Button,
   FormField,
@@ -11,7 +11,6 @@ import {
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useMirrorSettings } from '../hooks/useMirrorSettings';
-import type { MirrorDefaultTLSMode, MirrorSubdomainStrategy } from '../model/mirrorSettings';
 import { BoundZonesSection } from './BoundZonesSection';
 
 export interface MirrorDefaultsSettingsTabProps {
@@ -147,7 +146,7 @@ export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSetti
             <Select
               id="mirror-defaults-strategy"
               value={state.form.subdomain_strategy}
-              onValueChange={(next) => state.setStrategy(next as MirrorSubdomainStrategy)}
+              onValueChange={(next) => state.setStrategy(next as Schemas['MirrorSubdomainStrategy'])}
               options={strategyOptions}
             />
           </FormField>
@@ -223,7 +222,7 @@ export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSetti
             <Select
               id="mirror-defaults-tls-mode"
               value={state.form.default_tls_mode}
-              onValueChange={(next) => state.setDefaultTlsMode(next as MirrorDefaultTLSMode)}
+              onValueChange={(next) => state.setDefaultTlsMode(next as Schemas['MirrorDefaultTLSMode'])}
               options={tlsModeOptions}
             />
           </FormField>
@@ -233,7 +232,7 @@ export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSetti
               <Select
                 id="mirror-defaults-acme-provider"
                 value={state.form.default_acme_provider}
-                onValueChange={(next) => state.setDefaultAcmeProvider(next as MirrorACMEProvider)}
+                onValueChange={(next) => state.setDefaultAcmeProvider(next as Schemas['MirrorACMEProvider'])}
                 options={acmeProviderOptions}
               />
             </FormField>

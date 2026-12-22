@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { NodeDTO, ProviderDTO, ProviderZoneDTO, XraySecurityMode } from '@/api/types';
+import type { Schemas } from '@/api/types';
 import { useCopyFeedback } from '@/common/hooks/useCopyFeedback';
 import { parseOptionalUnsignedInt } from '@/common/numericInput';
 import {
@@ -31,9 +31,9 @@ function truncateKey(value: string, head = 16, tail = 6): string {
 }
 
 export interface XrayTransitIdentitySectionProps {
-  node?: NodeDTO;
-  dnsProvider?: Pick<ProviderDTO, 'id' | 'name' | 'kind'>;
-  dnsZones?: readonly ProviderZoneDTO[];
+  node?: Schemas['NodeDTO'];
+  dnsProvider?: Pick<Schemas['ProviderDTO'], 'id' | 'name' | 'kind'>;
+  dnsZones?: readonly Schemas['ProviderZoneDTO'][];
   dnsZonesError?: string | null;
   values: XrayResolvedConfig;
   realityPublicKey?: string;
@@ -102,7 +102,7 @@ export function XrayTransitIdentitySection({
 
         <FormField id="core-xray-transit-security-mode" label={t('cores.xrayForm.transitSecurityModeLabel')}>
           <div className="flex h-11 items-center md:h-9">
-            <SegmentedControl<XraySecurityMode>
+            <SegmentedControl<Schemas['XraySecurityMode']>
               aria-label={t('cores.xrayForm.transitSecurityModeLabel')}
               size="sm"
               className="w-fit"
