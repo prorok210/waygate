@@ -228,7 +228,7 @@ func NewManager(cfg Config) (*Manager, error) {
 	dnsCfg := normalizeDNSPropagationConfig(cfg)
 	httpClient := cfg.HTTPClient
 	if httpClient == nil {
-		httpClient = &http.Client{Timeout: defaultACMEHTTPTimeout}
+		httpClient = ipmgmt.NewHTTPClient(defaultACMEHTTPTimeout)
 	}
 	ua := strings.TrimSpace(cfg.UserAgent)
 	if ua == "" {

@@ -12,6 +12,7 @@ import {
   ApiTestClient,
   apiSeed,
   confirmStepUpDialog,
+  confirmStepUpDialogIfPrompted,
   drainAndCloseContext,
   expect,
   loginViaAPI,
@@ -1001,6 +1002,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
     test('T3-20: Settings Telegram (write-only token) & System PostgreSQL Status (S17) -> Audit (S14)', async ({
       api,
+      harness,
       page,
     }) => {
       const syntheticToken = '123456:SYNTHETIC_TEST_TOKEN';
@@ -1015,6 +1017,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         await page.locator('#telegram-chat-id-input').fill('-1001234567890');
         await page.getByRole('button', { name: 'Add Chat ID' }).click();
         await page.getByRole('button', { name: 'Save Telegram Settings' }).click();
+        await confirmStepUpDialogIfPrompted(page, harness.adminPassword);
         await expectToast(page, 'Telegram settings saved');
         await expect(page.getByText('Token Configured')).toBeVisible();
 

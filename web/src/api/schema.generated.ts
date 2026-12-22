@@ -388,7 +388,9 @@ export type paths = {
          * Verify operator credentials to unlock a 10-minute step-up window
          * @description Re-verifies the authenticated admin's password and (when TOTP 2FA is enabled) a live TOTP
          *     or single-use recovery code. Grants a 10-minute step-up window on the current session for
-         *     sensitive operations (admin management, TOTP enrollment, secret reveal, and raw core config changes).
+         *     sensitive operations (admin management, TOTP enrollment, DNS provider mutations/tests and ad-hoc
+         *     zone lookups, Telegram settings updates, node core installations, custom subscription HTML
+         *     template changes, node PKI revocation, secret reveals, and raw core config changes).
          */
         post: operations["verifyStepUp"];
         delete?: never;
@@ -1104,7 +1106,8 @@ export type paths = {
          *     (`amd64`/`arm64`); providing a custom `source_url` requires an explicit `sha256`.
          *     Launches an asynchronous non-root installation job on the node agent either directly
          *     (`delivery: direct`) or by downloading, verifying SHA-256, and streaming the artifact from
-         *     `waygated` over mTLS (`delivery: proxy_via_cp`). Records `node.core.install` or
+         *     `waygated` over mTLS (`delivery: proxy_via_cp`). Requires an active step-up verification
+         *     window (`POST /api/v1/auth/step-up`, `403 step_up_required`). Records `node.core.install` or
          *     `node.core.reinstall` in `audit_log`.
          */
         post: operations["installNodeCore"];
@@ -1254,7 +1257,7 @@ export type paths = {
          *     Records the certificate serial in `revoked_cert_serials`, immediately terminates
          *     matching live reverse-tunnel `yamux` sessions, and evicts cached direct-mode mTLS clients.
          *     When `serial_hex` is omitted, the serial is resolved from the node's active reverse-tunnel
-         *     session or local PKI certificate file.
+         *     session, local PKI certificate file, or persisted `last_cert_serial_hex` metadata.
          */
         post: operations["revokeNodePKICert"];
         delete?: never;
@@ -1408,7 +1411,7 @@ export type paths = {
         put?: never;
         /**
          * Create a DNS provider
-         * @description Validates provider credentials fail-closed and stores `config` encrypted at rest.
+         * @description Validates provider credentials fail-closed (restricting custom `base_url` origins to official defaults and configured `allowed_custom_api_origins`) and stores `config` encrypted at rest. Requires an active step-up verification window (`POST /api/v1/auth/step-up`).
          */
         post: operations["createProvider"];
         delete?: never;
@@ -1427,17 +1430,21 @@ export type paths = {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete a DNS provider */
+        /**
+         * Delete a DNS provider
+         * @description Requires an active step-up verification window (`POST /api/v1/auth/step-up`).
+         */
         delete: operations["deleteProvider"];
         options?: never;
         head?: never;
         /**
          * Update a DNS provider
-         * @description Updates provider `name` and/or `config` (`kind` and `category` are immutable).
+         * @description Requires an active step-up verification window (`POST /api/v1/auth/step-up`).
+         *     Updates provider `name` and/or `config` (`kind` and `category` are immutable).
          *     `config` uses partial-merge semantics: omitted keys stay unchanged, blank non-secret values
          *     clear the field, blank secret values preserve the stored encrypted secret, and non-empty
          *     secret values replace it. Changing `base_url` (default <-> custom or between custom URLs)
-         *     without resupplying secret credentials fails closed with `400`.
+         *     without resupplying secret credentials or using an unlisted custom origin fails closed with `400`.
          */
         patch: operations["updateProvider"];
         trace?: never;
@@ -1453,7 +1460,7 @@ export type paths = {
         put?: never;
         /**
          * Test connectivity of a saved provider
-         * @description Decrypts the stored provider configuration, executes a live `TestConnection` check, records a secret-free `provider.test` audit event, and returns the connectivity status.
+         * @description Requires an active step-up verification window (`POST /api/v1/auth/step-up`). Decrypts the stored provider configuration, executes a live `TestConnection` check, records a secret-free `provider.test` audit event, and returns the connectivity status.
          */
         post: operations["testProvider"];
         delete?: never;
@@ -1472,6 +1479,9 @@ export type paths = {
         /**
          * List available built-in DNS provider descriptors
          * @description Returns schema metadata, capabilities, and field descriptors for all registered built-in DNS providers.
+         *     When `allowed_custom_api_origins` is configured on `waygated`, provider `base_url` fields are enriched
+         *     with `type: "select"` and an `options` list containing the official API base URL followed by each
+         *     allowlisted origin (preserving the provider's API path suffix such as `/client/v4`).
          */
         get: operations["listProviderCatalog"];
         put?: never;
@@ -1493,7 +1503,7 @@ export type paths = {
         put?: never;
         /**
          * Test provider API connectivity without saving
-         * @description Validates candidate provider configuration (optionally partial-merging stored credentials and omitted keys from `provider_id`; empty non-secret values clear those keys for the test while omitted/whitespace-only secret fields keep stored secrets; changing `base_url` without resupplying credentials fails closed with `400`) and executes a live `TestConnection` check with a bounded timeout without persisting changes or leaking secrets.
+         * @description Requires an active step-up verification window (`POST /api/v1/auth/step-up`). Validates candidate provider configuration (optionally partial-merging stored credentials and omitted keys from `provider_id`; empty non-secret values clear those keys for the test while omitted/whitespace-only secret fields keep stored secrets; changing `base_url` without resupplying credentials or using an unlisted custom origin fails closed with `400`), executes a live `TestConnection` check with a bounded timeout, and records a secret-free `provider.test` audit event without persisting changes or leaking secrets.
          */
         post: operations["testProviderConfig"];
         delete?: never;
@@ -1513,7 +1523,7 @@ export type paths = {
         put?: never;
         /**
          * List DNS zones accessible to a DNS provider
-         * @description Validates candidate DNS provider configuration (optionally partial-merging stored credentials from `provider_id`; changing `base_url` without resupplying credentials fails closed with `400`) and returns DNS zones managed by the account (e.g., Cloudflare zones) without persisting changes or leaking secrets.
+         * @description Validates candidate DNS provider configuration (optionally partial-merging stored credentials from `provider_id`; ad-hoc config overrides require Owner role plus an active step-up window; changing `base_url` without resupplying credentials or using an unlisted custom origin fails closed with `400`), returns DNS zones managed by the account (e.g., Cloudflare zones), and records a secret-free `provider.zones.list` audit event without persisting changes or leaking secrets.
          */
         post: operations["listProviderZones"];
         delete?: never;
@@ -1605,7 +1615,10 @@ export type paths = {
         };
         /** Get effective subscription landing page configuration */
         get: operations["getSubscriptionPageSettings"];
-        /** Update subscription landing page configuration live */
+        /**
+         * Update subscription landing page configuration live
+         * @description Updates subscription landing page appearance and optional custom Go HTML template. Enabling or modifying `custom_template_html` requires an active step-up verification window (`POST /api/v1/auth/step-up`, `403 step_up_required`).
+         */
         put: operations["updateSubscriptionPageSettings"];
         post?: never;
         delete?: never;
@@ -1659,7 +1672,7 @@ export type paths = {
         get: operations["getTelegramSettings"];
         /**
          * Update Telegram bot settings and hot-reload the live Telegram bot
-         * @description Updates Telegram runtime settings. Changing `api_base_url` without resupplying `bot_token` fails closed with `400` (except clearing the token with `clear_token: true` back to the default Telegram API endpoint).
+         * @description Requires an active step-up verification window (`POST /api/v1/auth/step-up`). Updates Telegram runtime settings. Non-default `api_base_url` origins must be listed in `allowed_custom_api_origins`, and changing `api_base_url` without resupplying `bot_token` fails closed with `400` (except clearing the token with `clear_token: true` back to the default Telegram API endpoint).
          */
         put: operations["updateTelegramSettings"];
         post?: never;
@@ -3790,6 +3803,17 @@ export type components = {
              * @example false
              */
             ipv6_drift: boolean;
+            /**
+             * Format: date-time
+             * @description UTC expiration timestamp (`NotAfter`) of the node's most recently issued or observed mTLS client certificate (omitted when unknown).
+             * @example 2029-01-01T00:00:00Z
+             */
+            last_cert_expires_at?: string | null;
+            /**
+             * @description Normalized lowercase hexadecimal serial number of the node's most recently issued or observed mTLS client certificate (omitted when unknown).
+             * @example 01ab23cd45ef6789
+             */
+            last_cert_serial_hex?: string;
             /** @example  */
             last_config_hash: string;
             /** @example 25.1.1 */
@@ -4432,6 +4456,7 @@ export type components = {
             /** @example API Token */
             label: string;
             /**
+             * @description Allowed values for `select` fields. For `base_url` fields when `allowed_custom_api_origins` is configured on `waygated`, `type` becomes `select` and `options` lists the official API base URL followed by each allowlisted proxy URL.
              * @example [
              *       "primary",
              *       "floating"
@@ -5113,9 +5138,16 @@ export type components = {
         };
         TelegramSettingsDTO: {
             allowed_chat_ids: number[];
+            /**
+             * @description Operator-configured HTTPS proxy origins permitted as custom Telegram API endpoints in addition to `https://api.telegram.org` (omitted when none configured).
+             * @example [
+             *       "https://tg-proxy.example.com"
+             *     ]
+             */
+            allowed_custom_api_origins?: string[];
             /** @description Sender user ID allowlist authorizing alert mute/unmute inline buttons (required for shared group chats). */
             allowed_user_ids: number[];
-            /** @example https://telegram.example.com */
+            /** @example https://api.telegram.org */
             api_base_url: string;
             /** @example false */
             bot_token_configured: boolean;
@@ -8368,6 +8400,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
             502: components["responses"]["BadGateway"];
             503: components["responses"]["ServiceUnavailable"];

@@ -84,4 +84,9 @@ export const nodesMutations = {
     mutationOptions({
       mutationFn: ({ id, certId }: { id: number; certId: number }) => nodesApi.renewTlsCert(id, certId),
     }),
+  revokePkiCert: () =>
+    mutationOptions({
+      mutationFn: ({ id, body }: { id: number; body?: Schemas['RevokeNodePKIRequest'] }) =>
+        nodesApi.revokePkiCert(id, body),
+    }),
 };

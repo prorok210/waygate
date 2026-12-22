@@ -24,10 +24,11 @@ type ReloadableAgentClientFactory struct {
 	timeout       time.Duration
 	checkPKIDirFn func(dir string) error
 
-	reloadMu      sync.Mutex
-	mu            sync.RWMutex
-	isCertRevoked func(ctx context.Context, serialHex string) (bool, error)
-	factory       *clustersync.MTLSClientFactory
+	reloadMu           sync.Mutex
+	mu                 sync.RWMutex
+	isCertRevoked      func(ctx context.Context, serialHex string) (bool, error)
+	onPeerCertObserved func(nodeID int64, serialHex string, expiresAt time.Time)
+	factory            *clustersync.MTLSClientFactory
 }
 
 // NewReloadableAgentClientFactory creates a reloadable mTLS client factory.
@@ -69,6 +70,19 @@ func (r *ReloadableAgentClientFactory) SetRevocationChecker(fn func(ctx context.
 	r.mu.Unlock()
 	if f != nil {
 		f.SetRevocationChecker(fn)
+	}
+}
+
+func (r *ReloadableAgentClientFactory) SetOnPeerCertObserved(fn func(nodeID int64, serialHex string, expiresAt time.Time)) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.onPeerCertObserved = fn
+	f := r.factory
+	r.mu.Unlock()
+	if f != nil {
+		f.SetOnPeerCertObserved(fn)
 	}
 }
 
@@ -158,6 +172,9 @@ func (r *ReloadableAgentClientFactory) Reload() error {
 	r.mu.Lock()
 	if r.isCertRevoked != nil {
 		nextFactory.SetRevocationChecker(r.isCertRevoked)
+	}
+	if r.onPeerCertObserved != nil {
+		nextFactory.SetOnPeerCertObserved(r.onPeerCertObserved)
 	}
 	r.factory = nextFactory
 	r.mu.Unlock()

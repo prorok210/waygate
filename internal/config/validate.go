@@ -215,6 +215,69 @@ func validatePublicHTTPSBaseURL(raw string) error {
 	return validateExternalURL(raw, true, false)
 }
 
+func formatCanonicalHTTPSOrigin(u *url.URL) string {
+	host := strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+	if ip, err := netip.ParseAddr(host); err == nil {
+		host = ip.Unmap().String()
+	}
+	port := u.Port()
+	if port != "" && port != "443" {
+		return "https://" + net.JoinHostPort(host, port)
+	}
+	if strings.Contains(host, ":") {
+		return "https://[" + host + "]"
+	}
+	return "https://" + host
+}
+
+// NormalizeHTTPSOrigin validates and canonicalizes an HTTPS origin
+// (https://public-host[:non-443-port], no path/query/fragment/credentials).
+func NormalizeHTTPSOrigin(raw string) (string, error) {
+	if err := validatePublicHTTPSOrigin(raw); err != nil {
+		return "", err
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("%w: malformed URL", ErrInvalidConfig)
+	}
+	return formatCanonicalHTTPSOrigin(u), nil
+}
+
+// ExtractHTTPSOrigin validates a public HTTPS API base URL (which may include a path
+// such as /client/v4) and returns its canonical HTTPS origin (https://host[:port]).
+func ExtractHTTPSOrigin(raw string) (string, error) {
+	if err := validatePublicHTTPSBaseURL(raw); err != nil {
+		return "", err
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("%w: malformed URL", ErrInvalidConfig)
+	}
+	return formatCanonicalHTTPSOrigin(u), nil
+}
+
+// ValidateAllowedCustomAPIOrigins validates, normalizes, and deduplicates
+// operator-configured allowed_custom_api_origins entries.
+func ValidateAllowedCustomAPIOrigins(raw []string) ([]string, error) {
+	if len(raw) > MaxAllowedCustomAPIOrigins {
+		return nil, fmt.Errorf("%w: allowed_custom_api_origins must not exceed %d entries", ErrInvalidConfig, MaxAllowedCustomAPIOrigins)
+	}
+	seen := make(map[string]struct{}, len(raw))
+	out := make([]string, 0, len(raw))
+	for i, entry := range raw {
+		norm, err := NormalizeHTTPSOrigin(entry)
+		if err != nil {
+			return nil, fmt.Errorf("allowed_custom_api_origins[%d]: %w", i, err)
+		}
+		if _, dup := seen[norm]; dup {
+			return nil, fmt.Errorf("%w: allowed_custom_api_origins[%d] duplicates another origin", ErrInvalidConfig, i)
+		}
+		seen[norm] = struct{}{}
+		out = append(out, norm)
+	}
+	return out, nil
+}
+
 // validateTunnelPublicURL validates agent_tunnel_public_url (tls://host:port or wss://host[:port][/path]).
 func validateTunnelPublicURL(raw string) (string, error) {
 	if raw == "" || strings.TrimSpace(raw) != raw || containsControl(raw) {

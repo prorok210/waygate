@@ -1,8 +1,17 @@
 import { z } from 'zod/mini';
 import type { Schemas } from '@/api/types';
-import { buildEditFieldValues, buildInitialFieldValues, isSecretProviderField } from './providerHelpers';
+import {
+  buildEditFieldValues,
+  buildInitialFieldValues,
+  isProviderBaseUrlChanged,
+  isSecretProviderField,
+} from './providerHelpers';
 
-export type ProviderFormErrorCode = 'errNameRequired' | 'errKindRequired' | `errFieldRequired:${string}`;
+export type ProviderFormErrorCode =
+  | 'errNameRequired'
+  | 'errKindRequired'
+  | `errFieldRequired:${string}`
+  | `errTokenRequiredForEndpointChange:${string}`;
 
 export interface EditProviderFormValues {
   name: string;
@@ -22,7 +31,11 @@ export function resolveEffectiveProviderConfig(
 export function validateProviderConfigFields(
   descriptor: Schemas['ProviderDescriptorDTO'] | undefined,
   configValues: Record<string, string>,
-  options?: { configuredKeys?: readonly string[]; preserveConfiguredSecrets?: boolean },
+  options?: {
+    configuredKeys?: readonly string[];
+    preserveConfiguredSecrets?: boolean;
+    forceRequireSecrets?: boolean;
+  },
 ): Record<string, ProviderFormErrorCode> {
   const errors: Record<string, ProviderFormErrorCode> = {};
   if (!descriptor) return errors;
@@ -31,14 +44,20 @@ export function validateProviderConfigFields(
   const configuredSet = new Set(options?.configuredKeys ?? []);
 
   for (const field of descriptor.fields) {
-    if (!field.required) continue;
+    const isSecret = isSecretProviderField(field);
+    const mustResupplySecret =
+      Boolean(options?.forceRequireSecrets) && isSecret && (field.required || configuredSet.has(field.key));
+    if (!field.required && !mustResupplySecret) continue;
     const isPreservedSecret =
+      !mustResupplySecret &&
       Boolean(options?.preserveConfiguredSecrets) &&
-      isSecretProviderField(field) &&
+      isSecret &&
       configuredSet.has(field.key);
     if (isPreservedSecret) continue;
     if (!(effective[field.key] ?? '').trim()) {
-      errors[field.key] = `errFieldRequired:${field.label}`;
+      errors[field.key] = mustResupplySecret
+        ? `errTokenRequiredForEndpointChange:${field.label}`
+        : `errFieldRequired:${field.label}`;
     }
   }
   return errors;
@@ -133,6 +152,7 @@ export function createEditProviderDefaultValues(
 export function createEditProviderFormSchema(
   descriptor: Schemas['ProviderDescriptorDTO'] | undefined,
   configuredKeys: readonly string[],
+  existingPublicConfig?: Record<string, string>,
 ) {
   return z
     .object({
@@ -149,9 +169,15 @@ export function createEditProviderFormSchema(
           });
         }
 
+        const baseUrlChanged = isProviderBaseUrlChanged(
+          descriptor,
+          existingPublicConfig,
+          values.configValues,
+        );
         const fieldErrors = validateProviderConfigFields(descriptor, values.configValues, {
           configuredKeys,
-          preserveConfiguredSecrets: true,
+          preserveConfiguredSecrets: !baseUrlChanged,
+          forceRequireSecrets: baseUrlChanged,
         });
         for (const [key, code] of Object.entries(fieldErrors)) {
           ctx.addIssue({
@@ -251,13 +277,19 @@ export function buildListProviderZonesPayload(options: {
   kind: string;
   apiToken?: string;
   baseUrl?: string;
+  existingBaseUrl?: string;
   providerId?: number;
 }): Schemas['ListProviderZonesRequest'] {
   const config: Record<string, string> = {};
   const token = (options.apiToken ?? '').trim();
   const baseUrl = (options.baseUrl ?? '').trim();
+  const existingBaseUrl = (options.existingBaseUrl ?? '').trim();
   if (token) config.api_token = token;
-  if (baseUrl) config.base_url = baseUrl;
+  if (baseUrl) {
+    config.base_url = baseUrl;
+  } else if (options.providerId !== undefined && existingBaseUrl) {
+    config.base_url = '';
+  }
   return {
     kind: options.kind,
     ...(Object.keys(config).length > 0 ? { config } : {}),

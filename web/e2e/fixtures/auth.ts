@@ -379,6 +379,72 @@ export async function confirmStepUpDialog(page: Page, password: string, totpCode
   await expect(pwInput).toBeHidden({ timeout: 10_000 });
 }
 
+export async function confirmStepUpDialogIfPrompted(
+  page: Page,
+  password: string,
+  timeoutMs = 2_500,
+): Promise<boolean> {
+  const pwInput = page.locator('#step-up-password');
+  const visible = await pwInput
+    .waitFor({ state: 'visible', timeout: timeoutMs })
+    .then(() => true)
+    .catch(() => false);
+  if (!visible) return false;
+  await pwInput.fill(password);
+  await page.getByRole('button', { name: 'Verify & Continue' }).click();
+  await expect(pwInput).toBeHidden({ timeout: 10_000 });
+  return true;
+}
+
+const cachedSteppedUpClients = new Map<string, { client: ApiTestClient; steppedUpAtMs: number }>();
+
+const STEP_UP_CACHE_TTL_MS = 7 * 60 * 1000;
+
+async function getCachedSteppedUpClient(
+  baseUrl: string,
+  username = 'e2eadmin',
+  password = 'E2eAdminPass!2026',
+): Promise<ApiTestClient> {
+  const key = `${baseUrl}|${username}`;
+  const existing = cachedSteppedUpClients.get(key);
+  if (existing && Date.now() - existing.steppedUpAtMs < STEP_UP_CACHE_TTL_MS) {
+    const me = await existing.client.requestRaw('GET', '/api/v1/auth/me');
+    if (me.ok) {
+      const payload = (await me.json().catch(() => null)) as { csrf_token?: string } | null;
+      if (payload?.csrf_token) {
+        existing.client.setCsrfToken(payload.csrf_token);
+      }
+      return existing.client;
+    }
+    cachedSteppedUpClients.delete(key);
+  }
+
+  const client = new ApiTestClient(baseUrl);
+  await loginViaAPI(client, username, password);
+  await stepUpViaAPI(client, password);
+  cachedSteppedUpClients.set(key, { client, steppedUpAtMs: Date.now() });
+  return client;
+}
+
+async function withEphemeralStepUpClient<T>(
+  baseUrl: string,
+  fn: (client: ApiTestClient) => Promise<T>,
+  username = 'e2eadmin',
+  password = 'E2eAdminPass!2026',
+): Promise<T> {
+  const client = await getCachedSteppedUpClient(baseUrl, username, password);
+  try {
+    return await fn(client);
+  } catch (err) {
+    if (err instanceof ApiTestError && (err.status === 401 || err.status === 403)) {
+      cachedSteppedUpClients.delete(`${baseUrl}|${username}`);
+      const refreshed = await getCachedSteppedUpClient(baseUrl, username, password);
+      return fn(refreshed);
+    }
+    throw err;
+  }
+}
+
 export async function loginViaAPI(
   client: ApiTestClient,
   username: string,
@@ -466,8 +532,25 @@ export const apiSeed = {
   async createProvider(
     api: ApiTestClient,
     overrides: Partial<Schemas['CreateProviderRequest']> = {},
+    adminPassword = 'E2eAdminPass!2026',
   ): Promise<Schemas['ProviderDTO']> {
-    return api.post<Schemas['ProviderDTO']>('/api/v1/providers', buildCreateProviderPayload(overrides));
+    const payload = buildCreateProviderPayload(overrides);
+    const attempt = await api.requestRaw('POST', '/api/v1/providers', payload);
+    const rawText = await attempt.text();
+    if (attempt.ok) {
+      return JSON.parse(rawText) as Schemas['ProviderDTO'];
+    }
+    if (attempt.status === 403 && rawText.includes('step_up_required')) {
+      return withEphemeralStepUpClient(
+        api.baseUrl,
+        (steppedApi) => steppedApi.post<Schemas['ProviderDTO']>('/api/v1/providers', payload),
+        'e2eadmin',
+        adminPassword,
+      );
+    }
+    throw new Error(
+      `API POST /api/v1/providers failed with ${attempt.status}: ${rawText || 'unknown error'}`,
+    );
   },
 
   async createChain(
@@ -586,17 +669,22 @@ export async function resetTestState(
   }
 
   const providers = await api.get<Schemas['ProviderListResponse']>('/api/v1/providers');
-  for (const provider of providers.items) {
-    await api.delete(`/api/v1/providers/${provider.id}`);
-  }
-
   const admins = await api.get<Schemas['AdminListResponse']>('/api/v1/admins').catch(() => ({ items: [] }));
   const extraAdmins = admins.items.filter((admin) => admin.username !== 'e2eadmin');
-  if (extraAdmins.length > 0) {
-    await stepUpViaAPI(api, adminPassword).catch(() => undefined);
-    for (const admin of extraAdmins) {
-      await api.delete(`/api/v1/admins/${admin.id}`).catch(() => undefined);
-    }
+  if (providers.items.length > 0 || extraAdmins.length > 0) {
+    await withEphemeralStepUpClient(
+      api.baseUrl,
+      async (steppedApi) => {
+        for (const provider of providers.items) {
+          await steppedApi.delete(`/api/v1/providers/${provider.id}`);
+        }
+        for (const admin of extraAdmins) {
+          await steppedApi.delete(`/api/v1/admins/${admin.id}`).catch(() => undefined);
+        }
+      },
+      'e2eadmin',
+      adminPassword,
+    );
   }
 
   if (mockAgent) {
@@ -607,7 +695,10 @@ export async function resetTestState(
   }
 }
 
-export async function resetRuntimeSettings(api: ApiTestClient): Promise<void> {
+export async function resetRuntimeSettings(
+  api: ApiTestClient,
+  adminPassword = 'E2eAdminPass!2026',
+): Promise<void> {
   const general = await api.get<Schemas['GeneralSettingsDTO']>('/api/v1/settings/general').catch(() => null);
   if (
     general &&
@@ -625,15 +716,33 @@ export async function resetRuntimeSettings(api: ApiTestClient): Promise<void> {
       sub_prefix: '/sub',
     });
   }
-  await api
-    .put('/api/v1/settings/telegram', {
-      enabled: false,
-      bot_token: '',
-      clear_token: true,
-      allowed_chat_ids: [],
-      api_base_url: '',
-    })
-    .catch(() => undefined);
+  const telegram = await api
+    .get<Schemas['TelegramSettingsDTO']>('/api/v1/settings/telegram')
+    .catch(() => null);
+  if (
+    !telegram ||
+    telegram.enabled ||
+    telegram.bot_token_configured ||
+    (telegram.allowed_chat_ids?.length ?? 0) > 0 ||
+    (telegram.api_base_url && telegram.api_base_url !== 'https://api.telegram.org')
+  ) {
+    await withEphemeralStepUpClient(
+      api.baseUrl,
+      async (steppedApi) => {
+        await steppedApi
+          .put('/api/v1/settings/telegram', {
+            enabled: false,
+            bot_token: '',
+            clear_token: true,
+            allowed_chat_ids: [],
+            api_base_url: '',
+          })
+          .catch(() => undefined);
+      },
+      'e2eadmin',
+      adminPassword,
+    ).catch(() => undefined);
+  }
   await api.post('/api/v1/settings/subscription-page/reset', {}).catch(() => undefined);
   await api
     .put('/api/v1/settings', {

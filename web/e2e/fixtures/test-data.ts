@@ -279,6 +279,7 @@ export function buildCreateAdminPayload(
   return {
     username: overrides.username ?? uniqueSuffix('admin'),
     password: overrides.password ?? 'E2eOperatorPass!2026',
+    ...(overrides.role ? { role: overrides.role } : {}),
   };
 }
 

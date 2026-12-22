@@ -234,8 +234,8 @@ func (s *Server) routeAdminResetPassword(w http.ResponseWriter, r *http.Request)
 
 func (s *Server) authorizeAdminPasswordResetStepUp(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, req resetAdminPasswordRequest) bool {
 	if strings.TrimSpace(req.CurrentPassword) != "" || strings.TrimSpace(req.TOTPCode) != "" {
-		if _, err := s.auth.VerifyStepUp(r.Context(), ac.Session.ID, ac.Admin.ID, req.CurrentPassword, req.TOTPCode, "admin.password.reset"); err != nil {
-			writeStepUpError(w, err)
+		if _, err := s.auth.VerifyStepUpWithIP(r.Context(), ac.Session.ID, ac.Admin.ID, req.CurrentPassword, req.TOTPCode, "admin.password.reset", s.clientIP(r)); err != nil {
+			s.handleStepUpError(w, r, ac.Session.ID, err, "step-up verification failed")
 			return false
 		}
 		return true

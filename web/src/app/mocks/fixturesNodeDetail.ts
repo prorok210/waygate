@@ -16,8 +16,16 @@ export function buildMockNodeDetail(nodeId: number): Schemas['NodeDetailDTO'] | 
   const dnsProvider = providers.find((p) => p.id === node.dns_provider_id);
   const dnsDesc = MOCK_PROVIDER_CATALOG.find((c) => c.kind === dnsProvider?.kind);
 
+  const certSerial = node.last_cert_serial_hex || `04a1b2${String(nodeId).padStart(2, '0')}`;
+  const certNotAfter =
+    node.last_cert_expires_at ?? (nodeId === 3 ? '2026-12-12T00:00:00Z' : '2027-06-01T00:00:00Z');
+
   return {
-    node,
+    node: {
+      ...node,
+      last_cert_serial_hex: certSerial,
+      last_cert_expires_at: certNotAfter,
+    },
     chains: listMockChains().filter((c) => c.hops.some((h) => h.kind === 'node' && h.node_id === nodeId)),
     dns_provider:
       dnsProvider && dnsDesc
@@ -47,9 +55,9 @@ export function buildMockNodeDetail(nodeId: number): Schemas['NodeDetailDTO'] | 
     mtls_cert: {
       status: nodeId === 3 ? 'expiring_soon' : 'valid',
       subject_cn: `${node.name}.waygate.internal`,
-      serial: `04A1B2${String(nodeId).padStart(2, '0')}`,
+      serial: certSerial,
       not_before: '2026-06-01T00:00:00Z',
-      not_after: nodeId === 3 ? '2026-12-12T00:00:00Z' : '2027-06-01T00:00:00Z',
+      not_after: certNotAfter,
       days_left: nodeId === 3 ? 10 : 181,
     },
     xray_status: {

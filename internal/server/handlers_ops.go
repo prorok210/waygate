@@ -18,6 +18,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
@@ -646,9 +647,89 @@ func (s *Server) routeProvidersCatalog(w http.ResponseWriter, r *http.Request) {
 		if category != "" && string(d.Category) != category {
 			continue
 		}
-		items = append(items, providerDescriptorToDTO(d))
+		items = append(items, s.enrichProviderDescriptorDTO(d))
 	}
 	writeList(w, items)
+}
+
+func (s *Server) enrichProviderDescriptorDTO(d ipmgmt.ProviderDescriptor) ProviderDescriptorDTO {
+	dto := providerDescriptorToDTO(d)
+	if len(s.allowedCustomAPIOrigins) == 0 {
+		return dto
+	}
+	for i := range dto.Fields {
+		if dto.Fields[i].Key != "base_url" {
+			continue
+		}
+		defaultURL := strings.TrimRight(strings.TrimSpace(dto.Fields[i].Placeholder), "/")
+		pathSuffix := ""
+		if defaultURL != "" {
+			if u, err := url.Parse(defaultURL); err == nil {
+				pathSuffix = strings.TrimRight(u.Path, "/")
+			}
+		}
+		options := make([]string, 0, len(s.allowedCustomAPIOrigins)+1)
+		seen := make(map[string]struct{}, len(s.allowedCustomAPIOrigins)+1)
+		if defaultURL != "" {
+			options = append(options, defaultURL)
+			seen[strings.ToLower(defaultURL)] = struct{}{}
+		}
+		for _, origin := range s.allowedCustomAPIOrigins {
+			opt := strings.TrimRight(origin, "/") + pathSuffix
+			key := strings.ToLower(opt)
+			if _, dup := seen[key]; dup {
+				continue
+			}
+			seen[key] = struct{}{}
+			options = append(options, opt)
+		}
+		dto.Fields[i].Type = string(ipmgmt.FieldTypeSelect)
+		dto.Fields[i].Options = options
+	}
+	return dto
+}
+
+func (s *Server) validateProviderBaseURLAllowed(desc ipmgmt.ProviderDescriptor, existingBaseURL, nextBaseURL string) error {
+	trimmedNext := strings.TrimSpace(nextBaseURL)
+	if trimmedNext == "" {
+		return nil
+	}
+	if _, err := ipmgmt.ValidateBaseURL(trimmedNext, false); err != nil {
+		return errors.New(formatProviderConfigError(&desc, map[string]string{"base_url": trimmedNext}, err))
+	}
+	defURL := defaultProviderBaseURL(desc)
+	if defURL != "" && canonicalComparableBaseURL(trimmedNext, defURL) == canonicalComparableBaseURL(defURL, defURL) {
+		return nil
+	}
+	if strings.TrimSpace(existingBaseURL) != "" &&
+		canonicalComparableBaseURL(trimmedNext, defURL) == canonicalComparableBaseURL(existingBaseURL, defURL) {
+		return nil
+	}
+	origin, err := config.ExtractHTTPSOrigin(trimmedNext)
+	if err != nil {
+		return fmt.Errorf("invalid base_url: %w", err)
+	}
+	if defURL != "" {
+		if defOrigin, defErr := config.ExtractHTTPSOrigin(defURL); defErr == nil && origin == defOrigin {
+			return nil
+		}
+	}
+	if _, allowed := s.allowedCustomAPIOriginSet[origin]; allowed {
+		return nil
+	}
+	return errors.New("base_url origin is not in allowed_custom_api_origins")
+}
+
+func customProviderBaseURLForAudit(desc ipmgmt.ProviderDescriptor, cfg map[string]string) string {
+	raw := strings.TrimSpace(cfg["base_url"])
+	if raw == "" {
+		return ""
+	}
+	defURL := defaultProviderBaseURL(desc)
+	if defURL != "" && canonicalComparableBaseURL(raw, defURL) == canonicalComparableBaseURL(defURL, defURL) {
+		return ""
+	}
+	return raw
 }
 
 func (s *Server) routeProviders(w http.ResponseWriter, r *http.Request) {
@@ -759,6 +840,9 @@ func (s *Server) validateAndCleanProviderConfig(ctx context.Context, desc ipmgmt
 		return nil, nil, err
 	}
 	cleanCfg := normalizeNewProviderConfig(desc, cleaned)
+	if err := s.validateProviderBaseURLAllowed(desc, "", cleanCfg["base_url"]); err != nil {
+		return nil, nil, err
+	}
 	// Fail-closed validation of provider kind, keys, URLs, tokens, and IDs via catalog/resolver.
 	if err := s.validateProviderInstance(ctx, &desc, kind, cleanCfg); err != nil {
 		return nil, nil, err
@@ -1157,6 +1241,9 @@ func (s *Server) createProviderWithSequenceName(ctx context.Context, p *store.Pr
 }
 
 func (s *Server) handleCreateProvider(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext) {
+	if !s.requireStepUp(w, ac) {
+		return
+	}
 	var req createProviderRequest
 	if err := decodeStrictJSON(w, r, &req, false); err != nil {
 		handleDecodeError(w, err)
@@ -1247,6 +1334,9 @@ func (s *Server) routeProviderByID(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handlePatchProvider(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
+	if !s.requireStepUp(w, ac) {
+		return
+	}
 	var req patchProviderRequest
 	if err := decodeStrictJSON(w, r, &req, false); err != nil {
 		handleDecodeError(w, err)
@@ -1342,6 +1432,10 @@ func (s *Server) preparePatchedProviderConfig(
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return ProviderDTO{}, "", false, false
 	}
+	if err := s.validateProviderBaseURLAllowed(desc, currentCfg["base_url"], merged["base_url"]); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return ProviderDTO{}, "", false, false
+	}
 	if err := s.validateProviderInstance(r.Context(), &desc, existing.Kind, merged); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return ProviderDTO{}, "", false, false
@@ -1360,6 +1454,9 @@ func (s *Server) preparePatchedProviderConfig(
 }
 
 func (s *Server) handleDeleteProvider(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
+	if !s.requireStepUp(w, ac) {
+		return
+	}
 	if err := s.store.DeleteProvider(r.Context(), id); err != nil {
 		writeStoreError(w, err, "provider not found", "")
 		return
@@ -1369,7 +1466,11 @@ func (s *Server) handleDeleteProvider(w http.ResponseWriter, r *http.Request, ac
 }
 
 func (s *Server) routeProvidersTest(w http.ResponseWriter, r *http.Request) {
-	if _, ok := s.requirePostAuth(w, r); !ok {
+	ac, ok := s.requirePostAuth(w, r)
+	if !ok {
+		return
+	}
+	if !s.requireStepUp(w, ac) {
 		return
 	}
 	var req testProviderRequest
@@ -1385,8 +1486,12 @@ func (s *Server) routeProvidersTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	candidateCfg, matchesStored, ok := s.resolveCandidateProviderTestConfig(r.Context(), w, desc, kind, req)
+	candidateCfg, existingBaseURL, matchesStored, ok := s.resolveCandidateProviderTestConfig(r.Context(), w, desc, kind, req)
 	if !ok {
+		return
+	}
+	if err := s.validateProviderBaseURLAllowed(desc, existingBaseURL, candidateCfg["base_url"]); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
 
@@ -1407,41 +1512,18 @@ func (s *Server) routeProvidersTest(w http.ResponseWriter, r *http.Request) {
 	if req.ProviderID != nil && matchesStored {
 		s.persistProviderTestStatus(r.Context(), *req.ProviderID, resp)
 	}
+	s.recordAdHocProviderTestAudit(r.Context(), ac.Admin.Username, kind, req.ProviderID, customProviderBaseURLForAudit(desc, candidateCfg), resp)
 	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) routeProvidersZones(w http.ResponseWriter, r *http.Request) {
-	ac, ok := s.requirePostAuth(w, r)
-	if !ok {
-		return
-	}
-	var req testProviderRequest
-	if err := decodeStrictJSON(w, r, &req, false); err != nil {
-		handleDecodeError(w, err)
-		return
-	}
-	if !auth.RoleAtLeast(ac.Admin.Role, auth.RoleOwner) && (req.ProviderID == nil || *req.ProviderID <= 0 || req.Config.Set) {
-		writeError(w, http.StatusForbidden, "forbidden", "insufficient permissions for this operation")
-		return
-	}
-	if s.providerResolver == nil {
-		writeServiceUnavailable(w, "provider resolver is not configured")
-		return
-	}
-
-	kind := strings.ToLower(strings.TrimSpace(req.Kind))
-	desc, ok := s.catalog.GetDescriptor(kind)
-	if !ok {
-		writeError(w, http.StatusBadRequest, "bad_request", "unsupported provider kind")
-		return
-	}
-
-	candidateCfg, _, ok := s.resolveCandidateProviderTestConfig(r.Context(), w, desc, kind, req)
+	ac, req, desc, kind, candidateCfg, ok := s.authorizeAndResolveProviderZonesRequest(w, r)
 	if !ok {
 		return
 	}
 
 	secrets := collectProviderTestSecrets(&desc, candidateCfg)
+	customBaseURL := customProviderBaseURLForAudit(desc, candidateCfg)
 	zoneCtx, cancel := context.WithTimeout(r.Context(), providerConnectionTestTimeout)
 	defer cancel()
 
@@ -1457,6 +1539,7 @@ func (s *Server) routeProvidersZones(w http.ResponseWriter, r *http.Request) {
 	}
 	zones, err := zl.ListZones(zoneCtx)
 	if err != nil {
+		s.recordProviderZonesAudit(r.Context(), ac.Admin.Username, kind, req.ProviderID, customBaseURL, false, 0)
 		detail := sanitizeProviderTestText(err.Error(), 256, secrets...)
 		if detail == "" || containsInternalPathFragment(detail) {
 			detail = "failed to list zones from provider"
@@ -1464,7 +1547,52 @@ func (s *Server) routeProvidersZones(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadGateway, "bad_gateway", detail)
 		return
 	}
+	s.recordProviderZonesAudit(r.Context(), ac.Admin.Username, kind, req.ProviderID, customBaseURL, true, len(zones))
 	writeJSON(w, http.StatusOK, ProviderZonesResponse{Items: dnsZonesToDTO(zones)})
+}
+
+func (s *Server) authorizeAndResolveProviderZonesRequest(
+	w http.ResponseWriter,
+	r *http.Request,
+) (*auth.AuthContext, testProviderRequest, ipmgmt.ProviderDescriptor, string, map[string]string, bool) {
+	ac, ok := s.requirePostAuth(w, r)
+	if !ok {
+		return nil, testProviderRequest{}, ipmgmt.ProviderDescriptor{}, "", nil, false
+	}
+	var req testProviderRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return nil, testProviderRequest{}, ipmgmt.ProviderDescriptor{}, "", nil, false
+	}
+	adHocConfig := req.ProviderID == nil || *req.ProviderID <= 0 || req.Config.Set
+	if !auth.RoleAtLeast(ac.Admin.Role, auth.RoleOwner) && adHocConfig {
+		writeError(w, http.StatusForbidden, "forbidden", "insufficient permissions for this operation")
+		return nil, testProviderRequest{}, ipmgmt.ProviderDescriptor{}, "", nil, false
+	}
+	if adHocConfig && !s.requireStepUp(w, ac) {
+		return nil, testProviderRequest{}, ipmgmt.ProviderDescriptor{}, "", nil, false
+	}
+	if s.providerResolver == nil {
+		writeServiceUnavailable(w, "provider resolver is not configured")
+		return nil, testProviderRequest{}, ipmgmt.ProviderDescriptor{}, "", nil, false
+	}
+
+	kind := strings.ToLower(strings.TrimSpace(req.Kind))
+	desc, ok := s.catalog.GetDescriptor(kind)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "bad_request", "unsupported provider kind")
+		return nil, testProviderRequest{}, ipmgmt.ProviderDescriptor{}, "", nil, false
+	}
+
+	candidateCfg, existingBaseURL, _, ok := s.resolveCandidateProviderTestConfig(r.Context(), w, desc, kind, req)
+	if !ok {
+		return nil, testProviderRequest{}, ipmgmt.ProviderDescriptor{}, "", nil, false
+	}
+	if err := s.validateProviderBaseURLAllowed(desc, existingBaseURL, candidateCfg["base_url"]); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return nil, testProviderRequest{}, ipmgmt.ProviderDescriptor{}, "", nil, false
+	}
+	return ac, req, desc, kind, candidateCfg, true
 }
 
 func (s *Server) resolveCandidateProviderTestConfig(
@@ -1473,48 +1601,49 @@ func (s *Server) resolveCandidateProviderTestConfig(
 	desc ipmgmt.ProviderDescriptor,
 	kind string,
 	req testProviderRequest,
-) (map[string]string, bool, bool) {
+) (map[string]string, string, bool, bool) {
 	var incoming map[string]string
 	if req.Config.Set {
 		var err error
 		incoming, err = cleanProviderConfigMap(req.Config.Value)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-			return nil, false, false
+			return nil, "", false, false
 		}
 	} else {
 		incoming = map[string]string{}
 	}
 
 	if req.ProviderID == nil {
-		return normalizeNewProviderConfig(desc, incoming), false, true
+		return normalizeNewProviderConfig(desc, incoming), "", false, true
 	}
 	if *req.ProviderID <= 0 {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid provider_id")
-		return nil, false, false
+		return nil, "", false, false
 	}
 	existing, err := s.store.GetProviderByID(ctx, *req.ProviderID)
 	if err != nil {
 		writeStoreError(w, err, "provider not found", "")
-		return nil, false, false
+		return nil, "", false, false
 	}
 	if !strings.EqualFold(existing.Kind, kind) {
 		writeError(w, http.StatusBadRequest, "bad_request", "provider_id kind mismatch")
-		return nil, false, false
+		return nil, "", false, false
 	}
 	storedCfg, ok := s.decryptStoredProviderConfig(w, *existing)
 	if !ok {
-		return nil, false, false
+		return nil, "", false, false
 	}
+	existingBaseURL := storedCfg["base_url"]
 	if !req.Config.Set {
-		return storedCfg, true, true
+		return storedCfg, existingBaseURL, true, true
 	}
 	merged, err := mergeProviderConfig(desc, storedCfg, incoming)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-		return nil, false, false
+		return nil, "", false, false
 	}
-	return merged, maps.Equal(merged, storedCfg), true
+	return merged, existingBaseURL, maps.Equal(merged, storedCfg), true
 }
 
 func (s *Server) persistProviderTestStatus(ctx context.Context, providerID int64, resp ProviderTestResponse) {
@@ -1529,6 +1658,9 @@ func (s *Server) persistProviderTestStatus(ctx context.Context, providerID int64
 func (s *Server) routeProviderTestByID(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requirePostAuth(w, r)
 	if !ok {
+		return
+	}
+	if !s.requireStepUp(w, ac) {
 		return
 	}
 	id, err := parsePositiveID(r.PathValue("id"))
@@ -1582,21 +1714,27 @@ func (s *Server) routeProviderTestByID(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	var customBaseURL string
+	if descPtr != nil {
+		customBaseURL = customProviderBaseURLForAudit(*descPtr, storedCfg)
+	}
 	s.persistProviderTestStatus(ctx, p.ID, resp)
-	s.recordProviderTestAudit(ctx, ac.Admin.Username, *p, resp)
+	s.recordProviderTestAudit(ctx, ac.Admin.Username, *p, customBaseURL, resp)
 	writeJSON(w, http.StatusOK, resp)
 }
 
-func (s *Server) recordProviderTestAudit(ctx context.Context, actor string, p store.Provider, resp ProviderTestResponse) {
+func (s *Server) recordProviderTestAudit(ctx context.Context, actor string, p store.Provider, customBaseURL string, resp ProviderTestResponse) {
 	auditCtx, cancel := detachedTimeoutContext(ctx, postCommitAuditTimeout)
 	defer cancel()
 
 	meta := map[string]any{
-		"name":       p.Name,
-		"kind":       p.Kind,
-		"category":   p.Category,
-		"ok":         resp.OK,
-		"latency_ms": resp.LatencyMs,
+		"provider_id":     p.ID,
+		"name":            p.Name,
+		"kind":            p.Kind,
+		"category":        p.Category,
+		"custom_base_url": customBaseURL,
+		"ok":              resp.OK,
+		"latency_ms":      resp.LatencyMs,
 	}
 	if resp.AccountHint != "" {
 		meta["account_hint"] = resp.AccountHint
@@ -1605,6 +1743,48 @@ func (s *Server) recordProviderTestAudit(ctx context.Context, actor string, p st
 		meta["detail"] = resp.Detail
 	}
 	_ = s.auth.Audit().Record(auditCtx, actor, "provider.test", "provider", strconv.FormatInt(p.ID, 10), meta)
+}
+
+func (s *Server) recordAdHocProviderTestAudit(ctx context.Context, actor, kind string, providerID *int64, customBaseURL string, resp ProviderTestResponse) {
+	auditCtx, cancel := detachedTimeoutContext(ctx, postCommitAuditTimeout)
+	defer cancel()
+
+	targetID := ""
+	meta := map[string]any{
+		"kind":            kind,
+		"custom_base_url": customBaseURL,
+		"ok":              resp.OK,
+		"latency_ms":      resp.LatencyMs,
+	}
+	if providerID != nil && *providerID > 0 {
+		targetID = strconv.FormatInt(*providerID, 10)
+		meta["provider_id"] = *providerID
+	}
+	if resp.AccountHint != "" {
+		meta["account_hint"] = resp.AccountHint
+	}
+	if !resp.OK && resp.Detail != "" {
+		meta["detail"] = resp.Detail
+	}
+	_ = s.auth.Audit().Record(auditCtx, actor, "provider.test", "provider", targetID, meta)
+}
+
+func (s *Server) recordProviderZonesAudit(ctx context.Context, actor, kind string, providerID *int64, customBaseURL string, ok bool, zonesCount int) {
+	auditCtx, cancel := detachedTimeoutContext(ctx, postCommitAuditTimeout)
+	defer cancel()
+
+	targetID := ""
+	meta := map[string]any{
+		"kind":            kind,
+		"custom_base_url": customBaseURL,
+		"ok":              ok,
+		"zones_count":     zonesCount,
+	}
+	if providerID != nil && *providerID > 0 {
+		targetID = strconv.FormatInt(*providerID, 10)
+		meta["provider_id"] = *providerID
+	}
+	_ = s.auth.Audit().Record(auditCtx, actor, "provider.zones.list", "provider", targetID, meta)
 }
 
 func (s *Server) routeAudit(w http.ResponseWriter, r *http.Request) {

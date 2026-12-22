@@ -130,10 +130,15 @@ func (s *Server) resolveNodeCertSerialForRevoke(node *store.Node, rawSerial stri
 			return store.NormalizeCertSerialHex(snap.PeerCertSerial)
 		}
 	}
-	if serial, ok := s.loadLocalNodeCertSerial(node.Name); ok {
-		return serial, nil
+	if node.ConnectionMode != store.NodeConnectionModeReverse {
+		if serial, ok := s.loadLocalNodeCertSerial(node.Name); ok {
+			return serial, nil
+		}
 	}
-	return "", errors.New("serial_hex is required when node has no active tunnel session or local node certificate")
+	if persisted := strings.TrimSpace(node.LastCertSerialHex); persisted != "" {
+		return store.NormalizeCertSerialHex(persisted)
+	}
+	return "", errors.New("serial_hex is required when node has no active tunnel session, local node certificate, or recorded certificate serial")
 }
 
 func (s *Server) loadLocalNodeCertSerial(nodeName string) (string, bool) {

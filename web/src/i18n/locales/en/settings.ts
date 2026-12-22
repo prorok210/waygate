@@ -205,6 +205,8 @@ export const settingsEn = {
     botTokenLabel: 'Bot Token (Write-Only)',
     botTokenHelperConfigured:
       'Stored server-side and never echoed back. Leave blank to keep the existing token.',
+    botTokenHelperUrlChanged:
+      'Changing the API endpoint requires re-entering the bot token and step-up verification.',
     botTokenHelperMissing: 'Paste the token issued by BotFather.',
     botTokenPlaceholderClearing: 'Stored token will be cleared on save…',
     botTokenPlaceholderConfigured: 'Configured — leave blank to keep existing token…',
@@ -213,7 +215,10 @@ export const settingsEn = {
     apiBaseUrlLabel: 'Telegram API Base URL',
     apiBaseUrlHelper: 'Leave blank to restore https://api.telegram.org.',
     apiBaseUrlReadOnlyHelper:
-      'Custom Telegram API endpoint is read-only in the UI to protect the stored bot token. Reconfigure via the Admin API with a fresh bot token if needed.',
+      'Custom Telegram API endpoints are restricted to origins listed in allowed_custom_api_origins on waygated. Add the proxy origin to waygated configuration and restart waygated to switch endpoints.',
+    apiBaseUrlSelectHelper:
+      'Choose the official Telegram API or an operator-approved proxy origin from allowed_custom_api_origins. Changing the endpoint requires re-entering the bot token.',
+    apiBaseUrlOfficialOption: 'https://api.telegram.org (Official)',
     apiBaseUrlPlaceholder: 'https://api.telegram.org…',
     allowedChatIdsLabel: 'Allowed Chat IDs',
     allowedChatIdsHelper:
@@ -243,6 +248,7 @@ export const settingsEn = {
       chatIdZero: 'Chat ID must be a non-zero integer.',
       chatIdDuplicate: 'Chat ID {{id}} is already in the list.',
       tokenRequiredWhenEnabled: 'Provide a Telegram bot token before enabling notifications.',
+      tokenRequiredForBaseUrlChange: 'Re-enter the Telegram bot token when changing the API base URL.',
       chatIdRequiredWhenEnabled: 'Add at least one allowed chat ID before enabling notifications.',
     },
   },

@@ -19,6 +19,13 @@ import type {
   TelegramFormBaseline,
 } from '../model/subPageTelegramUtils';
 
+const OFFICIAL_TELEGRAM_API_ORIGIN = 'https://api.telegram.org';
+
+function normalizeOrigin(url: string | undefined): string {
+  const trimmed = (url ?? '').trim().replace(/\/+$/, '').toLowerCase();
+  return trimmed || OFFICIAL_TELEGRAM_API_ORIGIN;
+}
+
 function mapApiUrlError(code: TelegramApiUrlErrorCode, t: ReturnType<typeof useI18n>['t']): string {
   switch (code) {
     case 'apiBaseUrlLength':
@@ -71,10 +78,50 @@ export function useTelegramSettings(onDirtyChange: (dirty: boolean) => void) {
 
   const activeForm = draft ?? baseline ?? DEFAULT_TELEGRAM_BASELINE;
   const tokenConfigured = Boolean(telegramQuery.data?.bot_token_configured);
+  const allowedCustomApiOrigins = useMemo(
+    () => telegramQuery.data?.allowed_custom_api_origins ?? [],
+    [telegramQuery.data?.allowed_custom_api_origins],
+  );
+  const hasSelectableApiBaseUrl = allowedCustomApiOrigins.length > 0;
   const hasCustomApiBaseUrl = useMemo(() => {
-    const normalized = (baseline?.api_base_url ?? '').trim().replace(/\/+$/, '').toLowerCase();
-    return normalized.length > 0 && normalized !== 'https://api.telegram.org';
+    const normalized = normalizeOrigin(baseline?.api_base_url);
+    return normalized !== OFFICIAL_TELEGRAM_API_ORIGIN;
   }, [baseline?.api_base_url]);
+
+  const apiBaseUrlOptions = useMemo(() => {
+    const seen = new Set<string>([OFFICIAL_TELEGRAM_API_ORIGIN]);
+    const options: Array<{ value: string; label: string }> = [
+      { value: OFFICIAL_TELEGRAM_API_ORIGIN, label: t('settings.telegram.apiBaseUrlOfficialOption') },
+    ];
+    for (const origin of allowedCustomApiOrigins) {
+      const norm = normalizeOrigin(origin);
+      if (seen.has(norm)) continue;
+      seen.add(norm);
+      options.push({ value: origin, label: origin });
+    }
+    const saved = (baseline?.api_base_url ?? '').trim().replace(/\/+$/, '');
+    if (saved && !seen.has(normalizeOrigin(saved))) {
+      options.push({ value: saved, label: saved });
+    }
+    return options;
+  }, [allowedCustomApiOrigins, baseline?.api_base_url, t]);
+
+  const apiBaseUrlChanged = useMemo(() => {
+    if (!baseline) return false;
+    return normalizeOrigin(activeForm.api_base_url) !== normalizeOrigin(baseline.api_base_url);
+  }, [activeForm.api_base_url, baseline]);
+
+  const canClearToken = useMemo(() => {
+    if (!tokenConfigured) return false;
+    return !(apiBaseUrlChanged && normalizeOrigin(activeForm.api_base_url) !== OFFICIAL_TELEGRAM_API_ORIGIN);
+  }, [activeForm.api_base_url, apiBaseUrlChanged, tokenConfigured]);
+
+  const requiresTokenForBaseUrlChange = useMemo(() => {
+    if (!apiBaseUrlChanged) return false;
+    const clearingToDefault =
+      clearToken && normalizeOrigin(activeForm.api_base_url) === OFFICIAL_TELEGRAM_API_ORIGIN;
+    return !clearingToDefault;
+  }, [activeForm.api_base_url, apiBaseUrlChanged, clearToken]);
 
   const isDirty = Boolean(
     baseline &&
@@ -186,6 +233,7 @@ export function useTelegramSettings(onDirtyChange: (dirty: boolean) => void) {
   };
 
   const handleClearTokenToggle = (checked: boolean) => {
+    if (checked && !canClearToken) return;
     setClearToken(checked);
     if (checked) {
       setBotToken('');
@@ -199,6 +247,11 @@ export function useTelegramSettings(onDirtyChange: (dirty: boolean) => void) {
 
     const trimmedToken = botToken.trim();
     const hasEffectiveToken = clearToken ? false : trimmedToken.length > 0 || tokenConfigured;
+
+    if (requiresTokenForBaseUrlChange && trimmedToken.length === 0) {
+      setFormError({ message: t('settings.telegram.validation.tokenRequiredForBaseUrlChange') });
+      return;
+    }
 
     if (activeForm.enabled && !hasEffectiveToken) {
       setFormError({ message: t('settings.telegram.validation.tokenRequiredWhenEnabled') });
@@ -244,6 +297,11 @@ export function useTelegramSettings(onDirtyChange: (dirty: boolean) => void) {
     activeForm,
     tokenConfigured,
     hasCustomApiBaseUrl,
+    hasSelectableApiBaseUrl,
+    apiBaseUrlOptions,
+    apiBaseUrlChanged,
+    canClearToken,
+    requiresTokenForBaseUrlChange,
     botToken,
     clearToken,
     chatIdDraft,
@@ -262,7 +320,11 @@ export function useTelegramSettings(onDirtyChange: (dirty: boolean) => void) {
     handleClearTokenToggle,
     handleApiBaseUrlChange: (val: string) => {
       updateDraft('api_base_url', val);
+      if (clearToken && normalizeOrigin(val) !== OFFICIAL_TELEGRAM_API_ORIGIN) {
+        setClearToken(false);
+      }
       if (apiBaseUrlError) setApiBaseUrlError(undefined);
+      if (formError) setFormError(null);
     },
     handleChatIdDraftChange: (val: string) => {
       setChatIdDraft(val);

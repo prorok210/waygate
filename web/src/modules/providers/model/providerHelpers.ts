@@ -53,8 +53,38 @@ export function isSecretProviderField(field: Schemas['ProviderFieldDTO']): boole
   return field.secret || field.type === 'password';
 }
 
-export function isReadOnlyEndpointProviderField(field: Schemas['ProviderFieldDTO']): boolean {
+export function isEndpointProviderField(field: Schemas['ProviderFieldDTO']): boolean {
   return field.key === 'base_url' || field.key === 'api_base_url';
+}
+
+export function isSelectableEndpointProviderField(field: Schemas['ProviderFieldDTO']): boolean {
+  return isEndpointProviderField(field) && field.type === 'select' && (field.options?.length ?? 0) > 0;
+}
+
+export function isReadOnlyEndpointProviderField(field: Schemas['ProviderFieldDTO']): boolean {
+  return isEndpointProviderField(field) && !isSelectableEndpointProviderField(field);
+}
+
+export function canonicalComparableBaseUrl(raw: string | undefined, defaultUrl?: string): string {
+  const trimmed = (raw ?? '').trim().replace(/\/+$/, '').toLowerCase();
+  if (trimmed) return trimmed;
+  return (defaultUrl ?? '').trim().replace(/\/+$/, '').toLowerCase();
+}
+
+export function isProviderBaseUrlChanged(
+  descriptor: Schemas['ProviderDescriptorDTO'] | undefined,
+  existingPublicConfig: Record<string, string> | undefined,
+  configValues: Record<string, string>,
+): boolean {
+  if (!descriptor) return false;
+  const endpointField = descriptor.fields.find(isEndpointProviderField);
+  if (!endpointField) return false;
+  const prev = canonicalComparableBaseUrl(
+    existingPublicConfig?.[endpointField.key],
+    endpointField.placeholder,
+  );
+  const next = canonicalComparableBaseUrl(configValues[endpointField.key], endpointField.placeholder);
+  return prev !== next;
 }
 
 export function buildInitialFieldValues(

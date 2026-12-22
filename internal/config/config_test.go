@@ -1170,3 +1170,80 @@ func TestCryptoStrictV2ConfigAndEnv(t *testing.T) {
 	}))
 	require.ErrorIs(t, err, ErrInvalidConfig)
 }
+
+func TestAllowedCustomAPIOriginsConfig(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "custom-origins.json")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(`{
+		"allowed_custom_api_origins": [
+			"https://TG-Proxy.Example.com:443/",
+			"https://cf-proxy.example.com:8443"
+		]
+	}`), 0o600))
+
+	cfg, err := LoadWithEnv(cfgPath, envWithTestDB(nil))
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"https://tg-proxy.example.com",
+		"https://cf-proxy.example.com:8443",
+	}, cfg.AllowedCustomAPIOrigins)
+	assert.Contains(t, cfg.String(), "https://tg-proxy.example.com")
+
+	// Env override and explicit clear.
+	envCfg, err := LoadWithEnv(cfgPath, envWithTestDB(map[string]string{
+		"WAYGATE_ALLOWED_CUSTOM_API_ORIGINS": "https://proxy1.example.com/, https://proxy2.example.com:9443",
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, []string{"https://proxy1.example.com", "https://proxy2.example.com:9443"}, envCfg.AllowedCustomAPIOrigins)
+
+	clearedCfg, err := LoadWithEnv(cfgPath, envWithTestDB(map[string]string{
+		"WAYGATE_ALLOWED_CUSTOM_API_ORIGINS": "",
+	}))
+	require.NoError(t, err)
+	assert.Empty(t, clearedCfg.AllowedCustomAPIOrigins)
+
+	// ExtractHTTPSOrigin preserves canonical origin from full API base URLs.
+	origin, err := ExtractHTTPSOrigin("https://API.Cloudflare.com:443/client/v4")
+	require.NoError(t, err)
+	assert.Equal(t, "https://api.cloudflare.com", origin)
+
+	// IPv6 literals are canonicalized to RFC 5952 compressed form and deduplicated across spellings.
+	ipv6WithPort, err := NormalizeHTTPSOrigin("https://[2001:db8:0:0::1]:8443/")
+	require.NoError(t, err)
+	assert.Equal(t, "https://[2001:db8::1]:8443", ipv6WithPort)
+
+	ipv6DefaultPort, err := NormalizeHTTPSOrigin("https://[2001:0db8:0000:0000:0000:0000:0000:0001]:443/")
+	require.NoError(t, err)
+	assert.Equal(t, "https://[2001:db8::1]", ipv6DefaultPort)
+
+	ipv6Extracted, err := ExtractHTTPSOrigin("https://[2001:db8:0:0::1]/client/v4")
+	require.NoError(t, err)
+	assert.Equal(t, "https://[2001:db8::1]", ipv6Extracted)
+
+	// Invalid entries rejected fail-closed.
+	for _, bad := range [][]string{
+		{"http://proxy.example.com"},
+		{"https://proxy.example.com/path"},
+		{"https://127.0.0.1"},
+		{"https://10.250.0.1"},
+		{"https://169.254.169.254"},
+		{"https://user:pass@proxy.example.com"},
+		{"https://proxy.example.com?foo=bar"},
+		{"https://proxy.example.com", "https://PROXY.example.com:443/"},
+		{"https://[2001:db8:0:0::1]:8443", "https://[2001:db8::1]:8443"},
+		{"https://[2001:db8:0:0::1]", "https://[2001:db8::1]:443"},
+		{""},
+	} {
+		c := defaultValidConfig()
+		c.AllowedCustomAPIOrigins = bad
+		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "bad origins %v", bad)
+	}
+
+	tooMany := make([]string, MaxAllowedCustomAPIOrigins+1)
+	for i := range tooMany {
+		tooMany[i] = fmt.Sprintf("https://p%d.example.com", i)
+	}
+	cTooMany := defaultValidConfig()
+	cTooMany.AllowedCustomAPIOrigins = tooMany
+	require.ErrorIs(t, cTooMany.Validate(), ErrInvalidConfig)
+}

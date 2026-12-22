@@ -787,4 +787,75 @@ describe('SettingsPage (S17)', () => {
     });
     expect(previewCalls).toHaveLength(0);
   });
+
+  it('renders selectable allowed custom API origins on Telegram tab and requires fresh bot_token when changing origin', async () => {
+    const user = userEvent.setup({ delay: null });
+    let savedBody: Record<string, unknown> | null = null;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/v1/settings/telegram') && (!init?.method || init.method === 'GET')) {
+        return jsonResponse({
+          enabled: true,
+          bot_token_configured: true,
+          allowed_chat_ids: [-1001234567890],
+          api_base_url: 'https://api.telegram.org',
+          allowed_custom_api_origins: ['https://tg-proxy.example.com'],
+        });
+      }
+      if (url.endsWith('/api/v1/settings/telegram') && init?.method === 'PUT') {
+        savedBody = JSON.parse(String(init.body ?? '{}')) as Record<string, unknown>;
+        return jsonResponse({
+          enabled: true,
+          bot_token_configured: true,
+          allowed_chat_ids: [-1001234567890],
+          api_base_url: 'https://tg-proxy.example.com',
+          allowed_custom_api_origins: ['https://tg-proxy.example.com'],
+        });
+      }
+      return jsonResponse({});
+    });
+
+    renderSettingsPage('/settings?tab=telegram', {
+      id: 1,
+      username: 'owner',
+      role: 'owner',
+      totp_enabled: false,
+    });
+
+    const select = await screen.findByLabelText(/API Base URL/i);
+    const clearTokenCheckbox = screen.getByRole('checkbox', { name: /Clear Stored Token/i });
+    expect(clearTokenCheckbox).toBeEnabled();
+
+    await selectRadixOption(user, select, /https:\/\/tg-proxy\.example\.com/);
+
+    // Clear Stored Token must be disabled when switching to a custom proxy origin.
+    expect(clearTokenCheckbox).toBeDisabled();
+
+    // Switching back to the official origin re-enables Clear Stored Token.
+    await selectRadixOption(user, select, /https:\/\/api\.telegram\.org/);
+    expect(clearTokenCheckbox).toBeEnabled();
+
+    // Switch back to the custom proxy origin for submission verification.
+    await selectRadixOption(user, select, /https:\/\/tg-proxy\.example\.com/);
+    expect(clearTokenCheckbox).toBeDisabled();
+
+    // Submitting without a fresh bot token is blocked client-side.
+    await user.click(screen.getByRole('button', { name: 'Save Telegram Settings' }));
+    expect(
+      await screen.findByText(/Re-enter the Telegram bot token when changing the API base URL/i),
+    ).toBeInTheDocument();
+    expect(savedBody).toBeNull();
+
+    // Providing a fresh bot token submits the new api_base_url + bot_token cleanly.
+    await user.type(screen.getByLabelText(/Bot Token/i), '123456:fresh-proxy-token');
+    await user.click(screen.getByRole('button', { name: 'Save Telegram Settings' }));
+    await waitFor(() =>
+      expect(savedBody).toEqual(
+        expect.objectContaining({
+          api_base_url: 'https://tg-proxy.example.com',
+          bot_token: '123456:fresh-proxy-token',
+        }),
+      ),
+    );
+  });
 });

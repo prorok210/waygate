@@ -64,6 +64,14 @@ func TestNodeCoreInstallAndStatusAPI(t *testing.T) {
 	require.Equal(t, http.StatusMethodNotAllowed, badMethodStatus.Code)
 	assert.Equal(t, http.MethodGet, badMethodStatus.Header().Get("Allow"))
 
+	// Step-up required before installing cores.
+	noStepUpRec := env.doReq(http.MethodPost, installPath, map[string]any{
+		"core_type": "xray", "version": "v25.5.1", "sha256": validSHA,
+	}, sess)
+	require.Equal(t, http.StatusForbidden, noStepUpRec.Code)
+	assert.Contains(t, noStepUpRec.Body.String(), "step_up_required")
+	env.stepUp(t, sess)
+
 	// 2. Fail-closed input validation (400 bad_request) without touching controller.
 	badPayloads := []map[string]any{
 		{"core_type": "haproxy", "version": "v25.5.1", "sha256": validSHA},
@@ -377,6 +385,7 @@ func TestNodeCoreInstallReturns503WhenControllerUnwired(t *testing.T) {
 	var nodeDTO NodeDTO
 	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &nodeDTO))
 	idStr := strconv.FormatInt(nodeDTO.ID, 10)
+	env.stepUp(t, sess)
 
 	recInstall := env.doReq(http.MethodPost, "/api/v1/nodes/"+idStr+"/core/install", map[string]any{
 		"core_type": "xray",

@@ -122,6 +122,7 @@ export { resolveDnsSyncPreviewForForm, runPostSaveDnsSync } from './hooks/dnsSyn
 export { useNodeDetail, parseNodeDetailTab } from './hooks/useNodeDetail';
 export type { NodeDetailTab } from './hooks/useNodeDetail';
 export { useNodeHostDiagnostics } from './hooks/useNodeHostDiagnostics';
+export { useNodePkiRevoke } from './hooks/useNodePkiRevoke';
 export { useNodeProviderBindings } from './hooks/useNodeProviderBindings';
 export { useNodesInventory } from './hooks/useNodesInventory';
 export type { NodeConflictDialogState, NodeCoreFilter, NodeEnabledFilter } from './hooks/useNodesInventory';
@@ -157,6 +158,8 @@ export type { NodeIPStatusCardProps } from './ui/NodeIPStatusCard';
 export { NodeOptionalSettingsSection } from './ui/NodeOptionalSettingsSection';
 export { NodeOverviewTab } from './ui/NodeOverviewTab';
 export type { NodeOverviewTabProps } from './ui/NodeOverviewTab';
+export { NodePkiRevokeDialog } from './ui/NodePkiRevokeDialog';
+export type { NodePkiRevokeDialogProps } from './ui/NodePkiRevokeDialog';
 export { NodeProvidersCard } from './ui/NodeProvidersCard';
 export type { NodeProvidersCardProps, NodeProvidersDnsSyncState } from './ui/NodeProvidersCard';
 export { NodeSyncDnsOnSaveField } from './ui/NodeSyncDnsOnSaveField';

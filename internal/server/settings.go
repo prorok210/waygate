@@ -90,6 +90,7 @@ type RuntimeSettingsConfig struct {
 	Telegram                  TelegramRuntimeConfig
 	SubPageTemplateHTML       string
 	AllowLoopbackTelegramHTTP bool
+	AllowedCustomAPIOrigins   []string
 	ValidateTelegram          func(TelegramRuntimeConfig) error
 	OnTelegramReload          func(context.Context, TelegramRuntimeConfig) error
 }
@@ -115,6 +116,8 @@ type RuntimeSettingsManager struct {
 	store                     *store.Store
 	cipher                    auth.Cipher
 	allowLoopbackTelegramHTTP bool
+	allowedCustomAPIOrigins   []string
+	allowedCustomAPIOriginSet map[string]struct{}
 	fallbackTemplateHTML      string
 	validateTelegramFn        func(TelegramRuntimeConfig) error
 	onTelegramReloadFn        func(context.Context, TelegramRuntimeConfig) error
@@ -137,6 +140,10 @@ func NewRuntimeSettingsManager(cfg RuntimeSettingsConfig) (*RuntimeSettingsManag
 	if cfg.Store == nil {
 		return nil, errors.New("server: store is required for runtime settings")
 	}
+	allowedOrigins, allowedOriginSet, err := normalizeServerAllowedCustomAPIOrigins(cfg.AllowedCustomAPIOrigins)
+	if err != nil {
+		return nil, err
+	}
 	general := normalizeGeneralDefaults(cfg.General)
 	tg := normalizeTelegramDefaults(cfg.Telegram, cfg.AllowLoopbackTelegramHTTP)
 
@@ -145,6 +152,8 @@ func NewRuntimeSettingsManager(cfg RuntimeSettingsConfig) (*RuntimeSettingsManag
 		cipher:                    cfg.Cipher,
 		providerCatalog:           cfg.ProviderCatalog,
 		allowLoopbackTelegramHTTP: cfg.AllowLoopbackTelegramHTTP,
+		allowedCustomAPIOrigins:   allowedOrigins,
+		allowedCustomAPIOriginSet: allowedOriginSet,
 		fallbackTemplateHTML:      cfg.SubPageTemplateHTML,
 		validateTelegramFn:        cfg.ValidateTelegram,
 		onTelegramReloadFn:        cfg.OnTelegramReload,
@@ -646,7 +655,7 @@ func IsPlaceholderSubBaseURL(subBaseURL string) bool {
 // GetTelegramSettings returns the active Telegram settings DTO without exposing the bot token.
 func (m *RuntimeSettingsManager) GetTelegramSettings(_ context.Context) (TelegramSettingsDTO, error) {
 	tg := m.CurrentTelegramConfig()
-	return telegramToDTO(tg), nil
+	return telegramToDTO(tg, m.allowedCustomAPIOrigins), nil
 }
 
 // UpdateTelegramSettings validates, encrypts, persists, and hot-reloads Telegram bot settings.
@@ -700,11 +709,11 @@ func (m *RuntimeSettingsManager) UpdateTelegramSettings(ctx context.Context, req
 	m.mu.Lock()
 	m.telegram = candidate
 	m.mu.Unlock()
-	return telegramToDTO(candidate), nil
+	return telegramToDTO(candidate, m.allowedCustomAPIOrigins), nil
 }
 
 func (m *RuntimeSettingsManager) prepareTelegramUpdate(cur TelegramRuntimeConfig, req UpdateTelegramSettingsRequest) (TelegramRuntimeConfig, string, error) {
-	baseURL, err := validateTelegramAPIBaseURL(req.APIBaseURL, m.allowLoopbackTelegramHTTP)
+	baseURL, err := validateTelegramAPIBaseURL(req.APIBaseURL, cur.APIBaseURL, m.allowLoopbackTelegramHTTP, m.allowedCustomAPIOriginSet)
 	if err != nil {
 		return TelegramRuntimeConfig{}, "", fmt.Errorf("%w: %w", errSettingsValidation, err)
 	}
@@ -789,7 +798,7 @@ func (m *RuntimeSettingsManager) encryptTelegramBotToken(token string) (string, 
 	return encToken, nil
 }
 
-func validateTelegramAPIBaseURL(raw string, allowLoopbackHTTP bool) (string, error) {
+func validateTelegramAPIBaseURL(raw, currentURL string, allowLoopbackHTTP bool, allowedCustomOrigins map[string]struct{}) (string, error) {
 	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
 	if trimmed == "" {
 		return config.DefaultTelegramAPIBaseURL, nil
@@ -801,10 +810,22 @@ func validateTelegramAPIBaseURL(raw string, allowLoopbackHTTP bool) (string, err
 			return "", err
 		}
 	}
-	if err := validatePublicHTTPSOrigin(trimmed); err != nil {
+	norm, err := config.NormalizeHTTPSOrigin(trimmed)
+	if err != nil {
 		return "", fmt.Errorf("invalid api_base_url: %w", err)
 	}
-	return trimmed, nil
+	if norm == config.DefaultTelegramAPIBaseURL {
+		return norm, nil
+	}
+	if curTrim := strings.TrimRight(strings.TrimSpace(currentURL), "/"); curTrim != "" {
+		if curNorm, curErr := config.NormalizeHTTPSOrigin(curTrim); curErr == nil && curNorm == norm {
+			return norm, nil
+		}
+	}
+	if _, allowed := allowedCustomOrigins[norm]; allowed {
+		return norm, nil
+	}
+	return "", errors.New("api_base_url origin is not in allowed_custom_api_origins")
 }
 
 func validatePublicHTTPSOrigin(raw string) error {
@@ -900,7 +921,7 @@ func resolveAllowedUserIDs(raw *[]int64, current []int64) ([]int64, error) {
 	return out, nil
 }
 
-func telegramToDTO(tg TelegramRuntimeConfig) TelegramSettingsDTO {
+func telegramToDTO(tg TelegramRuntimeConfig, allowedCustomOrigins []string) TelegramSettingsDTO {
 	chats := append([]int64(nil), tg.AllowedChatIDs...)
 	if chats == nil {
 		chats = []int64{}
@@ -910,11 +931,12 @@ func telegramToDTO(tg TelegramRuntimeConfig) TelegramSettingsDTO {
 		users = []int64{}
 	}
 	return TelegramSettingsDTO{
-		Enabled:            tg.Enabled,
-		BotTokenConfigured: tg.BotToken != "",
-		AllowedChatIDs:     chats,
-		AllowedUserIDs:     users,
-		APIBaseURL:         tg.APIBaseURL,
+		Enabled:                 tg.Enabled,
+		BotTokenConfigured:      tg.BotToken != "",
+		AllowedChatIDs:          chats,
+		AllowedUserIDs:          users,
+		APIBaseURL:              tg.APIBaseURL,
+		AllowedCustomAPIOrigins: append([]string(nil), allowedCustomOrigins...),
 	}
 }
 

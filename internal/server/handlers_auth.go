@@ -259,15 +259,9 @@ func (s *Server) routeAuthStepUp(w http.ResponseWriter, r *http.Request) {
 		handleDecodeError(w, err)
 		return
 	}
-	expiresAt, err := s.auth.VerifyStepUp(r.Context(), ac.Session.ID, ac.Admin.ID, req.Password, req.TOTPCode, "session.step_up")
+	expiresAt, err := s.auth.VerifyStepUpWithIP(r.Context(), ac.Session.ID, ac.Admin.ID, req.Password, req.TOTPCode, "session.step_up", s.clientIP(r))
 	if err != nil {
-		if errors.Is(err, auth.ErrStepUpSessionRevoked) {
-			s.sseHub.DisconnectSession(ac.Session.ID, "step_up_failed")
-			auth.ClearSessionCookies(w, r, s.cookieOptions())
-			writeError(w, http.StatusUnauthorized, "session_revoked", "session revoked after repeated failed step-up attempts")
-			return
-		}
-		writeStepUpError(w, err)
+		s.handleStepUpError(w, r, ac.Session.ID, err, "step-up verification failed")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -277,12 +271,25 @@ func (s *Server) routeAuthStepUp(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func writeStepUpError(w http.ResponseWriter, err error) {
+func (s *Server) handleStepUpError(w http.ResponseWriter, r *http.Request, sessionID int64, err error, fallbackMsg string) {
+	var backoffErr *auth.TOTPBackoffError
 	switch {
+	case errors.Is(err, auth.ErrStepUpSessionRevoked):
+		if sessionID > 0 {
+			s.sseHub.DisconnectSession(sessionID, "step_up_failed")
+		}
+		auth.ClearSessionCookies(w, r, s.cookieOptions())
+		writeError(w, http.StatusUnauthorized, "session_revoked", "session revoked after repeated failed step-up attempts")
+	case errors.As(err, &backoffErr):
+		writeRateLimitError(w, backoffErr.RetryAfter, "too many authentication attempts")
 	case errors.Is(err, auth.ErrAuthBusy):
 		writeAuthBusy(w)
 	case errors.Is(err, auth.ErrUnauthenticated):
 		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+	case errors.Is(err, auth.ErrWeakPassword):
+		writeError(w, http.StatusBadRequest, "weak_password", "new password does not meet minimum strength requirements")
+	case errors.Is(err, auth.ErrTOTPNotEnabled):
+		writeError(w, http.StatusConflict, "conflict", "TOTP is not enabled")
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		// Return 400 (not 401) so an authenticated UI session does not get logged out on a typo.
 		writeError(w, http.StatusBadRequest, "invalid_credentials", "invalid current password")
@@ -293,7 +300,10 @@ func writeStepUpError(w http.ResponseWriter, err error) {
 	case errors.Is(err, auth.ErrEncryptionRequired):
 		writeServiceUnavailable(w, "TOTP encryption key is not configured")
 	default:
-		writeError(w, http.StatusInternalServerError, "internal_error", "step-up verification failed")
+		if fallbackMsg == "" {
+			fallbackMsg = "step-up verification failed"
+		}
+		writeError(w, http.StatusInternalServerError, "internal_error", fallbackMsg)
 	}
 }
 
@@ -418,24 +428,9 @@ func (s *Server) routeTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	freshSess, err := s.auth.DisableTOTPAndRotateSessionWithUserAgent(r.Context(), ac.Admin.ID, req.Password, req.Code, r.UserAgent())
+	freshSess, err := s.auth.DisableTOTPAndRotateSessionForSession(r.Context(), ac.Session.ID, ac.Admin.ID, req.Password, req.Code, r.UserAgent(), s.clientIP(r))
 	if err != nil {
-		switch {
-		case errors.Is(err, auth.ErrAuthBusy):
-			writeAuthBusy(w)
-		case errors.Is(err, auth.ErrTOTPNotEnabled):
-			writeError(w, http.StatusConflict, "conflict", "TOTP is not enabled")
-		case errors.Is(err, auth.ErrInvalidCredentials):
-			writeError(w, http.StatusBadRequest, "invalid_credentials", "invalid current password")
-		case errors.Is(err, auth.ErrTOTPReplay):
-			writeError(w, http.StatusBadRequest, "totp_replayed", "verification code has already been used")
-		case errors.Is(err, auth.ErrInvalidTOTPCode):
-			writeError(w, http.StatusBadRequest, "invalid_totp", "invalid verification code")
-		case errors.Is(err, auth.ErrEncryptionRequired):
-			writeServiceUnavailable(w, "TOTP encryption key is not configured")
-		default:
-			writeError(w, http.StatusInternalServerError, "internal_error", "failed to disable TOTP")
-		}
+		s.handleStepUpError(w, r, ac.Session.ID, err, "failed to disable TOTP")
 		return
 	}
 
@@ -540,25 +535,9 @@ func (s *Server) routeAuthChangePassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	freshSess, err := s.auth.ChangePassword(r.Context(), ac.Admin.ID, req.CurrentPassword, req.NewPassword, req.TOTPCode, r.UserAgent())
+	freshSess, err := s.auth.ChangePasswordForSession(r.Context(), ac.Session.ID, ac.Admin.ID, req.CurrentPassword, req.NewPassword, req.TOTPCode, r.UserAgent(), s.clientIP(r))
 	if err != nil {
-		switch {
-		case errors.Is(err, auth.ErrAuthBusy):
-			writeAuthBusy(w)
-		case errors.Is(err, auth.ErrWeakPassword):
-			writeError(w, http.StatusBadRequest, "weak_password", "new password does not meet minimum strength requirements")
-		case errors.Is(err, auth.ErrInvalidCredentials):
-			// Return 400 (not 401) so an authenticated UI session does not get logged out on a typo.
-			writeError(w, http.StatusBadRequest, "invalid_credentials", "invalid current password")
-		case errors.Is(err, auth.ErrTOTPReplay):
-			writeError(w, http.StatusBadRequest, "totp_replayed", "verification code has already been used")
-		case errors.Is(err, auth.ErrInvalidTOTPCode):
-			writeError(w, http.StatusBadRequest, "invalid_totp", "invalid verification code")
-		case errors.Is(err, auth.ErrEncryptionRequired):
-			writeServiceUnavailable(w, "TOTP encryption key is not configured")
-		default:
-			writeError(w, http.StatusInternalServerError, "internal_error", "failed to change password")
-		}
+		s.handleStepUpError(w, r, ac.Session.ID, err, "failed to change password")
 		return
 	}
 
@@ -650,6 +629,37 @@ func (s *Server) resetLoginBackoff(ipBucket, username string) {
 	}
 }
 
+const (
+	totpBackoffAlertDedupWindow = 5 * time.Minute
+	maxTOTPAlertDedupEntries    = 1024
+)
+
+func (s *Server) shouldNotifyTOTPBackoff(adminID int64, now time.Time) bool {
+	s.totpAlertMu.Lock()
+	defer s.totpAlertMu.Unlock()
+	if s.totpAlertLastAt == nil {
+		s.totpAlertLastAt = make(map[int64]time.Time)
+	}
+	if last, ok := s.totpAlertLastAt[adminID]; ok && now.Sub(last) < totpBackoffAlertDedupWindow {
+		return false
+	}
+	if len(s.totpAlertLastAt) >= maxTOTPAlertDedupEntries {
+		for k, ts := range s.totpAlertLastAt {
+			if now.Sub(ts) >= totpBackoffAlertDedupWindow {
+				delete(s.totpAlertLastAt, k)
+			}
+		}
+		if len(s.totpAlertLastAt) >= maxTOTPAlertDedupEntries {
+			for k := range s.totpAlertLastAt {
+				delete(s.totpAlertLastAt, k)
+				break
+			}
+		}
+	}
+	s.totpAlertLastAt[adminID] = now
+	return true
+}
+
 func (s *Server) handleTOTPBackoffAlert(ctx context.Context, admin auth.AdminIdentity, clientIP string, retryAfter time.Duration) {
 	retrySec := int(math.Ceil(retryAfter.Seconds()))
 	if retrySec < 1 {
@@ -662,9 +672,6 @@ func (s *Server) handleTOTPBackoffAlert(ctx context.Context, admin auth.AdminIde
 			slog.String("client_ip", clientIP),
 			slog.Int("retry_after_sec", retrySec),
 		)
-	}
-	if s.store == nil {
-		return
 	}
 	now := s.now().UTC()
 	metaBytes, err := json.Marshal(map[string]any{
@@ -681,7 +688,7 @@ func (s *Server) handleTOTPBackoffAlert(ctx context.Context, admin auth.AdminIde
 		RuleID:     0,
 		Source:     store.AlertSourceWebhook,
 		RuleName:   "security:totp_backoff",
-		Severity:   "warning",
+		Severity:   metrics.SeverityCritical,
 		State:      metrics.AlertStateResolved,
 		Value:      1,
 		Message:    fmt.Sprintf("Repeated failed TOTP attempts for admin %s triggered %ds backoff", admin.Username, retrySec),
@@ -691,7 +698,29 @@ func (s *Server) handleTOTPBackoffAlert(ctx context.Context, admin auth.AdminIde
 	}
 	alertCtx, cancel := detachedTimeoutContext(ctx, postCommitAuditTimeout)
 	defer cancel()
-	_ = s.store.CreateAlertEvent(alertCtx, ev)
+	if s.store != nil {
+		_ = s.store.CreateAlertEvent(alertCtx, ev)
+		s.publishWebhookAlertTransition(alertCtx, ev, nil, "", now)
+	}
+	if s.alertNotifier != nil && s.shouldNotifyTOTPBackoff(admin.ID, now) {
+		if notifyErr := s.alertNotifier.SendAlert(alertCtx, metrics.AlertEvent{
+			ID:         ev.ID,
+			RuleID:     0,
+			RuleName:   ev.RuleName,
+			NodeName:   "admin:" + admin.Username,
+			State:      ev.State,
+			Severity:   ev.Severity,
+			Value:      ev.Value,
+			Message:    ev.Message,
+			FiredAt:    ev.FiredAt,
+			ResolvedAt: ev.ResolvedAt,
+		}); notifyErr != nil && s.logger != nil {
+			s.logger.Warn("TOTP backoff alert notification failed",
+				slog.Int64("admin_id", admin.ID),
+				slog.String("error", notifyErr.Error()),
+			)
+		}
+	}
 }
 
 func (s *Server) checkStepUpRateLimit(w http.ResponseWriter, adminID int64) bool {
@@ -713,6 +742,18 @@ func (s *Server) checkNotifyTestRateLimit(w http.ResponseWriter, adminID int64) 
 	key := "admin:" + strconv.FormatInt(adminID, 10)
 	if allowed, retryAfter := s.notifyTestLimiter.Allow(key); !allowed {
 		writeRateLimitError(w, retryAfter, "too many notification test requests")
+		return false
+	}
+	return true
+}
+
+func (s *Server) checkProbeAgentRateLimit(w http.ResponseWriter, adminID int64) bool {
+	if s.probeAgentLimiter == nil {
+		return true
+	}
+	key := "admin:" + strconv.FormatInt(adminID, 10)
+	if allowed, retryAfter := s.probeAgentLimiter.Allow(key); !allowed {
+		writeRateLimitError(w, retryAfter, "too many agent probe requests")
 		return false
 	}
 	return true

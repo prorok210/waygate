@@ -65,7 +65,10 @@ export const providersRu = {
   noCredentialsRequired: 'Для этого типа провайдера не требуются учётные данные на уровне провайдера.',
   keepSecretHint: 'Оставьте пустым, чтобы сохранить текущий секрет',
   customEndpointReadOnlyHint:
-    'Пользовательский URL API доступен только для чтения в UI, чтобы исключить перенаправление сохранённых учётных данных. Для смены URL используйте Admin API с новым токеном.',
+    'Пользовательские URL API ограничены списком allowed_custom_api_origins в конфигурации waygated. Добавьте нужный прокси в настройки waygated и перезапустите службу, чтобы сменить адрес.',
+  customEndpointSelectHint:
+    'Выберите официальный адрес или одобренный оператором прокси из allowed_custom_api_origins. Смена адреса требует повторного ввода токена и подтверждения личности.',
+  secretRequiredForEndpointChange: 'При смене базового URL API необходимо повторно ввести этот секрет.',
   secretConfiguredBadge: 'Настроен',
   capManageDns: 'Управление DNS',
   capManageDnsHelp: 'Автоматически обновляет A/AAAA DNS-записи при смене публичного IP-адреса узла.',
@@ -77,6 +80,7 @@ export const providersRu = {
   errNameRequired: 'Укажите имя провайдера.',
   errKindRequired: 'Выберите тип провайдера.',
   errFieldRequired: 'Поле «{{label}}» обязательно.',
+  errTokenRequiredForEndpointChange: 'При смене базового URL API необходимо повторно указать «{{label}}».',
   toastCreated: 'Провайдер {{name}} создан',
   toastCreatedDesc: '{{kind}} · {{count}} ключей сохранено в зашифрованном виде.',
   toastCreatedDescOne: '{{kind}} · {{count}} ключ сохранён в зашифрованном виде.',

@@ -216,6 +216,7 @@ function EditProviderConfigBody({
     isTesting,
     isPending,
     isDirty,
+    baseUrlChanged,
     clearApiError,
     setConfigFieldValue,
     handleTestConnection,
@@ -372,6 +373,7 @@ function EditProviderConfigBody({
               errors={configErrors}
               configuredKeys={provider.configured_keys}
               preserveConfiguredSecrets
+              forceReplaceSecrets={baseUrlChanged}
               cloudflareZones={cloudflareZones}
               onChange={setConfigFieldValue}
             />

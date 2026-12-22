@@ -89,6 +89,7 @@ export const AUDIT_ACTION_GROUPS: ReadonlyArray<{
       'provider.update',
       'provider.delete',
       'provider.test',
+      'provider.zones.list',
       'settings.general.update',
       'settings.core.update',
       'settings.subscription_page.update',

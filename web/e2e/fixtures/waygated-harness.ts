@@ -12,6 +12,7 @@ import {
   ApiTestError,
   apiSeed,
   confirmStepUpDialog,
+  confirmStepUpDialogIfPrompted,
   dismissAllToasts,
   expectToast,
   generateInvalidTotpCode,
@@ -106,6 +107,7 @@ export interface StartHarnessOptions {
   metricsIntervalSec?: number;
   agentTimeoutSec?: number;
   allowUnsafeRawConfig?: boolean;
+  allowedCustomApiOrigins?: string[];
 }
 
 export interface AdditionalMockAgentOptions {
@@ -840,6 +842,9 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
       WAYGATE_AGENT_TIMEOUT_SEC: String(agentTimeoutSec),
       WAYGATE_PROBE_URL: RFC_PROBE_URL,
       ...(options.allowUnsafeRawConfig ? { WAYGATE_ALLOW_UNSAFE_RAW_CONFIG: 'true' } : {}),
+      ...(options.allowedCustomApiOrigins?.length
+        ? { WAYGATE_ALLOWED_CUSTOM_API_ORIGINS: options.allowedCustomApiOrigins.join(',') }
+        : {}),
       ...(tunnelPort && tunnelUrl
         ? {
             WAYGATE_AGENT_TUNNEL_LISTEN: `127.0.0.1:${tunnelPort}`,
@@ -1637,6 +1642,7 @@ export {
   ApiTestClient,
   apiSeed,
   confirmStepUpDialog,
+  confirmStepUpDialogIfPrompted,
   dismissAllToasts,
   expect,
   expectToast,

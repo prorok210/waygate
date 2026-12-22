@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
-import { formatBytes, formatUptime, formatUtcTimestamp } from '@/common/format';
+import { formatBytes, formatUptime } from '@/common/format';
 import {
   Button,
   CoreHaproxy,
@@ -10,6 +10,7 @@ import {
   EditIcon,
   HostOsIcon,
   InlineAlertBanner,
+  Key,
   LiveDot,
   Refresh,
   Skeleton,
@@ -23,13 +24,13 @@ import {
   type NodeAgentStatus,
   buildNodeCoreMetaParts,
   formatInstalledCoresSummary,
-  getMTLSCertBadgeSpec,
   getNodeAgentStatus,
   getNodeAttentionMessage,
   getNodeCoreStatus,
   nodeNeedsAttention,
   resolveActiveCoreVersion,
 } from '../model/nodeValidation';
+import { NodeAgentCertMeta } from './NodeAgentCertMeta';
 import { NodeAgentStatusCell } from './NodeAgentStatusCell';
 import { NodeTransportBadges } from './NodeTransportBadges';
 
@@ -144,6 +145,8 @@ export interface NodeDetailHeaderProps {
   mirrorsSlot?: ReactNode;
   onOpenCoreTab?: () => void;
   onOpenProvidersTab?: () => void;
+  canRevokeCert?: boolean;
+  onRevokeCert?: () => void;
 }
 
 export function NodeDetailHeader({
@@ -153,13 +156,14 @@ export function NodeDetailHeader({
   hostInfoError = false,
   onRetryHostInfo,
   onOpenCoreTab,
+  canRevokeCert = false,
+  onRevokeCert,
 }: NodeDetailHeaderProps) {
   const { t, lang } = useI18n();
   const { node, mtls_cert, xray_status, latest_metrics } = detail;
   const agent = getNodeAgentStatus(node);
   const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);
   const coreVersion = resolveActiveCoreVersion(node, xray_status.last_xray_version);
-  const mtlsSpec = getMTLSCertBadgeSpec(mtls_cert.status, mtls_cert.days_left);
 
   const agentLabelMap: Record<NodeAgentStatus, string> = {
     disabled: t('nodes.agentStatus.disabled'),
@@ -167,19 +171,6 @@ export function NodeDetailHeader({
     offline: t('nodes.agentStatus.offline'),
     online: t('nodes.agentStatus.online'),
   };
-
-  const certLabel =
-    mtlsSpec.status === 'valid'
-      ? mtlsSpec.daysLeft !== undefined
-        ? t('nodes.header.certValidDays', { days: mtlsSpec.daysLeft })
-        : t('nodes.header.certValid')
-      : mtlsSpec.status === 'expiring_soon'
-        ? mtlsSpec.daysLeft !== undefined
-          ? t('nodes.header.certExpiringDays', { days: mtlsSpec.daysLeft })
-          : t('nodes.header.certExpiringSoon')
-        : mtlsSpec.status === 'expired'
-          ? t('nodes.header.certExpired')
-          : t('nodes.header.certUnavailable');
 
   const agentVersionLabel = node.agent_version ? `v${node.agent_version.replace(/^v/i, '')}` : null;
 
@@ -216,20 +207,6 @@ export function NodeDetailHeader({
       : coreStatus.tone === 'warn'
         ? 'warn'
         : 'crit';
-
-  const mtlsTextClass =
-    mtlsSpec.status === 'expired'
-      ? 'text-crit'
-      : mtlsSpec.status === 'expiring_soon'
-        ? 'text-warn'
-        : 'text-fg-secondary';
-
-  const mtlsTooltip = [
-    mtls_cert.subject_cn,
-    mtls_cert.not_after ? formatUtcTimestamp(mtls_cert.not_after) : null,
-  ]
-    .filter(Boolean)
-    .join(' · ');
 
   const coreMetaParts = coreStatus.configured
     ? buildNodeCoreMetaParts(node, coreStatus.coreType, {
@@ -358,13 +335,24 @@ export function NodeDetailHeader({
           <NodeAgentStatusCell
             node={node}
             showStatusDot={false}
-            middleSlot={
-              <span className={cn('type-mono-sm truncate', mtlsTextClass)} title={mtlsTooltip || undefined}>
-                {certLabel}
-              </span>
-            }
+            middleSlot={<NodeAgentCertMeta node={node} mtlsCert={mtls_cert} />}
           />
         </div>
+
+        {canRevokeCert && onRevokeCert ? (
+          <div className="mt-auto pt-1">
+            <Button
+              type="button"
+              variant="danger-outline"
+              size="sm"
+              leftIcon={<Key size={13} />}
+              data-testid="node-revoke-cert-btn"
+              onClick={onRevokeCert}
+            >
+              {t('nodes.mtls.revokeButton')}
+            </Button>
+          </div>
+        ) : null}
       </div>
 
       {/* 3. Core Section */}

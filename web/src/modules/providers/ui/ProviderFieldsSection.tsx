@@ -4,7 +4,11 @@ import { cn } from '@/common/cn';
 import { Chevron } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { CloudflareZonesState } from '../hooks/useCloudflareZones';
-import { isReadOnlyEndpointProviderField, isSecretProviderField } from '../model/providerHelpers';
+import {
+  isReadOnlyEndpointProviderField,
+  isSecretProviderField,
+  isSelectableEndpointProviderField,
+} from '../model/providerHelpers';
 import { CloudflareZoneField } from './CloudflareZoneField';
 import { ProviderFieldInput } from './ProviderFieldInput';
 
@@ -16,6 +20,7 @@ export interface ProviderFieldsSectionProps {
   errors?: Record<string, string>;
   configuredKeys?: readonly string[];
   preserveConfiguredSecrets?: boolean;
+  forceReplaceSecrets?: boolean;
   cloudflareZones?: CloudflareZonesState;
   onChange: (key: string, nextValue: string) => void;
 }
@@ -28,6 +33,7 @@ export function ProviderFieldsSection({
   errors,
   configuredKeys,
   preserveConfiguredSecrets = false,
+  forceReplaceSecrets = false,
   cloudflareZones,
   onChange,
 }: ProviderFieldsSectionProps) {
@@ -67,7 +73,10 @@ export function ProviderFieldsSection({
     }
     const preserveSecret =
       preserveConfiguredSecrets && isSecretProviderField(field) && configuredSet.has(field.key);
+    const forceReplaceSecret =
+      forceReplaceSecrets && isSecretProviderField(field) && (field.required || configuredSet.has(field.key));
     const readOnlyEndpoint = isReadOnlyEndpointProviderField(field);
+    const selectableEndpoint = isSelectableEndpointProviderField(field);
     return (
       <ProviderFieldInput
         key={field.key}
@@ -77,8 +86,15 @@ export function ProviderFieldsSection({
         value={values[field.key] ?? ''}
         error={errors?.[field.key]}
         readOnly={readOnlyEndpoint}
-        helperText={readOnlyEndpoint ? t('providers.customEndpointReadOnlyHint') : undefined}
+        helperText={
+          readOnlyEndpoint
+            ? t('providers.customEndpointReadOnlyHint')
+            : selectableEndpoint
+              ? t('providers.customEndpointSelectHint')
+              : undefined
+        }
         preserveConfiguredSecret={preserveSecret}
+        forceReplaceSecret={forceReplaceSecret}
         onChange={(val) => onChange(field.key, val)}
       />
     );

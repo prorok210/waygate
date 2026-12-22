@@ -711,6 +711,12 @@ func TestManagedMirrorsStage2ACMEAutoDNSAndTelegram(t *testing.T) {
 	require.NoError(t, json.NewDecoder(loginResp.Body).Decode(&loginPayload))
 	csrf := loginPayload.CSRFToken
 
+	stepUpResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/auth/step-up", map[string]string{
+		"password": "SuperSecret123!",
+	})
+	defer func() { _ = stepUpResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, stepUpResp.StatusCode)
+
 	// Create Cloudflare DNS provider.
 	provResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/providers", map[string]any{
 		"name": "cf-p2", "kind": "cloudflare",

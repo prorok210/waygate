@@ -281,12 +281,13 @@ type ConnectedIPProvider interface {
 
 // TunnelSessionSnapshot describes an active reverse-tunnel session for a node.
 type TunnelSessionSnapshot struct {
-	Connected      bool
-	Transport      string
-	RemoteAddr     string
-	PeerCertSerial string
-	ConnectedAt    time.Time
-	UptimeSec      int64
+	Connected         bool
+	Transport         string
+	RemoteAddr        string
+	PeerCertSerial    string
+	PeerCertExpiresAt time.Time
+	ConnectedAt       time.Time
+	UptimeSec         int64
 }
 
 // TunnelStatusProvider supplies live reverse-tunnel status and forced disconnect hooks.
@@ -305,6 +306,7 @@ type Config struct {
 	LoginGlobalBackoff *auth.AccountBackoff
 	StepUpLimiter      *auth.RateLimiter
 	NotifyTestLimiter  *auth.RateLimiter
+	ProbeAgentLimiter  *auth.RateLimiter
 	TrustProxyClient   bool
 	// TrustedProxies restricts which peer CIDRs are trusted when TrustProxyClient is true.
 	// Nil defaults to loopback (127.0.0.0/8, ::1/128); an explicit non-nil empty slice trusts no peer.
@@ -313,6 +315,9 @@ type Config struct {
 	SecureCookies string
 	// AllowUnsafeRawConfig opts in to raw proxy core config editing (disabled by default).
 	AllowUnsafeRawConfig bool
+	// AllowedCustomAPIOrigins lists operator-approved HTTPS origins permitted as custom
+	// Telegram or DNS provider API endpoints in addition to official defaults.
+	AllowedCustomAPIOrigins []string
 
 	Nodes            NodeController
 	Gateways         GatewayService

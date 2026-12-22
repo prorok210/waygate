@@ -115,6 +115,25 @@ describe('provider.schema', () => {
         kind: 'cloudflare',
         provider_id: 2,
       });
+
+      // Reverting a saved custom base_url back to official default MUST emit explicit base_url: ''
+      // so backend mergeProviderConfig clears the stored proxy instead of sending the new official token to it.
+      expect(
+        buildListProviderZonesPayload({
+          kind: 'cloudflare',
+          apiToken: '  cf-official-tok  ',
+          baseUrl: '',
+          existingBaseUrl: 'https://cf-proxy.example.com/client/v4',
+          providerId: 2,
+        }),
+      ).toEqual({
+        kind: 'cloudflare',
+        config: {
+          api_token: 'cf-official-tok',
+          base_url: '',
+        },
+        provider_id: 2,
+      });
     });
 
     it('initializes defaults cleanly and omits optional fields when blank', () => {
@@ -299,6 +318,67 @@ describe('provider.schema', () => {
         config: { zone_id: '' },
         provider_id: 2,
       });
+    });
+
+    it('requires resupplying secret credentials when base_url changes in edit schema', () => {
+      const cfWithSelectableBase: Schemas['ProviderDescriptorDTO'] = {
+        ...CLOUDFLARE_DESCRIPTOR,
+        fields: [
+          ...CLOUDFLARE_DESCRIPTOR.fields,
+          {
+            key: 'base_url',
+            label: 'API Base URL',
+            type: 'select',
+            required: false,
+            secret: false,
+            advanced: true,
+            placeholder: 'https://api.cloudflare.com',
+            options: ['https://api.cloudflare.com', 'https://cf-proxy.example.com'],
+          },
+        ],
+      };
+
+      const unchanged = createEditProviderFormSchema(cfWithSelectableBase, ['api_token'], {}).safeParse({
+        name: 'cf-primary',
+        configValues: { api_token: '', zone_id: 'zone-example-001', base_url: '' },
+      });
+      expect(unchanged.success).toBe(true);
+
+      const changedWithoutSecret = createEditProviderFormSchema(
+        cfWithSelectableBase,
+        ['api_token'],
+        {},
+      ).safeParse({
+        name: 'cf-primary',
+        configValues: {
+          api_token: '',
+          zone_id: 'zone-example-001',
+          base_url: 'https://cf-proxy.example.com',
+        },
+      });
+      expect(changedWithoutSecret.success).toBe(false);
+      if (!changedWithoutSecret.success) {
+        expect(changedWithoutSecret.error.issues).toEqual([
+          expect.objectContaining({
+            path: ['configValues', 'api_token'],
+            message: 'errTokenRequiredForEndpointChange:API Token',
+          }),
+        ]);
+      }
+
+      const changedWithSecret = createEditProviderFormSchema(
+        cfWithSelectableBase,
+        ['api_token'],
+        {},
+      ).safeParse({
+        name: 'cf-primary',
+        configValues: {
+          api_token: 'fresh-cf-token',
+          zone_id: 'zone-example-001',
+          base_url: 'https://cf-proxy.example.com',
+        },
+      });
+      expect(changedWithSecret.success).toBe(true);
     });
   });
 });

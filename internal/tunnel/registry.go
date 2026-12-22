@@ -10,25 +10,27 @@ import (
 
 // SessionInfo is an immutable snapshot of an active reverse-tunnel session for a node.
 type SessionInfo struct {
-	NodeID         int64
-	AgentID        string
-	Connected      bool
-	Transport      string // "mtls" | "wss"
-	RemoteAddr     string
-	PeerCertSerial string
-	ConnectedAt    time.Time
-	UptimeSec      int64
+	NodeID            int64
+	AgentID           string
+	Connected         bool
+	Transport         string // "mtls" | "wss"
+	RemoteAddr        string
+	PeerCertSerial    string
+	PeerCertExpiresAt time.Time
+	ConnectedAt       time.Time
+	UptimeSec         int64
 }
 
 type sessionEntry struct {
-	token          uint64
-	nodeID         int64
-	agentID        string
-	transport      string
-	remoteAddr     string
-	peerCertSerial string
-	connectedAt    time.Time
-	session        *Session
+	token             uint64
+	nodeID            int64
+	agentID           string
+	transport         string
+	remoteAddr        string
+	peerCertSerial    string
+	peerCertExpiresAt time.Time
+	connectedAt       time.Time
+	session           *Session
 }
 
 func normalizePeerCertSerial(raw string) string {
@@ -78,22 +80,33 @@ func (r *Registry) Register(nodeID int64, agentID, transport, remoteAddr string,
 // normalized lowercase hex peer certificate serial number, atomically replacing and
 // closing any prior session for the same node.
 func (r *Registry) RegisterWithSerial(nodeID int64, agentID, transport, remoteAddr, peerCertSerial string, sess *Session) uint64 {
+	return r.RegisterWithCertInfo(nodeID, agentID, transport, remoteAddr, peerCertSerial, time.Time{}, sess)
+}
+
+// RegisterWithCertInfo stores sess as the active tunnel for nodeID along with its
+// normalized lowercase hex peer certificate serial and expiry timestamp, atomically
+// replacing and closing any prior session for the same node.
+func (r *Registry) RegisterWithCertInfo(nodeID int64, agentID, transport, remoteAddr, peerCertSerial string, peerCertExpiresAt time.Time, sess *Session) uint64 {
 	now := r.clock().UTC()
 	normSerial := normalizePeerCertSerial(peerCertSerial)
+	if !peerCertExpiresAt.IsZero() {
+		peerCertExpiresAt = peerCertExpiresAt.UTC()
+	}
 
 	r.mu.Lock()
 	r.nextToken++
 	token := r.nextToken
 	prev := r.sessions[nodeID]
 	entry := &sessionEntry{
-		token:          token,
-		nodeID:         nodeID,
-		agentID:        agentID,
-		transport:      transport,
-		remoteAddr:     remoteAddr,
-		peerCertSerial: normSerial,
-		connectedAt:    now,
-		session:        sess,
+		token:             token,
+		nodeID:            nodeID,
+		agentID:           agentID,
+		transport:         transport,
+		remoteAddr:        remoteAddr,
+		peerCertSerial:    normSerial,
+		peerCertExpiresAt: peerCertExpiresAt,
+		connectedAt:       now,
+		session:           sess,
 	}
 	r.sessions[nodeID] = entry
 	r.mu.Unlock()
@@ -265,13 +278,14 @@ func (r *Registry) entryToInfo(e *sessionEntry, now time.Time) SessionInfo {
 		uptime = 0
 	}
 	return SessionInfo{
-		NodeID:         e.nodeID,
-		AgentID:        e.agentID,
-		Connected:      true,
-		Transport:      e.transport,
-		RemoteAddr:     e.remoteAddr,
-		PeerCertSerial: e.peerCertSerial,
-		ConnectedAt:    e.connectedAt,
-		UptimeSec:      uptime,
+		NodeID:            e.nodeID,
+		AgentID:           e.agentID,
+		Connected:         true,
+		Transport:         e.transport,
+		RemoteAddr:        e.remoteAddr,
+		PeerCertSerial:    e.peerCertSerial,
+		PeerCertExpiresAt: e.peerCertExpiresAt,
+		ConnectedAt:       e.connectedAt,
+		UptimeSec:         uptime,
 	}
 }

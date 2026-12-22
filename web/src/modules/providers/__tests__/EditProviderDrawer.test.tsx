@@ -238,6 +238,14 @@ describe('EditProviderDrawer', () => {
     expect(baseUrlInput).toHaveValue('https://proxy.example.com/client/v4');
     expect(baseUrlInput).toHaveAttribute('readonly');
 
+    // Stored zone loading for a saved custom base_url omits config so backend never requires step-up.
+    await waitFor(() =>
+      expect(providersApi.listZones).toHaveBeenCalledWith(
+        { kind: 'cloudflare', provider_id: cfCustom.id },
+        expect.anything(),
+      ),
+    );
+
     // Standard provider without custom base_url hides the field completely.
     rerender(<EditProviderDrawer provider={CF_PROVIDER} descriptor={CF_DESCRIPTOR} onClose={vi.fn()} />);
     expect(within(dialog).queryByLabelText(/API Base URL/i)).not.toBeInTheDocument();
@@ -392,6 +400,134 @@ describe('EditProviderDrawer', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Create Provider' }));
     expect(await within(dialog).findByLabelText(/Account ID/i)).toBeInTheDocument();
     expect(within(dialog).getAllByText('Account ID is required.').length).toBeGreaterThan(0);
+  });
+
+  it('renders selectable allowed custom API origins for base_url and forces fresh API token when endpoint changes', async () => {
+    const user = userEvent.setup({ delay: null });
+    const selectableDesc = {
+      ...CF_DESCRIPTOR,
+      fields: CF_DESCRIPTOR.fields.map((field) =>
+        field.key === 'base_url'
+          ? {
+              ...field,
+              type: 'select' as const,
+              placeholder: 'https://api.cloudflare.com',
+              options: ['https://api.cloudflare.com', 'https://cf-proxy.example.com'],
+            }
+          : field,
+      ),
+    };
+    const patchSpy = vi.spyOn(providersApi, 'patch').mockResolvedValue({
+      ...CF_PROVIDER,
+      public_config: { ...CF_PROVIDER.public_config, base_url: 'https://cf-proxy.example.com' },
+    });
+
+    const listZonesSpy = vi.mocked(providersApi.listZones);
+    renderWithProviders(
+      <EditProviderDrawer provider={CF_PROVIDER} descriptor={selectableDesc} onClose={vi.fn()} />,
+    );
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByTestId('saved-secret-api_token')).toBeInTheDocument();
+
+    // Initial stored zone lookup sends only { kind, provider_id } (no config).
+    await waitFor(() =>
+      expect(listZonesSpy).toHaveBeenCalledWith(
+        { kind: 'cloudflare', provider_id: CF_PROVIDER.id },
+        expect.anything(),
+      ),
+    );
+    listZonesSpy.mockClear();
+
+    // Expand Advanced section and pick allowed custom origin.
+    await user.click(within(dialog).getByRole('button', { name: /Advanced/i }));
+    const baseUrlSelect = within(dialog).getByLabelText(/API Base URL/i);
+    await selectRadixOption(user, baseUrlSelect, /https:\/\/cf-proxy\.example\.com/);
+
+    // Switching API Base URL without entering a fresh token MUST NOT fire listZones.
+    expect(listZonesSpy).not.toHaveBeenCalled();
+
+    // Secret field expands immediately as required without Cancel Replacement button.
+    expect(within(dialog).queryByTestId('saved-secret-api_token')).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole('button', { name: 'Cancel replacement' })).not.toBeInTheDocument();
+
+    // Submitting without fresh token shows validation error and does NOT patch.
+    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }));
+    expect(
+      await within(dialog).findByText(/Re-enter API Token when changing the API base URL/i),
+    ).toBeInTheDocument();
+    expect(patchSpy).not.toHaveBeenCalled();
+
+    // Entering fresh token allows PATCH with both base_url and api_token.
+    await user.type(within(dialog).getByLabelText(/API Token/i), 'fresh-proxy-cf-token');
+    await user.click(within(dialog).getByRole('button', { name: 'Save Changes' }));
+    await waitFor(() =>
+      expect(patchSpy).toHaveBeenCalledWith(CF_PROVIDER.id, {
+        name: CF_PROVIDER.name,
+        config: {
+          api_token: 'fresh-proxy-cf-token',
+          base_url: 'https://cf-proxy.example.com',
+        },
+      }),
+    );
+  });
+
+  it('emits explicit base_url: "" on listZones when reverting a saved custom base_url back to official default', async () => {
+    const user = userEvent.setup({ delay: null });
+    const selectableDesc = {
+      ...CF_DESCRIPTOR,
+      fields: CF_DESCRIPTOR.fields.map((field) =>
+        field.key === 'base_url'
+          ? {
+              ...field,
+              type: 'select' as const,
+              placeholder: 'https://api.cloudflare.com/client/v4',
+              options: ['https://api.cloudflare.com/client/v4', 'https://cf-proxy.example.com/client/v4'],
+            }
+          : field,
+      ),
+    };
+    const cfWithSavedProxy = {
+      ...CF_PROVIDER,
+      id: 7,
+      name: 'cf-custom-proxy',
+      configured_keys: ['api_token', 'base_url'],
+      public_config: {
+        base_url: 'https://cf-proxy.example.com/client/v4',
+      },
+    };
+    const listZonesSpy = vi.mocked(providersApi.listZones);
+
+    renderWithProviders(
+      <EditProviderDrawer provider={cfWithSavedProxy} descriptor={selectableDesc} onClose={vi.fn()} />,
+    );
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() =>
+      expect(listZonesSpy).toHaveBeenCalledWith(
+        { kind: 'cloudflare', provider_id: cfWithSavedProxy.id },
+        expect.anything(),
+      ),
+    );
+    listZonesSpy.mockClear();
+
+    // Advanced is auto-expanded for saved custom base_url; revert to Default official endpoint.
+    const baseUrlSelect = within(dialog).getByLabelText(/API Base URL/i);
+    await selectRadixOption(user, baseUrlSelect, /Default \(https:\/\/api\.cloudflare\.com\/client\/v4\)/);
+    expect(listZonesSpy).not.toHaveBeenCalled();
+
+    // Enter a fresh official API token and trigger Load zones -> MUST include explicit base_url: "".
+    await user.type(within(dialog).getByLabelText(/API Token/i), 'fresh-official-cf-token');
+    await user.click(within(dialog).getByRole('button', { name: /Load zones|Reload zones/i }));
+
+    await waitFor(() =>
+      expect(listZonesSpy).toHaveBeenCalledWith({
+        kind: 'cloudflare',
+        config: {
+          api_token: 'fresh-official-cf-token',
+          base_url: '',
+        },
+        provider_id: cfWithSavedProxy.id,
+      }),
+    );
   });
 
   it('translates catalog description in RU via providers.catalogDescriptions.<kind>', async () => {

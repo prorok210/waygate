@@ -12,7 +12,7 @@ import {
   resolveEffectiveProviderConfig,
   validateProviderConfigFields,
 } from '../model/provider.schema';
-import { toConnectionTestState } from '../model/providerHelpers';
+import { isProviderBaseUrlChanged, toConnectionTestState } from '../model/providerHelpers';
 import type { ProviderConnectionTestState } from '../model/providerHelpers';
 import { useCloudflareZones } from './useCloudflareZones';
 import { translateConfigFieldErrors, translateProviderFormError } from './useCreateProviderConfigForm';
@@ -63,10 +63,18 @@ export function useEditProviderForm(options: {
     defaultValues,
     validators: {
       onSubmit: ({ value }) => {
-        const parsed = createEditProviderFormSchema(descriptor, provider.configured_keys).safeParse(value);
+        const parsed = createEditProviderFormSchema(
+          descriptor,
+          provider.configured_keys,
+          provider.public_config,
+        ).safeParse(value);
         if (parsed.success) {
           setConfigErrors({});
-          return undefined;
+          const clearedFields: Record<string, undefined> = {};
+          for (const f of descriptor?.fields ?? []) {
+            clearedFields[`configValues.${f.key}`] = undefined;
+          }
+          return { form: undefined, fields: clearedFields };
         }
 
         const fields: Record<string, string> = {};
@@ -124,12 +132,18 @@ export function useEditProviderForm(options: {
     [defaultValues.configValues, descriptor, configValues],
   );
 
+  const baseUrlChanged = useMemo(
+    () => isProviderBaseUrlChanged(descriptor, provider.public_config, effectiveConfigValues),
+    [descriptor, provider.public_config, effectiveConfigValues],
+  );
+
   const cloudflareZones = useCloudflareZones({
     enabled: descriptor?.kind === 'cloudflare',
     providerId: provider.id,
-    hasStoredToken: provider.configured_keys.includes('api_token'),
+    hasStoredToken: provider.configured_keys.includes('api_token') && !baseUrlChanged,
     apiToken: effectiveConfigValues.api_token ?? '',
     baseUrl: effectiveConfigValues.base_url ?? '',
+    existingBaseUrl: provider.public_config?.base_url ?? '',
   });
 
   const testMutation = useTestProviderConfigMutation({
@@ -155,6 +169,13 @@ export function useEditProviderForm(options: {
 
   const setConfigFieldValue = (key: string, val: string) => {
     form.setFieldValue('configValues', (prev) => ({ ...prev, [key]: val }));
+    const metaKey = `configValues.${key}` as never;
+    if (form.getFieldMeta(metaKey)) {
+      form.setFieldMeta(metaKey, (prev) => ({
+        ...prev,
+        errorMap: { ...prev.errorMap, onSubmit: undefined },
+      }));
+    }
     setApiError(null);
     setTestState(null);
     setConfigErrors((prev) => {
@@ -168,7 +189,8 @@ export function useEditProviderForm(options: {
   const handleTestConnection = () => {
     const rawErrors = validateProviderConfigFields(descriptor, effectiveConfigValues, {
       configuredKeys: provider.configured_keys,
-      preserveConfiguredSecrets: true,
+      preserveConfiguredSecrets: !baseUrlChanged,
+      forceRequireSecrets: baseUrlChanged,
     });
     const translated = translateConfigFieldErrors(rawErrors, t);
     const firstKey = Object.keys(translated)[0];
@@ -205,6 +227,7 @@ export function useEditProviderForm(options: {
     isTesting: testMutation.isPending,
     isPending: updateMutation.isPending,
     isDirty,
+    baseUrlChanged,
     clearApiError: () => setApiError(null),
     setConfigFieldValue,
     handleTestConnection,

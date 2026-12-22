@@ -558,6 +558,7 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 		cfg.AgentTunnelPublicURL = "tls://tunnel.example.com:9443"
 	})
 	sess := env.fastLogin(t)
+	env.stepUp(t, sess)
 
 	// POST /api/v1/node-join-tokens, GET /api/v1/node-join-tokens, DELETE /api/v1/node-join-tokens/{id}
 	jtRec := h.do(env, http.MethodPost, "/api/v1/node-join-tokens", map[string]any{
@@ -1344,6 +1345,7 @@ func testOpenAPIDNSProvidersAndIPChecks(t *testing.T, h *contractHarness) {
 		}
 	})
 	sess := env.fastLogin(t)
+	env.stepUp(t, sess)
 	ctx := context.Background()
 
 	// GET /api/v1/providers/catalog
@@ -1587,6 +1589,7 @@ func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {
 	}, sess, http.StatusOK)
 
 	// GET/PUT /api/v1/settings/telegram
+	env.stepUp(t, sess)
 	h.do(env, http.MethodGet, "/api/v1/settings/telegram", nil, sess, http.StatusOK)
 	tgTok, err := crypto.RandomToken(16)
 	require.NoError(t, err)

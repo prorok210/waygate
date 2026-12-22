@@ -29,16 +29,15 @@ import (
 )
 
 const (
-	maxEnrollBodyBytes            = 64 << 10 // 64 KiB
-	wsHandshakeReadLimit          = 64 << 10 // 64 KiB cap until inner mTLS handshake succeeds
-	defaultEnrollRatePerMin       = 10
-	defaultMaxPendingHandshk      = 64
-	defaultMaxPendingPerIP        = 4
-	defaultHTTPReadHeader         = 5 * time.Second
-	defaultHTTPIdleTimeout        = 60 * time.Second
-	defaultSubProxyIdleTimeout    = 15 * time.Second
-	defaultEnrollDeadline         = 15 * time.Second
-	DefaultRevocationSyncInterval = 15 * time.Second
+	maxEnrollBodyBytes         = 64 << 10 // 64 KiB
+	wsHandshakeReadLimit       = 64 << 10 // 64 KiB cap until inner mTLS handshake succeeds
+	defaultEnrollRatePerMin    = 10
+	defaultMaxPendingHandshk   = 64
+	defaultMaxPendingPerIP     = 4
+	defaultHTTPReadHeader      = 5 * time.Second
+	defaultHTTPIdleTimeout     = 60 * time.Second
+	defaultSubProxyIdleTimeout = 15 * time.Second
+	defaultEnrollDeadline      = 15 * time.Second
 )
 
 // NodeResolver resolves a verified mTLS client certificate identity (e.g. agent_id)
@@ -64,10 +63,6 @@ type ServerConfig struct {
 	EnrollHandler             EnrollHandler
 	SubProxyHandler           SubProxyHandlerFactory
 	IsCertRevoked             func(ctx context.Context, serialHex string) (bool, error)
-	ListRevokedSerials        func(ctx context.Context) ([]string, error)
-	WatchRevocations          func(ctx context.Context, onSerial func(serialHex string)) error
-	OnCertRevoked             func(serialHex string)
-	RevocationSyncInterval    time.Duration
 	TrustProxyClient          bool
 	TrustedProxies            []netip.Prefix
 	KeepAliveInterval         time.Duration
@@ -99,12 +94,6 @@ type Server struct {
 	enrollHandler             EnrollHandler
 	subProxyHandler           SubProxyHandlerFactory
 	isCertRevoked             func(ctx context.Context, serialHex string) (bool, error)
-	listRevokedSerials        func(ctx context.Context) ([]string, error)
-	watchRevocations          func(ctx context.Context, onSerial func(serialHex string)) error
-	onCertRevoked             func(serialHex string)
-	revocationSyncInterval    time.Duration
-	revocationMu              sync.Mutex
-	seenRevokedSerials        map[string]struct{}
 	trustProxyClient          bool
 	trustedProxies            []netip.Prefix
 	keepAliveInterval         time.Duration
@@ -152,11 +141,6 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		enrollHandler:             cfg.EnrollHandler,
 		subProxyHandler:           cfg.SubProxyHandler,
 		isCertRevoked:             cfg.IsCertRevoked,
-		listRevokedSerials:        cfg.ListRevokedSerials,
-		watchRevocations:          cfg.WatchRevocations,
-		onCertRevoked:             cfg.OnCertRevoked,
-		revocationSyncInterval:    cfg.RevocationSyncInterval,
-		seenRevokedSerials:        make(map[string]struct{}),
 		trustProxyClient:          cfg.TrustProxyClient,
 		trustedProxies:            append([]netip.Prefix(nil), cfg.TrustedProxies...),
 		keepAliveInterval:         cfg.KeepAliveInterval,
@@ -206,9 +190,6 @@ func normalizeTunnelServerConfig(cfg ServerConfig) ServerConfig {
 	}
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
-	}
-	if cfg.RevocationSyncInterval <= 0 {
-		cfg.RevocationSyncInterval = DefaultRevocationSyncInterval
 	}
 	return cfg
 }
@@ -306,8 +287,6 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		}
 		s.registry.CloseAll()
 	}()
-
-	s.startRevocationSyncLoops(runCtx)
 
 	var acceptErr error
 	for {
@@ -411,6 +390,22 @@ func (s *Server) handleRawConn(ctx context.Context, rawConn net.Conn, chanLn *ch
 	}
 }
 
+func extractPeerCertInfo(cs tls.ConnectionState) (string, time.Time) {
+	if len(cs.PeerCertificates) == 0 {
+		return "", time.Time{}
+	}
+	leaf := cs.PeerCertificates[0]
+	var serial string
+	if leaf.SerialNumber != nil {
+		serial = normalizePeerCertSerial(leaf.SerialNumber.Text(16))
+	}
+	var expiresAt time.Time
+	if !leaf.NotAfter.IsZero() {
+		expiresAt = leaf.NotAfter.UTC()
+	}
+	return serial, expiresAt
+}
+
 func (s *Server) checkPeerCertRevoked(ctx context.Context, cs tls.ConnectionState, transport, remoteIP, agentIdentity string) bool {
 	if s.isCertRevoked == nil || len(cs.PeerCertificates) == 0 || cs.PeerCertificates[0].SerialNumber == nil {
 		return false
@@ -487,8 +482,8 @@ func (s *Server) serveVerifiedTunnelConn(
 	bounded := NewSession(yamuxSess, s.maxStreamsPerNode)
 	subProxySrv, subProxyDone := s.startSubProxyServer(nodeID, yamuxSess)
 
-	peerSerial := extractPeerCertSerial(cs)
-	token := s.registry.RegisterWithSerial(nodeID, agentIdentity, transport, remoteIP, peerSerial, bounded)
+	peerSerial, peerExpiresAt := extractPeerCertInfo(cs)
+	token := s.registry.RegisterWithCertInfo(nodeID, agentIdentity, transport, remoteIP, peerSerial, peerExpiresAt, bounded)
 	connected := false
 
 	defer func() {

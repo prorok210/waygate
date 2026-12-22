@@ -1,3 +1,41 @@
+export const nodesMtlsEn = {
+  valid: 'mTLS Valid',
+  validDays: 'mTLS Valid · {{days}}d',
+  expiringSoon: 'mTLS Expiring Soon',
+  expiringDays: 'mTLS Expiring · {{days}}d',
+  expired: 'mTLS Expired',
+  unavailable: 'mTLS Unavailable',
+  revokeButton: 'Revoke certificate',
+  revokeDialogTitle: 'Revoke mTLS certificate for {{name}}?',
+  revokeDialogSubtitle:
+    'Immediately revokes the node certificate, closes live reverse tunnels, and blocks reconnections until re-enrolled.',
+  revokeWarning:
+    'After revocation this node cannot communicate with the control plane until you issue a new certificate or re-enroll the agent.',
+  revokeNodeLabel: 'Node',
+  revokeSerialLabel: 'Certificate serial (hex)',
+  revokeSerialUnknown: 'Not recorded — enter manually below',
+  revokeExpiresLabel: 'Expires',
+  revokeManualSerialLabel: 'Certificate serial (hex)',
+  revokeManualSerialPlaceholder: 'e.g. 04a1b201',
+  revokeManualSerialHint:
+    'No active tunnel session or stored serial was found. Enter the hex certificate serial to revoke.',
+  revokeManualSerialRequired: 'Enter a valid hexadecimal certificate serial.',
+  revokeReasonLabel: 'Reason',
+  revokeReasonPlaceholder: 'e.g. compromised host, key rotation',
+  revokeReasonHint: 'Recorded in the audit log and revocation list.',
+  revokeConfirmButton: 'Revoke certificate',
+  revokeErrorFallback: 'Failed to revoke node certificate.',
+  revokeSuccessTitle: 'Certificate revoked',
+  revokeSuccessDescription: 'Serial {{serial}} has been revoked. Active sessions terminated: {{closed}}.',
+  revokeReenrollHintReverse:
+    'Generate a fresh one-time join token to enroll a replacement node with a new mTLS certificate. To reuse the old node name, delete or rename the revoked node first.',
+  revokeReenrollHintDirect:
+    'Issue a replacement mTLS certificate on the control plane using the CLI command below, then deploy it to the node:',
+  revokeReenrollButton: 'Create Join Token / Re-enroll',
+  revokeToastTitle: 'Certificate revoked · {{name}}',
+  revokeToastDescription: 'Serial {{serial}} revoked ({{closed}} session(s) closed).',
+} as const;
+
 export const nodesTunnelEn = {
   modeReverse: 'Reverse',
   modeDirect: 'Direct',

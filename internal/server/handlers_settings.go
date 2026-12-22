@@ -160,6 +160,9 @@ func (s *Server) routeSettingsTelegram(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, dto)
 	case http.MethodPut:
+		if !s.requireStepUp(w, ac) {
+			return
+		}
 		var req UpdateTelegramSettingsRequest
 		if err := decodeStrictJSON(w, r, &req, false); err != nil {
 			handleDecodeError(w, err)
@@ -204,6 +207,16 @@ func (s *Server) routeSettingsSubscriptionPage(w http.ResponseWriter, r *http.Re
 		var req sub.PageConfig
 		if err := decodeStrictJSON(w, r, &req, false); err != nil {
 			handleDecodeError(w, err)
+			return
+		}
+		curPage, curErr := s.settings.GetSubscriptionPageSettings(r.Context())
+		if curErr != nil {
+			s.writeSettingsError(w, curErr, "failed to load subscription page settings")
+			return
+		}
+		customTemplateTouched := (req.CustomTemplateEnabled && !curPage.CustomTemplateEnabled) ||
+			req.CustomTemplateHTML != curPage.CustomTemplateHTML
+		if customTemplateTouched && !s.requireStepUp(w, ac) {
 			return
 		}
 		dto, err := s.settings.UpdateSubscriptionPageSettings(r.Context(), req)

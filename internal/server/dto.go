@@ -213,6 +213,8 @@ type NodeDTO struct {
 	LastCoreVersion    string                          `json:"last_core_version"`
 	LastConfigHash     string                          `json:"last_config_hash"`
 	ObservedConfigHash string                          `json:"observed_config_hash"`
+	LastCertSerialHex  string                          `json:"last_cert_serial_hex,omitempty"`
+	LastCertExpiresAt  *time.Time                      `json:"last_cert_expires_at,omitempty"`
 	LastError          string                          `json:"last_error"`
 	CreatedAt          time.Time                       `json:"created_at"`
 	UpdatedAt          time.Time                       `json:"updated_at"`
@@ -536,11 +538,12 @@ type GeneralSettingsDTO struct {
 
 // TelegramSettingsDTO represents Telegram runtime settings without exposing bot tokens.
 type TelegramSettingsDTO struct {
-	Enabled            bool    `json:"enabled"`
-	BotTokenConfigured bool    `json:"bot_token_configured"`
-	AllowedChatIDs     []int64 `json:"allowed_chat_ids"`
-	AllowedUserIDs     []int64 `json:"allowed_user_ids"`
-	APIBaseURL         string  `json:"api_base_url"`
+	Enabled                 bool     `json:"enabled"`
+	BotTokenConfigured      bool     `json:"bot_token_configured"`
+	AllowedChatIDs          []int64  `json:"allowed_chat_ids"`
+	AllowedUserIDs          []int64  `json:"allowed_user_ids"`
+	APIBaseURL              string   `json:"api_base_url"`
+	AllowedCustomAPIOrigins []string `json:"allowed_custom_api_origins,omitempty"`
 }
 
 // SubscriptionPageSettingsDTO represents effective subscription landing page settings.
@@ -918,6 +921,8 @@ func NodeToDTO(n store.Node) NodeDTO {
 		LastCoreVersion:    lastCoreVersion,
 		LastConfigHash:     n.LastConfigHash,
 		ObservedConfigHash: n.ObservedConfigHash,
+		LastCertSerialHex:  strings.TrimSpace(n.LastCertSerialHex),
+		LastCertExpiresAt:  n.LastCertExpiresAt,
 		LastError:          n.LastError,
 		CreatedAt:          n.CreatedAt,
 		UpdatedAt:          n.UpdatedAt,
@@ -1039,6 +1044,13 @@ func (s *Server) enrichNodeDTO(n store.Node) NodeDTO {
 				RemoteAddr:  snap.RemoteAddr,
 				ConnectedAt: &connectedAt,
 				UptimeSec:   snap.UptimeSec,
+			}
+			if norm := pki.NormalizeCertSerialHex(snap.PeerCertSerial); norm != "" {
+				dto.LastCertSerialHex = norm
+			}
+			if !snap.PeerCertExpiresAt.IsZero() {
+				exp := snap.PeerCertExpiresAt.UTC()
+				dto.LastCertExpiresAt = &exp
 			}
 		}
 	}

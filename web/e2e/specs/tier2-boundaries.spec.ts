@@ -23,6 +23,7 @@ import {
   apiSeed,
   expect,
   confirmStepUpDialog,
+  confirmStepUpDialogIfPrompted,
   loginViaAPI,
   loginViaUI,
   startIsolatedHarness,
@@ -844,9 +845,13 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       );
 
       const delRespPromise = page.waitForResponse(
-        (res) => res.url().endsWith(`/api/v1/providers/${prov.id}`) && res.request().method() === 'DELETE',
+        (res) =>
+          res.url().endsWith(`/api/v1/providers/${prov.id}`) &&
+          res.request().method() === 'DELETE' &&
+          res.status() !== 403,
       );
       await dialog.getByRole('button', { name: 'Delete Provider' }).click();
+      await confirmStepUpDialogIfPrompted(page, harness.adminPassword);
       const delResp = await delRespPromise;
       expect(delResp.status()).toBe(200);
 
@@ -860,14 +865,17 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       api,
       harness,
     }) => {
-      const badKind = await api.requestRaw('POST', '/api/v1/providers', {
+      const steppedApi = new ApiTestClient(harness.baseURL);
+      await loginViaAPI(steppedApi, harness.adminUsername, harness.adminPassword);
+      await stepUpViaAPI(steppedApi, harness.adminPassword);
+      const badKind = await steppedApi.requestRaw('POST', '/api/v1/providers', {
         name: 'bad-kind-prov',
         kind: 'INVALID_UPPER!',
       });
       expect(badKind.status).toBe(400);
 
       for (const removedKind of ['manual', 'hetzner', 'sprintbox', 'webdock']) {
-        const res = await api.requestRaw('POST', '/api/v1/providers', {
+        const res = await steppedApi.requestRaw('POST', '/api/v1/providers', {
           name: `${removedKind}-rejected`,
           kind: removedKind,
         });
@@ -904,6 +912,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await dialog.locator('#add-prov-name').fill(prov.name);
       await dialog.locator('#provider-field-api_token').fill('synthetic-dup-cf-token');
       await dialog.getByRole('button', { name: 'Create Provider' }).click();
+      await confirmStepUpDialogIfPrompted(page, harness.adminPassword);
 
       await expect(dialog.getByText(/409|conflict/i)).toBeVisible();
     });
@@ -929,18 +938,22 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       const dialog = page.getByRole('dialog');
       await dialog.locator('#edit-prov-name').fill(provA.name);
       await dialog.getByRole('button', { name: 'Save Changes' }).click();
+      await confirmStepUpDialogIfPrompted(page, harness.adminPassword);
       await expect(dialog.getByText(/conflict \(409\)/i)).toBeVisible();
 
       // HIGH-01: base_url is not exposed as an editable field in standard edit UI.
       await expect(dialog.locator('#edit-provider-field-base_url')).toHaveCount(0);
 
       // HIGH-01 API verification: redirecting stored credentials to a custom base_url without resupplying api_token fails closed with 400.
-      const patchHijack = await api.requestRaw('PATCH', `/api/v1/providers/${provB.id}`, {
+      const steppedApi = new ApiTestClient(harness.baseURL);
+      await loginViaAPI(steppedApi, harness.adminUsername, harness.adminPassword);
+      await stepUpViaAPI(steppedApi, harness.adminPassword);
+      const patchHijack = await steppedApi.requestRaw('PATCH', `/api/v1/providers/${provB.id}`, {
         config: { base_url: 'https://attacker.example.com/client/v4' },
       });
       expect(patchHijack.status).toBe(400);
 
-      const testHijack = await api.requestRaw('POST', '/api/v1/providers/test', {
+      const testHijack = await steppedApi.requestRaw('POST', '/api/v1/providers/test', {
         kind: 'cloudflare',
         provider_id: provB.id,
         config: { base_url: 'https://attacker.example.com/client/v4' },
@@ -950,6 +963,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       // Clean rename without touching stored secret succeeds.
       await dialog.locator('#edit-prov-name').fill(`${provB.name}-ok`);
       await dialog.getByRole('button', { name: 'Save Changes' }).click();
+      await confirmStepUpDialogIfPrompted(page, harness.adminPassword);
       await expect(page.locator('tr', { hasText: `${provB.name}-ok` })).toBeVisible();
     });
   });
@@ -1635,9 +1649,31 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       expect(firstDisableRes.status()).toBe(400);
       await expect(dialog.getByRole('alert')).toContainText('invalid current password');
 
-      // Exhaust remaining 7 slots of per-admin stepUpLimiter (10/min): 1 step-up + 1 enable + 1 UI + 7 API = 10
-      for (let i = 0; i < 7; i += 1) {
+      // Exhaust remaining 7 slots of per-admin stepUpLimiter (10/min):
+      // 1 step-up + 1 enable + 1 UI + 5 API (5th revokes `api` session with 401) + 2 API on fresh session = 10.
+      for (let i = 0; i < 4; i += 1) {
         const res = await api.requestRaw('POST', '/api/v1/auth/totp/disable', {
+          password: 'WrongDisablePass!2026',
+          code: badCode,
+        });
+        expect(res.status).toBe(400);
+      }
+      const revokedRes = await api.requestRaw('POST', '/api/v1/auth/totp/disable', {
+        password: 'WrongDisablePass!2026',
+        code: badCode,
+      });
+      expect(revokedRes.status).toBe(401);
+
+      const api2 = new ApiTestClient(isolated.baseURL);
+      await loginViaAPI(
+        api2,
+        isolated.adminCredentials.username,
+        isolated.adminCredentials.password,
+        setup.secret,
+        Date.now() + 30_000,
+      );
+      for (let i = 0; i < 2; i += 1) {
+        const res = await api2.requestRaw('POST', '/api/v1/auth/totp/disable', {
           password: 'WrongDisablePass!2026',
           code: badCode,
         });
@@ -1784,9 +1820,13 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       expect((await rejectedPreviewPromise).status()).toBe(400);
 
       const rejectedSavePromise = page.waitForResponse(
-        (res) => res.url().endsWith('/api/v1/settings/subscription-page') && res.request().method() === 'PUT',
+        (res) =>
+          res.url().endsWith('/api/v1/settings/subscription-page') &&
+          res.request().method() === 'PUT' &&
+          res.status() !== 403,
       );
       await page.getByRole('button', { name: 'Save Page Settings' }).click();
+      await confirmStepUpDialogIfPrompted(page, harness.adminPassword);
       expect((await rejectedSavePromise).status()).toBe(400);
 
       const xssAfterReject = await page.evaluate(
