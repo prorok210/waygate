@@ -1,17 +1,15 @@
 # Contributing to Waygate
 
-Thank you for contributing to Waygate! This guide covers local prerequisites, running the project, verification gates, and our pull request checklist.
+Thanks for contributing! Everything you need to build, run, test, and submit a pull request lives below.
 
 ## Prerequisites
 
-- **Go:** version declared in [`go.mod`](go.mod) (`1.27+`)
+- **Go:** version listed in [`go.mod`](go.mod) (`1.27+`)
 - **Node.js:** `22+` with `npm` (Node 24 LTS matches CI)
-- **PostgreSQL 16+ (or Docker):** `make test-db-up` starts an ephemeral local PostgreSQL 17 test container
-- **gitleaks:** used by the pre-commit hook and `make check` for secret scanning
+- **PostgreSQL 16+ or Docker:** `make test-db-up` starts a local PostgreSQL 17 test container on `127.0.0.1:55432`
+- **gitleaks:** used by the pre-commit hook and `make check`
 
 ## Local Setup
-
-Install the pre-commit hook (blocks commits to `main` and runs `gitleaks`), frontend packages, and local test database:
 
 ```sh
 make hooks
@@ -19,24 +17,27 @@ make web-install
 make test-db-up
 ```
 
+`make hooks` installs a pre-commit hook that blocks direct commits to `main` and scans staged changes with `gitleaks`.
+
 ## Running Locally
 
-- **Backend & embedded Web UI:** run `make build` to compile `bin/waygated` (with embedded SPA) and `bin/waygate-agent`, or `make build-go` to rebuild Go binaries quickly reusing an existing `web/dist`.
-- **Frontend dev server (mocked or live):** run `VITE_API_MOCKS=on npm --prefix web run dev` for deterministic MSW mocks without a database, or omit `VITE_API_MOCKS` while `waygated serve` listens on `127.0.0.1:8090` (Vite proxies `/api` to `WAYGATE_API_URL`, defaulting to `http://127.0.0.1:8090`).
-- **Storybook:** run `npm --prefix web run storybook` to inspect UI components in isolation.
+- **Backend + embedded UI:** `make build` builds `bin/waygated` (with embedded SPA) and `bin/waygate-agent`. Use `make build-go` to skip rebuilding `web/dist` when only Go files changed.
+- **Frontend with mocked API:** `VITE_API_MOCKS=on npm --prefix web run dev` runs the UI against deterministic MSW mocks with no database needed.
+- **Frontend against live `waygated`:** omit `VITE_API_MOCKS` while `waygated serve` listens on `127.0.0.1:8090` (Vite proxies `/api` to `WAYGATE_API_URL`, defaulting to `http://127.0.0.1:8090`).
+- **Storybook:** `npm --prefix web run storybook` launches isolated component stories.
 
-Run `make help` to see all available build, test, and cleanup targets.
+Run `make help` for the full list of build, test, and cleanup targets.
 
-## Running Tests & Verification
+## Verification
 
-Before opening or updating a pull request, run the full baseline gate:
+Before opening or updating a pull request, run:
 
 ```sh
 make check           # docs-check + web-check + lint + test + gitleaks
 make generate-check  # required whenever mocked Go interfaces change
 ```
 
-For any change touching `web/` or HTML templates, also run the UI verification suite:
+When your change touches `web/` or HTML templates, also run the UI suite:
 
 ```sh
 npm --prefix web run test:stories
@@ -45,15 +46,19 @@ npm --prefix web run verify:ui -- --base origin/main
 make web-e2e
 ```
 
-## Pull Request Checklist
+## Opening a Pull Request
 
-1. **Branch from latest `origin/main`:** never commit directly to `main`, force-push, or bypass hooks (`--no-verify`).
-2. **Use reserved test data only:** never commit real IPs, real domains, keys, or secrets. Use RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), ULA (`fd00:db8::/48`), RFC 1918 (`10.250.0.0/24`, `172.28.240.0/28`), and `example.com`.
-3. **Keep HTTP contracts synced:** for `/api/v1/*` changes, update [`docs/openapi.yaml`](docs/openapi.yaml), run `npm --prefix web run api:generate`, and update tests.
-4. **Keep documentation synced:** update relevant docs and run `make docs-check` so links, anchors, and examples stay accurate.
-5. **Fill out the PR template:** include clear `Summary`, `Evidence`, and `Merge Danger` sections from [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
+1. Branch from the latest `origin/main`. Never commit directly to `main`, force-push, or pass `--no-verify`.
+2. Use reserved test addresses only — RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), ULA (`fd00:db8::/48`), RFC 1918 (`10.250.0.0/24`, `172.28.240.0/28`), and `example.com`. Never commit real IPs, domains, keys, or tokens.
+3. For `/api/v1/*` changes, update [`docs/openapi.yaml`](docs/openapi.yaml), run `npm --prefix web run api:generate`, and update tests.
+4. For docs changes, run `make docs-check` so links, anchors, and examples stay valid.
+5. Fill out `Summary`, `Evidence`, and `Merge Danger` from [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
 
-For deeper module-specific conventions and architectural rules, see [`AGENTS.md`](AGENTS.md), [`internal/AGENTS.md`](internal/AGENTS.md), [`web/AGENTS.md`](web/AGENTS.md), and [`web/docs/VERIFY.md`](web/docs/VERIFY.md).
+## Deeper References
+
+- Repository-wide conventions: [`AGENTS.md`](AGENTS.md)
+- Go backend conventions: [`internal/AGENTS.md`](internal/AGENTS.md)
+- React/TypeScript conventions and testing layers: [`web/AGENTS.md`](web/AGENTS.md) and [`web/docs/VERIFY.md`](web/docs/VERIFY.md)
 
 ## License
 

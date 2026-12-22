@@ -37,7 +37,7 @@ services:
       retries: 10
 
   waygated:
-    image: ghcr.io/prorok210/waygated:${WAYGATE_VERSION:-v0.13.0}
+    image: ghcr.io/prorok210/waygated:${WAYGATE_VERSION:-v0.12.0}
     build:
       context: ../..
       dockerfile: deploy/docker/Dockerfile.waygated
@@ -62,8 +62,8 @@ services:
       - WAYGATE_AGENT_TUNNEL_PUBLIC_URL
       - WAYGATE_SUB_BASE_URL
     secrets:
-      # Standalone docker compose mounts host files as-is; on Linux set
-      # chmod 600 and chown 65532:65532 on ./secrets/database.url.
+      # Standalone docker compose mounts host files as-is; scripts/quickstart.sh
+      # sets chmod 600 and chown 65532:65532 on ./secrets/database.url on Linux.
       - source: waygate_db_url
         target: /run/secrets/waygate_db_url
     ports:

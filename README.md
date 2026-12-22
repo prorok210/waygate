@@ -17,60 +17,64 @@
 
 </div>
 
-**Waygate** lets you run a private multi-hop VPN and proxy fleet from one self-hosted web console (English and Russian). Manage Xray, sing-box, and HAProxy servers without editing configs by hand, and deliver resilient client subscriptions from a single dashboard.
+Waygate manages a fleet of Xray, sing-box, and HAProxy servers from one self-hosted web console (English and Russian). Design multi-hop routes, push validated configs, and deliver client subscriptions without editing JSON or YAML on each host.
 
-## Capabilities
+```mermaid
+flowchart LR
+  Admin["Operator (Web UI)"] -->|HTTPS / SSH tunnel| CP["waygated (Control Plane)"]
+  CP --> DB[("PostgreSQL 16+")]
+  Entry["Entry Node (waygate-agent)"] -->|outbound mTLS| CP
+  Exit["Exit Node (waygate-agent)"] -->|outbound mTLS| CP
+  Clients["VPN Clients"] --> Entry
+  Entry -->|1..16 hops| Exit
+  Exit --> Internet["Destination / External Gateway"]
+  Clients -.->|HTTPS subscriptions| Mirror["Managed Mirror / sub_listen"]
+  Mirror -.->|mTLS tunnel| CP
+```
 
-- **One-command node onboarding:** Add a server with a single-use join token; the agent connects outbound to your control plane so no inbound management ports are exposed.
-- **Multi-core fleet management:** Install, upgrade, and switch between Xray, sing-box, and HAProxy from the console, with pre-apply validation and automatic rollback if a config fails.
-- **Flexible multi-hop routing:** Chain any combination of managed nodes and external gateways (up to 16 hops) with IPv4, IPv6, private overlay transit, failover, and built-in route probing.
-- **Resilient subscriptions and mirrors:** Serve VLESS, sing-box, Clash/Mihomo, Xray JSON, and a QR web portal, backed by managed HTTPS mirrors with automatic TLS and stale-cache fallback.
-- **Observability and DNS sync:** Monitor live server metrics, per-user traffic, IP reachability, threshold alerts, read-only Telegram notifications, Cloudflare DNS updates, and an audit log.
-- **Role-based access and encryption:** Protect the console with owner/operator/viewer roles, optional 2FA, mutual TLS between nodes, and encrypted secrets at rest.
+## What You Get
 
-## 5-Minute Quickstart (Docker Compose)
+- **Outbound node enrollment:** Add servers with a single-use join token; agents dial outbound to `waygated` over TLS 1.3 mTLS with no inbound management ports.
+- **Multi-core management:** Install, upgrade, and switch between Xray, sing-box, and HAProxy from the UI, with dry-run checks and automatic rollback on failure.
+- **Multi-hop routing:** Build 1–16 hop chains across managed nodes and external gateways, with IPv4/IPv6/overlay transit, failover, and route probing.
+- **Subscriptions and mirrors:** Serve VLESS, sing-box, Clash/Mihomo, Xray JSON, and a QR web portal, backed by managed HTTPS mirrors with stale-cache fallback.
+- **Monitoring and alerts:** Track live host vitals, per-user traffic, IP reachability, certificate expiry, threshold alerts, read-only Telegram updates, and Cloudflare DNS sync.
+- **Access control and encryption:** Protect the console with `owner` / `operator` / `viewer` roles, optional TOTP 2FA, step-up checks, encrypted secrets at rest, and an audit log.
 
-Requires Docker with the Compose plugin on a Linux VPS or local machine.
+## 60-Second Quickstart (Docker Compose)
 
-1. **Clone the repository, configure your domains, and generate database secret files:**
+Requires Docker with the Compose plugin on Linux or macOS.
 
 ```sh
 git clone https://github.com/prorok210/waygate.git
-cd waygate/deploy/docker
-cp .env.example .env
-# Edit .env to set WAYGATE_AGENT_TUNNEL_PUBLIC_URL and WAYGATE_SUB_BASE_URL to your real domains.
-
-mkdir -p secrets && chmod 700 secrets
-openssl rand -hex 24 | tr -d '\n' > secrets/postgres.password
-printf 'postgres://waygate:%s@postgres:5432/waygate?sslmode=disable' \
-  "$(cat secrets/postgres.password)" > secrets/database.url
-chmod 600 secrets/postgres.password secrets/database.url
-sudo chown 65532:65532 secrets/database.url   # Linux: readable by the non-root container user
+cd waygate
+./scripts/quickstart.sh
 ```
 
-2. **Build the image (until `v0.13.0` is published on GHCR), initialize PKI, start the stack, and create your first admin:**
+The script creates private `0700` secret and data directories, generates `master.key` and PostgreSQL credentials, handles container file permissions, initializes internal PKI, pulls the pinned `v0.12.0` image, starts the stack, and waits for `/api/v1/health`.
+
+> Pass `--build` to `./scripts/quickstart.sh` to build `waygated` from your local checkout instead of pulling from GHCR.
+
+Create your first admin account and open the console:
 
 ```sh
-docker compose build                          # skip once WAYGATE_VERSION is published on GHCR
-docker compose run --rm waygated pki init
-docker compose up -d
+cd deploy/docker
 docker compose run --rm -it waygated admin init --username admin
 ```
 
-> **Note:** On startup, `waygated` logs a reminder that `postgres:5432` uses `sslmode=disable`; this is expected inside the isolated Compose network. If you place a host HTTPS reverse proxy in front of Docker, set `trust_proxy_client: true` and add your Docker bridge subnet (e.g. `172.16.0.0/12`) to `trusted_proxies` in `waygated.docker.json`.
+Open `http://127.0.0.1:8090` (or forward it from a remote server with `ssh -L 8090:127.0.0.1:8090 user@panel.example.com`). Before enrolling remote nodes, set your public domains in `deploy/docker/.env` and follow [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for reverse proxy and TLS setup.
 
-3. **Open the web console** at `http://localhost:8090` (or forward the port from a remote server via `ssh -L 8090:127.0.0.1:8090 user@panel.example.com`), sign in, and go to **Nodes -> Add Node** to enroll your first server.
+Prefer bare-metal packages? Grab Linux `.tar.gz` archives or `.deb`/`.rpm` packages from [GitHub Releases](https://github.com/prorok210/waygate/releases).
 
-Prefer bare-metal packages? Download Linux `.tar.gz` archives, `.deb`/`.rpm` packages, or systemd units from [GitHub Releases](https://github.com/prorok210/waygate/releases) and follow [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+## Next Steps
 
-## Documentation
+- **Learn the concepts and build your first chain:** [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md)
+- **Configure TLS, reverse proxies, systemd, upgrades, and backups:** [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md)
+- **Explore topology, proxy cores, and storage internals:** [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+- **Integrate with the HTTP and agent APIs:** [`docs/API.md`](docs/API.md) ([`docs/openapi.yaml`](docs/openapi.yaml))
 
-- [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) — bare-metal install, Docker Compose, default ports, reverse proxy, PKI rotation, and backups.
-- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — system topology, proxy cores, multi-hop chains, mirrors, and storage overview.
-- [`docs/API.md`](docs/API.md) — Admin API invariants, webhooks, and node agent endpoints ([`docs/openapi.yaml`](docs/openapi.yaml)).
-- [`SECURITY.md`](SECURITY.md) — vulnerability reporting and security overview ([`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md)).
-- [`CONTRIBUTING.md`](CONTRIBUTING.md) — local setup, testing, and pull request workflow.
+## Community & License
 
-## License
+Report vulnerabilities privately using [`SECURITY.md`](SECURITY.md) (details in [`docs/SECURITY_MODEL.md`](docs/SECURITY_MODEL.md)). See [`CONTRIBUTING.md`](CONTRIBUTING.md) to set up a local dev environment.
 
 Licensed under the [Mozilla Public License 2.0 (MPL-2.0)](LICENSE).
