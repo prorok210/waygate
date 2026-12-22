@@ -248,7 +248,7 @@ func (a *ipProviderResolverAdapter) ResolveProviderRecord(ctx context.Context, p
 		if a.box == nil {
 			return nil, fmt.Errorf("waygated: encryption box is required to decrypt provider %d config", p.ID)
 		}
-		plain, err := a.box.DecryptString(p.ConfigEnc)
+		plain, err := a.box.DecryptStringV2(p.ConfigEnc, store.AADProviderConfig(p.ID))
 		if err != nil {
 			return nil, fmt.Errorf("waygated: decrypt provider %d config failed", p.ID)
 		}

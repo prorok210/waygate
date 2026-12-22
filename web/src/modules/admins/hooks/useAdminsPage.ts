@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { AdminDTO } from '@/api/types';
+import type { AdminDTO, AdminRole } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useAuth } from '@/modules/auth';
@@ -14,7 +14,7 @@ export interface DeleteAdminError {
 }
 
 export function useAdminsPage() {
-  const { admin: currentAdmin } = useAuth();
+  const { admin: currentAdmin, isOwner, refreshSession } = useAuth();
   const { toast } = useToast();
   const { t } = useI18n();
   const queryClient = useQueryClient();
@@ -23,10 +23,64 @@ export function useAdminsPage() {
   const [resetTarget, setResetTarget] = useState<AdminDTO | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AdminDTO | null>(null);
   const [deleteError, setDeleteError] = useState<DeleteAdminError | null>(null);
+  const [updatingRoleId, setUpdatingRoleId] = useState<number | null>(null);
 
-  const adminsQuery = useQuery(adminsQueries.list());
+  const adminsQuery = useQuery({
+    ...adminsQueries.list(),
+    enabled: isOwner,
+  });
   const admins = adminsQuery.data?.items ?? [];
   const isLastAdmin = admins.length <= 1;
+  const ownerCount = admins.filter((item) => item.role === 'owner').length;
+  const isLastOwner = (row: AdminDTO) => row.role === 'owner' && ownerCount <= 1;
+
+  const translateRole = (role: AdminRole): string => {
+    switch (role) {
+      case 'owner':
+        return t('admins.roles.owner');
+      case 'operator':
+        return t('admins.roles.operator');
+      case 'viewer':
+        return t('admins.roles.viewer');
+    }
+  };
+
+  const updateRoleMutation = useMutation({
+    ...adminsMutations.updateRole(),
+    onMutate: ({ id }) => {
+      setUpdatingRoleId(id);
+    },
+    onSuccess: (updated) => {
+      void queryClient.invalidateQueries({ queryKey: adminsKeys.all() });
+      if (currentAdmin && updated.id === currentAdmin.id) {
+        void refreshSession();
+      }
+      toast({
+        severity: 'success',
+        title: t('admins.toasts.roleUpdatedTitle'),
+        description: t('admins.toasts.roleUpdatedDescription', {
+          username: updated.username,
+          role: translateRole(updated.role),
+        }),
+      });
+    },
+    onError: (err) => {
+      void queryClient.invalidateQueries({ queryKey: adminsKeys.all() });
+      toast({
+        severity: 'error',
+        title: t('admins.toasts.roleUpdateFailedTitle'),
+        description:
+          err instanceof ApiError
+            ? err.error
+            : err instanceof Error
+              ? err.message
+              : t('admins.toasts.roleUpdateFailedTitle'),
+      });
+    },
+    onSettled: () => {
+      setUpdatingRoleId(null);
+    },
+  });
 
   const deleteMutation = useMutation({
     ...adminsMutations.remove(),
@@ -80,10 +134,19 @@ export function useAdminsPage() {
     }
   };
 
+  const changeAdminRole = (target: AdminDTO, nextRole: AdminRole) => {
+    if (target.role === nextRole) return;
+    updateRoleMutation.mutate({ id: target.id, body: { role: nextRole } });
+  };
+
   return {
     currentAdmin,
+    isOwner,
     admins,
     isLastAdmin,
+    isLastOwner,
+    updatingRoleId,
+    changeAdminRole,
     isLoading: adminsQuery.isLoading,
     errorMessage,
     retry: () => void adminsQuery.refetch(),

@@ -44,7 +44,7 @@ func (s *Server) routeSubscriptions(w http.ResponseWriter, r *http.Request) {
 	}
 	switch r.Method {
 	case http.MethodGet:
-		s.handleListSubscriptions(w, r)
+		s.handleListSubscriptions(w, r, ac)
 	case http.MethodPost:
 		s.handleCreateSubscription(w, r, ac)
 	default:
@@ -52,7 +52,7 @@ func (s *Server) routeSubscriptions(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *Server) handleListSubscriptions(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleListSubscriptions(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext) {
 	filter, err := parseSubscriptionListFilter(r)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -67,6 +67,11 @@ func (s *Server) handleListSubscriptions(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		writeStoreError(w, err, "", "")
 		return
+	}
+	if !auth.RoleAtLeast(ac.Admin.Role, auth.RoleOperator) {
+		for i := range items {
+			items[i] = maskSubscriptionDTOForViewer(items[i])
+		}
 	}
 	writeList(w, items)
 }
@@ -208,6 +213,9 @@ func (s *Server) routeSubscriptionByID(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			writeStoreError(w, err, "", "")
 			return
+		}
+		if !auth.RoleAtLeast(ac.Admin.Role, auth.RoleOperator) {
+			dto = maskSubscriptionDTOForViewer(dto)
 		}
 		writeJSON(w, http.StatusOK, dto)
 	case http.MethodPatch:

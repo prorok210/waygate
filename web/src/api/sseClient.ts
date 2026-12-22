@@ -24,6 +24,7 @@ export interface SSEClientOptions {
   onEvent?: <K extends SSEEventType>(eventType: K, payload: SSEEventMap[K], ts: number) => void;
   onPollData?: (summary: MetricsSummaryResponse, firingAlerts: AlertEventListResponse, ts: number) => void;
   onUnauthorized?: () => void;
+  onRoleChanged?: () => void;
   onResume?: () => void;
 }
 
@@ -241,24 +242,43 @@ export class SSEClient {
       }
     };
 
-    es.addEventListener('metric_tick', (ev) => {
-      this.dispatchEvent('metric_tick', ev as MessageEvent<string>);
-    });
-    es.addEventListener('node_status', (ev) => {
-      this.dispatchEvent('node_status', ev as MessageEvent<string>);
-    });
-    es.addEventListener('alert_transition', (ev) => {
-      this.dispatchEvent('alert_transition', ev as MessageEvent<string>);
-    });
-    es.addEventListener('mirrors.updated', (ev) => {
-      this.dispatchEvent('mirrors.updated', ev as MessageEvent<string>);
-    });
-    es.addEventListener('node_tls_certs.updated', (ev) => {
-      this.dispatchEvent('node_tls_certs.updated', ev as MessageEvent<string>);
-    });
-    es.addEventListener('cluster_pending', (ev) => {
-      this.dispatchEvent('cluster_pending', ev as MessageEvent<string>);
-    });
+    const dataEvents: readonly Exclude<SSEEventType, 'session_expired'>[] = [
+      'metric_tick',
+      'node_status',
+      'alert_transition',
+      'mirrors.updated',
+      'node_tls_certs.updated',
+      'cluster_pending',
+    ];
+    for (const eventType of dataEvents) {
+      es.addEventListener(eventType, (ev) => this.dispatchEvent(eventType, ev as MessageEvent<string>));
+    }
+    es.addEventListener('session_expired', (ev) => this.handleSessionExpired(ev as MessageEvent<string>));
+  }
+
+  private handleSessionExpired(ev: MessageEvent<string>): void {
+    let reason = 'session_expired';
+    try {
+      const parsed = JSON.parse(ev.data) as Partial<SSEEventMap['session_expired']> | null;
+      if (parsed && typeof parsed.reason === 'string' && parsed.reason.length > 0) reason = parsed.reason;
+    } catch {
+      /* default reason */
+    }
+    this.dispatchEvent('session_expired', { data: JSON.stringify({ reason }) } as MessageEvent<string>);
+    if (reason === 'role_changed') {
+      this.options.onRoleChanged?.();
+      this.reconnectNow();
+      return;
+    }
+    if (reason === 'session_rotated') {
+      this.closeEventSource();
+      this.clearSseRetryTimer();
+      this.setState('reconnecting');
+      this.sseRetryTimer = setTimeout(() => this.reconnectNow(), 150);
+      return;
+    }
+    this.stop();
+    this.options.onUnauthorized?.();
   }
 
   private dispatchEvent<K extends SSEEventType>(eventType: K, ev: MessageEvent<string>): void {

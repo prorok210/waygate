@@ -4,6 +4,7 @@ import { ApiError } from '@/api/client';
 import type { SubPageAppId, SubscriptionPagePreviewResponse } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { settingsMutations } from '../api/settings.mutations';
 import { settingsApi, settingsKeys, settingsQueries } from '../api/settings.queries';
 import {
@@ -51,6 +52,7 @@ function formatSubPageIssue(issue: SubPageFieldIssue, t: ReturnType<typeof useI1
 export function useSubPagePreview(onDirtyChange: (dirty: boolean) => void) {
   const { toast } = useToast();
   const { t } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const queryClient = useQueryClient();
 
   const subPageQuery = useQuery(settingsQueries.subscriptionPage());
@@ -58,7 +60,7 @@ export function useSubPagePreview(onDirtyChange: (dirty: boolean) => void) {
   const initialPreviewQuery = useQuery({
     queryKey: ['settings', 'subscription-page', 'initial-preview'] as const,
     queryFn: () => settingsApi.previewSubPage({}),
-    enabled: Boolean(subPageQuery.data),
+    enabled: Boolean(subPageQuery.data) && canMutate,
   });
 
   const baseline = useMemo(

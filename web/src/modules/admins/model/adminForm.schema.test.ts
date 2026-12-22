@@ -8,9 +8,10 @@ import {
 
 describe('adminForm.schema', () => {
   describe('createAdminFormSchema', () => {
-    it('accepts a valid username and matching 12+ byte password', () => {
+    it('accepts a valid username, role, and matching 12+ byte password', () => {
       const result = createAdminFormSchema.safeParse({
         username: '  ops@example.com  ',
+        role: 'operator',
         password: 'very-strong-password-123',
         confirmPassword: 'very-strong-password-123',
       });
@@ -19,6 +20,7 @@ describe('adminForm.schema', () => {
         expect(buildCreateAdminPayload(result.data)).toEqual({
           username: 'ops@example.com',
           password: 'very-strong-password-123',
+          role: 'operator',
         });
       }
     });
@@ -26,6 +28,7 @@ describe('adminForm.schema', () => {
     it('rejects short username, invalid pattern, short password, NUL byte, and password mismatch', () => {
       const shortRes = createAdminFormSchema.safeParse({
         username: 'a',
+        role: 'viewer',
         password: 'short',
         confirmPassword: 'different',
       });
@@ -41,6 +44,7 @@ describe('adminForm.schema', () => {
 
       const patternRes = createAdminFormSchema.safeParse({
         username: 'bad name!',
+        role: 'owner',
         password: 'valid-password\u0000123',
         confirmPassword: 'valid-password\u0000123',
       });
@@ -57,6 +61,7 @@ describe('adminForm.schema', () => {
     it('rejects empty and >1024 byte passwords', () => {
       const emptyRes = createAdminFormSchema.safeParse({
         username: 'admin-ops',
+        role: 'operator',
         password: '   ',
         confirmPassword: '   ',
       });
@@ -68,6 +73,7 @@ describe('adminForm.schema', () => {
       const longPw = 'a'.repeat(1025);
       const longRes = createAdminFormSchema.safeParse({
         username: 'admin-ops',
+        role: 'operator',
         password: longPw,
         confirmPassword: longPw,
       });

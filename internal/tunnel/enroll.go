@@ -146,21 +146,7 @@ func postEnrollRequest(
 	payload []byte,
 	timeout time.Duration,
 ) (*EnrollResponse, error) {
-	tlsCfg := &tls.Config{
-		MinVersion:             tls.VersionTLS13,
-		ServerName:             ep.ServerName,
-		SessionTicketsDisabled: true,
-		//nolint:gosec // G402: VerifyConnection enforces strict X.509 verification against pinned CA SHA-256 or system roots.
-		InsecureSkipVerify: true,
-		VerifyConnection: func(cs tls.ConnectionState) error {
-			rawCerts := make([][]byte, len(cs.PeerCertificates))
-			for i, c := range cs.PeerCertificates {
-				rawCerts[i] = c.Raw
-			}
-			_, err := pki.VerifyPinnedEnrollmentChainWithRoots(rawCerts, ep.ServerName, expectedCASHA256, outerRootCAs, time.Now().UTC())
-			return err
-		},
-	}
+	tlsCfg := buildEnrollTLSConfig(ep, expectedCASHA256, outerRootCAs)
 
 	transport := &http.Transport{
 		Proxy:               nil,
@@ -180,7 +166,20 @@ func postEnrollRequest(
 		},
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ep.EnrollURL, bytes.NewReader(payload))
+	wireBody := payload
+	if ep.Scheme == "wss" {
+		// Behind an L7 TLS proxy (wss://), authenticate waygated's pinned internal CA and
+		// tunnel server certificate via GET /agent/enroll first, then encrypt the join token
+		// payload end-to-end before sending POST /agent/enroll so neither a rogue proxy nor
+		// an honest-but-curious TLS terminator can ever see WAYGATE_JOIN_TOKEN.
+		sealedBody, err := prepareEncryptedWSSEnrollBody(ctx, httpClient, ep.EnrollURL, expectedCASHA256, payload)
+		if err != nil {
+			return nil, err
+		}
+		wireBody = sealedBody
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, ep.EnrollURL, bytes.NewReader(wireBody))
 	if err != nil {
 		return nil, fmt.Errorf("tunnel: build enroll request: %w", err)
 	}
@@ -212,6 +211,70 @@ func postEnrollRequest(
 		return nil, errors.New("tunnel: incomplete enrollment response from server")
 	}
 	return &out, nil
+}
+
+func buildEnrollTLSConfig(ep ServerEndpoint, expectedCASHA256 string, outerRootCAs *x509.CertPool) *tls.Config {
+	return &tls.Config{
+		MinVersion:             tls.VersionTLS13,
+		ServerName:             ep.ServerName,
+		SessionTicketsDisabled: true,
+		//nolint:gosec // G402: VerifyConnection enforces strict X.509 verification (strict CA pin for tls://; outer CA + E2E CA-pinned encryption for wss://).
+		InsecureSkipVerify: true,
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			rawCerts := make([][]byte, len(cs.PeerCertificates))
+			for i, c := range cs.PeerCertificates {
+				rawCerts[i] = c.Raw
+			}
+			if ep.Scheme == "tls" {
+				// Direct tls:// enrollment MUST match the pinned --ca-sha256 strictly (zero SystemCertPool fallback).
+				return pki.VerifyStrictPinnedEnrollmentChain(rawCerts, ep.ServerName, expectedCASHA256, time.Now().UTC())
+			}
+			_, err := pki.VerifyPinnedEnrollmentChainWithRoots(rawCerts, ep.ServerName, expectedCASHA256, outerRootCAs, time.Now().UTC())
+			return err
+		},
+	}
+}
+
+func prepareEncryptedWSSEnrollBody(
+	ctx context.Context,
+	httpClient *http.Client,
+	enrollURL, expectedCASHA256 string,
+	plaintextPayload []byte,
+) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, enrollURL, nil)
+	if err != nil {
+		return nil, fmt.Errorf("tunnel: build enroll key-discovery request: %w", err)
+	}
+	req.Header.Set("Accept", "application/json")
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("tunnel: enroll key-discovery failed: %w", err)
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		_ = resp.Body.Close()
+	}()
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 128<<10))
+	if err != nil {
+		return nil, fmt.Errorf("tunnel: read enroll key-discovery response: %w", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, parseEnrollError(resp.StatusCode, body)
+	}
+	var info EnrollInfoResponse
+	if err := json.Unmarshal(body, &info); err != nil {
+		return nil, fmt.Errorf("tunnel: decode enroll key-discovery response: %w", err)
+	}
+	_, serverPub, err := pki.VerifyEnrollmentCertBundle([]byte(info.CACertPEM), []byte(info.EnrollCertPEM), expectedCASHA256, time.Now().UTC())
+	if err != nil {
+		return nil, fmt.Errorf("tunnel: verify server enrollment certificate before sending token: %w", err)
+	}
+	env, err := SealEnrollRequest(plaintextPayload, serverPub, expectedCASHA256)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(encryptedEnrollRequestWire{EncryptedEnvelope: env})
 }
 
 func parseEnrollError(statusCode int, body []byte) error {

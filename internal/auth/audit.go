@@ -9,66 +9,15 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/prorok210/waygate/internal/redact"
 	"github.com/prorok210/waygate/internal/store"
 )
 
 const (
-	redactedPlaceholder = "[REDACTED]"
+	redactedPlaceholder = redact.Placeholder
 	maxAuditStringRunes = 256
 	maxAuditDepth       = 6
 )
-
-var sensitiveKeyFragments = []string{
-	"password",
-	"passwd",
-	"secret",
-	"token",
-	"private_key",
-	"privkey",
-	"preshared",
-	"recovery",
-	"totp",
-	"otp",
-	"cookie",
-	"authorization",
-	"api_key",
-	"apikey",
-	"config_enc",
-	"password_hash",
-	"token_hash",
-	"seed",
-	"credential",
-	"bearer",
-	"raw_config",
-	"raw_input",
-	"vless_uuid",
-	"sub_token",
-	"csrf",
-}
-
-var sensitiveValuePrefixes = []string{
-	"$argon2id$",
-	"$argon2i$",
-	"v1:",
-	"otpauth://",
-	"vless://",
-	"vmess://",
-	"trojan://",
-	"ss://",
-	"socks://",
-	"socks5://",
-	"socks5h://",
-	"bearer ",
-}
-
-var sensitiveValueSubstrings = []string{
-	"privatekey",
-	"presharedkey",
-	"-----begin ",
-	"password=",
-	"secret=",
-	"token=",
-}
 
 // AuditStore is the minimal persistence interface required by AuditLogger.
 type AuditStore interface {
@@ -150,13 +99,31 @@ func sanitizeMap(m map[string]any, depth int) map[string]any {
 		if cleanKey == "" {
 			continue
 		}
-		if isSensitiveKey(cleanKey) {
+		if redact.ShouldRedactKeyValue(cleanKey, derefAuditScalar(v)) {
 			out[cleanKey] = redactedPlaceholder
 			continue
 		}
 		out[cleanKey] = sanitizeValue(v, depth+1)
 	}
 	return out
+}
+
+func derefAuditScalar(v any) any {
+	for depth := 0; depth < maxAuditDepth && v != nil; depth++ {
+		rv := reflect.ValueOf(v)
+		if rv.Kind() != reflect.Pointer {
+			return v
+		}
+		if rv.IsNil() {
+			return nil
+		}
+		elem := rv.Elem()
+		if !elem.CanInterface() {
+			return nil
+		}
+		v = elem.Interface()
+	}
+	return v
 }
 
 func sanitizeValue(v any, depth int) any {
@@ -219,7 +186,7 @@ func sanitizeStringMap(vals map[string]string) map[string]string {
 		if cleanKey == "" {
 			continue
 		}
-		if isSensitiveKey(cleanKey) {
+		if redact.IsSensitiveKey(cleanKey) {
 			out[cleanKey] = redactedPlaceholder
 		} else {
 			out[cleanKey] = sanitizeAuditString(s)
@@ -236,89 +203,8 @@ func sanitizeAnySlice(vals []any, depth int) []any {
 	return out
 }
 
-func isSensitiveKey(key string) bool {
-	lower := strings.ToLower(strings.TrimSpace(key))
-	for _, frag := range sensitiveKeyFragments {
-		if strings.Contains(lower, frag) {
-			return true
-		}
-	}
-	return false
-}
-
 func sanitizeAuditString(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return ""
-	}
-	lower := strings.ToLower(trimmed)
-	for _, pfx := range sensitiveValuePrefixes {
-		if strings.HasPrefix(lower, pfx) {
-			return redactedPlaceholder
-		}
-	}
-	for _, sub := range sensitiveValueSubstrings {
-		if strings.Contains(lower, sub) {
-			return redactedPlaceholder
-		}
-	}
-	// Redact URLs with embedded credentials (e.g. http://user:pass@host).
-	if containsURLUserinfo(lower) {
-		return redactedPlaceholder
-	}
-	return sanitizeAuditScalar(trimmed)
-}
-
-func containsURLUserinfo(s string) bool {
-	rest := s
-	for {
-		idx := strings.Index(rest, "://")
-		if idx < 0 {
-			return false
-		}
-		after := rest[idx+3:]
-		if authorityHasUserinfo(after) {
-			return true
-		}
-		rest = after
-	}
-}
-
-func authorityHasUserinfo(afterScheme string) bool {
-	end := len(afterScheme)
-	inBrackets := false
-	for i := 0; i < len(afterScheme); i++ {
-		c := afterScheme[i]
-		if c == '[' {
-			inBrackets = true
-			continue
-		}
-		if c == ']' {
-			if inBrackets {
-				inBrackets = false
-				continue
-			}
-			end = i
-			break
-		}
-		if isURLAuthorityTerminator(c) {
-			end = i
-			break
-		}
-	}
-	return strings.LastIndexByte(afterScheme[:end], '@') > 0
-}
-
-func isURLAuthorityTerminator(c byte) bool {
-	if c <= 0x20 || c == 0x7f {
-		return true
-	}
-	switch c {
-	case '/', '?', '#', '"', '\'', '<', '>', '(', ')', '{', '}', ',', ';', '\\':
-		return true
-	default:
-		return false
-	}
+	return redact.MaskAuditString(raw, maxAuditStringRunes)
 }
 
 func sanitizeAuditScalar(raw string) string {

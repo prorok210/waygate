@@ -331,6 +331,71 @@ func tunnelCertCoversSANs(cert *x509.Certificate, ipSANs []netip.Addr, dnsSANs [
 	return true
 }
 
+// VerifyStrictPinnedEnrollmentChain strictly verifies that a server certificate chain
+// presented during direct tls:// enrollment chains to a CA matching expectedCASHA256.
+// It NEVER falls back to SystemCertPool so a compromised public CA or rogue WebPKI
+// server cannot intercept direct enrollment join tokens.
+func VerifyStrictPinnedEnrollmentChain(rawCerts [][]byte, serverName, expectedCASHA256 string, now time.Time) error {
+	normFP, err := NormalizeSHA256Fingerprint(expectedCASHA256)
+	if err != nil {
+		return err
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	certs, err := parseRawCertChain(rawCerts)
+	if err != nil {
+		return err
+	}
+	leaf := certs[0]
+	pinnedCA, intermediates := splitPinnedCAAndIntermediates(certs, normFP)
+	if pinnedCA == nil {
+		return fmt.Errorf("%w: server certificate does not match pinned --ca-sha256 fingerprint (for TLS-terminating reverse proxies, use a wss:// endpoint)", ErrUnauthorizedPeer)
+	}
+	if err := verifyPinnedTunnelServerLeaf(leaf, pinnedCA, intermediates, serverName, now); err != nil {
+		return fmt.Errorf("%w: server certificate failed pinned CA verification", ErrUnauthorizedPeer)
+	}
+	return nil
+}
+
+// VerifyEnrollmentCertBundle verifies that caCertPEM matches expectedCASHA256 and that
+// enrollCertPEM is an active ECDSA P-256 server certificate issued by caCertPEM.
+// Used by wss:// enrollment clients behind an L7 TLS proxy to authenticate the control
+// plane and obtain its encryption public key BEFORE sending any join token.
+func VerifyEnrollmentCertBundle(caCertPEM, enrollCertPEM []byte, expectedCASHA256 string, now time.Time) (*x509.Certificate, *ecdsa.PublicKey, error) {
+	normFP, err := NormalizeSHA256Fingerprint(expectedCASHA256)
+	if err != nil {
+		return nil, nil, err
+	}
+	caPool, caCerts, err := parseCAPoolWithCerts(caCertPEM)
+	if err != nil {
+		return nil, nil, err
+	}
+	if CertFingerprintSHA256(caCerts[0]) != normFP {
+		return nil, nil, fmt.Errorf("%w: server enrollment CA certificate fingerprint mismatch", ErrUnauthorizedPeer)
+	}
+	leaf, err := parseSingleCertificatePEM(enrollCertPEM)
+	if err != nil {
+		return nil, nil, err
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	if _, err := leaf.Verify(x509.VerifyOptions{
+		Roots:       caPool,
+		DNSName:     DefaultTunnelServerCN,
+		CurrentTime: now,
+		KeyUsages:   []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}); err != nil {
+		return nil, nil, fmt.Errorf("%w: server enrollment certificate failed pinned CA verification", ErrUnauthorizedPeer)
+	}
+	pub, ok := leaf.PublicKey.(*ecdsa.PublicKey)
+	if !ok || pub.Curve != elliptic.P256() {
+		return nil, nil, fmt.Errorf("%w: server enrollment certificate must carry an ECDSA P-256 public key", ErrUnauthorizedPeer)
+	}
+	return leaf, pub, nil
+}
+
 // VerifyPinnedEnrollmentChain verifies a server certificate chain presented during
 // initial one-command enrollment. It succeeds if either:
 //  1. A presented CA certificate matches expectedCASHA256 and cryptographically verifies

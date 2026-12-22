@@ -104,11 +104,11 @@ func TestMigration0010UpgradeDedupIndexesAndRetention(t *testing.T) {
 		VALUES($1, 1700000000, 12.5, TRUE)`, nodeID)
 	require.NoError(t, err)
 
-	// 2. Run the real Store.Migrate path (v9 -> v10).
+	// 2. Run the real Store.Migrate path (v9 -> latest).
 	require.NoError(t, st.Migrate(ctx))
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 10, ver)
+	assert.Equal(t, 11, ver)
 
 	// 3. Verify all expected migration 0010 indexes exist.
 	for _, idxName := range []string{

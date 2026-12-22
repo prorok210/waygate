@@ -91,8 +91,13 @@ async function authSignOut(
 }
 
 export function AuthenticatedApp({ onUnauthorized }: { onUnauthorized: () => void }) {
+  const { refreshSession } = useAuth();
+  const handleRoleChanged = useCallback(() => {
+    void refreshSession();
+  }, [refreshSession]);
+
   return (
-    <SSEProvider enabled onUnauthorized={onUnauthorized}>
+    <SSEProvider enabled onUnauthorized={onUnauthorized} onRoleChanged={handleRoleChanged}>
       <AuthenticatedShell />
     </SSEProvider>
   );

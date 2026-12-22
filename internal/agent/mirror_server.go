@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/ratelimit"
 	"github.com/prorok210/waygate/internal/sub"
 )
 
@@ -1332,6 +1333,9 @@ func newMirrorIPRateLimiter(rate, burst float64) *mirrorIPRateLimiter {
 func (l *mirrorIPRateLimiter) Allow(ip string, now time.Time) bool {
 	if l == nil || ip == "" {
 		return true
+	}
+	if parsed := ratelimit.ParseRemoteIP(ip); parsed.IsValid() {
+		ip = ratelimit.FormatClientIPKey(parsed)
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()

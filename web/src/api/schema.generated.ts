@@ -9,12 +9,15 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List admin operator accounts */
+        /**
+         * List admin operator accounts
+         * @description Lists all administrator accounts and their RBAC roles. Requires `owner` role.
+         */
         get: operations["listAdmins"];
         put?: never;
         /**
          * Create a new admin operator account
-         * @description Creates a new admin operator account. Requires an active step-up verification window.
+         * @description Creates a new administrator account with the requested RBAC role (`owner`, `operator`, or `viewer`; defaults to `owner` when omitted). Requires `owner` role and an active step-up verification window.
          */
         post: operations["createAdmin"];
         delete?: never;
@@ -35,12 +38,19 @@ export type paths = {
         post?: never;
         /**
          * Delete an admin operator account
-         * @description Deletes the target admin atomically. Requires an active step-up verification window. Refuses self-deletion and deletion of the last remaining admin with `409 Conflict`.
+         * @description Deletes the target admin atomically. Requires `owner` role and an active step-up verification window. Refuses self-deletion and deletion of the last remaining admin or last remaining `owner` with `409 Conflict`. Immediately disconnects active SSE streams of the deleted admin.
          */
         delete: operations["deleteAdmin"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Update an admin account RBAC role
+         * @description Updates the target admin's RBAC role (`owner`, `operator`, or `viewer`). Requires `owner`
+         *     role and an active step-up verification window. Refuses demoting the last remaining `owner`
+         *     with `409 Conflict`. Immediately disconnects active SSE streams of the target admin when
+         *     their role changes.
+         */
+        patch: operations["updateAdminRole"];
         trace?: never;
     };
     "/api/v1/admins/{id}/reset-password": {
@@ -54,7 +64,7 @@ export type paths = {
         put?: never;
         /**
          * Reset an admin account password
-         * @description Requires either an active step-up verification window or inline acting admin `current_password` (and `totp_code` or recovery code when TOTP is enabled). Revokes all active sessions and TOTP challenges of the target admin.
+         * @description Requires the `owner` role (`403 forbidden`) and either an active step-up verification window or inline acting admin `current_password` (and `totp_code` or recovery code when TOTP is enabled). Revokes all active sessions and TOTP challenges and immediately disconnects active SSE streams of the target admin.
          */
         post: operations["resetAdminPassword"];
         delete?: never;
@@ -606,7 +616,9 @@ export type paths = {
          *     - `mirrors.updated`: `SSEMirrorsUpdatedEvent`
          *     - `node_tls_certs.updated`: `SSENodeTLSCertsUpdatedEvent`
          *     - `cluster_pending`: `SSEClusterPendingEvent`
-         *     Enforces a bounded active-connection limit (`429 rate_limited` + `Retry-After` when full).
+         *     - `session_expired`: `SSESessionExpiredEvent` (emitted immediately before closing a stream whose bound session expired, logged out, changed password/role, or was revoked)
+         *     Each SSE stream is bound to `(admin_id, session_id, expires_at)` and enforces bounded global,
+         *     per-admin, and per-session active-connection limits (`429 rate_limited` + `Retry-After` when full).
          */
         get: operations["streamEvents"];
         put?: never;
@@ -987,7 +999,7 @@ export type paths = {
         get: operations["getNodeConfig"];
         /**
          * Update node core type, config mode, core config, or template/raw payload
-         * @description Updates node core settings and optionally applies them to the agent. Using `config_mode: "raw"` requires opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise) and an active step-up verification window (`403 step_up_required`).
+         * @description Updates node core settings and optionally applies them to the agent. Using `config_mode: "raw"` requires the `owner` role (`403 forbidden`), opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise), and an active step-up verification window (`403 step_up_required`).
          */
         put: operations["updateNodeConfig"];
         post?: never;
@@ -1008,7 +1020,7 @@ export type paths = {
         put?: never;
         /**
          * Preview candidate core wire config without persisting changes
-         * @description Renders a candidate core config preview without mutating persisted state. Using `config_mode: "raw"` requires opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise), and `reveal_secrets: true` requires an active step-up verification window (`403 step_up_required`).
+         * @description Renders a candidate core config preview without mutating persisted state. Using `config_mode: "raw"` requires the `owner` role (`403 forbidden`) and opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise); setting `reveal_secrets: true` requires the `owner` role (`403 forbidden`) and an active step-up verification window (`403 step_up_required`).
          */
         post: operations["previewNodeConfig"];
         delete?: never;
@@ -1045,7 +1057,7 @@ export type paths = {
         put?: never;
         /**
          * Reveal unredacted node core config, private keys, and templates
-         * @description Requires an active step-up verification window and always records a `node.config.reveal_secrets` audit event. Response carries `Cache-Control: no-store`.
+         * @description Requires the `owner` role (`403 forbidden`), an active step-up verification window (`403 step_up_required`), and always records a `node.config.reveal_secrets` audit event. Response carries `Cache-Control: no-store`.
          */
         post: operations["revealNodeConfigSecrets"];
         delete?: never;
@@ -1636,7 +1648,11 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List VPN device subscriptions */
+        /**
+         * List VPN device subscriptions
+         * @description Returns VPN device subscriptions. For `viewer` role accounts, secret credentials
+         *     (`sub_token`, `sub_url`, `mirror_urls`, `vless_uuid`, and chain `client_uuid`) are masked.
+         */
         get: operations["listSubscriptions"];
         put?: never;
         /**
@@ -1657,7 +1673,11 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get a single VPN subscription */
+        /**
+         * Get a single VPN subscription
+         * @description Returns a single VPN subscription record. For `viewer` role accounts, secret credentials
+         *     (`sub_token`, `sub_url`, `mirror_urls`, `vless_uuid`, and chain `client_uuid`) are masked.
+         */
         get: operations["getSubscription"];
         put?: never;
         post?: never;
@@ -1701,7 +1721,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get subscription links and QR SVG preview */
+        /**
+         * Get subscription links and QR SVG preview
+         * @description Returns subscription links and an inline SVG QR code. Requires `operator` or `owner` role (`viewer` receives `403 forbidden`).
+         */
         get: operations["getSubscriptionLinks"];
         put?: never;
         post?: never;
@@ -1761,7 +1784,12 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get a VPN user account with summary metrics and owned subscriptions */
+        /**
+         * Get a VPN user account with summary metrics and owned subscriptions
+         * @description Returns user account details and owned subscriptions. For `viewer` role accounts, secret
+         *     subscription credentials (`subscriptions[].sub_token`, `sub_url`, `mirror_urls`,
+         *     `vless_uuid`, and `chains[].client_uuid`) are masked.
+         */
         get: operations["getUser"];
         put?: never;
         post?: never;
@@ -1791,6 +1819,7 @@ export type components = {
              * @example 1
              */
             id: number;
+            role: components["schemas"]["AdminRole"];
             /** @example false */
             totp_enabled: boolean;
             /**
@@ -1807,6 +1836,7 @@ export type components = {
              * @example 1
              */
             id: number;
+            role: components["schemas"]["AdminRole"];
             /** @example false */
             totp_enabled: boolean;
             /** @example admin */
@@ -1815,6 +1845,15 @@ export type components = {
         AdminListResponse: {
             items: components["schemas"]["AdminDTO"][];
         };
+        /**
+         * @description Role-based access control level for an admin account:
+         *     - `owner`: full cluster access including admin management, global destructive settings, and raw core config mutations.
+         *     - `operator`: day-to-day operations across nodes, chains, gateways, users, subscriptions, mirrors, DNS sync, and alerts.
+         *     - `viewer`: read-only access with sensitive subscription secrets masked and no mutations or secret reveals.
+         * @example owner
+         * @enum {string}
+         */
+        AdminRole: "owner" | "operator" | "viewer";
         AgentCapabilitiesDTO: {
             supports_client_termination?: boolean;
             supports_core_install?: boolean;
@@ -2511,6 +2550,7 @@ export type components = {
         CreateAdminRequest: {
             /** Format: password */
             password: string;
+            role?: components["schemas"]["AdminRole"];
             /** @example operator */
             username: string;
         };
@@ -3417,7 +3457,7 @@ export type components = {
             name: string;
         };
         /**
-         * @description Node configuration mode. `raw` mode is disabled by default (`403 raw_config_disabled` unless `allow_unsafe_raw_config` is enabled), and raw config mutations require an active step-up verification window (`403 step_up_required`).
+         * @description Node configuration mode. `raw` mode is disabled by default (`403 raw_config_disabled` unless `allow_unsafe_raw_config` is enabled), requires the `owner` role (`403 forbidden`), and raw config mutations require an active step-up verification window (`403 step_up_required`).
          * @enum {string}
          */
         NodeConfigMode: "managed" | "template" | "raw";
@@ -4746,6 +4786,13 @@ export type components = {
              */
             timestamp: number;
         };
+        SSESessionExpiredEvent: {
+            /**
+             * @description Reason the SSE stream was closed (for example `session_expired`, `session_rotated`, `logout`, `session_revoked`, `password_changed`, `password_reset`, `totp_enabled`, `totp_disabled`, `role_changed`, or `admin_deleted`).
+             * @example session_expired
+             */
+            reason: string;
+        };
         StepUpRequest: {
             /** Format: password */
             password: string;
@@ -5100,6 +5147,9 @@ export type components = {
          * @enum {string}
          */
         TransitTransport: "xhttp" | "vision";
+        UpdateAdminRoleRequest: {
+            role: components["schemas"]["AdminRole"];
+        };
         UpdateCoreSettingsRequest: {
             clash_template?: string;
             default_fingerprint?: string;
@@ -5703,6 +5753,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -5764,6 +5815,41 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateAdminRole: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric admin account ID. */
+                id: components["parameters"]["AdminId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateAdminRoleRequest"];
+            };
+        };
+        responses: {
+            /** @description Admin role updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
             500: components["responses"]["InternalError"];
         };
     };
@@ -9001,6 +9087,7 @@ export interface operations {
             };
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
         };

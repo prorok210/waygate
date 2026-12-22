@@ -159,7 +159,7 @@ describe('StepUpDialog & apiClient step-up retry', () => {
       }
       if (url === '/api/v1/auth/me') {
         return jsonResponse({
-          admin: { id: 1, username: 'ops-admin', role: 'admin', totp_enabled: false },
+          admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: false },
           csrf_token: 'csrf-auth-provider',
         });
       }

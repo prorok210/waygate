@@ -45,6 +45,16 @@ const mirrorSelectColumns = `
 
 // CreateMirror inserts a subscription mirror atomically while enforcing MaxSubscriptionMirrors.
 func (s *Store) CreateMirror(ctx context.Context, m *SubscriptionMirror) (*SubscriptionMirror, error) {
+	return s.CreateMirrorWithSeal(ctx, m, nil)
+}
+
+// CreateMirrorWithSeal inserts a subscription mirror atomically and, when sealKey is non-nil,
+// seals key_pem_enc using the newly assigned mirror ID within the same transaction.
+func (s *Store) CreateMirrorWithSeal(
+	ctx context.Context,
+	m *SubscriptionMirror,
+	sealKey func(mirrorID int64) ([]byte, error),
+) (*SubscriptionMirror, error) {
 	if err := validateMirrorModel(m); err != nil {
 		return nil, err
 	}
@@ -101,6 +111,15 @@ func (s *Store) CreateMirror(ctx context.Context, m *SubscriptionMirror) (*Subsc
 		now, now,
 	).Scan(&id); err != nil {
 		return nil, mapDBError("create mirror insert", err)
+	}
+	if sealKey != nil {
+		encKey, sealErr := sealKey(id)
+		if sealErr != nil {
+			return nil, sealErr
+		}
+		if _, updErr := tx.Exec(ctx, `UPDATE subscription_mirrors SET key_pem_enc = $1 WHERE id = $2`, encKey, id); updErr != nil {
+			return nil, mapDBError("create mirror seal key", updErr)
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return nil, mapDBError("create mirror commit", err)

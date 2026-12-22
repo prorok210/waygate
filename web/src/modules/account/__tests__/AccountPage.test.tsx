@@ -49,6 +49,7 @@ function renderAccountPage(options?: {
   const admin: AdminIdentity = options?.admin ?? {
     id: 1,
     username: 'ops-admin',
+    role: 'owner',
     totp_enabled: false,
   };
 
@@ -173,7 +174,7 @@ describe('AccountPage (S15)', () => {
     });
 
     const { rerender } = renderAccountPage({
-      admin: { id: 1, username: 'ops-admin', totp_enabled: false },
+      admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: false },
       onAuthSnapshot: (snap) => {
         latestSnap = snap;
       },
@@ -271,7 +272,7 @@ describe('AccountPage (S15)', () => {
       });
 
       renderAccountPage({
-        admin: { id: 1, username: 'ops-admin', totp_enabled: false },
+        admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: false },
         onAuthSnapshot: (snap) => {
           latestSnap = snap;
         },
@@ -354,7 +355,7 @@ describe('AccountPage (S15)', () => {
     });
 
     renderAccountPage({
-      admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+      admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true },
       onAuthSnapshot: (snap) => {
         latestSnap = snap;
       },
@@ -473,7 +474,7 @@ describe('AccountPage (S15)', () => {
       });
 
       renderAccountPage({
-        admin: { id: 1, username: 'ops-admin', totp_enabled: false },
+        admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: false },
       });
 
       fireEvent.change(screen.getByLabelText(/^Current Password/i), {
@@ -528,5 +529,13 @@ describe('AccountPage (S15)', () => {
 
     expect(toSafeSvgDataUrl('<div>not svg</div>')).toBeNull();
     expect(toSafeSvgDataUrl('')).toBeNull();
+  });
+
+  it('displays the authenticated admin RBAC role badge', () => {
+    renderAccountPage({
+      admin: { id: 2, username: 'readonly-auditor', role: 'viewer', totp_enabled: false },
+    });
+
+    expect(screen.getByTestId('account-role-badge')).toHaveTextContent('Viewer');
   });
 });

@@ -1591,8 +1591,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       expect(firstEnableRes.status()).toBe(400);
       await expect(totpSection.getByRole('alert')).toContainText('invalid verification code');
 
-      // Exhaust remaining 7 slots of DefaultRateLimitMax (10): 1 login + 1 step-up + 1 UI + 7 API = 10
-      for (let i = 0; i < 7; i += 1) {
+      // Exhaust remaining 8 slots of per-admin stepUpLimiter (10/min): 1 step-up + 1 UI + 8 API = 10
+      for (let i = 0; i < 8; i += 1) {
         const res = await api.requestRaw('POST', '/api/v1/auth/totp/enable', { code: badCode });
         expect(res.status).toBe(400);
       }
@@ -1645,8 +1645,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       expect(firstDisableRes.status()).toBe(400);
       await expect(dialog.getByRole('alert')).toContainText('invalid current password');
 
-      // Exhaust remaining 4 slots of DefaultRateLimitMax (10): 1 login + 1 step-up + 1 enable + 2 loginViaUI + 1 UI + 4 API = 10
-      for (let i = 0; i < 4; i += 1) {
+      // Exhaust remaining 7 slots of per-admin stepUpLimiter (10/min): 1 step-up + 1 enable + 1 UI + 7 API = 10
+      for (let i = 0; i < 7; i += 1) {
         const res = await api.requestRaw('POST', '/api/v1/auth/totp/disable', {
           password: 'WrongDisablePass!2026',
           code: badCode,

@@ -282,8 +282,13 @@ func (s *Server) routeNodeConfigPreview(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	if req.RevealSecrets && !s.requireStepUp(w, ac) {
-		return
+	if req.RevealSecrets {
+		if !s.requireRole(w, ac, auth.RoleOwner) {
+			return
+		}
+		if !s.requireStepUp(w, ac) {
+			return
+		}
 	}
 	effectiveMode := s.resolveTargetConfigMode(r.Context(), id, req.ConfigMode)
 	if !s.enforceRawConfigPolicy(w, ac, effectiveMode, false) {

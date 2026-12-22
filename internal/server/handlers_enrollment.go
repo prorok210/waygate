@@ -20,14 +20,16 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/version"
 )
 
 const (
-	defaultJoinTokenTTLMin   = 15
-	minJoinTokenTTLMin       = 1
-	maxJoinTokenTTLMin       = 1440 // 24 hours
-	rawJoinTokenBytes        = 32
-	defaultAgentInstallerURL = "https://github.com/prorok210/waygate/releases/latest/download/install-agent.sh"
+	defaultJoinTokenTTLMin      = 15
+	minJoinTokenTTLMin          = 1
+	maxJoinTokenTTLMin          = 1440 // 24 hours
+	rawJoinTokenBytes           = 32
+	defaultAgentInstallerURL    = "https://github.com/prorok210/waygate/releases/latest/download/install-agent.sh"
+	taggedAgentInstallerURLTmpl = "https://github.com/prorok210/waygate/releases/download/%s/install-agent.sh"
 )
 
 type createNodeJoinTokenRequest struct {
@@ -290,13 +292,59 @@ func (s *Server) effectiveTunnelServerURL() string {
 	return "tls://" + s.agentTunnelListen
 }
 
+func isASCIIDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func isReleaseTagChar(c byte) bool {
+	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+'
+}
+
+func pinnedReleaseTag(raw string) string {
+	v := strings.TrimSpace(raw)
+	if len(v) < 6 || v[0] != 'v' {
+		return ""
+	}
+	parts := strings.SplitN(v[1:], ".", 3)
+	if len(parts) != 3 || !isASCIIDigits(parts[0]) || !isASCIIDigits(parts[1]) {
+		return ""
+	}
+	if parts[2] == "" || parts[2][0] < '0' || parts[2][0] > '9' {
+		return ""
+	}
+	for j := 0; j < len(v); j++ {
+		if !isReleaseTagChar(v[j]) {
+			return ""
+		}
+	}
+	return v
+}
+
 func formatJoinCommand(serverURL, rawToken, caFP, nodeName string) string {
+	installerURL := defaultAgentInstallerURL
+	tag := pinnedReleaseTag(version.Version)
+	if tag != "" {
+		installerURL = fmt.Sprintf(taggedAgentInstallerURLTmpl, tag)
+	}
 	var b strings.Builder
 	b.WriteString("curl -fsSL ")
-	b.WriteString(defaultAgentInstallerURL)
+	b.WriteString(installerURL)
 	b.WriteString(" | sudo WAYGATE_JOIN_TOKEN=")
 	b.WriteString(shellSingleQuote(rawToken))
-	b.WriteString(" sh -s -- --server ")
+	b.WriteString(" sh -s --")
+	if tag != "" {
+		b.WriteString(" --version ")
+		b.WriteString(shellSingleQuote(tag))
+	}
+	b.WriteString(" --server ")
 	b.WriteString(shellSingleQuote(serverURL))
 	b.WriteString(" --ca-sha256 ")
 	b.WriteString(shellSingleQuote(caFP))

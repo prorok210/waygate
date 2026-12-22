@@ -9,12 +9,17 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
+
+	"github.com/prorok210/waygate/internal/redact"
 )
 
 const (
 	// DefaultSSEMaxClients caps concurrent active SSE connections on the Admin listener.
 	DefaultSSEMaxClients = 64
+	// DefaultSSEMaxClientsPerSession caps concurrent SSE tabs per authenticated session.
+	DefaultSSEMaxClientsPerSession = 8
+	// DefaultSSEMaxClientsPerAdmin caps concurrent SSE connections per admin account.
+	DefaultSSEMaxClientsPerAdmin = 24
 	// DefaultSSEClientBuffer bounds queued frames per SSE subscriber before eviction.
 	DefaultSSEClientBuffer = 32
 	// DefaultSSEHeartbeatInterval controls periodic SSE keepalive comment cadence.
@@ -38,6 +43,8 @@ const (
 	SSEEventNodeTLSCertsUpdated = "node_tls_certs.updated"
 	// SSEEventClusterPending is the event name emitted when cluster pending-apply state changes.
 	SSEEventClusterPending = "cluster_pending"
+	// SSEEventSessionExpired is emitted immediately before closing a revoked or expired SSE stream.
+	SSEEventSessionExpired = "session_expired"
 
 	defaultSanitizedSSERunes = 256
 )
@@ -51,19 +58,35 @@ var (
 
 // SSEHubConfig configures the thread-safe SSE broadcaster.
 type SSEHubConfig struct {
-	MaxClients        int
-	ClientBuffer      int
-	HeartbeatInterval time.Duration
-	FrameWriteTimeout time.Duration
-	RetryMS           int
-	Now               func() time.Time
+	MaxClients           int
+	MaxClientsPerSession int
+	MaxClientsPerAdmin   int
+	ClientBuffer         int
+	HeartbeatInterval    time.Duration
+	FrameWriteTimeout    time.Duration
+	RetryMS              int
+	Now                  func() time.Time
+}
+
+// SSEClientMeta binds an SSE stream to its authenticated admin session and expiry.
+type SSEClientMeta struct {
+	AdminID   int64
+	SessionID int64
+	ExpiresAt time.Time
 }
 
 // SSEClient represents a single subscribed SSE stream consumer.
 type SSEClient struct {
+	adminID   int64
+	sessionID int64
+	expiresAt time.Time
+
 	ch        chan []byte
 	evictOnce sync.Once
 	evicted   chan struct{}
+
+	reasonMu         sync.Mutex
+	disconnectReason string
 }
 
 // Events returns the read-only channel of framed SSE payloads for this subscriber.
@@ -74,23 +97,53 @@ func (c *SSEClient) Events() <-chan []byte {
 	return c.ch
 }
 
+// ExpiresAt returns the bound session expiration timestamp (zero if unbounded).
+func (c *SSEClient) ExpiresAt() time.Time {
+	if c == nil {
+		return time.Time{}
+	}
+	return c.expiresAt
+}
+
+// DisconnectReason returns the non-empty termination reason if evicted by an explicit session/admin revocation.
+func (c *SSEClient) DisconnectReason() string {
+	if c == nil {
+		return ""
+	}
+	c.reasonMu.Lock()
+	r := c.disconnectReason
+	c.reasonMu.Unlock()
+	return r
+}
+
 func (c *SSEClient) evict() {
+	c.evictWithReason("")
+}
+
+func (c *SSEClient) evictWithReason(reason string) {
 	if c == nil {
 		return
 	}
 	c.evictOnce.Do(func() {
+		if reason != "" {
+			c.reasonMu.Lock()
+			c.disconnectReason = reason
+			c.reasonMu.Unlock()
+		}
 		close(c.evicted)
 	})
 }
 
 // SSEHub manages bounded, non-blocking fan-out of Server-Sent Events to Admin clients.
 type SSEHub struct {
-	maxClients        int
-	clientBuffer      int
-	heartbeatInterval time.Duration
-	frameWriteTimeout time.Duration
-	retryMS           int
-	now               func() time.Time
+	maxClients           int
+	maxClientsPerSession int
+	maxClientsPerAdmin   int
+	clientBuffer         int
+	heartbeatInterval    time.Duration
+	frameWriteTimeout    time.Duration
+	retryMS              int
+	now                  func() time.Time
 
 	mu        sync.Mutex
 	clients   map[*SSEClient]struct{}
@@ -103,6 +156,12 @@ type SSEHub struct {
 func NewSSEHub(cfg SSEHubConfig) *SSEHub {
 	if cfg.MaxClients <= 0 {
 		cfg.MaxClients = DefaultSSEMaxClients
+	}
+	if cfg.MaxClientsPerSession <= 0 {
+		cfg.MaxClientsPerSession = DefaultSSEMaxClientsPerSession
+	}
+	if cfg.MaxClientsPerAdmin <= 0 {
+		cfg.MaxClientsPerAdmin = DefaultSSEMaxClientsPerAdmin
 	}
 	if cfg.ClientBuffer <= 0 {
 		cfg.ClientBuffer = DefaultSSEClientBuffer
@@ -121,19 +180,27 @@ func NewSSEHub(cfg SSEHubConfig) *SSEHub {
 		nowFn = func() time.Time { return time.Now().UTC() }
 	}
 	return &SSEHub{
-		maxClients:        cfg.MaxClients,
-		clientBuffer:      cfg.ClientBuffer,
-		heartbeatInterval: cfg.HeartbeatInterval,
-		frameWriteTimeout: cfg.FrameWriteTimeout,
-		retryMS:           cfg.RetryMS,
-		now:               nowFn,
-		clients:           make(map[*SSEClient]struct{}),
-		done:              make(chan struct{}),
+		maxClients:           cfg.MaxClients,
+		maxClientsPerSession: cfg.MaxClientsPerSession,
+		maxClientsPerAdmin:   cfg.MaxClientsPerAdmin,
+		clientBuffer:         cfg.ClientBuffer,
+		heartbeatInterval:    cfg.HeartbeatInterval,
+		frameWriteTimeout:    cfg.FrameWriteTimeout,
+		retryMS:              cfg.RetryMS,
+		now:                  nowFn,
+		clients:              make(map[*SSEClient]struct{}),
+		done:                 make(chan struct{}),
 	}
 }
 
-// Subscribe registers a new SSE client if the hub is open and under the MaxClients cap.
+// Subscribe registers a new unbound SSE client (primarily for direct hub unit tests).
 func (h *SSEHub) Subscribe() (*SSEClient, error) {
+	return h.SubscribeWithMeta(SSEClientMeta{})
+}
+
+// SubscribeWithMeta registers a new SSE client bound to an admin session while enforcing
+// global, per-admin, and per-session connection caps.
+func (h *SSEHub) SubscribeWithMeta(meta SSEClientMeta) (*SSEClient, error) {
 	if h == nil {
 		return nil, ErrSSEHubClosed
 	}
@@ -142,15 +209,96 @@ func (h *SSEHub) Subscribe() (*SSEClient, error) {
 	if h.closed {
 		return nil, ErrSSEHubClosed
 	}
-	if len(h.clients) >= h.maxClients {
+	if !h.withinClientLimitsLocked(meta) {
 		return nil, ErrSSETooManyClients
 	}
+	exp := time.Time{}
+	if !meta.ExpiresAt.IsZero() {
+		exp = meta.ExpiresAt.UTC()
+	}
 	c := &SSEClient{
-		ch:      make(chan []byte, h.clientBuffer),
-		evicted: make(chan struct{}),
+		adminID:   meta.AdminID,
+		sessionID: meta.SessionID,
+		expiresAt: exp,
+		ch:        make(chan []byte, h.clientBuffer),
+		evicted:   make(chan struct{}),
 	}
 	h.clients[c] = struct{}{}
 	return c, nil
+}
+
+func (h *SSEHub) withinClientLimitsLocked(meta SSEClientMeta) bool {
+	if len(h.clients) >= h.maxClients {
+		return false
+	}
+	if meta.AdminID <= 0 && meta.SessionID <= 0 {
+		return true
+	}
+	var adminCount, sessionCount int
+	for existing := range h.clients {
+		if meta.AdminID > 0 && existing.adminID == meta.AdminID {
+			adminCount++
+		}
+		if meta.SessionID > 0 && existing.sessionID == meta.SessionID {
+			sessionCount++
+		}
+	}
+	if meta.SessionID > 0 && sessionCount >= h.maxClientsPerSession {
+		return false
+	}
+	return meta.AdminID <= 0 || adminCount < h.maxClientsPerAdmin
+}
+
+// DisconnectSession immediately disconnects all active SSE streams bound to sessionID.
+func (h *SSEHub) DisconnectSession(sessionID int64, reason string) int {
+	if h == nil || sessionID <= 0 {
+		return 0
+	}
+	return h.disconnectMatching(reason, func(c *SSEClient) bool {
+		return c.sessionID == sessionID
+	})
+}
+
+// DisconnectAdmin immediately disconnects all active SSE streams belonging to adminID.
+func (h *SSEHub) DisconnectAdmin(adminID int64, reason string) int {
+	if h == nil || adminID <= 0 {
+		return 0
+	}
+	return h.disconnectMatching(reason, func(c *SSEClient) bool {
+		return c.adminID == adminID
+	})
+}
+
+// DisconnectOtherSessions immediately disconnects all active SSE streams for adminID
+// except those bound to keepSessionID.
+func (h *SSEHub) DisconnectOtherSessions(adminID, keepSessionID int64, reason string) int {
+	if h == nil || adminID <= 0 {
+		return 0
+	}
+	return h.disconnectMatching(reason, func(c *SSEClient) bool {
+		return c.adminID == adminID && c.sessionID != keepSessionID
+	})
+}
+
+func (h *SSEHub) disconnectMatching(reason string, match func(*SSEClient) bool) int {
+	cleanReason := strings.TrimSpace(reason)
+	if cleanReason == "" {
+		cleanReason = "session_revoked"
+	}
+	h.mu.Lock()
+	var victims []*SSEClient
+	for c := range h.clients {
+		if match(c) {
+			delete(h.clients, c)
+			victims = append(victims, c)
+		}
+	}
+	h.mu.Unlock()
+
+	for _, c := range victims {
+		c.evictWithReason(cleanReason)
+	}
+	return len(victims)
 }
 
 // Unsubscribe removes a client from the hub without closing its channel,
@@ -359,58 +507,16 @@ func (h *SSEHub) PublishAlertTransition(ev SSEAlertTransitionEvent) {
 	h.Publish(SSEEventAlertTransition, ev)
 }
 
-// SanitizeSSEText normalizes control characters, redacts secret-like substrings,
-// and bounds text length for safe inclusion in SSE events.
+// SanitizeSSEText normalizes control characters, surgically masks secret-like
+// substrings, and bounds text length for safe inclusion in SSE events.
 func SanitizeSSEText(s string, maxRunes int) string {
 	if s == "" {
 		return ""
 	}
-	if hasSSESecretMarker(s) || isForbiddenMetaValue(s) {
-		return "[redacted]"
-	}
-	var b strings.Builder
-	prevSpace := false
-	for _, r := range s {
-		if r < 0x20 || r == 0x7f {
-			if !prevSpace {
-				b.WriteByte(' ')
-				prevSpace = true
-			}
-			continue
-		}
-		if r == ' ' {
-			if prevSpace {
-				continue
-			}
-			prevSpace = true
-		} else {
-			prevSpace = false
-		}
-		b.WriteRune(r)
-	}
-	cleaned := strings.TrimSpace(b.String())
-	if cleaned == "" {
-		return ""
-	}
-	if hasSSESecretMarker(cleaned) || isForbiddenMetaValue(cleaned) {
-		return "[redacted]"
-	}
 	if maxRunes <= 0 {
 		maxRunes = defaultSanitizedSSERunes
 	}
-	if utf8.RuneCountInString(cleaned) > maxRunes {
-		runes := []rune(cleaned)
-		cleaned = strings.TrimSpace(string(runes[:maxRunes]))
-	}
-	return cleaned
-}
-
-func hasSSESecretMarker(s string) bool {
-	upper := strings.ToUpper(s)
-	return strings.Contains(upper, "-----BEGIN ") ||
-		strings.Contains(upper, "PRIVATE KEY") ||
-		strings.Contains(upper, "PRIVATEKEY") ||
-		strings.Contains(upper, "BEARER ")
+	return redact.MaskDiagnostic(s, maxRunes)
 }
 
 // FiniteOrZero replaces NaN or Inf values with 0 so JSON marshaling never fails.

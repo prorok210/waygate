@@ -32,6 +32,9 @@ type Server struct {
 	auth                 *auth.Manager
 	cipher               auth.Cipher
 	rateLimiter          *auth.RateLimiter
+	loginBackoff         *auth.AccountBackoff
+	stepUpLimiter        *auth.RateLimiter
+	notifyTestLimiter    *auth.RateLimiter
 	trustProxyClient     bool
 	trustedProxies       []netip.Prefix
 	secureCookies        string
@@ -70,8 +73,9 @@ type Server struct {
 	latestNodeSnapshot   func(nodeID int64) (metrics.NodeSnapshot, bool)
 	latestMetricOverride any
 
-	apiMux *http.ServeMux
-	spa    http.Handler
+	apiMux        *http.ServeMux
+	routePolicies map[string]routePolicy
+	spa           http.Handler
 }
 
 // New validates dependencies and builds a ready-to-serve Admin/UI HTTP Server.
@@ -106,6 +110,9 @@ func New(cfg Config) (*Server, error) {
 		auth:                 authMgr,
 		cipher:               cfg.Cipher,
 		rateLimiter:          resolveServerRateLimiter(cfg.RateLimiter, nowFn),
+		loginBackoff:         resolveServerLoginBackoff(cfg.LoginBackoff, nowFn),
+		stepUpLimiter:        resolveServerStepUpLimiter(cfg.StepUpLimiter, nowFn),
+		notifyTestLimiter:    resolveServerNotifyTestLimiter(cfg.NotifyTestLimiter, nowFn),
 		trustProxyClient:     cfg.TrustProxyClient,
 		trustedProxies:       trustedProxies,
 		secureCookies:        secureCookies,
@@ -158,7 +165,40 @@ func resolveServerRateLimiter(rl *auth.RateLimiter, nowFn func() time.Time) *aut
 	if rl != nil {
 		return rl
 	}
-	return auth.NewRateLimiter(auth.RateLimiterConfig{Now: nowFn})
+	return auth.NewRateLimiter(auth.RateLimiterConfig{
+		Limit:  20,
+		Window: time.Minute,
+		Now:    nowFn,
+	})
+}
+
+func resolveServerLoginBackoff(b *auth.AccountBackoff, nowFn func() time.Time) *auth.AccountBackoff {
+	if b != nil {
+		return b
+	}
+	return auth.NewAccountBackoff(auth.AccountBackoffConfig{Now: nowFn})
+}
+
+func resolveServerStepUpLimiter(rl *auth.RateLimiter, nowFn func() time.Time) *auth.RateLimiter {
+	if rl != nil {
+		return rl
+	}
+	return auth.NewRateLimiter(auth.RateLimiterConfig{
+		Limit:  10,
+		Window: time.Minute,
+		Now:    nowFn,
+	})
+}
+
+func resolveServerNotifyTestLimiter(rl *auth.RateLimiter, nowFn func() time.Time) *auth.RateLimiter {
+	if rl != nil {
+		return rl
+	}
+	return auth.NewRateLimiter(auth.RateLimiterConfig{
+		Limit:  5,
+		Window: time.Minute,
+		Now:    nowFn,
+	})
 }
 
 func resolveServerCatalog(cat ProviderCatalog) ProviderCatalog {
@@ -331,6 +371,9 @@ func (s *Server) Close() {
 // ServeHTTP routes /api and /api/* strictly to the JSON API mux (never falling
 // through to SPA index.html) and serves all other routes via the embedded SPA handler.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if auth.IsSecureRequest(r, s.trustProxyClient, s.trustedProxies...) {
+		w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+	}
 	if r.URL.Path == "/api" {
 		s.handleAPINotFound(w, r)
 		return
@@ -355,109 +398,125 @@ func (s *Server) registerRoutes() {
 }
 
 func (s *Server) registerEventRoutes(m *http.ServeMux) {
-	m.HandleFunc("/api/v1/events/stream", s.routeEventsStream)
+	s.handleRoute(m, "/api/v1/events/stream", routePolicy{http.MethodGet: auth.RoleViewer}, s.routeEventsStream)
 }
 
 func (s *Server) registerAuthRoutes(m *http.ServeMux) {
-	m.HandleFunc("/api/v1/health", s.routeHealth)
-	m.HandleFunc("/api/v1/ready", s.routeReady)
-	m.HandleFunc("/api/v1/auth/login", s.routeLogin)
-	m.HandleFunc("/api/v1/auth/totp", s.routeTOTPVerify)
-	m.HandleFunc("/api/v1/auth/logout", s.routeLogout)
-	m.HandleFunc("/api/v1/auth/me", s.routeMe)
-	m.HandleFunc("/api/v1/auth/step-up", s.routeAuthStepUp)
-	m.HandleFunc("/api/v1/auth/totp/setup", s.routeTOTPSetup)
-	m.HandleFunc("/api/v1/auth/totp/enable", s.routeTOTPEnable)
-	m.HandleFunc("/api/v1/auth/totp/disable", s.routeTOTPDisable)
-	m.HandleFunc("/api/v1/auth/sessions", s.routeAuthSessions)
-	m.HandleFunc("/api/v1/auth/sessions/revoke-others", s.routeAuthSessionsRevokeOthers)
-	m.HandleFunc("/api/v1/auth/sessions/{id}", s.routeAuthSessionByID)
-	m.HandleFunc("/api/v1/auth/change-password", s.routeAuthChangePassword)
+	s.handleRoute(m, "/api/v1/health", routePolicy{http.MethodGet: rolePublic}, s.routeHealth)
+	s.handleRoute(m, "/api/v1/ready", routePolicy{http.MethodGet: rolePublic}, s.routeReady)
+	s.handleRoute(m, "/api/v1/auth/login", routePolicy{http.MethodPost: rolePublic}, s.routeLogin)
+	s.handleRoute(m, "/api/v1/auth/totp", routePolicy{http.MethodPost: rolePublic}, s.routeTOTPVerify)
+	s.handleRoute(m, "/api/v1/auth/logout", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeLogout)
+	s.handleRoute(m, "/api/v1/auth/me", routePolicy{http.MethodGet: auth.RoleViewer}, s.routeMe)
+	s.handleRoute(m, "/api/v1/auth/step-up", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeAuthStepUp)
+	s.handleRoute(m, "/api/v1/auth/totp/setup", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeTOTPSetup)
+	s.handleRoute(m, "/api/v1/auth/totp/enable", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeTOTPEnable)
+	s.handleRoute(m, "/api/v1/auth/totp/disable", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeTOTPDisable)
+	s.handleRoute(m, "/api/v1/auth/sessions", routePolicy{http.MethodGet: auth.RoleViewer}, s.routeAuthSessions)
+	s.handleRoute(m, "/api/v1/auth/sessions/revoke-others", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeAuthSessionsRevokeOthers)
+	s.handleRoute(m, "/api/v1/auth/sessions/{id}", routePolicy{http.MethodDelete: auth.RoleViewer}, s.routeAuthSessionByID)
+	s.handleRoute(m, "/api/v1/auth/change-password", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeAuthChangePassword)
 }
 
 func (s *Server) registerClusterRoutes(m *http.ServeMux) {
-	m.HandleFunc("/api/v1/cluster/pending", s.routeClusterPending)
-	m.HandleFunc("/api/v1/cluster/apply", s.routeClusterApply)
-	m.HandleFunc("/api/v1/cores", s.routeCores)
-	m.HandleFunc("/api/v1/nodes", s.routeNodes)
-	m.HandleFunc("/api/v1/node-join-tokens", s.routeNodeJoinTokens)
-	m.HandleFunc("/api/v1/node-join-tokens/{id}", s.routeNodeJoinTokenByID)
-	m.HandleFunc("/api/v1/nodes/probe-agent", s.routeNodesProbeAgent)
-	m.HandleFunc("/api/v1/nodes/reality-keygen", s.routeNodesRealityKeygen)
-	m.HandleFunc("/api/v1/nodes/{id}", s.routeNodeByID)
-	m.HandleFunc("/api/v1/nodes/{id}/core/switch", s.routeNodeCoreSwitch)
-	m.HandleFunc("/api/v1/nodes/{id}/core/install", s.routeNodeCoreInstall)
-	m.HandleFunc("/api/v1/nodes/{id}/core/install/status", s.routeNodeCoreInstallStatus)
-	m.HandleFunc("/api/v1/nodes/{id}/core/releases", s.routeNodeCoreReleases)
-	m.HandleFunc("/api/v1/nodes/{id}/hostinfo", s.routeNodeHostInfo)
-	m.HandleFunc("/api/v1/nodes/{id}/detail", s.routeNodeDetail)
-	m.HandleFunc("/api/v1/nodes/{id}/config", s.routeNodeConfig)
-	m.HandleFunc("/api/v1/nodes/{id}/config/reveal-secrets", s.routeNodeConfigRevealSecrets)
-	m.HandleFunc("/api/v1/nodes/{id}/config/preview", s.routeNodeConfigPreview)
-	m.HandleFunc("/api/v1/nodes/{id}/config/validate", s.routeNodeConfigValidate)
-	m.HandleFunc("/api/v1/nodes/{id}/config/reset", s.routeNodeConfigReset)
-	m.HandleFunc("/api/v1/nodes/{id}/dns/sync", s.routeNodeDNSSync)
-	m.HandleFunc("/api/v1/nodes/{id}/sync", s.routeNodeSync)
-	m.HandleFunc("/api/v1/nodes/{id}/restart", s.routeNodeRestart)
-	m.HandleFunc("/api/v1/nodes/{id}/tls-certs", s.routeNodeTLSCerts)
-	m.HandleFunc("/api/v1/nodes/{id}/tls-certs/{certId}/renew", s.routeNodeTLSCertRenew)
+	readOpWrite := routePolicy{
+		http.MethodGet:    auth.RoleViewer,
+		http.MethodPost:   auth.RoleOperator,
+		http.MethodPatch:  auth.RoleOperator,
+		http.MethodPut:    auth.RoleOperator,
+		http.MethodDelete: auth.RoleOperator,
+	}
+	readOnly := routePolicy{http.MethodGet: auth.RoleViewer}
+	opPost := routePolicy{http.MethodPost: auth.RoleOperator}
+	opDelete := routePolicy{http.MethodDelete: auth.RoleOperator}
 
-	m.HandleFunc("/api/v1/users", s.routeUsers)
-	m.HandleFunc("/api/v1/users/{id}", s.routeUserByID)
-	m.HandleFunc("/api/v1/subscriptions", s.routeSubscriptions)
-	m.HandleFunc("/api/v1/subscriptions/{id}", s.routeSubscriptionByID)
-	m.HandleFunc("/api/v1/subscriptions/{id}/rotate-token", s.routeSubscriptionRotateToken)
-	m.HandleFunc("/api/v1/subscriptions/{id}/subscription", s.routeSubscriptionLinks)
+	s.handleRoute(m, "/api/v1/cluster/pending", readOnly, s.routeClusterPending)
+	s.handleRoute(m, "/api/v1/cluster/apply", opPost, s.routeClusterApply)
+	s.handleRoute(m, "/api/v1/cores", readOnly, s.routeCores)
+	s.handleRoute(m, "/api/v1/nodes", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeNodes)
+	s.handleRoute(m, "/api/v1/node-join-tokens", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeNodeJoinTokens)
+	s.handleRoute(m, "/api/v1/node-join-tokens/{id}", opDelete, s.routeNodeJoinTokenByID)
+	s.handleRoute(m, "/api/v1/nodes/probe-agent", opPost, s.routeNodesProbeAgent)
+	s.handleRoute(m, "/api/v1/nodes/reality-keygen", opPost, s.routeNodesRealityKeygen)
+	s.handleRoute(m, "/api/v1/nodes/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeNodeByID)
+	s.handleRoute(m, "/api/v1/nodes/{id}/core/switch", opPost, s.routeNodeCoreSwitch)
+	s.handleRoute(m, "/api/v1/nodes/{id}/core/install", opPost, s.routeNodeCoreInstall)
+	s.handleRoute(m, "/api/v1/nodes/{id}/core/install/status", readOnly, s.routeNodeCoreInstallStatus)
+	s.handleRoute(m, "/api/v1/nodes/{id}/core/releases", readOnly, s.routeNodeCoreReleases)
+	s.handleRoute(m, "/api/v1/nodes/{id}/hostinfo", readOnly, s.routeNodeHostInfo)
+	s.handleRoute(m, "/api/v1/nodes/{id}/detail", readOnly, s.routeNodeDetail)
+	s.handleRoute(m, "/api/v1/nodes/{id}/config", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPut: auth.RoleOperator}, s.routeNodeConfig)
+	s.handleRoute(m, "/api/v1/nodes/{id}/config/reveal-secrets", routePolicy{http.MethodPost: auth.RoleOwner}, s.routeNodeConfigRevealSecrets)
+	s.handleRoute(m, "/api/v1/nodes/{id}/config/preview", opPost, s.routeNodeConfigPreview)
+	s.handleRoute(m, "/api/v1/nodes/{id}/config/validate", opPost, s.routeNodeConfigValidate)
+	s.handleRoute(m, "/api/v1/nodes/{id}/config/reset", opPost, s.routeNodeConfigReset)
+	s.handleRoute(m, "/api/v1/nodes/{id}/dns/sync", opPost, s.routeNodeDNSSync)
+	s.handleRoute(m, "/api/v1/nodes/{id}/sync", opPost, s.routeNodeSync)
+	s.handleRoute(m, "/api/v1/nodes/{id}/restart", opPost, s.routeNodeRestart)
+	s.handleRoute(m, "/api/v1/nodes/{id}/tls-certs", readOnly, s.routeNodeTLSCerts)
+	s.handleRoute(m, "/api/v1/nodes/{id}/tls-certs/{certId}/renew", opPost, s.routeNodeTLSCertRenew)
 
-	m.HandleFunc("/api/v1/metrics/summary", s.routeMetricsSummary)
-	m.HandleFunc("/api/v1/metrics/timeseries", s.routeMetricsTimeseries)
-	m.HandleFunc("/api/v1/alerts/rules", s.routeAlertRules)
-	m.HandleFunc("/api/v1/alerts/rules/{id}", s.routeAlertRuleByID)
-	m.HandleFunc("/api/v1/alerts/events", s.routeAlertEvents)
-	m.HandleFunc("/api/v1/alerts/mutes", s.routeAlertMutes)
-	m.HandleFunc("/api/v1/alerts/mutes/{id}", s.routeAlertMuteByID)
-	m.HandleFunc("/api/v1/alerts/webhook/security", s.routeSecurityWebhook)
-	m.HandleFunc("/api/v1/alerts/webhook/security/status", s.routeSecurityWebhookStatus)
+	s.handleRoute(m, "/api/v1/users", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeUsers)
+	s.handleRoute(m, "/api/v1/users/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeUserByID)
+	s.handleRoute(m, "/api/v1/subscriptions", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeSubscriptions)
+	s.handleRoute(m, "/api/v1/subscriptions/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeSubscriptionByID)
+	s.handleRoute(m, "/api/v1/subscriptions/{id}/rotate-token", opPost, s.routeSubscriptionRotateToken)
+	s.handleRoute(m, "/api/v1/subscriptions/{id}/subscription", routePolicy{http.MethodGet: auth.RoleOperator}, s.routeSubscriptionLinks)
+
+	s.handleRoute(m, "/api/v1/metrics/summary", readOnly, s.routeMetricsSummary)
+	s.handleRoute(m, "/api/v1/metrics/timeseries", readOnly, s.routeMetricsTimeseries)
+	s.handleRoute(m, "/api/v1/alerts/rules", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeAlertRules)
+	s.handleRoute(m, "/api/v1/alerts/rules/{id}", readOpWrite, s.routeAlertRuleByID)
+	s.handleRoute(m, "/api/v1/alerts/events", readOnly, s.routeAlertEvents)
+	s.handleRoute(m, "/api/v1/alerts/mutes", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeAlertMutes)
+	s.handleRoute(m, "/api/v1/alerts/mutes/{id}", opDelete, s.routeAlertMuteByID)
+	s.handleRoute(m, "/api/v1/alerts/webhook/security", routePolicy{http.MethodPost: rolePublic}, s.routeSecurityWebhook)
+	s.handleRoute(m, "/api/v1/alerts/webhook/security/status", readOnly, s.routeSecurityWebhookStatus)
 }
 
 func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
-	m.HandleFunc("/api/v1/gateways", s.routeGateways)
-	m.HandleFunc("/api/v1/gateways/probe", s.routeGatewayRawProbe)
-	m.HandleFunc("/api/v1/gateways/{id}", s.routeGatewayByID)
-	m.HandleFunc("/api/v1/gateways/{id}/probe", s.routeGatewayProbe)
-	m.HandleFunc("/api/v1/chains", s.routeChains)
-	m.HandleFunc("/api/v1/chains/{id}", s.routeChainByID)
-	m.HandleFunc("/api/v1/chains/{id}/probe", s.routeChainProbe)
+	readOnly := routePolicy{http.MethodGet: auth.RoleViewer}
+	opPost := routePolicy{http.MethodPost: auth.RoleOperator}
+	ownerPost := routePolicy{http.MethodPost: auth.RoleOwner}
+	readOwnerWrite := routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPut: auth.RoleOwner}
 
-	m.HandleFunc("/api/v1/mirrors", s.routeMirrors)
-	m.HandleFunc("/api/v1/mirrors/preflight", s.routeMirrorPreflight)
-	m.HandleFunc("/api/v1/mirrors/{id}", s.routeMirrorByID)
-	m.HandleFunc("/api/v1/mirrors/{id}/check", s.routeMirrorCheck)
-	m.HandleFunc("/api/v1/mirrors/{id}/renew", s.routeMirrorRenew)
+	s.handleRoute(m, "/api/v1/gateways", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeGateways)
+	s.handleRoute(m, "/api/v1/gateways/probe", opPost, s.routeGatewayRawProbe)
+	s.handleRoute(m, "/api/v1/gateways/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeGatewayByID)
+	s.handleRoute(m, "/api/v1/gateways/{id}/probe", opPost, s.routeGatewayProbe)
+	s.handleRoute(m, "/api/v1/chains", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeChains)
+	s.handleRoute(m, "/api/v1/chains/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeChainByID)
+	s.handleRoute(m, "/api/v1/chains/{id}/probe", opPost, s.routeChainProbe)
 
-	m.HandleFunc("/api/v1/ip/checks", s.routeIPChecks)
-	m.HandleFunc("/api/v1/ip/checks/run", s.routeIPChecksRun)
-	m.HandleFunc("/api/v1/providers", s.routeProviders)
-	m.HandleFunc("/api/v1/providers/catalog", s.routeProvidersCatalog)
-	m.HandleFunc("/api/v1/providers/test", s.routeProvidersTest)
-	m.HandleFunc("/api/v1/providers/zones", s.routeProvidersZones)
-	m.HandleFunc("/api/v1/providers/{id}", s.routeProviderByID)
-	m.HandleFunc("/api/v1/providers/{id}/test", s.routeProviderTestByID)
+	s.handleRoute(m, "/api/v1/mirrors", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeMirrors)
+	s.handleRoute(m, "/api/v1/mirrors/preflight", opPost, s.routeMirrorPreflight)
+	s.handleRoute(m, "/api/v1/mirrors/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeMirrorByID)
+	s.handleRoute(m, "/api/v1/mirrors/{id}/check", opPost, s.routeMirrorCheck)
+	s.handleRoute(m, "/api/v1/mirrors/{id}/renew", opPost, s.routeMirrorRenew)
 
-	m.HandleFunc("/api/v1/admins", s.routeAdmins)
-	m.HandleFunc("/api/v1/admins/{id}", s.routeAdminByID)
-	m.HandleFunc("/api/v1/admins/{id}/reset-password", s.routeAdminResetPassword)
-	m.HandleFunc("/api/v1/settings", s.routeSettingsCore)
-	m.HandleFunc("/api/v1/settings/general", s.routeSettingsGeneral)
-	m.HandleFunc("/api/v1/settings/mirrors", s.routeSettingsMirrors)
-	m.HandleFunc("/api/v1/settings/telegram", s.routeSettingsTelegram)
-	m.HandleFunc("/api/v1/settings/subscription-page", s.routeSettingsSubscriptionPage)
-	m.HandleFunc("/api/v1/settings/subscription-page/preview", s.routeSettingsSubscriptionPagePreview)
-	m.HandleFunc("/api/v1/settings/subscription-page/reset", s.routeSettingsSubscriptionPageReset)
+	s.handleRoute(m, "/api/v1/ip/checks", readOnly, s.routeIPChecks)
+	s.handleRoute(m, "/api/v1/ip/checks/run", opPost, s.routeIPChecksRun)
+	s.handleRoute(m, "/api/v1/providers", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOwner}, s.routeProviders)
+	s.handleRoute(m, "/api/v1/providers/catalog", readOnly, s.routeProvidersCatalog)
+	s.handleRoute(m, "/api/v1/providers/test", ownerPost, s.routeProvidersTest)
+	s.handleRoute(m, "/api/v1/providers/zones", opPost, s.routeProvidersZones)
+	s.handleRoute(m, "/api/v1/providers/{id}", routePolicy{http.MethodPatch: auth.RoleOwner, http.MethodDelete: auth.RoleOwner}, s.routeProviderByID)
+	s.handleRoute(m, "/api/v1/providers/{id}/test", ownerPost, s.routeProviderTestByID)
 
-	m.HandleFunc("/api/v1/audit", s.routeAudit)
-	m.HandleFunc("/api/v1/notify/test", s.routeNotifyTest)
-	m.HandleFunc("/api/v1/system/database", s.routeSystemDatabase)
+	s.handleRoute(m, "/api/v1/admins", routePolicy{http.MethodGet: auth.RoleOwner, http.MethodPost: auth.RoleOwner}, s.routeAdmins)
+	s.handleRoute(m, "/api/v1/admins/{id}", routePolicy{http.MethodPatch: auth.RoleOwner, http.MethodDelete: auth.RoleOwner}, s.routeAdminByID)
+	s.handleRoute(m, "/api/v1/admins/{id}/reset-password", ownerPost, s.routeAdminResetPassword)
+	s.handleRoute(m, "/api/v1/settings", readOwnerWrite, s.routeSettingsCore)
+	s.handleRoute(m, "/api/v1/settings/general", readOwnerWrite, s.routeSettingsGeneral)
+	s.handleRoute(m, "/api/v1/settings/mirrors", readOwnerWrite, s.routeSettingsMirrors)
+	s.handleRoute(m, "/api/v1/settings/telegram", readOwnerWrite, s.routeSettingsTelegram)
+	s.handleRoute(m, "/api/v1/settings/subscription-page", readOwnerWrite, s.routeSettingsSubscriptionPage)
+	s.handleRoute(m, "/api/v1/settings/subscription-page/preview", opPost, s.routeSettingsSubscriptionPagePreview)
+	s.handleRoute(m, "/api/v1/settings/subscription-page/reset", ownerPost, s.routeSettingsSubscriptionPageReset)
+
+	s.handleRoute(m, "/api/v1/audit", readOnly, s.routeAudit)
+	s.handleRoute(m, "/api/v1/notify/test", opPost, s.routeNotifyTest)
+	s.handleRoute(m, "/api/v1/system/database", readOnly, s.routeSystemDatabase)
 }
 
 func (s *Server) handleAPINotFound(w http.ResponseWriter, _ *http.Request) {
@@ -467,6 +526,9 @@ func (s *Server) handleAPINotFound(w http.ResponseWriter, _ *http.Request) {
 // requireAuth verifies the session cookie and, on unsafe HTTP methods, enforces
 // both same-origin Origin/Sec-Fetch-Site validation and constant-time X-Waygate-CSRF matching.
 func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*auth.AuthContext, bool) {
+	if ac, ok := r.Context().Value(authContextKey{}).(*auth.AuthContext); ok && ac != nil {
+		return ac, true
+	}
 	ac, err := s.auth.AuthenticateRequest(r.Context(), r)
 	if err != nil {
 		if errors.Is(err, auth.ErrUnauthenticated) {
@@ -500,11 +562,14 @@ func (s *Server) requireStepUp(w http.ResponseWriter, ac *auth.AuthContext) bool
 	return false
 }
 
-// enforceRawConfigPolicy gates raw proxy core config mode behind the explicit
-// opt-in AllowUnsafeRawConfig setting and (on mutations) an active step-up window.
+// enforceRawConfigPolicy gates raw proxy core config mode behind the owner role,
+// the explicit opt-in AllowUnsafeRawConfig setting, and (on mutations) an active step-up window.
 func (s *Server) enforceRawConfigPolicy(w http.ResponseWriter, ac *auth.AuthContext, configMode string, requireStepUpOnWrite bool) bool {
 	if strings.ToLower(strings.TrimSpace(configMode)) != core.ConfigModeRaw {
 		return true
+	}
+	if !s.requireRole(w, ac, auth.RoleOwner) {
+		return false
 	}
 	if !s.allowUnsafeRawConfig {
 		writeError(w, http.StatusForbidden, "raw_config_disabled", "raw core config mode is disabled; enable allow_unsafe_raw_config or --allow-unsafe-raw-config")
@@ -544,7 +609,7 @@ func (r defaultProviderResolver) ResolveProvider(ctx context.Context, p store.Pr
 		if r.cipher == nil {
 			return nil, errors.New("server: encryption cipher is not configured")
 		}
-		plain, err := r.cipher.DecryptString(p.ConfigEnc)
+		plain, err := crypto.DecryptField(r.cipher, p.ConfigEnc, store.AADProviderConfig(p.ID))
 		if err != nil {
 			return nil, fmt.Errorf("server: decrypt provider %d config failed", p.ID)
 		}

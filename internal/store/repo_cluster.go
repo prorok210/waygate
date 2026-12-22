@@ -274,6 +274,12 @@ func insertNodeTx(ctx context.Context, tx pgx.Tx, n *Node) (int64, error) {
 
 // CreateNode inserts a new cluster node.
 func (s *Store) CreateNode(ctx context.Context, n *Node) error {
+	return s.CreateNodeWithSeal(ctx, n, nil)
+}
+
+// CreateNodeWithSeal inserts a new cluster node and, when sealRealityKey is non-nil,
+// seals reality_private_key_enc using the newly assigned node ID within the same transaction.
+func (s *Store) CreateNodeWithSeal(ctx context.Context, n *Node, sealRealityKey func(nodeID int64) (string, error)) error {
 	if err := prepareNewNode(n); err != nil {
 		return err
 	}
@@ -296,6 +302,16 @@ func (s *Store) CreateNode(ctx context.Context, n *Node) error {
 	id, err := insertNodeTx(ctx, tx, n)
 	if err != nil {
 		return err
+	}
+	if sealRealityKey != nil {
+		enc, sealErr := sealRealityKey(id)
+		if sealErr != nil {
+			return sealErr
+		}
+		if _, updErr := tx.Exec(ctx, `UPDATE nodes SET reality_private_key_enc = $1 WHERE id = $2`, enc, id); updErr != nil {
+			return mapDBError("store: seal node reality key", updErr)
+		}
+		n.RealityPrivateKeyEnc = enc
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("store: commit create node: %w", err)

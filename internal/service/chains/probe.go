@@ -14,6 +14,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
@@ -275,7 +276,7 @@ func decryptAndBuildGatewayOutbound(
 	outboundTag string,
 	valOpts upstream.ValidateOptions,
 ) (*upstream.ParsedUpstream, json.RawMessage, error) {
-	plainCfg, err := cipher.DecryptString(gw.ConfigEnc)
+	plainCfg, err := crypto.DecryptField(cipher, gw.ConfigEnc, store.AADExternalGatewayConfig(gw.ID))
 	if err != nil {
 		return nil, nil, fmt.Errorf("decrypt external gateway %d: %w", gw.ID, err)
 	}

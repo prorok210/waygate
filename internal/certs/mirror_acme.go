@@ -128,7 +128,12 @@ func IssueAndSealMirrorCert(
 	}
 	defer issued.ZeroKey()
 
-	encKey, err := SealPrivateKey(box, issued.KeyPEM, MirrorKeyAAD)
+	var encKey []byte
+	if in.Mirror.ID > 0 {
+		encKey, err = SealPrivateKeyV2(box, issued.KeyPEM, store.AADMirrorKeyPEM(in.Mirror.ID))
+	} else {
+		encKey, err = SealPrivateKey(box, issued.KeyPEM, MirrorKeyAAD)
+	}
 	issued.ZeroKey()
 	if err != nil {
 		return nil, fmt.Errorf("encrypt renewed mirror key: %w", err)

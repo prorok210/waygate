@@ -1,4 +1,4 @@
-import type { AdminDTO } from '@/api/types';
+import type { AdminDTO, AdminRole } from '@/api/types';
 import { formatDateTime } from '@/common/format';
 import {
   Button,
@@ -9,17 +9,49 @@ import {
   NavAdmins,
   Pill,
   Plus,
+  Select,
   StatusBadge,
   SubHeaderStrip,
 } from '@/common/ui';
-import type { DataTableColumn } from '@/common/ui';
+import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import { CreateAdminDialog, StepUpResetPasswordDialog, useAdminsPage } from '@/modules/admins';
+import { isAdminRole } from '@/modules/auth';
 
 export function AdminsPage() {
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
   const page = useAdminsPage();
+
+  if (!page.isOwner) {
+    return (
+      <div className="flex flex-col gap-5 pb-8">
+        <SubHeaderStrip
+          breadcrumbs={[{ label: t('settings.title'), to: '/settings' }, { label: t('admins.title') }]}
+          title={t('admins.title')}
+          freshness={t('admins.subtitle')}
+        />
+        <EmptyState
+          icon={<NavAdmins size={20} />}
+          title={t('admins.ownerOnlyTitle')}
+          description={t('admins.ownerOnlyDescription')}
+        />
+      </div>
+    );
+  }
+
+  const roleOptions: SelectOption[] = [
+    { value: 'owner' satisfies AdminRole, label: t('admins.roles.owner') },
+    { value: 'operator' satisfies AdminRole, label: t('admins.roles.operator') },
+    { value: 'viewer' satisfies AdminRole, label: t('admins.roles.viewer') },
+  ];
+
+  const getDeleteDisabledReason = (row: AdminDTO): string | undefined => {
+    if (page.currentAdmin?.id === row.id) return t('admins.deleteSelfDisabled');
+    if (page.isLastAdmin) return t('admins.deleteLastDisabled');
+    if (page.isLastOwner(row)) return t('admins.deleteLastOwnerDisabled');
+    return undefined;
+  };
 
   const columns: DataTableColumn<AdminDTO>[] = [
     {
@@ -46,6 +78,30 @@ export function AdminsPage() {
                 {t('admins.youBadge')}
               </Pill>
             ) : null}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'role',
+      header: t('admins.columns.role'),
+      renderCell: (row) => {
+        const lastOwner = page.isLastOwner(row);
+        const disabled = lastOwner || page.updatingRoleId === row.id;
+        return (
+          <div className="w-36" title={lastOwner ? t('admins.demoteLastOwnerDisabled') : undefined}>
+            <Select
+              size="sm"
+              value={row.role}
+              options={roleOptions}
+              disabled={disabled}
+              ariaLabel={t('admins.roleSelectAria', { username: row.username })}
+              onValueChange={(next) => {
+                if (isAdminRole(next)) {
+                  page.changeAdminRole(row, next);
+                }
+              }}
+            />
           </div>
         );
       },
@@ -85,13 +141,8 @@ export function AdminsPage() {
       header: t('admins.columns.actions'),
       align: 'right',
       renderCell: (row) => {
-        const isSelf = page.currentAdmin?.id === row.id;
-        const deleteDisabled = isSelf || page.isLastAdmin;
-        const disabledReason = isSelf
-          ? t('admins.deleteSelfDisabled')
-          : page.isLastAdmin
-            ? t('admins.deleteLastDisabled')
-            : undefined;
+        const disabledReason = getDeleteDisabledReason(row);
+        const deleteDisabled = Boolean(disabledReason);
 
         return (
           <div className="flex flex-wrap items-center justify-end gap-1">
@@ -121,12 +172,9 @@ export function AdminsPage() {
 
   const renderMobileCard = (row: AdminDTO) => {
     const isSelf = page.currentAdmin?.id === row.id;
-    const deleteDisabled = isSelf || page.isLastAdmin;
-    const disabledReason = isSelf
-      ? t('admins.deleteSelfDisabled')
-      : page.isLastAdmin
-        ? t('admins.deleteLastDisabled')
-        : undefined;
+    const disabledReason = getDeleteDisabledReason(row);
+    const deleteDisabled = Boolean(disabledReason);
+    const lastOwner = page.isLastOwner(row);
 
     return (
       <div className="flex flex-col gap-2.5">
@@ -150,11 +198,22 @@ export function AdminsPage() {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span translate="no" className="type-mono-sm text-fg-muted">
-            #{row.id}
-          </span>
+          <div className="w-40" title={lastOwner ? t('admins.demoteLastOwnerDisabled') : undefined}>
+            <Select
+              size="sm"
+              value={row.role}
+              options={roleOptions}
+              disabled={lastOwner || page.updatingRoleId === row.id}
+              ariaLabel={t('admins.roleSelectAria', { username: row.username })}
+              onValueChange={(next) => {
+                if (isAdminRole(next)) {
+                  page.changeAdminRole(row, next);
+                }
+              }}
+            />
+          </div>
           <span translate="no" title={row.created_at} className="type-mono-sm text-fg-secondary">
-            {t('admins.mobile.createdPrefix')}: {formatDateTime(row.created_at)}
+            #{row.id} · {t('admins.mobile.createdPrefix')}: {formatDateTime(row.created_at)}
           </span>
         </div>
 

@@ -11,9 +11,10 @@ import {
 } from 'react';
 import type { ReactNode } from 'react';
 import { ApiError, clearCsrfToken, configureApiClient, setCsrfToken } from '@/api/client';
-import type { AdminIdentity, HealthResponse } from '@/api/types';
+import type { AdminIdentity, AdminRole, HealthResponse } from '@/api/types';
 import { isSubpathMockMode } from '@/common/router';
 import { authApi } from '../api/auth.queries';
+import { isOperatorRole, isOwnerRole, isViewerRole } from '../model/rbac';
 import { isAuthPath } from '../model/returnUrl';
 
 const StepUpDialog = lazy(() => import('../ui/StepUpDialog').then((m) => ({ default: m.StepUpDialog })));
@@ -28,6 +29,11 @@ export interface TotpChallengeState {
 export interface AuthContextValue {
   status: AuthStatus;
   admin: AdminIdentity | null;
+  role: AdminRole | null;
+  isOwner: boolean;
+  isOperator: boolean;
+  isViewer: boolean;
+  canMutate: boolean;
   csrfToken: string | null;
   totpChallenge: TotpChallengeState | null;
   health: HealthResponse | null;
@@ -35,6 +41,7 @@ export interface AuthContextValue {
   returnUrl: string | null;
   suppressReturnUrlRedirect: boolean;
   retryBoot: () => Promise<void>;
+  refreshSession: () => Promise<void>;
   setSession: (admin: AdminIdentity, csrfToken: string) => void;
   setTotpChallenge: (challenge: TotpChallengeState | null) => void;
   clearSession: (options?: { preserveReturnUrl?: boolean }) => void;
@@ -72,6 +79,7 @@ function captureReturnUrl(): string | null {
 export interface AuthProviderProps {
   children: ReactNode;
   skipInitialBoot?: boolean;
+  initialAdmin?: AdminIdentity | null;
   onSyncWarning?: (warning: string) => void;
   onSessionCleared?: () => void;
 }
@@ -79,12 +87,17 @@ export interface AuthProviderProps {
 export function AuthProvider({
   children,
   skipInitialBoot = false,
+  initialAdmin = null,
   onSyncWarning,
   onSessionCleared,
 }: AuthProviderProps) {
-  const initialStatus: AuthStatus = skipInitialBoot ? 'unauthenticated' : 'booting';
+  const initialStatus: AuthStatus = initialAdmin
+    ? 'authenticated'
+    : skipInitialBoot
+      ? 'unauthenticated'
+      : 'booting';
   const [status, setStatus] = useState<AuthStatus>(initialStatus);
-  const [admin, setAdmin] = useState<AdminIdentity | null>(null);
+  const [admin, setAdmin] = useState<AdminIdentity | null>(initialAdmin);
   const [csrfToken, setCsrfTokenState] = useState<string | null>(null);
   const [totpChallenge, setTotpChallengeState] = useState<TotpChallengeState | null>(null);
   const [health, setHealth] = useState<HealthResponse | null>(null);
@@ -231,6 +244,18 @@ export function AuthProvider({
     await executeBootProbe();
   }, [executeBootProbe]);
 
+  const refreshSession = useCallback(async () => {
+    try {
+      const me = await authApi.me();
+      syncCsrf(me.csrf_token);
+      setAdmin(me.admin);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        clearSession({ preserveReturnUrl: true });
+      }
+    }
+  }, [clearSession, syncCsrf]);
+
   useEffect(() => {
     configureApiClient({
       onUnauthorized: () => {
@@ -294,10 +319,19 @@ export function AuthProvider({
     };
   }, [skipInitialBoot, syncCsrf]);
 
-  const value = useMemo<AuthContextValue>(
-    () => ({
+  const value = useMemo<AuthContextValue>(() => {
+    const role = admin?.role ?? null;
+    const isOwner = isOwnerRole(role);
+    const isOperator = isOperatorRole(role);
+    const isViewer = isViewerRole(role);
+    return {
       status,
       admin,
+      role,
+      isOwner,
+      isOperator,
+      isViewer,
+      canMutate: isOperator,
       csrfToken,
       totpChallenge,
       health,
@@ -305,31 +339,32 @@ export function AuthProvider({
       returnUrl,
       suppressReturnUrlRedirect,
       retryBoot,
+      refreshSession,
       setSession,
       setTotpChallenge,
       clearSession,
       clearReturnUrl,
       clearReturnUrlSuppression,
       syncCsrf,
-    }),
-    [
-      status,
-      admin,
-      csrfToken,
-      totpChallenge,
-      health,
-      bootError,
-      returnUrl,
-      suppressReturnUrlRedirect,
-      retryBoot,
-      setSession,
-      setTotpChallenge,
-      clearSession,
-      clearReturnUrl,
-      clearReturnUrlSuppression,
-      syncCsrf,
-    ],
-  );
+    };
+  }, [
+    status,
+    admin,
+    csrfToken,
+    totpChallenge,
+    health,
+    bootError,
+    returnUrl,
+    suppressReturnUrlRedirect,
+    retryBoot,
+    refreshSession,
+    setSession,
+    setTotpChallenge,
+    clearSession,
+    clearReturnUrl,
+    clearReturnUrlSuppression,
+    syncCsrf,
+  ]);
 
   return (
     <AuthContext.Provider value={value}>
@@ -356,4 +391,53 @@ export function useAuth(): AuthContextValue {
     throw new Error('useAuth must be used within an AuthProvider');
   }
   return ctx;
+}
+
+export interface OptionalAuthState {
+  admin: AdminIdentity | null;
+  role: AdminRole | null;
+  isOwner: boolean;
+  isOperator: boolean;
+  isViewer: boolean;
+  canMutate: boolean;
+}
+
+const DEFAULT_OPTIONAL_AUTH: OptionalAuthState = {
+  admin: null,
+  role: null,
+  isOwner: true,
+  isOperator: true,
+  isViewer: false,
+  canMutate: true,
+};
+
+const BOOTING_OPTIONAL_AUTH: OptionalAuthState = {
+  admin: null,
+  role: null,
+  isOwner: false,
+  isOperator: false,
+  isViewer: false,
+  canMutate: false,
+};
+
+// eslint-disable-next-line react-refresh/only-export-components
+export function useOptionalAuth(): OptionalAuthState {
+  const ctx = useContext(AuthContext);
+  if (!ctx) {
+    return DEFAULT_OPTIONAL_AUTH;
+  }
+  if (ctx.status === 'booting') {
+    return BOOTING_OPTIONAL_AUTH;
+  }
+  if (!ctx.admin) {
+    return DEFAULT_OPTIONAL_AUTH;
+  }
+  return {
+    admin: ctx.admin,
+    role: ctx.role,
+    isOwner: ctx.isOwner,
+    isOperator: ctx.isOperator,
+    isViewer: ctx.isViewer,
+    canMutate: ctx.canMutate,
+  };
 }

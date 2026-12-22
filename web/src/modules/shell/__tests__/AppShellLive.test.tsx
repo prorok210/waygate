@@ -109,7 +109,7 @@ describe('AppShell live wiring', () => {
         <I18nProvider initialLang="en">
           <TestMemoryRouter initialEntries={['/nodes/42/']}>
             <AppShell
-              admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+              admin={{ id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true }}
               sseState="live"
               onReconnectSSE={vi.fn()}
               onSignOut={vi.fn()}
@@ -321,7 +321,7 @@ describe('AppShell live wiring', () => {
         <I18nProvider initialLang="en">
           <TestMemoryRouter initialEntries={['/unknown-404']}>
             <AppShell
-              admin={{ id: 1, username: 'ops-admin', totp_enabled: false }}
+              admin={{ id: 1, username: 'ops-admin', role: 'owner', totp_enabled: false }}
               sseState="live"
               onReconnectSSE={vi.fn()}
               onSignOut={vi.fn()}
@@ -398,7 +398,7 @@ describe('AppShell live wiring', () => {
         <I18nProvider initialLang="en">
           <TestMemoryRouter initialEntries={['/']}>
             <AppShell
-              admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+              admin={{ id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true }}
               sseState="live"
               onReconnectSSE={vi.fn()}
               onSignOut={vi.fn()}
@@ -464,7 +464,7 @@ describe('AppShell live wiring', () => {
         <I18nProvider initialLang="en">
           <TestMemoryRouter initialEntries={['/']}>
             <AppShell
-              admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
+              admin={{ id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true }}
               sseState="live"
               onReconnectSSE={vi.fn()}
               onSignOut={vi.fn()}
@@ -539,7 +539,7 @@ describe('AppShell live wiring', () => {
         <I18nProvider initialLang="en">
           <TestMemoryRouter initialEntries={['/']}>
             <AppShell
-              admin={{ id: 1, username: 'ops-admin', totp_enabled: false }}
+              admin={{ id: 1, username: 'ops-admin', role: 'owner', totp_enabled: false }}
               sseState="live"
               onReconnectSSE={vi.fn()}
               onSignOut={vi.fn()}

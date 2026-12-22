@@ -122,6 +122,11 @@ export const commonRu = {
     timeRange: 'интервал времени',
     metric: 'метрика',
   },
+  roles: {
+    owner: 'Владелец',
+    operator: 'Оператор',
+    viewer: 'Наблюдатель',
+  },
   dialog: {
     closeAria: 'Закрыть диалог',
     blockingDeletion: 'Активные ссылки, блокирующие удаление:',

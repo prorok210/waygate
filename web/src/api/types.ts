@@ -40,6 +40,7 @@ export type EmptyObject = Schemas['EmptyObject'];
 // Health & Auth (17)
 export type HealthResponse = Schemas['HealthResponse'];
 export type ReadyResponse = Schemas['ReadyResponse'];
+export type AdminRole = Schemas['AdminRole'];
 export type AdminIdentity = Schemas['AdminIdentity'];
 export type LoginRequest = Schemas['LoginRequest'];
 export type LoginResponse = Schemas['LoginResponse'];
@@ -239,9 +240,11 @@ export type ClusterPendingChangesResponse = Schemas['ClusterPendingChangesRespon
 export type ClusterApplyResponse = Schemas['ClusterApplyResponse'];
 export type SSEClusterPendingEvent = Schemas['SSEClusterPendingEvent'];
 export type SSENodeTLSCertsUpdatedEvent = Schemas['SSENodeTLSCertsUpdatedEvent'];
+export type SSESessionExpiredEvent = Schemas['SSESessionExpiredEvent'];
 export type AdminDTO = Schemas['AdminDTO'];
 export type AdminListResponse = Schemas['AdminListResponse'];
 export type CreateAdminRequest = Schemas['CreateAdminRequest'];
+export type UpdateAdminRoleRequest = Schemas['UpdateAdminRoleRequest'];
 export type ResetAdminPasswordRequest = Schemas['ResetAdminPasswordRequest'];
 
 // Settings (16)
@@ -269,7 +272,8 @@ export type SSEEventType =
   | 'alert_transition'
   | 'mirrors.updated'
   | 'node_tls_certs.updated'
-  | 'cluster_pending';
+  | 'cluster_pending'
+  | 'session_expired';
 
 export type SSEEventMap = {
   metric_tick: SSEMetricTickEvent;
@@ -278,6 +282,7 @@ export type SSEEventMap = {
   'mirrors.updated': SSEMirrorsUpdatedEvent;
   'node_tls_certs.updated': SSENodeTLSCertsUpdatedEvent;
   cluster_pending: SSEClusterPendingEvent;
+  session_expired: SSESessionExpiredEvent;
 };
 
 export type TriState<T> = T | null | undefined;

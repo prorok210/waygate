@@ -1307,6 +1307,12 @@ func TestTOTPEnableDisableRateLimitAndSessionRevocation(t *testing.T) {
 			MaxEntries: 32,
 			Now:        func() time.Time { return env.currentTime() },
 		})
+		cfg.StepUpLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{
+			Limit:      2,
+			Window:     time.Minute,
+			MaxEntries: 32,
+			Now:        func() time.Time { return env.currentTime() },
+		})
 	})
 
 	// Create two sessions for the same admin (caller + stolen session).
@@ -2769,10 +2775,10 @@ func TestAuthChangePasswordWithoutAndWithTOTP(t *testing.T) {
 	assertNoSecretLeak(t, "audit log after password change", auditRec.Body.String(),
 		env.adminPwd, newPwd1, newPwd2, newPwd3, setupResp.Secret, totpCode)
 
-	// Verify rate limiting on change-password.
+	// Verify rate limiting on change-password (dedicated per-admin StepUpLimiter).
 	rlEnv := newTestEnv(t, func(cfg *Config) {
-		cfg.RateLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{
-			Limit:      3, // 1 for login + 2 for change-password attempts
+		cfg.StepUpLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{
+			Limit:      2,
 			Window:     time.Minute,
 			MaxEntries: 64,
 			Now:        cfg.Now,
@@ -3065,8 +3071,8 @@ func TestNotifyTestEndpoint(t *testing.T) {
 	mockNotify := NewMockNotifyTester(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Notify = mockNotify
-		cfg.RateLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{
-			Limit:      2, // 2 notify/test calls; 3rd hits 429
+		cfg.NotifyTestLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{
+			Limit:      2, // 2 notify/test calls; 3rd hits 429 without affecting /auth/login
 			Window:     time.Minute,
 			MaxEntries: 64,
 			Now:        cfg.Now,
@@ -3237,7 +3243,7 @@ func TestNodeRealityKeyValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetNodeByID: %v", err)
 	}
-	decPriv, err := env.box.DecryptString(storedNode.RealityPrivateKeyEnc)
+	decPriv, err := env.box.DecryptStringV2(storedNode.RealityPrivateKeyEnc, store.AADNodeRealityPrivateKey(storedNode.ID))
 	if err != nil || decPriv != kp1.PrivateKey {
 		t.Fatalf("stored decrypted private key = (%q, %v), want trimmed %q", decPriv, err, kp1.PrivateKey)
 	}
@@ -3283,7 +3289,7 @@ func TestNodeRealityKeyValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetNodeByID after PATCH: %v", err)
 	}
-	decPriv, err = env.box.DecryptString(storedNode.RealityPrivateKeyEnc)
+	decPriv, err = env.box.DecryptStringV2(storedNode.RealityPrivateKeyEnc, store.AADNodeRealityPrivateKey(storedNode.ID))
 	if err != nil || decPriv != kp2.PrivateKey {
 		t.Fatalf("stored decrypted private key after PATCH = (%q, %v), want trimmed %q", decPriv, err, kp2.PrivateKey)
 	}
@@ -5002,7 +5008,7 @@ func (r testHTTPProviderResolver) ResolveProvider(ctx context.Context, p store.P
 		if r.cipher == nil {
 			return nil, errors.New("cipher not configured")
 		}
-		plain, err := r.cipher.DecryptString(p.ConfigEnc)
+		plain, err := crypto.DecryptField(r.cipher, p.ConfigEnc, store.AADProviderConfig(p.ID))
 		if err != nil {
 			return nil, err
 		}

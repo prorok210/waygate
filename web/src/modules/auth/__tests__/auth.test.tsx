@@ -192,7 +192,7 @@ describe('Auth screens (S00, S01, S02)', () => {
         return jsonResponse({
           authenticated: true,
           totp_required: false,
-          admin: { id: 1, username: 'ops-admin', totp_enabled: false },
+          admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: false },
           csrf_token: 'csrf-session-token-1',
         });
       }
@@ -307,7 +307,7 @@ describe('Auth screens (S00, S01, S02)', () => {
         return jsonResponse({
           authenticated: true,
           totp_required: false,
-          admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+          admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true },
           csrf_token: 'csrf-after-2fa',
         });
       }
@@ -374,7 +374,7 @@ describe('Auth screens (S00, S01, S02)', () => {
         return jsonResponse({
           authenticated: true,
           totp_required: false,
-          admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+          admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true },
           csrf_token: 'csrf-recovered',
         });
       }
@@ -552,7 +552,7 @@ describe('Auth screens (S00, S01, S02)', () => {
         jsonResponse({
           authenticated: true,
           totp_required: false,
-          admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+          admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true },
           csrf_token: 'csrf-race-ok',
         }),
       );
@@ -578,7 +578,7 @@ describe('Auth screens (S00, S01, S02)', () => {
         return jsonResponse({
           authenticated: true,
           totp_required: false,
-          admin: { id: 1, username: 'ops-admin', totp_enabled: true },
+          admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true },
           csrf_token: 'csrf-pasted',
         });
       }

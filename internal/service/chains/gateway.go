@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/service/cluster"
 	"github.com/prorok210/waygate/internal/store"
@@ -50,21 +51,26 @@ func (g *GatewayService) CreateGateway(ctx context.Context, actor, name, rawConf
 	if err != nil {
 		return nil, err
 	}
-	enc, summaryJSON, err := encryptAndSummarizeGateway(g.Cipher, parsed)
+	if g.Cipher == nil {
+		return nil, fmt.Errorf("%w: encryption key is not configured", upstream.ErrInvalidConfig)
+	}
+	summaryBytes, err := json.Marshal(parsed.Summary)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("serialize gateway summary: %w", err)
 	}
 
 	now := g.currentTime()
 	gw := &store.ExternalGateway{
 		Name:        gwName,
 		Protocol:    parsed.Protocol,
-		ConfigEnc:   enc,
-		SummaryJSON: summaryJSON,
+		SummaryJSON: string(summaryBytes),
 		CreatedAt:   now,
 		UpdatedAt:   now,
 	}
-	if err := g.Store.CreateExternalGateway(ctx, gw); err != nil {
+	sealFn := func(gwID int64) (string, error) {
+		return crypto.EncryptField(g.Cipher, parsed.NormalizedConfig, store.AADExternalGatewayConfig(gwID))
+	}
+	if err := g.Store.CreateExternalGatewayWithSeal(ctx, gw, sealFn); err != nil {
 		return nil, err
 	}
 	g.recordAudit(ctx, actor, "gateway.create", gw.ID, gatewayAuditMeta(gw.Name, parsed.Summary))
@@ -87,7 +93,7 @@ type parsedGatewayUpdate struct {
 	sumJSON   string
 }
 
-func (g *GatewayService) parseGatewayUpdateRequest(ctx context.Context, req server.UpdateGatewayRequest) (parsedGatewayUpdate, error) {
+func (g *GatewayService) parseGatewayUpdateRequest(ctx context.Context, gatewayID int64, req server.UpdateGatewayRequest) (parsedGatewayUpdate, error) {
 	var out parsedGatewayUpdate
 	if req.Name != nil {
 		n, nErr := normalizeGatewayName(*req.Name)
@@ -102,7 +108,7 @@ func (g *GatewayService) parseGatewayUpdateRequest(ctx context.Context, req serv
 		if err != nil {
 			return out, err
 		}
-		e, sJSON, err := encryptAndSummarizeGateway(g.Cipher, p)
+		e, sJSON, err := encryptAndSummarizeGateway(g.Cipher, gatewayID, p)
 		if err != nil {
 			return out, err
 		}
@@ -114,7 +120,7 @@ func (g *GatewayService) parseGatewayUpdateRequest(ctx context.Context, req serv
 }
 
 func (g *GatewayService) UpdateGateway(ctx context.Context, actor string, id int64, req server.UpdateGatewayRequest) (*store.ExternalGateway, error) {
-	upd, err := g.parseGatewayUpdateRequest(ctx, req)
+	upd, err := g.parseGatewayUpdateRequest(ctx, id, req)
 	if err != nil {
 		return nil, err
 	}
@@ -372,7 +378,7 @@ func probeGatewayThroughNode(
 	if err != nil {
 		return upstream.ProbeResult{}, "", err
 	}
-	plainCfg, err := cipher.DecryptString(gw.ConfigEnc)
+	plainCfg, err := crypto.DecryptField(cipher, gw.ConfigEnc, store.AADExternalGatewayConfig(gw.ID))
 	if err != nil {
 		return upstream.ProbeResult{}, "", fmt.Errorf("decrypt external gateway %d: %w", gw.ID, err)
 	}
@@ -422,11 +428,11 @@ func probeParsedGatewayThroughNode(
 	return res, validURL, nil
 }
 
-func encryptAndSummarizeGateway(cipher auth.Cipher, parsed *upstream.ParsedUpstream) (string, string, error) {
+func encryptAndSummarizeGateway(cipher auth.Cipher, gatewayID int64, parsed *upstream.ParsedUpstream) (string, string, error) {
 	if cipher == nil {
 		return "", "", fmt.Errorf("%w: encryption key is not configured", upstream.ErrInvalidConfig)
 	}
-	enc, err := cipher.EncryptString(parsed.NormalizedConfig)
+	enc, err := crypto.EncryptField(cipher, parsed.NormalizedConfig, store.AADExternalGatewayConfig(gatewayID))
 	if err != nil {
 		return "", "", fmt.Errorf("encrypt gateway config: %w", err)
 	}

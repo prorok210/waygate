@@ -367,8 +367,12 @@ func (m *Manager) lockAccount(key string) func() {
 	}
 }
 
+type sealedACMEAccountStore interface {
+	UpsertACMEAccountWithSeal(ctx context.Context, acct *store.ACMEAccount, sealKey func(accountID int64) ([]byte, error)) (*store.ACMEAccount, error)
+}
+
 func (m *Manager) buildClientForAccount(acct *store.ACMEAccount, dirURL string) (*xacme.Client, string, error) {
-	key, err := m.decryptAccountKey(acct.AccountKeyEnc)
+	key, err := m.decryptAccountKey(acct.ID, acct.AccountKeyEnc)
 	if err != nil {
 		return nil, "", err
 	}
@@ -407,7 +411,8 @@ func (m *Manager) ensureAccountClient(
 		if acctURL != "" {
 			return client, acctURL, nil
 		}
-		return m.registerAndPersistAccount(ctx, client, provider, email, acct.AccountKeyEnc)
+		ecKey, _ := client.Key.(*ecdsa.PrivateKey)
+		return m.registerAndPersistAccount(ctx, client, provider, email, ecKey, acct.AccountKeyEnc)
 	}
 	if !errors.Is(err, store.ErrNotFound) {
 		return nil, "", fmt.Errorf("acme: load account: %w", err)
@@ -417,35 +422,47 @@ func (m *Manager) ensureAccountClient(
 	if err != nil {
 		return nil, "", fmt.Errorf("acme: generate account key: %w", err)
 	}
-	encKey, err := m.encryptAccountKey(key)
-	if err != nil {
-		return nil, "", err
-	}
 	client := &xacme.Client{
 		Key:          key,
 		DirectoryURL: dirURL,
 		HTTPClient:   m.httpClient,
 		UserAgent:    m.userAgent,
 	}
-	return m.registerAndPersistAccount(ctx, client, provider, email, encKey)
+	return m.registerAndPersistAccount(ctx, client, provider, email, key, nil)
 }
 
 func (m *Manager) registerAndPersistAccount(
 	ctx context.Context,
 	client *xacme.Client,
 	provider, email string,
-	encKey []byte,
+	key *ecdsa.PrivateKey,
+	legacyEncKey []byte,
 ) (*xacme.Client, string, error) {
 	regURL, err := m.registerAccount(ctx, client, email)
 	if err != nil {
 		return nil, "", err
 	}
-	saved, err := m.store.UpsertACMEAccount(ctx, &store.ACMEAccount{
-		Provider:      provider,
-		Email:         email,
-		AccountURL:    regURL,
-		AccountKeyEnc: encKey,
-	})
+	acct := &store.ACMEAccount{
+		Provider:   provider,
+		Email:      email,
+		AccountURL: regURL,
+	}
+	var saved *store.ACMEAccount
+	if sealedStore, ok := m.store.(sealedACMEAccountStore); ok && key != nil {
+		saved, err = sealedStore.UpsertACMEAccountWithSeal(ctx, acct, func(accountID int64) ([]byte, error) {
+			return m.encryptAccountKeyForRow(accountID, key)
+		})
+	} else {
+		encKey := legacyEncKey
+		if len(encKey) == 0 && key != nil {
+			encKey, err = m.encryptAccountKey(key)
+			if err != nil {
+				return nil, "", err
+			}
+		}
+		acct.AccountKeyEnc = encKey
+		saved, err = m.store.UpsertACMEAccount(ctx, acct)
+	}
 	if err != nil {
 		return nil, "", fmt.Errorf("acme: save account: %w", err)
 	}
@@ -488,8 +505,30 @@ func (m *Manager) encryptAccountKey(key *ecdsa.PrivateKey) ([]byte, error) {
 	return enc, nil
 }
 
-func (m *Manager) decryptAccountKey(enc []byte) (*ecdsa.PrivateKey, error) {
-	der, err := m.box.DecryptWithAAD(enc, []byte(acmeAccountKeyAAD))
+func (m *Manager) encryptAccountKeyForRow(accountID int64, key *ecdsa.PrivateKey) ([]byte, error) {
+	der, err := x509.MarshalECPrivateKey(key)
+	if err != nil {
+		return nil, fmt.Errorf("acme: marshal account key: %w", err)
+	}
+	defer crypto.SecureZero(der)
+
+	enc, err := m.box.EncryptBytesV2(der, store.AADACMEAccountKey(accountID))
+	if err != nil {
+		return nil, fmt.Errorf("acme: encrypt account key: %w", err)
+	}
+	return enc, nil
+}
+
+func (m *Manager) decryptAccountKey(accountID int64, enc []byte) (*ecdsa.PrivateKey, error) {
+	var (
+		der []byte
+		err error
+	)
+	if accountID > 0 {
+		der, err = m.box.DecryptBytesV2(enc, store.AADACMEAccountKey(accountID), acmeAccountKeyAAD)
+	} else {
+		der, err = m.box.DecryptWithAAD(enc, []byte(acmeAccountKeyAAD))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("acme: decrypt account key: %w", err)
 	}

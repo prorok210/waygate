@@ -406,3 +406,125 @@ func TestBoxAADEncryptDecryptAndDomainSeparation(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestBoxV2EnvelopeMandatoryAADAndKeyringRotation(t *testing.T) {
+	k1 := randomKey(t)
+	k2 := randomKey(t)
+	box1, err := NewBox(k1)
+	require.NoError(t, err)
+	box2, err := NewBox(k2)
+	require.NoError(t, err)
+	require.NotEqual(t, box1.KeyID(), box2.KeyID())
+	require.Len(t, box1.KeyID(), KeyIDHexLen)
+
+	// Empty AAD must fail closed.
+	_, err = box1.EncryptStringV2("secret", "")
+	require.ErrorIs(t, err, ErrEmptyAAD)
+	_, err = box1.EncryptStringV2("secret", "   ")
+	require.ErrorIs(t, err, ErrEmptyAAD)
+	_, err = box1.EncryptBytesV2([]byte("secret"), "")
+	require.ErrorIs(t, err, ErrEmptyAAD)
+	assert.Empty(t, FormatRowAAD("admins", "totp_secret_enc", 0))
+	assert.Equal(t, "admins:totp_secret_enc:42", FormatRowAAD("admins", "totp_secret_enc", 42))
+
+	// Encrypt v2 string with row-bound AAD.
+	aad1 := FormatRowAAD("admins", "totp_secret_enc", 1)
+	aad2 := FormatRowAAD("admins", "totp_secret_enc", 2)
+	encV2, err := box1.EncryptStringV2("JBSWY3DPEHPK3PXP", aad1)
+	require.NoError(t, err)
+	kid, ok := ParseV2KeyID(encV2)
+	require.True(t, ok)
+	assert.Equal(t, box1.KeyID(), kid)
+
+	// Decrypt with matching AAD succeeds; transplanted AAD (row 2) fails!
+	plain, err := box1.DecryptStringV2(encV2, aad1)
+	require.NoError(t, err)
+	assert.Equal(t, "JBSWY3DPEHPK3PXP", plain)
+	_, err = box1.DecryptStringV2(encV2, aad2)
+	require.ErrorIs(t, err, ErrInvalidCiphertext)
+
+	// Single-key box2 rejects unknown kid from box1.
+	_, err = box2.DecryptStringV2(encV2, aad1)
+	require.ErrorIs(t, err, ErrInvalidCiphertext)
+	require.ErrorIs(t, err, ErrUnknownKeyID)
+
+	// Transparently reads legacy v1 strings during upgrade.
+	legacyV1, err := box1.EncryptString("legacy-secret-value")
+	require.NoError(t, err)
+	gotLegacy, err := box1.DecryptStringV2(legacyV1, aad1)
+	require.NoError(t, err)
+	assert.Equal(t, "legacy-secret-value", gotLegacy)
+
+	// Dual-key keyring (primary=k2, previous=k1) reads both v1(k1) and v2(k1), and writes v2(k2).
+	keyring, err := NewBoxWithKeyring(k2, k1)
+	require.NoError(t, err)
+	assert.Equal(t, box2.KeyID(), keyring.KeyID())
+
+	gotFromK1V2, err := keyring.DecryptStringV2(encV2, aad1)
+	require.NoError(t, err)
+	assert.Equal(t, "JBSWY3DPEHPK3PXP", gotFromK1V2)
+
+	gotFromK1V1, err := keyring.DecryptStringV2(legacyV1, aad1)
+	require.NoError(t, err)
+	assert.Equal(t, "legacy-secret-value", gotFromK1V1)
+
+	reencV2, err := keyring.EncryptStringV2(gotFromK1V2, aad1)
+	require.NoError(t, err)
+	newKID, ok := ParseV2KeyID(reencV2)
+	require.True(t, ok)
+	assert.Equal(t, box2.KeyID(), newKID)
+	gotFromK2Only, err := box2.DecryptStringV2(reencV2, aad1)
+	require.NoError(t, err)
+	assert.Equal(t, "JBSWY3DPEHPK3PXP", gotFromK2Only)
+
+	// Binary WGV2:<kid>: envelope + legacy fallback + transplantation rejection.
+	rawLegacy, err := box1.EncryptWithAAD([]byte("pem-key-bytes"), []byte("node_tls_certs.key_pem"))
+	require.NoError(t, err)
+	rowAAD := FormatRowAAD("node_tls_certs", "key_pem_enc", 7)
+	gotLegacyBytes, err := keyring.DecryptBytesV2(rawLegacy, rowAAD, "node_tls_certs.key_pem")
+	require.NoError(t, err)
+	assert.Equal(t, []byte("pem-key-bytes"), gotLegacyBytes)
+
+	encBytesV2, err := keyring.EncryptBytesV2([]byte("pem-key-bytes"), rowAAD)
+	require.NoError(t, err)
+	bkid, bok := ParseBytesV2KeyID(encBytesV2)
+	require.True(t, bok)
+	assert.Equal(t, box2.KeyID(), bkid)
+
+	gotV2Bytes, err := box2.DecryptBytesV2(encBytesV2, rowAAD, "node_tls_certs.key_pem")
+	require.NoError(t, err)
+	assert.Equal(t, []byte("pem-key-bytes"), gotV2Bytes)
+
+	_, err = box2.DecryptBytesV2(encBytesV2, FormatRowAAD("node_tls_certs", "key_pem_enc", 8), "node_tls_certs.key_pem")
+	require.ErrorIs(t, err, ErrInvalidCiphertext)
+}
+
+func TestSaveKeyAtomicPermissionsAndSymlinkRefusal(t *testing.T) {
+	dir := t.TempDir()
+	keyPath := filepath.Join(dir, "secrets", "master.key")
+	k1 := randomKey(t)
+	k2 := randomKey(t)
+
+	require.NoError(t, SaveKeyAtomic(keyPath, k1))
+	loaded1, err := LoadKey(keyPath)
+	require.NoError(t, err)
+	assert.Equal(t, k1, loaded1)
+
+	info, err := os.Lstat(keyPath)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+
+	// Atomic replace updates contents while maintaining 0600 permissions.
+	require.NoError(t, SaveKeyAtomic(keyPath, k2))
+	loaded2, err := LoadKey(keyPath)
+	require.NoError(t, err)
+	assert.Equal(t, k2, loaded2)
+
+	// Symlink target must be refused fail-closed.
+	symTarget := filepath.Join(dir, "secrets", "real.key")
+	require.NoError(t, SaveKeyAtomic(symTarget, k1))
+	symPath := filepath.Join(dir, "secrets", "link.key")
+	require.NoError(t, os.Symlink(symTarget, symPath))
+	err = SaveKeyAtomic(symPath, k2)
+	require.ErrorIs(t, err, ErrSymlink)
+}

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -13,6 +14,15 @@ func (s *Store) CreateAdmin(ctx context.Context, a *Admin) error {
 	if a == nil || a.Username == "" || a.PasswordHash == "" {
 		return fmt.Errorf("%w: admin username and password_hash are required", ErrInvalidInput)
 	}
+	role := strings.ToLower(strings.TrimSpace(a.Role))
+	if role == "" {
+		role = AdminRoleOwner
+	}
+	if !ValidAdminRole(role) {
+		return fmt.Errorf("%w: unsupported admin role %q", ErrInvalidInput, a.Role)
+	}
+	a.Role = role
+
 	now := nowUTC()
 	if a.CreatedAt.IsZero() {
 		a.CreatedAt = now
@@ -31,11 +41,12 @@ func (s *Store) CreateAdmin(ctx context.Context, a *Admin) error {
 	var id int64
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO admins(
-			username, password_hash, totp_secret_enc, totp_enabled,
+			username, role, password_hash, totp_secret_enc, totp_enabled,
 			recovery_hashes_json, created_at, updated_at
-		) VALUES($1, $2, $3, $4, $5, $6, $7)
+		) VALUES($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id`,
 		a.Username,
+		a.Role,
 		a.PasswordHash,
 		a.TOTPSecretEnc,
 		a.TOTPEnabled,
@@ -54,7 +65,7 @@ func (s *Store) CreateAdmin(ctx context.Context, a *Admin) error {
 func scanAdmin(scanner pgx.Row) (*Admin, error) {
 	var a Admin
 	if err := scanner.Scan(
-		&a.ID, &a.Username, &a.PasswordHash, &a.TOTPSecretEnc, &a.TOTPEnabled,
+		&a.ID, &a.Username, &a.Role, &a.PasswordHash, &a.TOTPSecretEnc, &a.TOTPEnabled,
 		&a.TOTPLastStep, &a.RecoveryHashesJSON, &a.CreatedAt, &a.UpdatedAt,
 	); err != nil {
 		return nil, err
@@ -67,7 +78,7 @@ func scanAdmin(scanner pgx.Row) (*Admin, error) {
 // GetAdminByID fetches an admin by primary key.
 func (s *Store) GetAdminByID(ctx context.Context, id int64) (*Admin, error) {
 	row := s.pool.QueryRow(ctx, `
-		SELECT id, username, password_hash, totp_secret_enc, totp_enabled,
+		SELECT id, username, role, password_hash, totp_secret_enc, totp_enabled,
 		       totp_last_step, recovery_hashes_json, created_at, updated_at
 		FROM admins WHERE id = $1`, id)
 	a, err := scanAdmin(row)
@@ -80,7 +91,7 @@ func (s *Store) GetAdminByID(ctx context.Context, id int64) (*Admin, error) {
 // GetAdminByUsername fetches an admin by unique username.
 func (s *Store) GetAdminByUsername(ctx context.Context, username string) (*Admin, error) {
 	row := s.pool.QueryRow(ctx, `
-		SELECT id, username, password_hash, totp_secret_enc, totp_enabled,
+		SELECT id, username, role, password_hash, totp_secret_enc, totp_enabled,
 		       totp_last_step, recovery_hashes_json, created_at, updated_at
 		FROM admins WHERE username = $1`, username)
 	a, err := scanAdmin(row)
@@ -93,7 +104,7 @@ func (s *Store) GetAdminByUsername(ctx context.Context, username string) (*Admin
 // ListAdmins returns all admins ordered by ID ascending.
 func (s *Store) ListAdmins(ctx context.Context) ([]Admin, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT id, username, password_hash, totp_secret_enc, totp_enabled,
+		SELECT id, username, role, password_hash, totp_secret_enc, totp_enabled,
 		       totp_last_step, recovery_hashes_json, created_at, updated_at
 		FROM admins ORDER BY id ASC`)
 	if err != nil {
@@ -284,8 +295,45 @@ func (s *Store) DeleteAdmin(ctx context.Context, id int64) error {
 	return requireAffected(tag)
 }
 
-// DeleteAdminIfNotLast atomically deletes an admin by ID iff more than one admin exists,
-// returning ErrNotFound when id does not exist or ErrLastAdmin when COUNT(*) <= 1.
+type lockedAdminSummary struct {
+	total      int
+	ownerCount int
+	targetRole string
+	found      bool
+}
+
+func lockAdminsForInvariant(ctx context.Context, tx pgx.Tx, targetID int64) (lockedAdminSummary, error) {
+	rows, err := tx.Query(ctx, `SELECT id, role FROM admins ORDER BY id ASC FOR UPDATE`)
+	if err != nil {
+		return lockedAdminSummary{}, mapDBError("store: lock admins", err)
+	}
+	defer rows.Close()
+
+	var summary lockedAdminSummary
+	for rows.Next() {
+		var rowID int64
+		var rowRole string
+		if err := rows.Scan(&rowID, &rowRole); err != nil {
+			return lockedAdminSummary{}, fmt.Errorf("store: scan locked admin row: %w", err)
+		}
+		summary.total++
+		if rowRole == AdminRoleOwner {
+			summary.ownerCount++
+		}
+		if rowID == targetID {
+			summary.found = true
+			summary.targetRole = rowRole
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return lockedAdminSummary{}, fmt.Errorf("store: iterate locked admins: %w", err)
+	}
+	return summary, nil
+}
+
+// DeleteAdminIfNotLast atomically deletes an admin by ID iff more than one admin exists
+// and deleting id does not remove the sole remaining owner, returning ErrNotFound when id
+// does not exist, ErrLastAdmin when COUNT(*) <= 1, or ErrLastOwner when removing the sole owner.
 func (s *Store) DeleteAdminIfNotLast(ctx context.Context, id int64) error {
 	if id <= 0 {
 		return fmt.Errorf("%w: admin id must be > 0", ErrInvalidInput)
@@ -301,34 +349,20 @@ func (s *Store) DeleteAdminIfNotLast(ctx context.Context, id int64) error {
 		}
 	}()
 
-	// Lock all admin rows in deterministic ID order so concurrent deletes cannot
-	// simultaneously observe count >= 2 and remove the last remaining admin.
-	rows, err := tx.Query(ctx, `SELECT id FROM admins ORDER BY id ASC FOR UPDATE`)
+	// Lock all admin rows in deterministic ID order so concurrent deletes/demotions cannot
+	// simultaneously observe count >= 2 and remove the last remaining admin or owner.
+	summary, err := lockAdminsForInvariant(ctx, tx, id)
 	if err != nil {
-		return mapDBError("store: lock admins for delete", err)
+		return err
 	}
-	var total int
-	found := false
-	for rows.Next() {
-		var rowID int64
-		if err := rows.Scan(&rowID); err != nil {
-			rows.Close()
-			return fmt.Errorf("store: scan locked admin id: %w", err)
-		}
-		total++
-		if rowID == id {
-			found = true
-		}
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("store: iterate locked admin ids: %w", err)
-	}
-	if !found {
+	if !summary.found {
 		return ErrNotFound
 	}
-	if total <= 1 {
+	if summary.total <= 1 {
 		return ErrLastAdmin
+	}
+	if summary.targetRole == AdminRoleOwner && summary.ownerCount <= 1 {
+		return ErrLastOwner
 	}
 
 	tag, err := tx.Exec(ctx, `DELETE FROM admins WHERE id = $1`, id)
@@ -343,6 +377,54 @@ func (s *Store) DeleteAdminIfNotLast(ctx context.Context, id int64) error {
 	}
 	committed = true
 	return nil
+}
+
+// UpdateAdminRole atomically updates an admin's RBAC role while preserving the last-owner invariant.
+// Returns the previous role on success, ErrNotFound when id does not exist, or ErrLastOwner when
+// demoting the sole remaining owner account.
+func (s *Store) UpdateAdminRole(ctx context.Context, id int64, role string) (string, error) {
+	if id <= 0 {
+		return "", fmt.Errorf("%w: admin id must be > 0", ErrInvalidInput)
+	}
+	normRole := strings.ToLower(strings.TrimSpace(role))
+	if !ValidAdminRole(normRole) {
+		return "", fmt.Errorf("%w: unsupported admin role %q", ErrInvalidInput, role)
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return "", fmt.Errorf("store: begin update admin role tx: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(ctx)
+		}
+	}()
+
+	summary, err := lockAdminsForInvariant(ctx, tx, id)
+	if err != nil {
+		return "", err
+	}
+	if !summary.found {
+		return "", ErrNotFound
+	}
+	if summary.targetRole == AdminRoleOwner && normRole != AdminRoleOwner && summary.ownerCount <= 1 {
+		return "", ErrLastOwner
+	}
+
+	tag, err := tx.Exec(ctx, `UPDATE admins SET role = $1, updated_at = $2 WHERE id = $3`, normRole, nowUTC(), id)
+	if err != nil {
+		return "", mapDBError("store: update admin role", err)
+	}
+	if err := requireAffected(tag); err != nil {
+		return "", err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", fmt.Errorf("store: commit update admin role tx: %w", err)
+	}
+	committed = true
+	return summary.targetRole, nil
 }
 
 // CreateSession inserts a new admin session.

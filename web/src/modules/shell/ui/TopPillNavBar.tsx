@@ -65,6 +65,7 @@ export function TopPillNavBar({
   const username = admin?.username ?? 'admin';
   const initials = getInitials(username);
   const hasTotp = Boolean(admin?.totp_enabled);
+  const isOwner = !admin || admin.role === 'owner';
 
   const adminMenuItems: DropdownMenuItemConfig[] = [
     {
@@ -73,12 +74,16 @@ export function TopPillNavBar({
       icon: <NavAccount size={16} />,
       onSelect: () => void navigate({ to: '/account' }),
     },
-    {
-      id: 'admins',
-      label: t('nav.admins'),
-      icon: <NavAdmins size={16} />,
-      onSelect: () => void navigate({ to: '/settings/admins' }),
-    },
+    ...(isOwner
+      ? [
+          {
+            id: 'admins',
+            label: t('nav.admins'),
+            icon: <NavAdmins size={16} />,
+            onSelect: () => void navigate({ to: '/settings/admins' }),
+          },
+        ]
+      : []),
     {
       id: 'sign-out',
       label: t('nav.logout'),

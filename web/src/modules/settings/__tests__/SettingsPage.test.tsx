@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AdminIdentity } from '@/api/types';
 import { clearProbePreferences, readProbePreferences } from '@/common/probePreferences';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
@@ -19,7 +20,7 @@ function SubscriptionsRedirectProbe() {
   return <div data-testid="subscriptions-redirect-target">{`${loc.pathname}${searchStr}`}</div>;
 }
 
-function renderSettingsPage(initialEntry = '/settings') {
+function renderSettingsPage(initialEntry = '/settings', admin?: AdminIdentity) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
@@ -31,7 +32,7 @@ function renderSettingsPage(initialEntry = '/settings') {
     <I18nProvider>
       <QueryClientProvider client={queryClient}>
         <ToastProvider>
-          <AuthProvider skipInitialBoot>
+          <AuthProvider skipInitialBoot initialAdmin={admin ?? null}>
             <TestMemoryRouter
               initialEntries={[initialEntry]}
               routes={[
@@ -643,5 +644,43 @@ describe('SettingsPage (S17)', () => {
     expect(stripPreviewScripts(raw)).toBe(
       '<!doctype html><html><head><style>body{color:#fff}</style></head><body><svg><path d="M0 0"/></svg></body></html>',
     );
+  });
+
+  it('does not call POST /api/v1/settings/subscription-page/preview when a Viewer opens Subscription Page settings', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/v1/settings/subscription-page')) {
+        return jsonResponse({
+          title: 'Waygate Access',
+          subtitle: 'Read-only view',
+          announcement: '',
+          support_url: '',
+          default_lang: 'en',
+          default_theme: 'dark',
+          enabled_apps: ['v2rayng'],
+          custom_template_enabled: false,
+          custom_template_html: '',
+          using_template_file: false,
+        });
+      }
+      if (url.endsWith('/api/v1/settings/subscription-page/preview')) {
+        return jsonResponse({ code: 'forbidden', error: 'insufficient permissions' }, 403);
+      }
+      return jsonResponse({});
+    });
+
+    renderSettingsPage('/settings?tab=sub-page', {
+      id: 7,
+      username: 'readonly-viewer',
+      role: 'viewer',
+      totp_enabled: false,
+    });
+
+    expect(await screen.findByDisplayValue('Waygate Access')).toBeInTheDocument();
+    const previewCalls = fetchSpy.mock.calls.filter(([input]) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      return url.includes('/api/v1/settings/subscription-page/preview');
+    });
+    expect(previewCalls).toHaveLength(0);
   });
 });

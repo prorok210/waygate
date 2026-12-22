@@ -236,6 +236,89 @@ describe('SSEProvider', () => {
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'tlsCerts', 7] });
   });
 
+  it('closes stream and triggers onUnauthorized on session_expired revocation event', () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+    const onUnauthorized = vi.fn();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SSEProvider onUnauthorized={onUnauthorized}>
+          <div>child</div>
+        </SSEProvider>
+      </QueryClientProvider>,
+    );
+
+    const es = MockProviderEventSource.instances[0];
+    expect(es).toBeDefined();
+
+    act(() => {
+      es?.emitNamed('session_expired', { reason: 'logout' });
+    });
+
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+    expect(es?.readyState).toBe(2);
+  });
+
+  it('invokes onRoleChanged and reconnects on session_expired role_changed event', () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+    const onUnauthorized = vi.fn();
+    const onRoleChanged = vi.fn();
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SSEProvider onUnauthorized={onUnauthorized} onRoleChanged={onRoleChanged}>
+          <div>child</div>
+        </SSEProvider>
+      </QueryClientProvider>,
+    );
+
+    const es = MockProviderEventSource.instances[0];
+    expect(es).toBeDefined();
+
+    act(() => {
+      es?.emitNamed('session_expired', { reason: 'role_changed' });
+    });
+
+    expect(onRoleChanged).toHaveBeenCalledTimes(1);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+    expect(MockProviderEventSource.instances.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('reconnects without signing out on session_expired session_rotated event', () => {
+    vi.useFakeTimers();
+    try {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+      const onUnauthorized = vi.fn();
+
+      render(
+        <QueryClientProvider client={queryClient}>
+          <SSEProvider onUnauthorized={onUnauthorized}>
+            <div>child</div>
+          </SSEProvider>
+        </QueryClientProvider>,
+      );
+
+      const es = MockProviderEventSource.instances[0];
+      expect(es).toBeDefined();
+
+      act(() => {
+        es?.emitNamed('session_expired', { reason: 'session_rotated' });
+      });
+
+      expect(onUnauthorized).not.toHaveBeenCalled();
+      expect(es?.readyState).toBe(2);
+
+      act(() => {
+        vi.advanceTimersByTime(200);
+      });
+
+      expect(MockProviderEventSource.instances.length).toBeGreaterThanOrEqual(2);
+      expect(onUnauthorized).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('scopes dirtyGuards so editing a chain never suppresses node_status updates, while a dirty node guard scopes strictly to its nodeId', () => {
     const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
     const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');

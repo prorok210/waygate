@@ -26,6 +26,7 @@ export interface SSEProviderProps {
   enabled?: boolean;
   initialPaused?: boolean;
   onUnauthorized?: () => void;
+  onRoleChanged?: () => void;
   children: ReactNode;
 }
 
@@ -33,6 +34,7 @@ export function SSEProvider({
   enabled = true,
   initialPaused = false,
   onUnauthorized,
+  onRoleChanged,
   children,
 }: SSEProviderProps) {
   const queryClient = useQueryClient();
@@ -155,8 +157,9 @@ export function SSEProvider({
           void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
         },
         onUnauthorized,
+        onRoleChanged,
       }),
-    [queryClient, onUnauthorized],
+    [queryClient, onUnauthorized, onRoleChanged],
   );
 
   useEffect(() => {

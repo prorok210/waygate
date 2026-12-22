@@ -34,6 +34,7 @@ export const MOCK_ME: MeResponse = {
   admin: {
     id: 1,
     username: 'admin-ops',
+    role: 'owner',
     totp_enabled: true,
   },
   csrf_token: 'example-csrf-token-waygate',

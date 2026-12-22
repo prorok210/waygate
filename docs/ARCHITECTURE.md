@@ -11,7 +11,7 @@ Waygate ships as two static Linux Go binaries (`CGO_ENABLED=0`, `amd64`/`arm64`)
 1. **`waygated` (Control Plane):** single-instance management service backed by PostgreSQL 16+ (`pgxpool`) with three physically separated listeners:
    - **Admin/UI HTTP (`admin_listen`, default `127.0.0.1:8090`):** JSON REST API (`/api/v1/*`), SSE event stream, and embedded React/TypeScript SPA (`web/dist`).
    - **Subscription HTTP (`sub_listen`, default `127.0.0.1:8091`):** read-only subscription delivery (`/<sub_prefix>/<sub_token>`, `/healthz`) with zero admin routes.
-   - **Agent Reverse-Tunnel TLS (`agent_tunnel_listen`, optional):** isolated TLS 1.3 listener accepting outbound `waygate-agent` tunnels (`ALPN "waygate-tunnel-v1"` direct mTLS + `yamux`, or `GET /agent/tunnel` WebSocket `wss://` with end-to-end inner TLS 1.3 mTLS + `yamux`) and rate-limited one-time enrollment (`POST /agent/enroll`).
+   - **Agent Reverse-Tunnel TLS (`agent_tunnel_listen`, optional):** isolated TLS 1.3 listener accepting outbound `waygate-agent` tunnels (`ALPN "waygate-tunnel-v1"` direct mTLS + `yamux`, or `GET /agent/tunnel` WebSocket `wss://` with end-to-end inner TLS 1.3 mTLS + `yamux`) and rate-limited one-time enrollment (`GET`/`POST /agent/enroll`).
 2. **`waygate-agent` (Node Agent, `--role node`):** lightweight daemon with zero database dependencies and two connection modes:
    - **`reverse` (recommended):** dials outbound to `waygated` over `tls://` or `wss://` with automatic reconnect and zero inbound management ports.
    - **`listen` (legacy/mixed):** listens directly on an mTLS HTTPS address (default `127.0.0.1:9223`).
@@ -75,10 +75,10 @@ Every managed node is uniform and can serve simultaneously as an entry, intermed
 
 ## 5. Security Model
 
-- **Admin authentication:** Argon2id password hashing (bounded concurrency semaphore), random 32-byte session tokens stored only as SHA-256 hex in PostgreSQL, `HttpOnly; SameSite=Strict` cookies, `Origin`/`Sec-Fetch-Site` + `X-Waygate-CSRF` enforcement on all unsafe methods, sliding-window IP rate limits, optional TOTP 2FA with recovery codes, step-up verification with a 10-minute session grace window for sensitive operations, and secret-free `audit_log`.
-- **mTLS & enrollment:** internal ECDSA P-256 CA, TLS 1.3 `RequireAndVerifyClientCert`, CN/SAN identity binding, CA SHA-256 fingerprint pinning during `waygate-agent join`, and `SIGHUP` certificate hot-reload.
-- **Encryption at rest:** sensitive database columns (`*_enc`) are encrypted with AES-256-GCM using `/var/lib/waygate/master.key` (`0600`), with table/column AAD on newer `BYTEA` columns (`acme_accounts`, `node_tls_certs`, `subscription_mirrors`).
-- **Outbound & filesystem hardening:** SSRF/DNS-rebinding guards on external integrations and probes; private/loopback/CGNAT CIDR blocking in core routing rules; symlink refusal and `0700`/`0600` permissions on secret and runtime paths.
+- **Admin authentication & RBAC:** fail-closed 3-role RBAC (`owner` / `operator` / `viewer`) with atomic last-owner protection, Argon2id password hashing (bounded concurrency semaphore), random 32-byte session tokens stored only as SHA-256 hex in PostgreSQL, `HttpOnly; SameSite=Strict` cookies, `Origin`/`Sec-Fetch-Site` + `X-Waygate-CSRF` enforcement on all unsafe methods, split rate limiters (auth IP with IPv6 `/64` bucketing, per-username exponential login backoff, per-admin step-up and `/notify/test`), optional TOTP 2FA with recovery codes, step-up verification (10-minute session grace window), session-bound SSE disconnection on revocation/expiry/role change, and surgically redacted `audit_log` (`internal/redact`).
+- **mTLS, strict pinning & revocation:** internal ECDSA P-256 CA, TLS 1.3 `RequireAndVerifyClientCert`, CN/SAN identity binding, persistent serial revocation (`revoked_cert_serials` via `waygated pki revoke`), strict `--ca-sha256` fingerprint pinning during `waygate-agent join` (zero system CA fallback on `tls://`; `GET /agent/enroll` + ephemeral ECDH P-256 / HKDF-SHA256 / AES-256-GCM end-to-end encrypted enrollment payload on `wss://`), and `SIGHUP` certificate hot-reload.
+- **Encryption at rest:** all 10 encrypted database columns (9 `*_enc` columns plus encrypted `admins.recovery_hashes_json`) use `v2:<kid>` AES-256-GCM envelope encryption bound to canonical `(table, column, row_id)` AAD using `/var/lib/waygate/master.key` (`0600`), with transparent legacy `v1:` read compatibility, optional `WAYGATE_PREVIOUS_MASTER_KEY_PATH` rollover, and crash-safe atomic single-transaction key rotation via `waygated crypto rotate-key`.
+- **Outbound & filesystem hardening:** SSRF/DNS-rebinding guards on external integrations and probes; private/loopback/CGNAT CIDR blocking in core routing rules; symlink refusal, owner-UID verification, and `0700`/`0600` permissions on secret and runtime paths.
 
 ---
 
@@ -92,10 +92,10 @@ Every managed node is uniform and can serve simultaneously as an entry, intermed
 
 ## 7. PostgreSQL Storage Overview
 
-Authoritative table definitions, columns, constraints, and indexes live in [`internal/store/migrations/`](../internal/store/migrations/) — **10 versioned migrations** (`0001_init.sql` through `0010_indexes_metrics_retention_cleanup.sql`) running under a schema-scoped `pg_advisory_lock` across **23 domain tables** (plus `schema_migrations`):
+Authoritative table definitions, columns, constraints, and indexes live in [`internal/store/migrations/`](../internal/store/migrations/) — **11 versioned migrations** (`0001_init.sql` through `0011_admin_rbac_and_crypto_v2.sql`) running under a schema-scoped `pg_advisory_lock` across **24 domain tables** (plus `schema_migrations`):
 
-- **Auth & audit (3):** `admins`, `sessions`, `audit_log`
-- **Cluster & TLS (3):** `nodes`, `node_join_tokens`, `node_tls_certs`
+- **Auth & audit (3):** `admins` (with RBAC `role`), `sessions`, `audit_log`
+- **Cluster & TLS (4):** `nodes`, `node_join_tokens`, `node_tls_certs`, `revoked_cert_serials`
 - **Routing & gateways (3):** `external_gateways`, `chains`, `chain_hops`
 - **Users, subscriptions & traffic (5):** `users`, `subscriptions`, `subscription_chains`, `node_traffic_state`, `node_traffic_baselines`
 - **Managed mirrors & ACME (2):** `subscription_mirrors`, `acme_accounts`

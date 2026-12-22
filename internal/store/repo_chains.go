@@ -78,6 +78,62 @@ func (s *Store) CreateExternalGateway(ctx context.Context, gw *ExternalGateway) 
 	return nil
 }
 
+// CreateExternalGatewayWithSeal inserts a new external gateway and seals config_enc
+// using the assigned gateway ID within the same transaction.
+func (s *Store) CreateExternalGatewayWithSeal(
+	ctx context.Context,
+	gw *ExternalGateway,
+	sealConfig func(gatewayID int64) (string, error),
+) error {
+	if sealConfig == nil {
+		return s.CreateExternalGateway(ctx, gw)
+	}
+	if gw == nil || gw.Name == "" || gw.Protocol == "" {
+		return fmt.Errorf("%w: external gateway name and protocol are required", ErrInvalidInput)
+	}
+	gw.ConfigEnc = "pending"
+	if err := prepareNewExternalGateway(gw); err != nil {
+		return err
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return mapDBError("store: begin create external gateway", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var id int64
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO external_gateways(
+			name, protocol, config_enc, summary_json,
+			last_probe_ok, last_probe_rtt_ms, last_probe_egress_ip,
+			last_probe_at, last_probe_error, created_at, updated_at
+		) VALUES($1, $2, '', $3::jsonb, $4, $5, $6, $7, $8, $9, $10)
+		RETURNING id`,
+		gw.Name, gw.Protocol, gw.SummaryJSON,
+		gw.LastProbeOK, gw.LastProbeRTTMs, gw.LastProbeEgressIP,
+		gw.LastProbeAt, gw.LastProbeError, gw.CreatedAt, gw.UpdatedAt,
+	).Scan(&id); err != nil {
+		return mapDBError("store: create external gateway", err)
+	}
+	enc, err := sealConfig(id)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(enc) == "" {
+		return fmt.Errorf("%w: sealed external gateway config_enc must not be empty", ErrInvalidInput)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE external_gateways SET config_enc = $1 WHERE id = $2`, enc, id); err != nil {
+		return mapDBError("store: seal external gateway config", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return mapDBError("store: commit create external gateway", err)
+	}
+	gw.ID = id
+	gw.ConfigEnc = enc
+	return nil
+}
+
 // GetExternalGatewayByID fetches an external gateway by ID.
 func (s *Store) GetExternalGatewayByID(ctx context.Context, id int64) (*ExternalGateway, error) {
 	row := s.pool.QueryRow(ctx,

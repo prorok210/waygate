@@ -624,12 +624,17 @@ func TestCollectorCollectOnceSanitizesNaNInfAndSecretErrors(t *testing.T) {
 	)
 	require.NoError(t, err)
 
+	wantErrs := []string{
+		"rpc error: code = Unauthenticated desc = Bearer [redacted]",
+		"tls: [redacted]",
+		"rpc error: Bearer [redacted]",
+	}
 	for mode := int32(0); mode < 3; mode++ {
 		secretMode.Store(mode)
 		snaps, collectErr := col.CollectOnce(context.Background())
 		require.Error(t, collectErr)
 		require.Len(t, snaps, 2)
-		assert.Equal(t, "[redacted]", snaps[1].Error)
+		assert.Equal(t, wantErrs[mode], snaps[1].Error)
 		for _, sub := range []string{"secret-grpc-token", "secret-pem-body", "split-secret-token", "PRIVATE KEY"} {
 			assert.NotContains(t, snaps[1].Error, sub)
 		}
@@ -655,10 +660,10 @@ func TestCollectorCollectOnceSanitizesNaNInfAndSecretErrors(t *testing.T) {
 func TestSanitizeSnapshotErrorURLUserinfoBoundaries(t *testing.T) {
 	t.Parallel()
 
-	// Real URL credentials must be redacted.
-	assert.Equal(t, "[redacted]", sanitizeSnapshotError("dial https://user:pass@example.com/path failed"))
-	assert.Equal(t, "[redacted]", sanitizeSnapshotError("dial https://user@example.com failed"))
-	assert.Equal(t, "[redacted]", sanitizeSnapshotError("dial https://user:pass@[2001:db8::1]:8443/path failed"))
+	// Real URL credentials must be surgically masked while preserving host/path diagnostics.
+	assert.Equal(t, "dial https://[redacted]@example.com/path failed", sanitizeSnapshotError("dial https://user:pass@example.com/path failed"))
+	assert.Equal(t, "dial https://[redacted]@example.com failed", sanitizeSnapshotError("dial https://user@example.com failed"))
+	assert.Equal(t, "dial https://[redacted]@[2001:db8::1]:8443/path failed", sanitizeSnapshotError("dial https://user:pass@[2001:db8::1]:8443/path failed"))
 
 	// Separate URL and email address or '@' outside authority must be preserved.
 	acmeMsg := "acme register account: invalid contact admin@example.com for https://acme-v02.api.letsencrypt.org/acme/new-acct"

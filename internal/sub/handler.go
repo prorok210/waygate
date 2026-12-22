@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/prorok210/waygate/internal/ratelimit"
 )
 
 const (
@@ -687,6 +689,9 @@ func extractOrigin(rawURL string) string {
 }
 
 func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r != nil && ratelimit.IsSecureRequest(r, h.trustProxy, h.trustedProxies...) {
+		w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+	}
 	if r == nil || r.URL == nil || HasUnsafePath(r.URL) {
 		writePlainError(w, r, http.StatusNotFound, "not found\n")
 		return
@@ -987,6 +992,8 @@ func setBaseSecurityHeaders(h http.Header) {
 	h.Set("Cache-Control", "no-store")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
+	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+	h.Set("Cross-Origin-Opener-Policy", "same-origin")
 }
 
 func setHTMLSecurityHeaders(h http.Header, csp string) {

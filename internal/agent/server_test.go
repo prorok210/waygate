@@ -542,7 +542,10 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 
 func TestSanitizeTextRedactsSecretsAndStackTraces(t *testing.T) {
 	pemMarker := "-----BEGIN " + "PRIVATE KEY-----"
-	assert.Equal(t, "[redacted]", SanitizeText("failed to read "+pemMarker+" secret", 100))
+	gotPEM := SanitizeText("failed to read "+pemMarker+" secret", 100)
+	assert.Equal(t, "failed to read [redacted]", gotPEM)
+	assert.NotContains(t, gotPEM, "PRIVATE KEY")
+	assert.NotContains(t, gotPEM, "secret")
 	assert.Equal(t, "[redacted]", SanitizeText("goroutine 1 [running]:\n\t/src/main.go:42", 100))
 	assert.Equal(t, "hello world", SanitizeText("  hello\r\n\tworld   ", 100))
 	assert.Len(t, SanitizeText(string(bytes.Repeat([]byte("a"), 300)), 50), 50)
@@ -902,7 +905,9 @@ func TestServerMetricsStoppedXrayAndNoRestartPreservesTrafficBaseline(t *testing
 	assert.NotZero(t, resp.System.MemTotalBytes)
 	assert.InDelta(t, 0.75, resp.System.Load1, 1e-9)
 	assert.Empty(t, resp.UserTraffic)
-	assert.Equal(t, "[redacted]", resp.TrafficError)
+	assert.Contains(t, resp.TrafficError, "rpc failed:")
+	assert.Contains(t, resp.TrafficError, "[redacted]")
+	assert.NotContains(t, resp.TrafficError, "secret")
 	assert.NotContains(t, rec.Body.String(), "PRIVATE KEY")
 }
 

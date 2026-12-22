@@ -37,59 +37,72 @@ func TestSanitizeReconcileText(t *testing.T) {
 	})
 
 	secretCases := []struct {
-		name string
-		raw  string
+		name         string
+		raw          string
+		leaks        []string
+		wantContains string
 	}{
-		{name: "pem_block", raw: "tls error: " + pemHeader + "\nsecret-body"},
-		{name: "private_key_phrase", raw: "failed to parse private key material"},
-		{name: "privatekey_json", raw: `{"realitySettings":{"privateKey":"super-secret-value"}}`},
-		{name: "wireguard_secretkey_json", raw: `{"protocol":"wireguard","settings":{"secretKey":"synthetic-wg-secret-key-val"}}`},
-		{name: "socks_pass_json", raw: `{"protocol":"socks","settings":{"servers":[{"users":[{"user":"u","pass":"synthetic-socks-pass-val"}]}]}}`},
-		{name: "wireguard_uri", raw: "wireguard://synthetic-key@198.51.100.10:51820"},
-		{name: "wg_uri", raw: "wg://synthetic-key@198.51.100.10:51820"},
-		{name: "bearer_token", raw: "auth header rejected: Bearer synthetic-token-12345"},
-		{name: "basic_auth", raw: "upstream rejected Basic dXNlcjpwYXNz"},
-		{name: "authorization_header", raw: "Authorization: secret-header-val"},
-		{name: "authorization_header_bearer", raw: "Authorization: Bearer tok"},
-		{name: "authorization_header_basic", raw: "Authorization: Basic dXNlcjpwYXNz"},
-		{name: "authorization_header_leading_space", raw: "  authorization: my-secret"},
-		{name: "authorization_header_newline", raw: "HTTP/1.1 401\r\nAuthorization: my-secret"},
-		{name: "authorization_header_indented_line", raw: "request failed\n  Authorization: my-secret"},
-		{name: "authorization_header_after_colon", raw: "proto: agent request PUT /agent/v1/xray/config failed: Authorization: raw-secret-token"},
-		{name: "authorization_header_after_semicolon", raw: "header rejected; Authorization: secret123"},
-		{name: "authorization_header_after_comma", raw: "headers, Authorization: secret123"},
-		{name: "authorization_header_in_go_map", raw: "map[Accept:[*/*] Authorization:[secret123]]"},
-		{name: "proxy_authorization_header", raw: "Proxy-Authorization: secret123"},
-		{name: "x_authorization_header", raw: "X-Authorization: secret123"},
-		{name: "word_header_authorization", raw: "http header Authorization: secret123"},
-		{name: "json_authorization_key", raw: `{"Authorization":"secret123"}`},
-		{name: "urlencoded_authorization_header", raw: "Authorization%3A%20my-secret"},
-		{name: "acme_phrase_plus_leaked_auth_header", raw: "acme wait dns-01 authorization: Authorization: leaked-secret"},
-		{name: "cookie_header", raw: "Cookie: session=abc123"},
-		{name: "argon2_hash", raw: "$argon2id$v=19$m=65536,t=3,p=4$salt$hash"},
-		{name: "encrypted_v1_blob", raw: "decrypt v1:YWJjZGVm failed"},
-		{name: "otpauth_uri", raw: "otpauth://totp/Waygate:admin?secret=JBSWY3DPEHPK3PXP"},
-		{name: "vless_uri", raw: "vless://11111111-2222-4333-8444-555555555555@198.51.100.10:443"},
-		{name: "socks5h_uri_prefix", raw: "socks5h://proxy.example.com:1080"},
-		{name: "socks5h_uri_embedded", raw: "dial failed for socks5h://proxy.example.com:1080"},
-		{name: "socks5h_uri_credentials", raw: "socks5h://user:supersecret@proxy.example.com:1080"},
-		{name: "url_credentials", raw: "dial https://admin:supersecret@proxy.example.com:8443 failed"},
-		{name: "url_user_only", raw: "https://user@example.com"},
-		{name: "url_empty_user_with_pass", raw: "https://:pass@example.com/path"},
-		{name: "url_at_inside_password", raw: "https://user:p@ss@example.com/path"},
-		{name: "url_ipv6_userinfo", raw: "https://user:pass@[2001:db8::1]:8443/path"},
-		{name: "url_second_url_has_userinfo", raw: "https://acme-v02.api.letsencrypt.org/directory via https://user:secret@proxy.example.com:8443"},
-		{name: "url_encoded_userinfo", raw: "https://user%3Apass%40example.com/path"},
-		{name: "url_truncated_userinfo", raw: "dial https://user:secret@"},
-		{name: "query_token", raw: "request https://api.example.com/?token=secret123 failed"},
-		{name: "url_encoded_secret", raw: "error: token%3Dsecret123"},
-		{name: "raw_xray_clients_json", raw: `{"inbounds":[{"settings":{"clients":[{"id":"11111111-2222-4333-8444-555555555555"}]}}]}`},
-		{name: "goroutine_stack", raw: "panic: goroutine 1 [running]:\n\t/srv/waygate/main.go:42"},
+		{name: "pem_block", raw: "tls error: " + pemHeader + "\nsecret-body", leaks: []string{"secret-body", "PRIVATE KEY"}, wantContains: "tls error:"},
+		{name: "private_key_phrase", raw: "failed to parse private key material", leaks: []string{"material"}, wantContains: "failed to parse"},
+		{name: "privatekey_json", raw: `{"realitySettings":{"privateKey":"super-secret-value"}}`, leaks: []string{"super-secret-value"}},
+		{name: "wireguard_secretkey_json", raw: `{"protocol":"wireguard","settings":{"secretKey":"synthetic-wg-secret-key-val"}}`, leaks: []string{"synthetic-wg-secret-key-val"}},
+		{name: "socks_pass_json", raw: `{"protocol":"socks","settings":{"servers":[{"users":[{"user":"u","pass":"synthetic-socks-pass-val"}]}]}}`, leaks: []string{"synthetic-socks-pass-val"}},
+		{name: "wireguard_uri", raw: "wireguard://synthetic-key@198.51.100.10:51820", leaks: []string{"synthetic-key"}},
+		{name: "wg_uri", raw: "wg://synthetic-key@198.51.100.10:51820", leaks: []string{"synthetic-key"}},
+		{name: "hysteria2_uri", raw: "hysteria2://hy2-secret-pass@198.51.100.10:443/?sni=example.com", leaks: []string{"hy2-secret-pass"}},
+		{name: "tuic_uri", raw: "tuic://uuid-1:tuic-secret-pass@198.51.100.10:443", leaks: []string{"tuic-secret-pass"}},
+		{name: "anytls_uri", raw: "anytls://anytls-secret-pass@198.51.100.10:443", leaks: []string{"anytls-secret-pass"}},
+		{name: "bearer_token", raw: "auth header rejected: Bearer synthetic-token-12345", leaks: []string{"synthetic-token-12345"}, wantContains: "auth header rejected:"},
+		{name: "basic_auth", raw: "upstream rejected Basic dXNlcjpwYXNz", leaks: []string{"dXNlcjpwYXNz"}, wantContains: "upstream rejected"},
+		{name: "authorization_header", raw: "Authorization: secret-header-val", leaks: []string{"secret-header-val"}},
+		{name: "authorization_header_bearer", raw: "Authorization: Bearer tok", leaks: []string{"tok"}},
+		{name: "authorization_header_basic", raw: "Authorization: Basic dXNlcjpwYXNz", leaks: []string{"dXNlcjpwYXNz"}},
+		{name: "authorization_header_leading_space", raw: "  authorization: my-secret", leaks: []string{"my-secret"}},
+		{name: "authorization_header_newline", raw: "HTTP/1.1 401\r\nAuthorization: my-secret", leaks: []string{"my-secret"}, wantContains: "HTTP/1.1 401"},
+		{name: "authorization_header_indented_line", raw: "request failed\n  Authorization: my-secret", leaks: []string{"my-secret"}, wantContains: "request failed"},
+		{name: "authorization_header_after_colon", raw: "proto: agent request PUT /agent/v1/xray/config failed: Authorization: raw-secret-token", leaks: []string{"raw-secret-token"}, wantContains: "PUT /agent/v1/xray/config failed:"},
+		{name: "authorization_header_after_semicolon", raw: "header rejected; Authorization: secret123", leaks: []string{"secret123"}, wantContains: "header rejected;"},
+		{name: "authorization_header_after_comma", raw: "headers, Authorization: secret123", leaks: []string{"secret123"}},
+		{name: "authorization_header_in_go_map", raw: "map[Accept:[*/*] Authorization:[secret123]]", leaks: []string{"secret123"}},
+		{name: "proxy_authorization_header", raw: "Proxy-Authorization: secret123", leaks: []string{"secret123"}},
+		{name: "x_authorization_header", raw: "X-Authorization: secret123", leaks: []string{"secret123"}},
+		{name: "word_header_authorization", raw: "http header Authorization: secret123", leaks: []string{"secret123"}},
+		{name: "json_authorization_key", raw: `{"Authorization":"secret123"}`, leaks: []string{"secret123"}},
+		{name: "urlencoded_authorization_header", raw: "Authorization%3A%20my-secret", leaks: []string{"my-secret"}},
+		{name: "acme_phrase_plus_leaked_auth_header", raw: "acme wait dns-01 authorization: Authorization: leaked-secret", leaks: []string{"leaked-secret"}, wantContains: "acme wait dns-01 authorization:"},
+		{name: "cookie_header", raw: "Cookie: session=abc123", leaks: []string{"abc123"}},
+		{name: "argon2_hash", raw: "$argon2id$v=19$m=65536,t=3,p=4$salt$hash", leaks: []string{"$argon2id$", "salt$hash"}},
+		{name: "encrypted_v1_blob", raw: "decrypt v1:YWJjZGVm failed", leaks: []string{"YWJjZGVm"}, wantContains: "decrypt [redacted] failed"},
+		{name: "encrypted_v2_blob", raw: "decrypt v2:01234567:YWJjZGVmZ2hp failed", leaks: []string{"YWJjZGVmZ2hp"}, wantContains: "decrypt [redacted] failed"},
+		{name: "otpauth_uri", raw: "otpauth://totp/Waygate:admin?secret=JBSWY3DPEHPK3PXP", leaks: []string{"JBSWY3DPEHPK3PXP"}},
+		{name: "vless_uri", raw: "vless://11111111-2222-4333-8444-555555555555@198.51.100.10:443", leaks: []string{"11111111-2222-4333-8444-555555555555"}},
+		{name: "socks5h_uri_prefix", raw: "socks5h://proxy.example.com:1080", leaks: []string{"socks5h://"}},
+		{name: "socks5h_uri_embedded", raw: "dial failed for socks5h://proxy.example.com:1080", leaks: []string{"socks5h://"}, wantContains: "dial failed for"},
+		{name: "socks5h_uri_credentials", raw: "socks5h://user:supersecret@proxy.example.com:1080", leaks: []string{"supersecret"}},
+		{name: "url_credentials", raw: "dial https://admin:supersecret@proxy.example.com:8443 failed", leaks: []string{"admin", "supersecret"}, wantContains: "proxy.example.com:8443"},
+		{name: "url_user_only", raw: "https://user@example.com", leaks: []string{"user@"}},
+		{name: "url_empty_user_with_pass", raw: "https://:pass@example.com/path", leaks: []string{":pass@"}},
+		{name: "url_at_inside_password", raw: "https://user:p@ss@example.com/path", leaks: []string{"user:p@ss"}},
+		{name: "url_ipv6_userinfo", raw: "https://user:pass@[2001:db8::1]:8443/path", leaks: []string{"user:pass"}},
+		{name: "url_second_url_has_userinfo", raw: "https://acme-v02.api.letsencrypt.org/directory via https://user:secret@proxy.example.com:8443", leaks: []string{"user:secret"}, wantContains: "acme-v02.api.letsencrypt.org/directory"},
+		{name: "url_encoded_userinfo", raw: "https://user%3Apass%40example.com/path", leaks: []string{"user%3Apass"}},
+		{name: "url_truncated_userinfo", raw: "dial https://user:secret@", leaks: []string{"user:secret"}, wantContains: "dial"},
+		{name: "query_token", raw: "request https://api.example.com/?token=secret123 failed", leaks: []string{"secret123"}, wantContains: "https://api.example.com/"},
+		{name: "url_encoded_secret", raw: "error: token%3Dsecret123", leaks: []string{"secret123"}, wantContains: "error:"},
+		{name: "raw_xray_clients_json", raw: `{"inbounds":[{"settings":{"clients":[{"id":"11111111-2222-4333-8444-555555555555"}]}}]}`, leaks: []string{"11111111-2222-4333-8444-555555555555"}},
+		{name: "goroutine_stack", raw: "panic: goroutine 1 [running]:\n\t/srv/waygate/main.go:42", leaks: []string{"goroutine", "/srv/waygate"}},
 	}
 
 	for _, tc := range secretCases {
 		t.Run("redacts_"+tc.name, func(t *testing.T) {
-			assert.Equal(t, "[redacted]", SanitizeReconcileText(tc.raw))
+			got := SanitizeReconcileText(tc.raw)
+			assert.Contains(t, got, "[redacted]")
+			for _, leak := range tc.leaks {
+				assert.NotContains(t, got, leak)
+			}
+			if tc.wantContains != "" {
+				assert.Contains(t, got, tc.wantContains)
+			}
 		})
 	}
 
@@ -240,7 +253,9 @@ func TestReconcileError_RedactsInErrorAndLogValue(t *testing.T) {
 	require.ErrorIs(t, recErr, ErrConfigApplyFailed)
 	assert.NotContains(t, recErr.Error(), "top-secret-bearer-token-999")
 	assert.Contains(t, recErr.Error(), "[redacted]")
-	assert.Equal(t, "[redacted]", recErr.LogError())
+	assert.Contains(t, recErr.LogError(), "sync: agent rejected xray config:")
+	assert.Contains(t, recErr.LogError(), "[redacted]")
+	assert.NotContains(t, recErr.LogError(), "top-secret-bearer-token-999")
 
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelInfo}))

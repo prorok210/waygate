@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
 import type { SSEConnectionState } from '@/api/sseClient';
 import type { AdminIdentity, AlertEventDTO, AlertMuteDTO, ClusterPendingChangesResponse } from '@/api/types';
+import { InlineAlertBanner } from '@/common/ui';
 import type { ToastInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { countUnmutedFiringAlerts } from '@/modules/alerts';
@@ -98,6 +99,7 @@ function AppShellLayout({
 
   // Bell & Rail indicator exclude muted firing alerts
   const activeAlertsCount = countUnmutedFiringAlerts(firingAlerts, activeMutes, mutedAlertIds);
+  const isViewer = admin?.role === 'viewer';
 
   return (
     <div id="app-shell" className="flex min-h-screen flex-col bg-canvas text-fg">
@@ -122,14 +124,17 @@ function AppShellLayout({
         onSignOut={onSignOut}
       />
 
-      <PendingChangesBar
-        pending={pendingChanges}
-        applying={applyingPending}
-        onOpenModal={() => onApplyModalOpenChange(true)}
-      />
+      {!isViewer ? (
+        <PendingChangesBar
+          pending={pendingChanges}
+          applying={applyingPending}
+          onOpenModal={() => onApplyModalOpenChange(true)}
+        />
+      ) : null}
 
       <div className="flex min-w-0 flex-1">
         <FloatingIconRail
+          adminRole={admin?.role}
           expanded={sidebar.expanded}
           onExpandedChange={sidebar.setExpanded}
           mobileDrawerOpen={mobileDrawerOpen}
@@ -147,6 +152,15 @@ function AppShellLayout({
           tabIndex={-1}
           className="w-full min-w-0 flex-1 px-4 pt-5 pb-24 focus-visible:outline-none sm:px-6 lg:px-8 lg:pb-10"
         >
+          {isViewer ? (
+            <div data-testid="viewer-readonly-banner" className="mb-4">
+              <InlineAlertBanner
+                severity="info"
+                title={t('nav.viewerBannerTitle')}
+                message={t('nav.viewerBannerDescription')}
+              />
+            </div>
+          ) : null}
           {children}
         </main>
       </div>
@@ -170,6 +184,7 @@ function AppShellLayout({
       <CommandPalette
         open={commandOpen}
         onOpenChange={onCommandOpenChange}
+        adminRole={admin?.role}
         entities={commandEntities}
         quickActions={commandActions}
         loading={commandLoading}
