@@ -656,7 +656,12 @@ func TestOnTunnelChangePreservesHostInterfaceDetectedIPs(t *testing.T) {
 		detectedAt,
 	))
 
-	// Tunnel reconnect from a different public IPv4 peer must NOT overwrite host_interface IPv4 or source.
+	require.NotEmpty(t, app.subProviders)
+	sp := app.subProviders[0]
+
+	// Tunnel reconnect from a different public IPv4 peer must NOT overwrite host_interface IPv4 or source,
+	// and must NOT spuriously invalidate the SubProvider topology cache.
+	revBeforeIPv4 := sp.TopologyCacheRevision()
 	app.handleTunnelSessionChange(node.ID, true, tunnel.SessionInfo{
 		NodeID:     node.ID,
 		Connected:  true,
@@ -669,8 +674,11 @@ func TestOnTunnelChangePreservesHostInterfaceDetectedIPs(t *testing.T) {
 	assert.Equal(t, store.NodeDetectedIPSourceHostInterface, got.DetectedIPSource)
 	require.NotNil(t, got.DetectedIPAt)
 	assert.True(t, got.DetectedIPAt.Equal(detectedAt))
+	assert.Equal(t, revBeforeIPv4, sp.TopologyCacheRevision(), "non-auto-fill reconnect must not spuriously invalidate SubProvider cache")
 
-	// Tunnel reconnect over IPv6 fills the empty detected_ipv6 while keeping host_interface source & IPv4.
+	// Tunnel reconnect over IPv6 fills the empty detected_ipv6 + public_ipv6 while keeping host_interface source & IPv4,
+	// AND invalidates the SubProvider topology cache so subscriptions pick up the new IPv6 immediately.
+	revBeforeIPv6 := sp.TopologyCacheRevision()
 	app.handleTunnelSessionChange(node.ID, true, tunnel.SessionInfo{
 		NodeID:     node.ID,
 		Connected:  true,
@@ -683,4 +691,5 @@ func TestOnTunnelChangePreservesHostInterfaceDetectedIPs(t *testing.T) {
 	assert.Equal(t, "2001:db8::99", got.DetectedIPv6)
 	assert.Equal(t, "2001:db8::99", got.PublicIPv6)
 	assert.Equal(t, store.NodeDetectedIPSourceHostInterface, got.DetectedIPSource)
+	assert.Greater(t, sp.TopologyCacheRevision(), revBeforeIPv6, "tunnel-peer auto-IP fill must invalidate SubProvider cache")
 }

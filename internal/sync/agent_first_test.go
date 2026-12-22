@@ -95,6 +95,13 @@ func (f *fakeLifecycleAgentClient) ActivateCore(_ context.Context, req *proto.Ac
 	}
 	prev := f.coreType
 	stoppedPrev := prev != core.CoreTypeNone && prev != req.CoreType
+	if stoppedPrev {
+		for i := range f.installedCores {
+			if f.installedCores[i].Type == prev {
+				f.installedCores[i].ServiceActive = false
+			}
+		}
+	}
 	f.coreType = req.CoreType
 	f.running = serviceActiveForCore(f.installedCores, req.CoreType)
 	ver := ""
@@ -720,6 +727,8 @@ func TestSwitchNodeCoreWithPatchPrechecksAndRollsBackAgentOnDBFailure(t *testing
 	assert.Equal(t, core.CoreTypeHAProxy, client.activateCalls[0].CoreType)
 	assert.Equal(t, core.CoreTypeXray, client.activateCalls[1].CoreType)
 	assert.Equal(t, core.CoreTypeXray, client.coreType)
+	assert.Equal(t, 1, len(client.restartCoreReqs)+client.restartXrayCnt, "rollback must restart previously running prevCore after re-activating it")
+	assert.True(t, client.running, "previously running prevCore must be running again after rollback")
 
 	reloaded, err := st.GetNodeByID(ctx, node.ID)
 	require.NoError(t, err)

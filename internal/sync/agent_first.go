@@ -232,7 +232,7 @@ func (s *ClusterSyncer) switchNodeCore(
 
 	res, err := s.persistCoreSwitchLocked(ctx, targetModel, prevCore, targetCore, actResp)
 	if err != nil {
-		s.rollbackAgentCoreActivation(ctx, *node, prevCore, targetCore)
+		s.rollbackAgentCoreActivation(ctx, *node, prevCore, targetCore, actResp.StoppedPrevious)
 		return nil, err
 	}
 	return res, nil
@@ -277,7 +277,12 @@ func (s *ClusterSyncer) checkCoreSwitchPatchPreconditions(ctx context.Context, e
 	return nil
 }
 
-func (s *ClusterSyncer) rollbackAgentCoreActivation(ctx context.Context, node store.Node, prevCore, targetCore string) {
+func (s *ClusterSyncer) rollbackAgentCoreActivation(
+	ctx context.Context,
+	node store.Node,
+	prevCore, targetCore string,
+	stoppedPrevious bool,
+) {
 	if prevCore == "" || prevCore == targetCore {
 		return
 	}
@@ -289,6 +294,55 @@ func (s *ClusterSyncer) rollbackAgentCoreActivation(ctx context.Context, node st
 			"previous_core", prevCore,
 			"target_core", targetCore,
 			"error", sanitizeSyncText(rbErr.Error()),
+		)
+		return
+	}
+	if !stoppedPrevious || prevCore == core.CoreTypeNone {
+		return
+	}
+	s.restartRolledBackCore(rbCtx, node, prevCore, targetCore)
+}
+
+func (s *ClusterSyncer) restartRolledBackCore(ctx context.Context, node store.Node, prevCore, targetCore string) {
+	node.CoreType = prevCore
+	client, err := s.clientFactory.ClientForNode(node)
+	if err != nil || client == nil {
+		errText := "nil agent client"
+		if err != nil {
+			errText = sanitizeSyncText(err.Error())
+		}
+		s.effectiveLogger().Warn("core switch rollback core restart failed after persistence error",
+			"node_id", node.ID,
+			"previous_core", prevCore,
+			"target_core", targetCore,
+			"error", errText,
+		)
+		return
+	}
+	_, spec, err := s.resolveNodeDriver(node)
+	if err != nil {
+		s.effectiveLogger().Warn("core switch rollback core restart failed after persistence error",
+			"node_id", node.ID,
+			"previous_core", prevCore,
+			"target_core", targetCore,
+			"error", sanitizeSyncText(err.Error()),
+		)
+		return
+	}
+	_, restarted, errMsg, err := s.restartCoreWithFallback(ctx, client, node, spec)
+	if err != nil || !restarted {
+		detail := sanitizeSyncText(errMsg)
+		if err != nil {
+			detail = sanitizeSyncText(err.Error())
+		}
+		if detail == "" {
+			detail = "core restart reported restarted=false"
+		}
+		s.effectiveLogger().Warn("core switch rollback core restart failed after persistence error",
+			"node_id", node.ID,
+			"previous_core", prevCore,
+			"target_core", targetCore,
+			"error", detail,
 		)
 	}
 }

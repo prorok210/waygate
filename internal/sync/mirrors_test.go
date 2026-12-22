@@ -1226,6 +1226,13 @@ func TestMirrorManagerInvalidateTokenCacheFanout(t *testing.T) {
 	require.NoError(t, err)
 	defer mgr.Close()
 
+	// Sync online node before targeted invalidation to record the instance boot cacheEpoch.
+	require.NoError(t, mgr.ReconcileNode(ctx, nodeOnline.ID))
+	onlineBefore, ok := cliOnline.lastSyncRequest()
+	require.True(t, ok)
+	require.NotZero(t, onlineBefore.CacheEpoch)
+	assert.False(t, onlineBefore.FlushCache)
+
 	rawToken := "sub-token-to-invalidate-123456"
 	wantSum := sha256.Sum256([]byte(rawToken))
 	wantHash := hex.EncodeToString(wantSum[:])
@@ -1237,17 +1244,23 @@ func TestMirrorManagerInvalidateTokenCacheFanout(t *testing.T) {
 	assert.Equal(t, []string{wantHash}, cliOnline.invalidatedHashes())
 	assert.Empty(t, cliOffline.invalidatedHashes(), "offline mirror node must be skipped")
 
-	// Offline node MUST be queued for reconnect cache flush; when it reconnects,
-	// OnNodeTunnelChange pushes SyncMirrors with FlushCache=true and the bumped CacheEpoch.
+	// Offline node MUST be queued for reconnect cache flush, while healthy online node's routine
+	// SyncMirrors keeps the unchanged boot CacheEpoch and FlushCache=false (preserving unrelated cache).
 	require.Eventually(t, func() bool {
 		return mgr.nodeNeedsCacheFlush(nodeOffline.ID)
 	}, 3*time.Second, 15*time.Millisecond)
 	assert.False(t, mgr.nodeNeedsCacheFlush(nodeOnline.ID), "online node that succeeded invalidation should not need full flush")
 
+	require.NoError(t, mgr.ReconcileNode(ctx, nodeOnline.ID))
+	onlineAfter, ok := cliOnline.lastSyncRequest()
+	require.True(t, ok)
+	assert.Equal(t, onlineBefore.CacheEpoch, onlineAfter.CacheEpoch, "targeted invalidation must not bump global cacheEpoch for healthy online nodes")
+	assert.False(t, onlineAfter.FlushCache, "healthy online node must not flush entire cache on routine SyncMirrors")
+
 	mgr.OnNodeTunnelChange(nodeOffline.ID, true)
 	require.Eventually(t, func() bool {
 		req, ok := cliOffline.lastSyncRequest()
-		return ok && req.FlushCache && req.CacheEpoch > 0
+		return ok && req.FlushCache && req.CacheEpoch == onlineBefore.CacheEpoch
 	}, 3*time.Second, 15*time.Millisecond)
 	require.Eventually(t, func() bool {
 		return !mgr.nodeNeedsCacheFlush(nodeOffline.ID)
@@ -1268,4 +1281,45 @@ func TestMirrorManagerInvalidateTokenCacheFanout(t *testing.T) {
 	require.True(t, ok)
 	assert.False(t, secondSyncReq.FlushCache, "clean reconnect without missed invalidations must not force FlushCache")
 	assert.Equal(t, firstSyncReq.CacheEpoch, secondSyncReq.CacheEpoch, "clean reconnect must keep unchanged CacheEpoch")
+}
+
+func TestMirrorManagerInvalidateTokenCacheFailClosedOnTransientDBErrors(t *testing.T) {
+	ctx := context.Background()
+	st, box := openAgentFirstTestStoreAndBox(t)
+
+	node := createMirrorTestNode(t, st, "rev-transient-db", store.NodeConnectionModeReverse)
+	cli := &fakeMirrorAgentClient{
+		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
+			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray},
+		},
+		mirrorSupported: true,
+	}
+	factory := &mirrorTestClientFactory{
+		byNode: map[int64]AgentClient{node.ID: cli},
+	}
+
+	mgr, err := NewMirrorManager(MirrorManagerConfig{
+		Store:            st,
+		Box:              box,
+		Clients:          factory,
+		HasTunnelSession: func(int64) bool { return true },
+	})
+	require.NoError(t, err)
+	defer mgr.Close()
+
+	req := &proto.InvalidateMirrorCacheRequest{TokenHash: strings.Repeat("ab", 32)}
+
+	// 1. Deleted/non-existent node (store.ErrNotFound) returns true (no stale flush entry queued).
+	assert.True(t, mgr.invalidateMirrorCacheOnNode(ctx, 999999, req))
+
+	// 2. Transient DB/context error during GetNodeByID MUST return false so node is queued for flush.
+	canceledCtx, cancel := context.WithCancel(ctx)
+	cancel()
+	assert.False(t, mgr.invalidateMirrorCacheOnNode(canceledCtx, node.ID, req), "transient GetNodeByID error must fail closed and queue flush")
+
+	// 3. Transient ListMirrors error during InvalidateTokenHashNow MUST bump global cacheEpoch
+	//    so all mirror nodes flush fail-closed on their next SyncMirrors.
+	epochBefore := mgr.cacheEpoch.Load()
+	mgr.InvalidateTokenHashNow(canceledCtx, req.TokenHash)
+	assert.Greater(t, mgr.cacheEpoch.Load(), epochBefore, "transient ListMirrors error must bump global cacheEpoch fail-closed")
 }

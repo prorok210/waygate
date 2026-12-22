@@ -931,9 +931,15 @@ func TestPrepareCyclePreloadsMirrorsAndWarmsGatewayDNSCache(t *testing.T) {
 	n2 := seedChainNode(t, st, box, "preload-n2", "127.0.0.1:19552", "198.51.100.152", "", "10.250.0.152", false)
 	gw := seedTestGateway(t, st, box, "preload-dns-gw", "socks5://u:p@warm-gw.example.com:1080")
 
+	// Chain 1 uses an intermediate gateway hop between n1 and n2 (exercising evaluateGraphTransitStatus's
+	// resolveDialer path against the preloaded cycle DNS cache); Chain 2 uses the same gateway as terminal egress.
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
-		Name: "preload-c1", EntryPort: 8443, EgressMode: topology.ChainModeGateway, GatewayID: &gw.ID, Enabled: true,
-		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID}},
+		Name: "preload-c1", EntryPort: 8443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindGateway, GatewayID: &gw.ID},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
 	}))
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name: "preload-c2", EntryPort: 8443, EgressMode: topology.ChainModeGateway, GatewayID: &gw.ID, Enabled: true,
@@ -957,28 +963,27 @@ func TestPrepareCyclePreloadsMirrorsAndWarmsGatewayDNSCache(t *testing.T) {
 		dnsCalls atomic.Int32
 		failLive atomic.Bool
 	)
-	factory := NewMockAgentClientFactory(t)
-	c1 := NewMockAgentClient(t)
-	c2 := NewMockAgentClient(t)
-	factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n1.ID })).Return(c1, nil).Once()
-	factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool { return n.ID == n2.ID })).Return(c2, nil).Once()
-	for _, c := range []*MockAgentClient{c1, c2} {
-		c.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{
-			XrayRunning:    true,
-			XrayVersion:    "25.5.0",
-			ActiveInbounds: []string{"client-p8443-v4"},
-		}, nil).Once()
-		c.EXPECT().Metrics(mock.Anything).Return(&proto.MetricsResponse{
-			Timestamp: now.Unix(),
-			System:    proto.SystemMetrics{CPUPct: 8.0},
-		}, nil).Once()
+	c1 := &fakeCoreAgentClient{
+		coreType:       core.CoreTypeXray,
+		coreVersion:    "25.5.0",
+		running:        true,
+		activeInbounds: []string{"client-p8443-v4"},
+	}
+	c2 := &fakeCoreAgentClient{
+		coreType:       core.CoreTypeXray,
+		coreVersion:    "25.5.0",
+		running:        true,
+		activeInbounds: []string{"client-p8443-v4", "transit-v4"},
 	}
 
 	syncer, err := NewClusterSyncer(SyncerConfig{
-		Store:         st,
-		Box:           box,
-		ClientFactory: factory,
-		Clock:         func() time.Time { return now },
+		Store: st,
+		Box:   box,
+		ClientFactory: orderedCoreFactory{clients: map[int64]AgentClient{
+			n1.ID: c1,
+			n2.ID: c2,
+		}},
+		Clock: func() time.Time { return now },
 		ResolveIPs: func(_ context.Context, host string) ([]netip.Addr, error) {
 			if failLive.Load() {
 				return nil, errors.New("live DNS must not be called when PrepareCycle warmed gateway DNS cache")
@@ -996,13 +1001,19 @@ func TestPrepareCyclePreloadsMirrorsAndWarmsGatewayDNSCache(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int32(1), dnsCalls.Load(), "PrepareCycle must warm unique gateway hostname once per cycle")
 
-	// Disable live DNS and delete the mirror in DB after PrepareCycle: both FetchNodeSnapshot
-	// (using cached gateway DNS) and PopulateMirrorSnapshotMetrics MUST serve from the preloaded cycle snapshot.
+	// Disable live DNS and delete the mirror in DB after PrepareCycle: FetchNodeSnapshot
+	// (including intermediate-gateway resolveDialer probe on n1) and PopulateMirrorSnapshotMetrics
+	// MUST serve from the preloaded cycle snapshot and warmed gateway DNS cache.
 	failLive.Store(true)
 	require.NoError(t, st.DeleteMirror(ctx, mir.ID))
 
 	snap1, err := syncer.FetchNodeSnapshot(cycleCtx, metrics.NodeTarget{ID: n1.ID, Name: n1.Name, Enabled: true})
 	require.NoError(t, err)
+	assert.True(t, snap1.TransitOK, "intermediate gateway hop transit probe must succeed using warmed gateway DNS cache")
+	c1.mu.Lock()
+	require.Len(t, c1.probeTransitReq, 1, "n1 must execute transit probe through intermediate gateway dialer")
+	assert.NotEmpty(t, c1.probeTransitReq[0].DialerOutboundJSON)
+	c1.mu.Unlock()
 	PopulateMirrorSnapshotMetrics(cycleCtx, st, now, &snap1)
 	assert.False(t, snap1.MirrorsUnconfigured, "PrepareCycle must preload mirrors for PopulateMirrorSnapshotMetrics")
 	require.NotNil(t, snap1.MirrorDown)
@@ -1012,6 +1023,7 @@ func TestPrepareCyclePreloadsMirrorsAndWarmsGatewayDNSCache(t *testing.T) {
 
 	snap2, err := syncer.FetchNodeSnapshot(cycleCtx, metrics.NodeTarget{ID: n2.ID, Name: n2.Name, Enabled: true})
 	require.NoError(t, err)
+	assert.True(t, snap2.TransitOK)
 	PopulateMirrorSnapshotMetrics(cycleCtx, st, now, &snap2)
 	assert.True(t, snap2.MirrorsUnconfigured)
 	assert.Nil(t, snap2.MirrorDown)
