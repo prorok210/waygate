@@ -24,6 +24,10 @@ const (
 	// (such as serving sing-box JSON for Xray XHTTP endpoints).
 	HeaderFormatWarning = "X-Waygate-Format-Warning"
 
+	// HeaderTokenInactive marks inactive 200 OK (html/json) subscription responses
+	// so reverse-tunnel mirrors immediately invalidate cached snapshots and strip it.
+	HeaderTokenInactive = subutil.HeaderTokenInactive
+
 	// WarningSingBoxXHTTPUnsupported is emitted in HeaderFormatWarning when a
 	// sing-box response is requested for a profile containing Xray XHTTP endpoints.
 	WarningSingBoxXHTTPUnsupported = "xhttp-transport-unsupported-by-upstream-sing-box"

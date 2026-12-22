@@ -13,3 +13,7 @@ func isSymlinkOpenErr(error) bool {
 func checkFileOwner(os.FileInfo) error {
 	return nil
 }
+
+func checkDirOwner(os.FileInfo) error {
+	return nil
+}

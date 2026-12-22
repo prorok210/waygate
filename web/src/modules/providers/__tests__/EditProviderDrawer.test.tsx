@@ -213,7 +213,7 @@ describe('EditProviderDrawer', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('auto-expands Advanced options when provider has saved advanced public_config values', async () => {
+  it('auto-expands Advanced options with read-only API Base URL when provider has a saved custom base_url and hides it when unset', async () => {
     const cfCustom = {
       id: 7,
       name: 'cf-custom-url',
@@ -227,14 +227,20 @@ describe('EditProviderDrawer', () => {
       updated_at: '2026-12-01T00:00:00Z',
     };
 
-    renderWithProviders(
+    const { rerender } = renderWithProviders(
       <EditProviderDrawer provider={cfCustom} descriptor={CF_DESCRIPTOR} onClose={vi.fn()} />,
     );
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByTestId('saved-secret-api_token')).toBeVisible();
     expect(within(dialog).getByTestId('cloudflare-token-scopes-note')).toBeVisible();
-    expect(within(dialog).getByLabelText(/API Base URL/i)).toHaveValue('https://proxy.example.com/client/v4');
+    const baseUrlInput = within(dialog).getByLabelText(/API Base URL/i);
+    expect(baseUrlInput).toHaveValue('https://proxy.example.com/client/v4');
+    expect(baseUrlInput).toHaveAttribute('readonly');
+
+    // Standard provider without custom base_url hides the field completely.
+    rerender(<EditProviderDrawer provider={CF_PROVIDER} descriptor={CF_DESCRIPTOR} onClose={vi.fn()} />);
+    expect(within(dialog).queryByLabelText(/API Base URL/i)).not.toBeInTheDocument();
   });
 
   it('separates catalog loading skeleton from permanently missing descriptor warning and disables Test Connection', async () => {

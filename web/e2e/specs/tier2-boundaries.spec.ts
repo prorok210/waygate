@@ -908,7 +908,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(dialog.getByText(/409|conflict/i)).toBeVisible();
     });
 
-    test('S13.B4 EditProviderDrawer rejects duplicate name with 409 and unsafe SSRF base_url in Test Connection & PATCH', async ({
+    test('S13.B4 EditProviderDrawer rejects duplicate name with 409, hides base_url in UI, and API fails closed on base_url hijack without fresh token', async ({
       page,
       api,
       harness,
@@ -931,18 +931,24 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await dialog.getByRole('button', { name: 'Save Changes' }).click();
       await expect(dialog.getByText(/conflict \(409\)/i)).toBeVisible();
 
+      // HIGH-01: base_url is not exposed as an editable field in standard edit UI.
+      await expect(dialog.locator('#edit-provider-field-base_url')).toHaveCount(0);
+
+      // HIGH-01 API verification: redirecting stored credentials to a custom base_url without resupplying api_token fails closed with 400.
+      const patchHijack = await api.requestRaw('PATCH', `/api/v1/providers/${provB.id}`, {
+        config: { base_url: 'https://attacker.example.com/client/v4' },
+      });
+      expect(patchHijack.status).toBe(400);
+
+      const testHijack = await api.requestRaw('POST', '/api/v1/providers/test', {
+        kind: 'cloudflare',
+        provider_id: provB.id,
+        config: { base_url: 'https://attacker.example.com/client/v4' },
+      });
+      expect(testHijack.status).toBe(400);
+
+      // Clean rename without touching stored secret succeeds.
       await dialog.locator('#edit-prov-name').fill(`${provB.name}-ok`);
-      await dialog.getByRole('button', { name: /Advanced options/i }).click();
-      await dialog.locator('#edit-provider-field-base_url').fill('http://127.0.0.1:8080');
-
-      await dialog.getByRole('button', { name: 'Test Connection' }).click();
-      await expect(dialog.getByTestId('provider-test-result')).toContainText(/base_url must use https/i);
-
-      await dialog.getByRole('button', { name: 'Save Changes' }).click();
-      await expect(dialog.locator('form > [role="alert"]')).toContainText(/base_url must use https/i);
-
-      // Clearing unsafe base_url allows clean save without touching stored secret.
-      await dialog.locator('#edit-provider-field-base_url').fill('');
       await dialog.getByRole('button', { name: 'Save Changes' }).click();
       await expect(page.locator('tr', { hasText: `${provB.name}-ok` })).toBeVisible();
     });

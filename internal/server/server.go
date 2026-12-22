@@ -33,6 +33,7 @@ type Server struct {
 	cipher               auth.Cipher
 	rateLimiter          *auth.RateLimiter
 	loginBackoff         *auth.AccountBackoff
+	loginGlobalBackoff   *auth.AccountBackoff
 	stepUpLimiter        *auth.RateLimiter
 	notifyTestLimiter    *auth.RateLimiter
 	trustProxyClient     bool
@@ -57,6 +58,7 @@ type Server struct {
 	coreRegistry         *core.Registry
 	pkiDir               string
 	tunnelStatus         TunnelStatusProvider
+	evictNodeMTLSClient  func(node store.Node, serialHex string)
 	agentTunnelEnabled   bool
 	agentTunnelListen    string
 	agentTunnelPublicURL string
@@ -112,6 +114,7 @@ func New(cfg Config) (*Server, error) {
 		cipher:               cfg.Cipher,
 		rateLimiter:          resolveServerRateLimiter(cfg.RateLimiter, nowFn),
 		loginBackoff:         resolveServerLoginBackoff(cfg.LoginBackoff, nowFn),
+		loginGlobalBackoff:   resolveServerLoginGlobalBackoff(cfg.LoginGlobalBackoff, nowFn),
 		stepUpLimiter:        resolveServerStepUpLimiter(cfg.StepUpLimiter, nowFn),
 		notifyTestLimiter:    resolveServerNotifyTestLimiter(cfg.NotifyTestLimiter, nowFn),
 		trustProxyClient:     cfg.TrustProxyClient,
@@ -135,6 +138,7 @@ func New(cfg Config) (*Server, error) {
 		coreRegistry:         resolveCoreRegistry(cfg.CoreRegistry),
 		pkiDir:               strings.TrimSpace(cfg.PKIDir),
 		tunnelStatus:         cfg.TunnelStatus,
+		evictNodeMTLSClient:  cfg.EvictNodeMTLSClient,
 		agentTunnelEnabled:   cfg.AgentTunnelEnabled,
 		agentTunnelListen:    strings.TrimSpace(cfg.AgentTunnelListen),
 		agentTunnelPublicURL: strings.TrimSpace(cfg.AgentTunnelPublicURL),
@@ -152,6 +156,7 @@ func New(cfg Config) (*Server, error) {
 		spa:                  newSPAHandler(fsys),
 	}
 
+	s.auth.SetOnTOTPBackoff(s.handleTOTPBackoffAlert)
 	s.registerRoutes()
 	return s, nil
 }
@@ -179,6 +184,19 @@ func resolveServerLoginBackoff(b *auth.AccountBackoff, nowFn func() time.Time) *
 		return b
 	}
 	return auth.NewAccountBackoff(auth.AccountBackoffConfig{Now: nowFn})
+}
+
+func resolveServerLoginGlobalBackoff(b *auth.AccountBackoff, nowFn func() time.Time) *auth.AccountBackoff {
+	if b != nil {
+		return b
+	}
+	return auth.NewAccountBackoff(auth.AccountBackoffConfig{
+		Threshold:  15,
+		BaseDelay:  5 * time.Second,
+		Multiplier: 2,
+		MaxDelay:   2 * time.Minute,
+		Now:        nowFn,
+	})
 }
 
 func resolveServerStepUpLimiter(rl *auth.RateLimiter, nowFn func() time.Time) *auth.RateLimiter {
@@ -455,6 +473,7 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	s.handleRoute(m, "/api/v1/nodes/{id}/dns/sync", opPost, s.routeNodeDNSSync)
 	s.handleRoute(m, "/api/v1/nodes/{id}/sync", opPost, s.routeNodeSync)
 	s.handleRoute(m, "/api/v1/nodes/{id}/restart", opPost, s.routeNodeRestart)
+	s.handleRoute(m, "/api/v1/nodes/{id}/pki/revoke", routePolicy{http.MethodPost: auth.RoleOwner}, s.routeNodePKIRevoke)
 	s.handleRoute(m, "/api/v1/nodes/{id}/tls-certs", readOnly, s.routeNodeTLSCerts)
 	s.handleRoute(m, "/api/v1/nodes/{id}/tls-certs/{certId}/renew", opPost, s.routeNodeTLSCertRenew)
 

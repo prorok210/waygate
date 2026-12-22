@@ -335,25 +335,26 @@ func (s *Server) buildHandler() http.Handler {
 		handler http.HandlerFunc
 	}
 	routes := map[string]routeSpec{
-		proto.PathHealth:               {http.MethodGet, s.handleHealth},
-		proto.PathMetrics:              {http.MethodGet, s.handleMetrics},
-		proto.PathHostInfo:             {http.MethodGet, s.handleHostInfo},
-		proto.PathCoreValidate:         {http.MethodPost, s.handleValidateCoreConfig},
-		proto.PathCoreRestart:          {http.MethodPost, s.handleRestartCore},
-		proto.PathCoreActivate:         {http.MethodPost, s.handleActivateCore},
-		proto.PathCoreStop:             {http.MethodPost, s.handleStopCore},
-		proto.PathCoreInstall:          {http.MethodPost, s.handleInstallCore},
-		proto.PathCoreInstallUpload:    {http.MethodPost, s.handleInstallCoreUpload},
-		proto.PathCoreInstallStatus:    {http.MethodGet, s.handleInstallCoreStatus},
-		proto.PathXrayConfig:           {http.MethodPut, s.handleApplyXrayConfig},
-		proto.PathXrayUsersSync:        {http.MethodPost, s.handleSyncUsers},
-		proto.PathProbeUpstream:        {http.MethodPost, s.handleProbeUpstream},
-		proto.PathProbeTransit:         {http.MethodPost, s.handleProbeTransit},
-		proto.PathXrayRestart:          {http.MethodPost, s.handleRestartXray},
-		proto.PathMirrorsSync:          {http.MethodPut, s.handleSyncMirrors},
-		proto.PathMirrorsACMEChallenge: {http.MethodPost, s.handleMirrorACMEChallenge},
-		proto.PathTLSCertsSync:         {http.MethodPost, s.handleSyncTLSCerts},
-		"/v1/tls-certs/sync":           {http.MethodPost, s.handleSyncTLSCerts},
+		proto.PathHealth:                 {http.MethodGet, s.handleHealth},
+		proto.PathMetrics:                {http.MethodGet, s.handleMetrics},
+		proto.PathHostInfo:               {http.MethodGet, s.handleHostInfo},
+		proto.PathCoreValidate:           {http.MethodPost, s.handleValidateCoreConfig},
+		proto.PathCoreRestart:            {http.MethodPost, s.handleRestartCore},
+		proto.PathCoreActivate:           {http.MethodPost, s.handleActivateCore},
+		proto.PathCoreStop:               {http.MethodPost, s.handleStopCore},
+		proto.PathCoreInstall:            {http.MethodPost, s.handleInstallCore},
+		proto.PathCoreInstallUpload:      {http.MethodPost, s.handleInstallCoreUpload},
+		proto.PathCoreInstallStatus:      {http.MethodGet, s.handleInstallCoreStatus},
+		proto.PathXrayConfig:             {http.MethodPut, s.handleApplyXrayConfig},
+		proto.PathXrayUsersSync:          {http.MethodPost, s.handleSyncUsers},
+		proto.PathProbeUpstream:          {http.MethodPost, s.handleProbeUpstream},
+		proto.PathProbeTransit:           {http.MethodPost, s.handleProbeTransit},
+		proto.PathXrayRestart:            {http.MethodPost, s.handleRestartXray},
+		proto.PathMirrorsSync:            {http.MethodPut, s.handleSyncMirrors},
+		proto.PathMirrorsACMEChallenge:   {http.MethodPost, s.handleMirrorACMEChallenge},
+		proto.PathMirrorsCacheInvalidate: {http.MethodPost, s.handleInvalidateMirrorCache},
+		proto.PathTLSCertsSync:           {http.MethodPost, s.handleSyncTLSCerts},
+		"/v1/tls-certs/sync":             {http.MethodPost, s.handleSyncTLSCerts},
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -526,6 +527,28 @@ func (s *Server) handleMirrorACMEChallenge(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	proto.WriteJSON(w, http.StatusOK, resp)
+}
+
+func (s *Server) handleInvalidateMirrorCache(w http.ResponseWriter, r *http.Request) {
+	if s.mirrorServer == nil {
+		proto.WriteError(w, http.StatusNotImplemented, "mirrors_unsupported", "mirror listener is not enabled on this agent")
+		return
+	}
+	var req proto.InvalidateMirrorCacheRequest
+	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	if err := s.mirrorServer.InvalidateTokenHash(req.TokenHash); err != nil {
+		if errors.Is(err, ErrMirrorValidation) {
+			proto.WriteError(w, http.StatusBadRequest, "invalid_request", SanitizeError(err))
+			return
+		}
+		s.errorLog.Printf("mirrors: cache invalidate failed: %s", SanitizeError(err))
+		proto.WriteError(w, http.StatusInternalServerError, "mirror_cache_error", "failed to invalidate mirror cache")
+		return
+	}
+	proto.WriteJSON(w, http.StatusOK, proto.InvalidateMirrorCacheResponse{OK: true})
 }
 
 func (s *Server) effectiveTLSCertsDir() string {

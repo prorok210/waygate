@@ -445,3 +445,44 @@ func TestSecurityHeadersHSTSCOOPPermissionsPolicy(t *testing.T) {
 	assert.Equal(t, "same-origin", recTLS.Header().Get("Cross-Origin-Opener-Policy"))
 	assert.Equal(t, "camera=(), microphone=(), geolocation=()", recTLS.Header().Get("Permissions-Policy"))
 }
+
+func TestHandleRouteUnlistedMethodRequiresAuthAndNeverInvokesHandler(t *testing.T) {
+	env := newTestEnv(t)
+	ownerSess := env.fastLogin(t)
+
+	// Unauthenticated unlisted method on a non-public route -> 401 (never 405 or handler execution).
+	reqUnauth := httptest.NewRequest(http.MethodPut, "/api/v1/nodes", nil)
+	recUnauth := httptest.NewRecorder()
+	env.srv.ServeHTTP(recUnauth, reqUnauth)
+	assert.Equal(t, http.StatusUnauthorized, recUnauth.Code)
+
+	// Authenticated unlisted method -> 405 with Allow header without invoking handler.
+	recAuth := env.doReq(http.MethodPut, "/api/v1/nodes", nil, ownerSess)
+	assert.Equal(t, http.StatusMethodNotAllowed, recAuth.Code)
+	assert.Contains(t, recAuth.Header().Get("Allow"), http.MethodGet)
+	assert.Contains(t, recAuth.Header().Get("Allow"), http.MethodPost)
+
+	// Public route unlisted method -> 405 without requiring auth.
+	reqPub := httptest.NewRequest(http.MethodDelete, "/api/v1/health", nil)
+	recPub := httptest.NewRecorder()
+	env.srv.ServeHTTP(recPub, reqPub)
+	assert.Equal(t, http.StatusMethodNotAllowed, recPub.Code)
+	assert.Equal(t, http.MethodGet, recPub.Header().Get("Allow"))
+
+	// Verify handler is strictly NOT invoked when method is unlisted.
+	invoked := false
+	mux := http.NewServeMux()
+	env.srv.handleRoute(mux, "/api/v1/test-unlisted", routePolicy{http.MethodGet: auth.RoleViewer}, func(w http.ResponseWriter, _ *http.Request) {
+		invoked = true
+		w.WriteHeader(http.StatusOK)
+	})
+	recHandler := httptest.NewRecorder()
+	reqHandler := httptest.NewRequest(http.MethodPost, "/api/v1/test-unlisted", nil)
+	for _, c := range ownerSess.cookies {
+		reqHandler.AddCookie(c)
+	}
+	reqHandler.Header.Set(auth.CSRFHeaderName, ownerSess.csrf)
+	mux.ServeHTTP(recHandler, reqHandler)
+	assert.Equal(t, http.StatusMethodNotAllowed, recHandler.Code)
+	assert.False(t, invoked, "handleRoute must not invoke handler for unlisted method")
+}

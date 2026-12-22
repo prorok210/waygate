@@ -27,15 +27,16 @@ const (
 	SecureCookiesNever  = "never"
 
 	// Token sizes and default lifetimes.
-	SessionTokenBytes        = 32
-	CSRFTokenBytes           = 32
-	ChallengeTokenBytes      = 32
-	DefaultSessionTTL        = 24 * time.Hour
-	DefaultChallengeTTL      = 5 * time.Minute
-	DefaultStepUpGraceWindow = 10 * time.Minute
-	MaxUserAgentRunes        = 256
-	maxPendingChallenges     = 1024
-	maxChallengeAttempts     = 5
+	SessionTokenBytes            = 32
+	CSRFTokenBytes               = 32
+	ChallengeTokenBytes          = 32
+	DefaultSessionTTL            = 24 * time.Hour
+	DefaultChallengeTTL          = 5 * time.Minute
+	DefaultStepUpGraceWindow     = 10 * time.Minute
+	MaxUserAgentRunes            = 256
+	maxPendingChallenges         = 1024
+	maxPendingChallengesPerAdmin = 8
+	maxChallengeAttempts         = 5
 )
 
 // SessionInfo is the secret-free representation of an active admin session.
@@ -211,10 +212,11 @@ type pendingChallenge struct {
 
 // challengeStore manages bounded, short-lived, single-use TOTP login challenges keyed by SHA-256 hash.
 type challengeStore struct {
-	mu         sync.Mutex
-	ttl        time.Duration
-	maxEntries int
-	entries    map[string]*pendingChallenge
+	mu          sync.Mutex
+	ttl         time.Duration
+	maxEntries  int
+	maxPerAdmin int
+	entries     map[string]*pendingChallenge
 }
 
 func newChallengeStore(ttl time.Duration, maxEntries int) *challengeStore {
@@ -225,9 +227,10 @@ func newChallengeStore(ttl time.Duration, maxEntries int) *challengeStore {
 		maxEntries = maxPendingChallenges
 	}
 	return &challengeStore{
-		ttl:        ttl,
-		maxEntries: maxEntries,
-		entries:    make(map[string]*pendingChallenge),
+		ttl:         ttl,
+		maxEntries:  maxEntries,
+		maxPerAdmin: maxPendingChallengesPerAdmin,
+		entries:     make(map[string]*pendingChallenge),
 	}
 }
 
@@ -242,6 +245,11 @@ func (c *challengeStore) issue(adminID int64, now time.Time) (string, error) {
 	defer c.mu.Unlock()
 
 	c.pruneExpiredLocked(now)
+	for c.countForAdminLocked(adminID) >= c.maxPerAdmin {
+		if !c.evictOldestForAdminLocked(adminID) {
+			return "", ErrAuthBusy
+		}
+	}
 	if len(c.entries) >= c.maxEntries {
 		c.evictOldestLocked()
 	}
@@ -310,6 +318,16 @@ func (c *challengeStore) revokeAdmin(adminID int64) {
 	}
 }
 
+// releaseInFlight clears the in-flight reservation without counting a TOTP attempt
+// (used when a pre-verification guard such as per-account TOTP backoff rejects the request).
+func (c *challengeStore) releaseInFlight(tokenHash string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if entry, ok := c.entries[tokenHash]; ok {
+		entry.inFlight = false
+	}
+}
+
 // releaseAfterFailure releases an in-flight lock after a bad TOTP code and
 // permanently invalidates the challenge once maxChallengeAttempts is reached.
 func (c *challengeStore) releaseAfterFailure(tokenHash string) {
@@ -324,6 +342,37 @@ func (c *challengeStore) releaseAfterFailure(tokenHash string) {
 	if entry.attempts >= maxChallengeAttempts {
 		delete(c.entries, tokenHash)
 	}
+}
+
+func (c *challengeStore) countForAdminLocked(adminID int64) int {
+	count := 0
+	for _, e := range c.entries {
+		if e.adminID == adminID {
+			count++
+		}
+	}
+	return count
+}
+
+func (c *challengeStore) evictOldestForAdminLocked(adminID int64) bool {
+	var oldestKey string
+	var oldestTime time.Time
+	first := true
+	for k, e := range c.entries {
+		if e.adminID != adminID || e.inFlight {
+			continue
+		}
+		if first || e.createdAt.Before(oldestTime) {
+			oldestKey = k
+			oldestTime = e.createdAt
+			first = false
+		}
+	}
+	if first {
+		return false
+	}
+	delete(c.entries, oldestKey)
+	return true
 }
 
 func (c *challengeStore) pruneExpiredLocked(now time.Time) {

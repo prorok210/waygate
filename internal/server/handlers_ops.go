@@ -800,7 +800,34 @@ func normalizeNewProviderConfig(desc ipmgmt.ProviderDescriptor, cleaned map[stri
 	return out
 }
 
-func mergeProviderConfig(desc ipmgmt.ProviderDescriptor, existing, incoming map[string]string) map[string]string {
+func defaultProviderBaseURL(desc ipmgmt.ProviderDescriptor) string {
+	for _, f := range desc.Fields {
+		if f.Key == "base_url" {
+			return strings.TrimSpace(f.Placeholder)
+		}
+	}
+	return ""
+}
+
+func canonicalComparableBaseURL(raw, defaultURL string) string {
+	trimmed := strings.TrimRight(strings.TrimSpace(raw), "/")
+	if trimmed == "" {
+		trimmed = strings.TrimRight(strings.TrimSpace(defaultURL), "/")
+	}
+	if trimmed == "" {
+		return ""
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return trimmed
+	}
+	u.Scheme = strings.ToLower(u.Scheme)
+	u.Host = strings.ToLower(u.Host)
+	u.Path = strings.TrimRight(u.Path, "/")
+	return u.String()
+}
+
+func mergeProviderConfig(desc ipmgmt.ProviderDescriptor, existing, incoming map[string]string) (map[string]string, error) {
 	secretKeys := providerSecretFieldKeys(desc)
 	knownFields := providerFieldKeySet(desc)
 	merged := make(map[string]string, len(existing)+len(incoming))
@@ -827,7 +854,27 @@ func mergeProviderConfig(desc ipmgmt.ProviderDescriptor, existing, incoming map[
 		}
 		merged[k] = trimmed
 	}
-	return merged
+
+	defBaseURL := defaultProviderBaseURL(desc)
+	oldBaseURL := canonicalComparableBaseURL(existing["base_url"], defBaseURL)
+	newBaseURL := canonicalComparableBaseURL(merged["base_url"], defBaseURL)
+	if oldBaseURL != newBaseURL {
+		for k := range secretKeys {
+			if strings.TrimSpace(incoming[k]) == "" && (strings.TrimSpace(existing[k]) != "" || providerFieldIsRequired(desc, k)) {
+				return nil, fmt.Errorf("changing base_url requires resupplying %s", k)
+			}
+		}
+	}
+	return merged, nil
+}
+
+func providerFieldIsRequired(desc ipmgmt.ProviderDescriptor, key string) bool {
+	for _, f := range desc.Fields {
+		if f.Key == key {
+			return f.Required
+		}
+	}
+	return false
 }
 
 func (s *Server) decryptStoredProviderConfig(w http.ResponseWriter, p store.Provider) (map[string]string, bool) {
@@ -1290,7 +1337,11 @@ func (s *Server) preparePatchedProviderConfig(
 	if !ok {
 		return ProviderDTO{}, "", false, false
 	}
-	merged := mergeProviderConfig(desc, currentCfg, incoming)
+	merged, err := mergeProviderConfig(desc, currentCfg, incoming)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return ProviderDTO{}, "", false, false
+	}
 	if err := s.validateProviderInstance(r.Context(), &desc, existing.Kind, merged); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return ProviderDTO{}, "", false, false
@@ -1458,7 +1509,11 @@ func (s *Server) resolveCandidateProviderTestConfig(
 	if !req.Config.Set {
 		return storedCfg, true, true
 	}
-	merged := mergeProviderConfig(desc, storedCfg, incoming)
+	merged, err := mergeProviderConfig(desc, storedCfg, incoming)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return nil, false, false
+	}
 	return merged, maps.Equal(merged, storedCfg), true
 }
 

@@ -85,10 +85,11 @@ func (r *ServerTLSReloader) TLSConfig() *tls.Config {
 		baseCAPool = initial.caPool
 	}
 	return &tls.Config{
-		MinVersion:       tls.VersionTLS13,
-		ClientAuth:       tls.RequireAndVerifyClientCert,
-		ClientCAs:        baseCAPool,
-		VerifyConnection: makeServerVerifyConnection(r.allowedClientCN),
+		MinVersion:             tls.VersionTLS13,
+		ClientAuth:             tls.RequireAndVerifyClientCert,
+		ClientCAs:              baseCAPool,
+		SessionTicketsDisabled: true,
+		VerifyConnection:       makeServerVerifyConnection(r.allowedClientCN),
 		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
 			cur := r.snap.Load()
 			if cur == nil {

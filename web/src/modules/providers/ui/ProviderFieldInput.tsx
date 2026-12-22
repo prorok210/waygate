@@ -10,6 +10,8 @@ export interface ProviderFieldInputProps {
   idPrefix: string;
   value: string;
   error?: string;
+  helperText?: string;
+  readOnly?: boolean;
   preserveConfiguredSecret?: boolean;
   onChange: (next: string) => void;
 }
@@ -29,6 +31,8 @@ export function ProviderFieldInput({
   idPrefix,
   value,
   error,
+  helperText,
+  readOnly = false,
   preserveConfiguredSecret = false,
   onChange,
 }: ProviderFieldInputProps) {
@@ -153,15 +157,24 @@ export function ProviderFieldInput({
   }
 
   return (
-    <FormField id={id} label={field.label} required={field.required} error={error}>
+    <FormField
+      id={id}
+      label={field.label}
+      required={field.required && !readOnly}
+      helperText={helperText}
+      error={error}
+    >
       <TextInput
         id={id}
         monospace
+        readOnly={readOnly}
         autoComplete="off"
         hasError={Boolean(error)}
         placeholder={field.placeholder}
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => {
+          if (!readOnly) onChange(e.target.value);
+        }}
       />
     </FormField>
   );

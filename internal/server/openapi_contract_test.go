@@ -392,6 +392,7 @@ func TestOpenAPISecurityRequirements(t *testing.T) {
 	requireSchemes("/api/v1/auth/step-up", http.MethodPost, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/admins/{id}", http.MethodPatch, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/nodes/{id}/config/reveal-secrets", http.MethodPost, "sessionCookie", "csrfHeader")
+	requireSchemes("/api/v1/nodes/{id}/pki/revoke", http.MethodPost, "sessionCookie", "csrfHeader")
 
 	readyItem := doc.Paths.Find("/api/v1/ready")
 	require.NotNil(t, readyItem, "missing path /api/v1/ready")
@@ -783,6 +784,12 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	}, nil).Once()
 	h.do(env, http.MethodPost, "/api/v1/nodes/"+node1IDStr+"/config/reveal-secrets", map[string]any{}, sess, http.StatusOK)
 
+	// POST /api/v1/nodes/{id}/pki/revoke (owner + active step-up window)
+	h.do(env, http.MethodPost, "/api/v1/nodes/"+node1IDStr+"/pki/revoke", map[string]any{
+		"serial_hex": "deadbeef1234",
+		"reason":     "contract test",
+	}, sess, http.StatusOK)
+
 	nc.EXPECT().PreviewNodeConfig(mock.Anything, node1.ID, mock.AnythingOfType("sync.NodeConfigCandidate")).Return(&clustersync.NodeConfigPreview{
 		NodeID:         node1.ID,
 		CoreType:       core.CoreTypeXray,
@@ -1091,7 +1098,10 @@ func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 	assert.Equal(t, "default", emptySub.Name)
 	h.do(env, http.MethodDelete, "/api/v1/users/"+strconv.FormatInt(emptySubUser.ID, 10), nil, sess, http.StatusOK)
 
-	// POST /api/v1/subscriptions/{id}/rotate-token
+	// POST /api/v1/subscriptions/{id}/rotate-token (link-only + default full credential rotation)
+	h.do(env, http.MethodPost, "/api/v1/subscriptions/"+sidStr+"/rotate-token", map[string]any{
+		"rotate_credentials": false,
+	}, sess, http.StatusOK)
 	h.do(env, http.MethodPost, "/api/v1/subscriptions/"+sidStr+"/rotate-token", nil, sess, http.StatusOK)
 
 	// GET /api/v1/subscriptions/{id}/subscription

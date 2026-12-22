@@ -220,6 +220,8 @@ export const settingsRu = {
     clearStoredToken: 'Очистить сохранённый токен',
     apiBaseUrlLabel: 'Базовый URL API Telegram',
     apiBaseUrlHelper: 'Оставьте пустым для восстановления https://api.telegram.org.',
+    apiBaseUrlReadOnlyHelper:
+      'Пользовательский URL API Telegram доступен только для чтения в UI для защиты сохранённого токена бота. Для смены URL используйте Admin API с новым токеном.',
     apiBaseUrlPlaceholder: 'https://api.telegram.org…',
     allowedChatIdsLabel: 'Разрешённые ID чатов',
     allowedChatIdsHelper:

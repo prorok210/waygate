@@ -4,7 +4,7 @@ import { cn } from '@/common/cn';
 import { Chevron } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { CloudflareZonesState } from '../hooks/useCloudflareZones';
-import { isSecretProviderField } from '../model/providerHelpers';
+import { isReadOnlyEndpointProviderField, isSecretProviderField } from '../model/providerHelpers';
 import { CloudflareZoneField } from './CloudflareZoneField';
 import { ProviderFieldInput } from './ProviderFieldInput';
 
@@ -32,8 +32,12 @@ export function ProviderFieldsSection({
   onChange,
 }: ProviderFieldsSectionProps) {
   const { t } = useI18n();
-  const primaryFields = fields.filter((f) => !f.advanced);
-  const advancedFields = fields.filter((f) => f.advanced);
+  const visibleFields = fields.filter((f) => {
+    if (!isReadOnlyEndpointProviderField(f)) return true;
+    return preserveConfiguredSecrets && (values[f.key] ?? '').trim().length > 0;
+  });
+  const primaryFields = visibleFields.filter((f) => !f.advanced);
+  const advancedFields = visibleFields.filter((f) => f.advanced);
   const configuredSet = new Set(configuredKeys ?? []);
 
   const [advancedOpen, setAdvancedOpen] = useState(() =>
@@ -63,6 +67,7 @@ export function ProviderFieldsSection({
     }
     const preserveSecret =
       preserveConfiguredSecrets && isSecretProviderField(field) && configuredSet.has(field.key);
+    const readOnlyEndpoint = isReadOnlyEndpointProviderField(field);
     return (
       <ProviderFieldInput
         key={field.key}
@@ -71,6 +76,8 @@ export function ProviderFieldsSection({
         idPrefix={idPrefix}
         value={values[field.key] ?? ''}
         error={errors?.[field.key]}
+        readOnly={readOnlyEndpoint}
+        helperText={readOnlyEndpoint ? t('providers.customEndpointReadOnlyHint') : undefined}
         preserveConfiguredSecret={preserveSecret}
         onChange={(val) => onChange(field.key, val)}
       />

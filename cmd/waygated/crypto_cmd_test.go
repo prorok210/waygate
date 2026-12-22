@@ -56,12 +56,16 @@ func TestCLICryptoRotateKeyEndToEnd(t *testing.T) {
 	require.NoError(t, json.Unmarshal(stdout.Bytes(), &dryRep))
 	assert.True(t, dryRep.DryRun)
 	assert.Equal(t, 1, dryRep.TotalRotated)
+	assert.Equal(t, 1, dryRep.LegacyV1Remaining)
 
 	// 2. Real rotation to --new-key-file creates 0600 key and re-encrypts DB rows.
 	stdout.Reset()
 	stderr.Reset()
 	code = run([]string{"crypto", "rotate-key", "--config", cfgPath, "--new-key-file", newKeyPath, "--json"}, nil, &stdout, &stderr, lookupEnv)
 	require.Equal(t, 0, code, "stderr=%s", stderr.String())
+	var realRep store.RotateKeyReport
+	require.NoError(t, json.Unmarshal(stdout.Bytes(), &realRep))
+	assert.Equal(t, 0, realRep.LegacyV1Remaining)
 
 	fi, err := os.Lstat(newKeyPath)
 	require.NoError(t, err)
@@ -90,6 +94,7 @@ func TestCLICryptoRotateKeyEndToEnd(t *testing.T) {
 	stderr.Reset()
 	code = run([]string{"crypto", "rotate-key", "--config", cfgPath, "--master-key", newKeyPath, "--in-place"}, nil, &stdout, &stderr, lookupEnv)
 	require.Equal(t, 0, code, "stderr=%s", stderr.String())
+	assert.Contains(t, stdout.String(), "crypto.strict_v2=true", "expected strict_v2 recommendation when 0 legacy v1 rows remain")
 	backupPath := newKeyPath + ".prev." + newBox.KeyID()
 	_, err = os.Lstat(backupPath)
 	require.NoError(t, err)

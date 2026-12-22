@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
+import { cn } from '@/common/cn';
 import { ArrowUpRight, Button, ConfirmDialog, Drawer, InlineAlertBanner, Skeleton } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useSubscriptionDelivery } from '../hooks/useSubscriptionDelivery';
@@ -102,7 +103,7 @@ export function SubscriptionDeliveryDrawer({
                   onSelectSource={delivery.selectSource}
                   onSetDefaultSource={delivery.setAsDefaultSource}
                   onCopy={(key, text, label) => void delivery.handleCopy(key, text, label)}
-                  onRotateClick={() => delivery.setRotateConfirmOpen(true)}
+                  onRotateClick={delivery.openRotateConfirm}
                   onNavigateUser={() => onOpenChange(false)}
                   onManageMirrors={() => onOpenChange(false)}
                 />
@@ -205,11 +206,78 @@ export function SubscriptionDeliveryDrawer({
         variant="destructive"
         title={t('subscriptions.deliveryDrawer.rotateDialogTitle')}
         description={t('subscriptions.deliveryDrawer.rotateDialogDesc')}
-        confirmLabel={t('subscriptions.rotateToken')}
+        confirmLabel={
+          delivery.rotateCredentials
+            ? t('subscriptions.deliveryDrawer.rotateConfirmFull')
+            : t('subscriptions.deliveryDrawer.rotateConfirmLinkOnly')
+        }
         cancelLabel={t('common.cancel')}
         loading={delivery.rotating}
         onConfirm={delivery.confirmRotate}
-      />
+      >
+        <fieldset className="flex flex-col gap-2.5 border-0 p-0">
+          <legend className="type-meta mb-1.5 font-medium text-fg-secondary">
+            {t('subscriptions.deliveryDrawer.rotateModeLegend')}
+          </legend>
+
+          <label
+            className={cn(
+              'flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2.5 transition-colors',
+              delivery.rotateCredentials
+                ? 'border-accent bg-surface'
+                : 'border-line-hairline bg-input hover:border-line-rim',
+            )}
+          >
+            <input
+              type="radio"
+              name="rotate-subscription-mode"
+              value="full"
+              checked={delivery.rotateCredentials}
+              onChange={() => delivery.setRotateCredentials(true)}
+              className="mt-0.5 size-4 shrink-0 accent-accent"
+            />
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="flex flex-wrap items-center gap-1.5">
+                <span className="type-table text-fg">
+                  {t('subscriptions.deliveryDrawer.rotateModeFullLabel')}
+                </span>
+                <span className="type-meta rounded-sm bg-teal-tint px-1.5 py-0.5 font-medium text-accent-signal">
+                  {t('subscriptions.deliveryDrawer.rotateModeFullBadge')}
+                </span>
+              </span>
+              <span className="type-meta text-fg-secondary">
+                {t('subscriptions.deliveryDrawer.rotateModeFullDesc')}
+              </span>
+            </span>
+          </label>
+
+          <label
+            className={cn(
+              'flex cursor-pointer items-start gap-2.5 rounded-md border px-3 py-2.5 transition-colors',
+              !delivery.rotateCredentials
+                ? 'border-accent bg-surface'
+                : 'border-line-hairline bg-input hover:border-line-rim',
+            )}
+          >
+            <input
+              type="radio"
+              name="rotate-subscription-mode"
+              value="link_only"
+              checked={!delivery.rotateCredentials}
+              onChange={() => delivery.setRotateCredentials(false)}
+              className="mt-0.5 size-4 shrink-0 accent-accent"
+            />
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span className="type-table text-fg">
+                {t('subscriptions.deliveryDrawer.rotateModeLinkOnlyLabel')}
+              </span>
+              <span className="type-meta text-fg-secondary">
+                {t('subscriptions.deliveryDrawer.rotateModeLinkOnlyDesc')}
+              </span>
+            </span>
+          </label>
+        </fieldset>
+      </ConfirmDialog>
     </>
   );
 }

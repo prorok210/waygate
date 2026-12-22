@@ -35,6 +35,7 @@ export const CloudflareWithStoredSecret = meta.story({
     await expect(within(dialog).queryByText('Built-in')).not.toBeInTheDocument();
     await expect(within(dialog).getByTestId('provider-bound-nodes-trigger')).toHaveTextContent('1');
     await expect(await within(dialog).findByText(/3 available/i)).toBeVisible();
+    await expect(within(dialog).queryByLabelText(/API Base URL/i)).not.toBeInTheDocument();
   },
 });
 
@@ -81,8 +82,8 @@ export const CloudflareAdvancedExpanded = meta.story({
     const dialog = await screen.findByRole('dialog');
     await expect(within(dialog).getByTestId('saved-secret-api_token')).toBeVisible();
     await expect(within(dialog).getByTestId('cloudflare-token-scopes-note')).toBeVisible();
-    await expect(within(dialog).getByLabelText(/API Base URL/i)).toHaveValue(
-      'https://proxy.example.com/client/v4',
-    );
+    const baseUrlInput = within(dialog).getByLabelText(/API Base URL/i);
+    await expect(baseUrlInput).toHaveValue('https://proxy.example.com/client/v4');
+    await expect(baseUrlInput).toHaveAttribute('readonly');
   },
 });

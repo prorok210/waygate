@@ -822,6 +822,7 @@ func (h *subHandler) serveInactiveProfile(w http.ResponseWriter, r *http.Request
 		}
 		setSubscriptionHeaders(w.Header(), profile)
 		setHTMLSecurityHeaders(w.Header(), csp)
+		w.Header().Set(HeaderTokenInactive, "1")
 		writeBytesResponse(w, r, http.StatusOK, "text/html; charset=utf-8", []byte(htmlBody))
 		return
 	}
@@ -833,6 +834,7 @@ func (h *subHandler) serveInactiveProfile(w http.ResponseWriter, r *http.Request
 			return
 		}
 		setSubscriptionHeaders(w.Header(), profile)
+		w.Header().Set(HeaderTokenInactive, "1")
 		writeBytesResponse(w, r, http.StatusOK, "application/json; charset=utf-8", jsonBody)
 		return
 	}

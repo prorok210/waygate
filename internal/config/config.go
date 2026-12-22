@@ -199,11 +199,32 @@ func (w SecurityWebhookConfig) LogValue() slog.Value {
 	)
 }
 
+// CryptoConfig defines symmetric database encryption runtime behavior.
+type CryptoConfig struct {
+	StrictV2 bool `json:"strict_v2"`
+}
+
+// String formats CryptoConfig safely.
+func (c CryptoConfig) String() string {
+	return fmt.Sprintf("CryptoConfig{StrictV2:%t}", c.StrictV2)
+}
+
+// GoString formats CryptoConfig safely for %#v.
+func (c CryptoConfig) GoString() string {
+	return c.String()
+}
+
+// LogValue implements slog.LogValuer.
+func (c CryptoConfig) LogValue() slog.Value {
+	return slog.GroupValue(slog.Bool("strict_v2", c.StrictV2))
+}
+
 // Config defines all runtime configuration parameters for waygated.
 type Config struct {
 	DataDir       string         `json:"data_dir"`
 	Database      DatabaseConfig `json:"database"`
 	MasterKeyPath string         `json:"master_key_path"`
+	Crypto        CryptoConfig   `json:"crypto"`
 	PKIDir        string         `json:"pki_dir"`
 
 	AdminListen          string `json:"admin_listen"`
@@ -613,7 +634,7 @@ func (c Config) String() string {
 		subPrefixDisplay = redactedValue
 	}
 	return fmt.Sprintf(
-		"Config{DataDir:%q, Database:%s, MasterKeyPath:%q, PKIDir:%q, AdminListen:%q, SubListen:%q, AgentTunnelListen:%q, AgentTunnelPublicURL:%q, SubBaseURL:%q, SubMirrorURLs:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, TransitPayloadProbeIntervalSec:%d, TransitPayloadProbeBytes:%d, TransitPayloadProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, TrustedProxies:%q, AllowUnsafeRawConfig:%t, Telegram:%s, SecurityWebhook:%s}",
+		"Config{DataDir:%q, Database:%s, MasterKeyPath:%q, PKIDir:%q, AdminListen:%q, SubListen:%q, AgentTunnelListen:%q, AgentTunnelPublicURL:%q, SubBaseURL:%q, SubMirrorURLs:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, TransitPayloadProbeIntervalSec:%d, TransitPayloadProbeBytes:%d, TransitPayloadProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, TrustedProxies:%q, AllowUnsafeRawConfig:%t, Crypto:%s, Telegram:%s, SecurityWebhook:%s}",
 		c.DataDir, c.Database.String(), c.MasterKeyPath, c.PKIDir,
 		c.AdminListen, c.SubListen, c.AgentTunnelListen, c.AgentTunnelPublicURL,
 		c.SubBaseURL, c.SubMirrorURLs, subPrefixDisplay,
@@ -623,6 +644,7 @@ func (c Config) String() string {
 		c.TransitPayloadProbeIntervalSec, c.TransitPayloadProbeBytes, c.TransitPayloadProbeURL,
 		c.SessionTTLHours, c.SecureCookies, c.TrustProxyClient, c.TrustedProxies,
 		c.AllowUnsafeRawConfig,
+		c.Crypto.String(),
 		c.Telegram.String(), c.SecurityWebhook.String(),
 	)
 }
@@ -662,6 +684,7 @@ func (c Config) LogValue() slog.Value {
 		slog.Bool("trust_proxy_client", c.TrustProxyClient),
 		slog.Any("trusted_proxies", c.TrustedProxies),
 		slog.Bool("allow_unsafe_raw_config", c.AllowUnsafeRawConfig),
+		slog.Any("crypto", c.Crypto),
 		slog.Any("telegram", c.Telegram),
 		slog.Any("security_webhook", c.SecurityWebhook),
 	)
@@ -716,10 +739,15 @@ type rawSecurityWebhookConfig struct {
 	RateLimitPerMin *int    `json:"rate_limit_per_min"`
 }
 
+type rawCryptoConfig struct {
+	StrictV2 *bool `json:"strict_v2"`
+}
+
 type rawConfig struct {
 	DataDir                        *string                   `json:"data_dir"`
 	Database                       *rawDatabaseConfig        `json:"database"`
 	MasterKeyPath                  *string                   `json:"master_key_path"`
+	Crypto                         *rawCryptoConfig          `json:"crypto"`
 	PKIDir                         *string                   `json:"pki_dir"`
 	AdminListen                    *string                   `json:"admin_listen"`
 	SubListen                      *string                   `json:"sub_listen"`
@@ -798,6 +826,9 @@ func applyEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) error
 		raw.TrustedProxies = &cidrs
 	}
 	if err := applyDatabaseEnvOverrides(raw, lookup); err != nil {
+		return err
+	}
+	if err := applyCryptoEnvOverrides(raw, lookup); err != nil {
 		return err
 	}
 	if err := applyTelegramEnvOverrides(raw, lookup); err != nil {
@@ -1055,6 +1086,9 @@ func materializeConfig(raw rawConfig) Config {
 	}
 	applyOpt(&cfg.AllowUnsafeRawConfig, raw.AllowUnsafeRawConfig)
 
+	if raw.Crypto != nil {
+		applyCryptoRaw(&cfg.Crypto, raw.Crypto)
+	}
 	if raw.Telegram != nil {
 		applyTelegramRaw(&cfg.Telegram, raw.Telegram)
 	}
@@ -1083,4 +1117,22 @@ func applySecurityWebhookRaw(dst *SecurityWebhookConfig, src *rawSecurityWebhook
 		dst.SetSecret(*src.Secret)
 	}
 	applyOpt(&dst.RateLimitPerMin, src.RateLimitPerMin)
+}
+
+func applyCryptoEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) error {
+	if v, ok := lookup("WAYGATE_CRYPTO_STRICT_V2"); ok {
+		b, err := strconv.ParseBool(strings.TrimSpace(v))
+		if err != nil {
+			return fmt.Errorf("%w: invalid boolean in WAYGATE_CRYPTO_STRICT_V2", ErrInvalidConfig)
+		}
+		if raw.Crypto == nil {
+			raw.Crypto = &rawCryptoConfig{}
+		}
+		raw.Crypto.StrictV2 = &b
+	}
+	return nil
+}
+
+func applyCryptoRaw(dst *CryptoConfig, src *rawCryptoConfig) {
+	applyOpt(&dst.StrictV2, src.StrictV2)
 }

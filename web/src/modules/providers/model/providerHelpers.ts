@@ -53,6 +53,10 @@ export function isSecretProviderField(field: Schemas['ProviderFieldDTO']): boole
   return field.secret || field.type === 'password';
 }
 
+export function isReadOnlyEndpointProviderField(field: Schemas['ProviderFieldDTO']): boolean {
+  return field.key === 'base_url' || field.key === 'api_base_url';
+}
+
 export function buildInitialFieldValues(
   descriptor: Schemas['ProviderDescriptorDTO'] | undefined,
 ): Record<string, string> {

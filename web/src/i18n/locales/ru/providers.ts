@@ -64,6 +64,8 @@ export const providersRu = {
   defaultSelectOption: 'По умолчанию ({{value}})',
   noCredentialsRequired: 'Для этого типа провайдера не требуются учётные данные на уровне провайдера.',
   keepSecretHint: 'Оставьте пустым, чтобы сохранить текущий секрет',
+  customEndpointReadOnlyHint:
+    'Пользовательский URL API доступен только для чтения в UI, чтобы исключить перенаправление сохранённых учётных данных. Для смены URL используйте Admin API с новым токеном.',
   secretConfiguredBadge: 'Настроен',
   capManageDns: 'Управление DNS',
   capManageDnsHelp: 'Автоматически обновляет A/AAAA DNS-записи при смене публичного IP-адреса узла.',

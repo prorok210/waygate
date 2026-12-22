@@ -160,7 +160,7 @@ export const subscriptionsEn = {
     copyXrayAria: 'Copy Xray link',
     copyXrayJsonAria: 'Copy Xray JSON link',
     directCoreNote: 'Direct Core Endpoint: ?format=xray (or ?format=xray-json)',
-    rotateHint: 'Rotating token invalidates old sub_url immediately (UUIDs preserved)',
+    rotateHint: 'Rotate subscription URL alone or revoke & reissue all VPN credentials',
     formatsHeading: 'Client Payload Formats',
     formatTabsAria: 'Subscription format tabs',
     formatEndpoint: '{{label}} endpoint',
@@ -177,6 +177,16 @@ export const subscriptionsEn = {
       'Chains sharing the same (entry_node, entry_port) reuse the same client_uuid automatically.',
     rotateDialogTitle: 'Rotate subscription token?',
     rotateDialogDesc:
-      'Rotating the token invalidates the old sub_url immediately. Existing vless_uuid and per-chain client_uuid credentials remain preserved so active tunnels stay connected until clients refresh.',
+      'Choose whether to fully revoke active VPN credentials or rotate only the subscription URL.',
+    rotateModeLegend: 'Rotation scope',
+    rotateModeFullLabel: 'Revoke & reissue credentials + subscription link',
+    rotateModeFullBadge: 'Recommended',
+    rotateModeFullDesc:
+      'Rotates sub_token, vless_uuid, and all chain client_uuids, syncs active nodes, and invalidates mirror caches. Existing connections using leaked profiles are disconnected.',
+    rotateModeLinkOnlyLabel: 'Rotate subscription link only',
+    rotateModeLinkOnlyDesc:
+      'Rotates sub_token and invalidates mirror caches only. Existing vless_uuid and chain client_uuid credentials remain active until clients refresh.',
+    rotateConfirmFull: 'Revoke & Reissue',
+    rotateConfirmLinkOnly: 'Rotate Link Only',
   },
 } as const;

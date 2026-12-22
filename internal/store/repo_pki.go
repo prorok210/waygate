@@ -6,9 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
+
+// PKIRevocationNotifyChannel is the PostgreSQL LISTEN/NOTIFY channel emitted on certificate revocations.
+const PKIRevocationNotifyChannel = "waygate_pki_revocations"
 
 // NormalizeCertSerialHex normalizes a certificate serial hex string (removing colons/spaces and
 // lowercasing) and verifies it contains non-empty valid hexadecimal characters.
@@ -79,8 +83,11 @@ func (s *Store) RevokeCertSerial(ctx context.Context, entry *RevokedCertSerial) 
 	entry.SerialHex = serial
 	entry.RevokedBy = revokedBy
 	entry.RevokedAt = revokedAt
+	_, _ = s.pool.Exec(ctx, `SELECT pg_notify(`+pkiRevocationChannelExpr+`, $1)`, serial)
 	return nil
 }
+
+const pkiRevocationChannelExpr = `CASE WHEN current_schema() = 'public' THEN '` + PKIRevocationNotifyChannel + `' ELSE 'waygate_pki_rev_' || left(md5(current_schema()), 16) END`
 
 // IsCertSerialRevoked reports whether serialHex is present in revoked_cert_serials.
 func (s *Store) IsCertSerialRevoked(ctx context.Context, serialHex string) (bool, error) {
@@ -130,4 +137,68 @@ func (s *Store) ListRevokedCertSerials(ctx context.Context) ([]RevokedCertSerial
 		return nil, mapDBError("store: iterate revoked cert serials", err)
 	}
 	return out, nil
+}
+
+// WatchRevokedCertSerials listens on PostgreSQL LISTEN/NOTIFY channel waygate_pki_revocations
+// and invokes onSerial for every newly revoked certificate serial until ctx is canceled.
+func (s *Store) WatchRevokedCertSerials(ctx context.Context, onSerial func(serialHex string)) error {
+	if s == nil || s.pool == nil {
+		return fmt.Errorf("%w: store is not open", ErrInvalidInput)
+	}
+	if onSerial == nil {
+		return nil
+	}
+	const reconnectBackoff = time.Second
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		err := s.listenRevocationsOnce(ctx, onSerial)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		_ = err
+		timer := time.NewTimer(reconnectBackoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+func (s *Store) listenRevocationsOnce(ctx context.Context, onSerial func(serialHex string)) error {
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		// Close the underlying connection before releasing so pgxpool destroys it
+		// instead of returning a LISTEN-subscribed session to the idle pool.
+		closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = conn.Conn().Close(closeCtx)
+		cancel()
+		conn.Release()
+	}()
+
+	var channel string
+	if err := conn.QueryRow(ctx, `SELECT `+pkiRevocationChannelExpr).Scan(&channel); err != nil {
+		return err
+	}
+	if _, err := conn.Exec(ctx, `LISTEN `+pgx.Identifier{channel}.Sanitize()); err != nil {
+		return err
+	}
+	for {
+		notif, err := conn.Conn().WaitForNotification(ctx)
+		if err != nil {
+			return err
+		}
+		if notif == nil {
+			continue
+		}
+		if serial, normErr := NormalizeCertSerialHex(notif.Payload); normErr == nil {
+			onSerial(serial)
+		}
+	}
 }

@@ -3,6 +3,8 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -99,6 +101,20 @@ func TestNodeTLSCertsHandlersAuthAuditAndErrors(t *testing.T) {
 	tlsSvc.EXPECT().RenewNodeCert(mock.Anything, node.ID, int64(7)).Return(nil, clustersync.ErrNodeTLSCertInvalid).Once()
 	recBad := env.doReq(http.MethodPost, "/api/v1/nodes/"+nidStr+"/tls-certs/7/renew", nil, sess)
 	assert.Equal(t, http.StatusBadRequest, recBad.Code)
+
+	// Internal filesystem / secret error on renew MUST be sanitized in 502 response.
+	tlsSvc.EXPECT().RenewNodeCert(mock.Anything, node.ID, int64(7)).Return(nil, errors.New("open /var/lib/waygate/pki/ca.key: permission denied Authorization: leaked-tok")).Once()
+	recInternal := env.doReq(http.MethodPost, "/api/v1/nodes/"+nidStr+"/tls-certs/7/renew", nil, sess)
+	assert.Equal(t, http.StatusBadGateway, recInternal.Code)
+	assert.NotContains(t, recInternal.Body.String(), "/var/lib/waygate")
+	assert.NotContains(t, recInternal.Body.String(), "permission denied")
+	assert.NotContains(t, recInternal.Body.String(), "leaked-tok")
+
+	// Validation error containing an internal path fragment is also sanitized.
+	tlsSvc.EXPECT().RenewNodeCert(mock.Anything, node.ID, int64(7)).Return(nil, fmt.Errorf("%w: cannot read /etc/waygate/secret.pem", clustersync.ErrNodeTLSCertInvalid)).Once()
+	recBadPath := env.doReq(http.MethodPost, "/api/v1/nodes/"+nidStr+"/tls-certs/7/renew", nil, sess)
+	assert.Equal(t, http.StatusBadRequest, recBadPath.Code)
+	assert.NotContains(t, recBadPath.Body.String(), "/etc/waygate")
 }
 
 type fakeServerZoneDNSProvider struct {

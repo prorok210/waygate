@@ -281,11 +281,12 @@ type ConnectedIPProvider interface {
 
 // TunnelSessionSnapshot describes an active reverse-tunnel session for a node.
 type TunnelSessionSnapshot struct {
-	Connected   bool
-	Transport   string
-	RemoteAddr  string
-	ConnectedAt time.Time
-	UptimeSec   int64
+	Connected      bool
+	Transport      string
+	RemoteAddr     string
+	PeerCertSerial string
+	ConnectedAt    time.Time
+	UptimeSec      int64
 }
 
 // TunnelStatusProvider supplies live reverse-tunnel status and forced disconnect hooks.
@@ -296,14 +297,15 @@ type TunnelStatusProvider interface {
 
 // Config configures the Admin/UI HTTP Server.
 type Config struct {
-	Store             *store.Store
-	Auth              *auth.Manager
-	Cipher            auth.Cipher
-	RateLimiter       *auth.RateLimiter
-	LoginBackoff      *auth.AccountBackoff
-	StepUpLimiter     *auth.RateLimiter
-	NotifyTestLimiter *auth.RateLimiter
-	TrustProxyClient  bool
+	Store              *store.Store
+	Auth               *auth.Manager
+	Cipher             auth.Cipher
+	RateLimiter        *auth.RateLimiter
+	LoginBackoff       *auth.AccountBackoff
+	LoginGlobalBackoff *auth.AccountBackoff
+	StepUpLimiter      *auth.RateLimiter
+	NotifyTestLimiter  *auth.RateLimiter
+	TrustProxyClient   bool
 	// TrustedProxies restricts which peer CIDRs are trusted when TrustProxyClient is true.
 	// Nil defaults to loopback (127.0.0.0/8, ::1/128); an explicit non-nil empty slice trusts no peer.
 	TrustedProxies []netip.Prefix
@@ -332,6 +334,8 @@ type Config struct {
 
 	// TunnelStatus supplies live reverse-tunnel session info and disconnect hooks.
 	TunnelStatus TunnelStatusProvider
+	// EvictNodeMTLSClient evicts cached direct-mode mTLS clients when a node certificate is revoked.
+	EvictNodeMTLSClient func(node store.Node, serialHex string)
 	// AgentTunnelEnabled reports whether waygated's reverse-tunnel listener is active.
 	AgentTunnelEnabled bool
 	// AgentTunnelListen is the configured tunnel listener bind address (fallback for server_url).
@@ -400,6 +404,13 @@ type MirrorService interface {
 	RenewMirror(ctx context.Context, id int64) (*store.SubscriptionMirror, error)
 	ReconcileNode(ctx context.Context, nodeID int64) error
 	OnNodeChanged(ctx context.Context, nodeID int64)
+}
+
+// MirrorCacheInvalidator is an optional MirrorService extension that pushes asynchronous
+// stale-cache evictions to active reverse-tunnel mirror agents when subscription tokens
+// are deleted, disabled, expired, or rotated.
+type MirrorCacheInvalidator interface {
+	InvalidateTokenCache(token string)
 }
 
 // NodeTLSCertService manages node-scoped ACME TLS certificate inspection, validation,

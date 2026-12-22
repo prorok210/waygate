@@ -349,6 +349,9 @@ func verifyLeafDir(target string) error {
 	if leafInfo.Mode().Perm()&0o077 != 0 {
 		return fmt.Errorf("%w: directory mode %04o exceeds 0700", ErrInsecurePermissions, leafInfo.Mode().Perm())
 	}
+	if err := checkDirOwner(leafInfo); err != nil {
+		return err
+	}
 	return nil
 }
 

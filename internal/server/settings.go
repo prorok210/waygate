@@ -708,6 +708,9 @@ func (m *RuntimeSettingsManager) prepareTelegramUpdate(cur TelegramRuntimeConfig
 	if err != nil {
 		return TelegramRuntimeConfig{}, "", fmt.Errorf("%w: %w", errSettingsValidation, err)
 	}
+	if err := validateTelegramBaseURLChange(cur.APIBaseURL, baseURL, req); err != nil {
+		return TelegramRuntimeConfig{}, "", err
+	}
 	chats, err := normalizeAllowedChatIDs(req.AllowedChatIDs, req.Enabled)
 	if err != nil {
 		return TelegramRuntimeConfig{}, "", fmt.Errorf("%w: %w", errSettingsValidation, err)
@@ -717,33 +720,14 @@ func (m *RuntimeSettingsManager) prepareTelegramUpdate(cur TelegramRuntimeConfig
 		return TelegramRuntimeConfig{}, "", fmt.Errorf("%w: %w", errSettingsValidation, err)
 	}
 
-	token := cur.BotToken
-	switch {
-	case req.ClearToken:
-		token = ""
-	case strings.TrimSpace(req.BotToken) != "":
-		trimmedTok := strings.TrimSpace(req.BotToken)
-		if err := validateTelegramBotToken(trimmedTok); err != nil {
-			return TelegramRuntimeConfig{}, "", fmt.Errorf("%w: %w", errSettingsValidation, err)
-		}
-		token = trimmedTok
+	token, err := resolveTelegramBotToken(cur.BotToken, req)
+	if err != nil {
+		return TelegramRuntimeConfig{}, "", err
 	}
 
-	if req.Enabled && token == "" {
-		return TelegramRuntimeConfig{}, "", fmt.Errorf("%w: bot_token is required when telegram is enabled", errSettingsValidation)
-	}
-
-	encToken := ""
-	if token != "" {
-		if m.cipher == nil {
-			return TelegramRuntimeConfig{}, "", auth.ErrEncryptionRequired
-		}
-		buf := []byte(token)
-		encToken, err = crypto.EncryptField(m.cipher, string(buf), store.AADAppSettingSecret(appSettingTelegramKey))
-		crypto.SecureZero(buf)
-		if err != nil {
-			return TelegramRuntimeConfig{}, "", fmt.Errorf("encrypt telegram bot token: %w", err)
-		}
+	encToken, err := m.encryptTelegramBotToken(token)
+	if err != nil {
+		return TelegramRuntimeConfig{}, "", err
 	}
 
 	return TelegramRuntimeConfig{
@@ -754,6 +738,55 @@ func (m *RuntimeSettingsManager) prepareTelegramUpdate(cur TelegramRuntimeConfig
 		APIBaseURL:        baseURL,
 		AllowLoopbackHTTP: m.allowLoopbackTelegramHTTP,
 	}, encToken, nil
+}
+
+func validateTelegramBaseURLChange(curURL, nextURL string, req UpdateTelegramSettingsRequest) error {
+	curBase := canonicalComparableBaseURL(curURL, config.DefaultTelegramAPIBaseURL)
+	nextBase := canonicalComparableBaseURL(nextURL, config.DefaultTelegramAPIBaseURL)
+	if curBase == nextBase {
+		return nil
+	}
+	defaultBase := canonicalComparableBaseURL(config.DefaultTelegramAPIBaseURL, config.DefaultTelegramAPIBaseURL)
+	resupplyingToken := !req.ClearToken && strings.TrimSpace(req.BotToken) != ""
+	clearingToDefault := req.ClearToken && nextBase == defaultBase
+	if !resupplyingToken && !clearingToDefault {
+		return fmt.Errorf("%w: changing api_base_url requires resupplying bot_token", errSettingsValidation)
+	}
+	return nil
+}
+
+func resolveTelegramBotToken(curToken string, req UpdateTelegramSettingsRequest) (string, error) {
+	token := curToken
+	switch {
+	case req.ClearToken:
+		token = ""
+	case strings.TrimSpace(req.BotToken) != "":
+		trimmedTok := strings.TrimSpace(req.BotToken)
+		if err := validateTelegramBotToken(trimmedTok); err != nil {
+			return "", fmt.Errorf("%w: %w", errSettingsValidation, err)
+		}
+		token = trimmedTok
+	}
+	if req.Enabled && token == "" {
+		return "", fmt.Errorf("%w: bot_token is required when telegram is enabled", errSettingsValidation)
+	}
+	return token, nil
+}
+
+func (m *RuntimeSettingsManager) encryptTelegramBotToken(token string) (string, error) {
+	if token == "" {
+		return "", nil
+	}
+	if m.cipher == nil {
+		return "", auth.ErrEncryptionRequired
+	}
+	buf := []byte(token)
+	encToken, err := crypto.EncryptField(m.cipher, string(buf), store.AADAppSettingSecret(appSettingTelegramKey))
+	crypto.SecureZero(buf)
+	if err != nil {
+		return "", fmt.Errorf("encrypt telegram bot token: %w", err)
+	}
+	return encToken, nil
 }
 
 func validateTelegramAPIBaseURL(raw string, allowLoopbackHTTP bool) (string, error) {

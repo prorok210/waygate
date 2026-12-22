@@ -2,8 +2,10 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +31,7 @@ const (
 	defaultMirrorRateRPS        = 60.0
 	defaultMirrorRateBurst      = 120.0
 	defaultProxyTimeout         = 30 * time.Second
+	defaultUpstreamSemWait      = 2 * time.Second
 	defaultMaxUpstreamInFlight  = 24
 	defaultMaxSubProxyIdleConns = 4
 	defaultSubProxyIdleTimeout  = 10 * time.Second
@@ -62,6 +65,7 @@ type MirrorServerConfig struct {
 	RateLimitRPS      float64
 	RateLimitBurst    float64
 	ProxyTimeout      time.Duration
+	UpstreamSemWait   time.Duration
 	MaxUpstreamConns  int
 	StaleCache        *MirrorStaleCacheConfig
 }
@@ -101,6 +105,7 @@ type MirrorServer struct {
 	clock              func() time.Time
 	errorLog           *log.Logger
 	proxyTimeout       time.Duration
+	upstreamSemWait    time.Duration
 
 	transport   *http.Transport
 	httpClient  *http.Client
@@ -125,49 +130,7 @@ type MirrorServer struct {
 
 // NewMirrorServer constructs an agent-side HTTPS mirror manager.
 func NewMirrorServer(cfg MirrorServerConfig) *MirrorServer {
-	clock := cfg.Clock
-	if clock == nil {
-		clock = time.Now
-	}
-	errLog := cfg.ErrorLog
-	if errLog == nil {
-		errLog = log.New(io.Discard, "", 0)
-	}
-	listenFn := cfg.ListenFn
-	if listenFn == nil {
-		listenFn = func(ctx context.Context, network, address string) (net.Listener, error) {
-			var lc net.ListenConfig
-			return lc.Listen(ctx, network, address) // #nosec G102 -- explicit external HTTPS mirror bind on configured port
-		}
-	}
-	loopbackListenFn := cfg.LoopbackListenFn
-	if loopbackListenFn == nil {
-		loopbackListenFn = func(ctx context.Context, network, address string) (net.Listener, error) {
-			var lc net.ListenConfig
-			return lc.Listen(ctx, network, address)
-		}
-	}
-	defaultHAProxyPort := cfg.HAProxyMirrorPort
-	if defaultHAProxyPort <= 0 || defaultHAProxyPort > 65535 {
-		defaultHAProxyPort = proto.DefaultHAProxyMirrorLoopbackPort
-	}
-	rps := cfg.RateLimitRPS
-	if rps <= 0 {
-		rps = defaultMirrorRateRPS
-	}
-	burst := cfg.RateLimitBurst
-	if burst <= 0 {
-		burst = defaultMirrorRateBurst
-	}
-	proxyTimeout := cfg.ProxyTimeout
-	if proxyTimeout <= 0 {
-		proxyTimeout = defaultProxyTimeout
-	}
-	maxUpstream := cfg.MaxUpstreamConns
-	if maxUpstream <= 0 {
-		maxUpstream = defaultMaxUpstreamInFlight
-	}
-
+	cfg = normalizeMirrorServerConfig(cfg)
 	dialFn := cfg.DialSubProxy
 	tr := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -179,7 +142,7 @@ func NewMirrorServer(cfg MirrorServerConfig) *MirrorServer {
 		MaxIdleConns:          defaultMaxSubProxyIdleConns * 2,
 		MaxIdleConnsPerHost:   defaultMaxSubProxyIdleConns,
 		IdleConnTimeout:       defaultSubProxyIdleTimeout,
-		ResponseHeaderTimeout: proxyTimeout,
+		ResponseHeaderTimeout: cfg.ProxyTimeout,
 		DisableCompression:    true,
 	}
 
@@ -187,22 +150,63 @@ func NewMirrorServer(cfg MirrorServerConfig) *MirrorServer {
 		stateDir:           strings.TrimSpace(cfg.StateDir),
 		listenHost:         strings.TrimSpace(cfg.ListenHost),
 		dialSubProxy:       dialFn,
-		listenFn:           listenFn,
-		loopbackListenFn:   loopbackListenFn,
-		defaultHAProxyPort: defaultHAProxyPort,
-		clock:              clock,
-		errorLog:           errLog,
-		proxyTimeout:       proxyTimeout,
+		listenFn:           cfg.ListenFn,
+		loopbackListenFn:   cfg.LoopbackListenFn,
+		defaultHAProxyPort: cfg.HAProxyMirrorPort,
+		clock:              cfg.Clock,
+		errorLog:           cfg.ErrorLog,
+		proxyTimeout:       cfg.ProxyTimeout,
+		upstreamSemWait:    cfg.UpstreamSemWait,
 		transport:          tr,
 		httpClient:         &http.Client{Transport: tr},
-		upstreamSem:        make(chan struct{}, maxUpstream),
-		limiter:            newMirrorIPRateLimiter(rps, burst),
+		upstreamSem:        make(chan struct{}, cfg.MaxUpstreamConns),
+		limiter:            newMirrorIPRateLimiter(cfg.RateLimitRPS, cfg.RateLimitBurst),
 		cache:              newMirrorStaleCache(cfg.StaleCache),
 		mirrorsByPort:      make(map[int]map[string]*compiledMirror),
 		acmeChallenges:     make(map[string]acmeChallengeEntry),
 		listeners:          make(map[int]*mirrorPortServer),
 		portErrors:         make(map[int]string),
 	}
+}
+
+func normalizeMirrorServerConfig(cfg MirrorServerConfig) MirrorServerConfig {
+	if cfg.Clock == nil {
+		cfg.Clock = time.Now
+	}
+	if cfg.ErrorLog == nil {
+		cfg.ErrorLog = log.New(io.Discard, "", 0)
+	}
+	if cfg.ListenFn == nil {
+		cfg.ListenFn = func(ctx context.Context, network, address string) (net.Listener, error) {
+			var lc net.ListenConfig
+			return lc.Listen(ctx, network, address) // #nosec G102 -- explicit external HTTPS mirror bind on configured port
+		}
+	}
+	if cfg.LoopbackListenFn == nil {
+		cfg.LoopbackListenFn = func(ctx context.Context, network, address string) (net.Listener, error) {
+			var lc net.ListenConfig
+			return lc.Listen(ctx, network, address)
+		}
+	}
+	if cfg.HAProxyMirrorPort <= 0 || cfg.HAProxyMirrorPort > 65535 {
+		cfg.HAProxyMirrorPort = proto.DefaultHAProxyMirrorLoopbackPort
+	}
+	if cfg.RateLimitRPS <= 0 {
+		cfg.RateLimitRPS = defaultMirrorRateRPS
+	}
+	if cfg.RateLimitBurst <= 0 {
+		cfg.RateLimitBurst = defaultMirrorRateBurst
+	}
+	if cfg.ProxyTimeout <= 0 {
+		cfg.ProxyTimeout = defaultProxyTimeout
+	}
+	if cfg.UpstreamSemWait <= 0 {
+		cfg.UpstreamSemWait = defaultUpstreamSemWait
+	}
+	if cfg.MaxUpstreamConns <= 0 {
+		cfg.MaxUpstreamConns = defaultMaxUpstreamInFlight
+	}
+	return cfg
 }
 
 // Start restores previously persisted mirrors from StateDir and starts listeners independently per port/mode.
@@ -908,11 +912,17 @@ func (m *MirrorServer) forwardOverTunnel(w http.ResponseWriter, r *http.Request,
 	op := m.beginCacheOp(r, cm)
 	defer op.release()
 
+	semTimer := time.NewTimer(m.upstreamSemWait)
 	select {
 	case m.upstreamSem <- struct{}{}:
+		semTimer.Stop()
 		defer func() { <-m.upstreamSem }()
-	default:
-		m.handleUpstreamError(w, r, op)
+	case <-upCtx.Done():
+		semTimer.Stop()
+		http.Error(w, "mirror upstream busy", http.StatusServiceUnavailable)
+		return
+	case <-semTimer.C:
+		http.Error(w, "mirror upstream busy", http.StatusServiceUnavailable)
 		return
 	}
 
@@ -963,8 +973,9 @@ func (m *MirrorServer) handleUpstreamResponse(
 	resp *http.Response,
 	op *mirrorCacheOp,
 ) {
+	tokenInactive := strings.TrimSpace(resp.Header.Get(subutil.HeaderTokenInactive)) == "1"
 	if m.cache != nil && op != nil && op.lookup.hasToken {
-		if isMirrorCacheInvalidatingStatus(resp.StatusCode) {
+		if tokenInactive || isMirrorCacheInvalidatingStatus(resp.StatusCode) {
 			m.cache.InvalidateToken(op.lookup.tokenHash)
 			writeLiveMirrorResponse(w, r, resp)
 			return
@@ -979,6 +990,26 @@ func (m *MirrorServer) handleUpstreamResponse(
 		}
 	}
 	writeLiveMirrorResponse(w, r, resp)
+}
+
+// InvalidateTokenHash immediately evicts all cached stale responses across all mirrors
+// for the given 64-character hex SHA-256 subscription token digest.
+func (m *MirrorServer) InvalidateTokenHash(tokenHashHex string) error {
+	clean := strings.ToLower(strings.TrimSpace(tokenHashHex))
+	if len(clean) != sha256.Size*2 {
+		return fmt.Errorf("%w: token_hash must be a 64-character hex sha256 digest", ErrMirrorValidation)
+	}
+	raw, err := hex.DecodeString(clean)
+	if err != nil || len(raw) != sha256.Size {
+		return fmt.Errorf("%w: token_hash must be valid hex", ErrMirrorValidation)
+	}
+	if m == nil || m.cache == nil {
+		return nil
+	}
+	var hash [sha256.Size]byte
+	copy(hash[:], raw)
+	m.cache.InvalidateToken(hash)
+	return nil
 }
 
 func (m *MirrorServer) handleCacheableOKResponse(
@@ -1274,7 +1305,7 @@ func copyMirrorRequestHeaders(dst, src http.Header) {
 
 func copyMirrorResponseHeaders(dst, src http.Header) {
 	for k, vals := range src {
-		if isHopByHopHeader(k) {
+		if isHopByHopHeader(k) || strings.EqualFold(k, subutil.HeaderTokenInactive) {
 			continue
 		}
 		for _, v := range vals {

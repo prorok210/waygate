@@ -90,7 +90,11 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
           <span className="type-table text-fg">{t('settings.telegram.enableDelivery')}</span>
         </label>
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        <div
+          className={
+            state.hasCustomApiBaseUrl ? 'grid grid-cols-1 gap-4 md:grid-cols-2' : 'grid grid-cols-1 gap-4'
+          }
+        >
           <div className="flex flex-col gap-2">
             <FormField
               id="telegram-bot-token"
@@ -132,26 +136,23 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
             </label>
           </div>
 
-          <FormField
-            id="telegram-api-base-url"
-            label={t('settings.telegram.apiBaseUrlLabel')}
-            optional
-            optionalLabel={t('common.optional')}
-            error={state.apiBaseUrlError}
-            helperText={t('settings.telegram.apiBaseUrlHelper')}
-          >
-            <TextInput
+          {state.hasCustomApiBaseUrl ? (
+            <FormField
               id="telegram-api-base-url"
-              name="api_base_url"
-              type="url"
-              spellCheck={false}
-              monospace
-              value={state.activeForm.api_base_url}
-              onChange={(event) => state.handleApiBaseUrlChange(event.target.value)}
-              placeholder={t('settings.telegram.apiBaseUrlPlaceholder')}
-              hasError={Boolean(state.apiBaseUrlError)}
-            />
-          </FormField>
+              label={t('settings.telegram.apiBaseUrlLabel')}
+              helperText={t('settings.telegram.apiBaseUrlReadOnlyHelper')}
+            >
+              <TextInput
+                id="telegram-api-base-url"
+                name="api_base_url"
+                type="url"
+                readOnly
+                spellCheck={false}
+                monospace
+                value={state.activeForm.api_base_url}
+              />
+            </FormField>
+          ) : null}
         </div>
 
         <div className="flex flex-col gap-2.5 rounded-md bg-capsule/60 p-4">

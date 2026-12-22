@@ -403,6 +403,7 @@ func TestParseClientCertificateAndClientTLSConfigFromParsed(t *testing.T) {
 
 	srvCfg, err := ServerTLSConfig(ca.CertPEM, nodeCert.CertPEM, nodeCert.KeyPEM, DefaultClientCN)
 	require.NoError(t, err, "ServerTLSConfig")
+	assert.True(t, srvCfg.SessionTicketsDisabled, "ServerTLSConfig must disable TLS session tickets")
 	addr, stop := startMTLSServer(t, srvCfg)
 	defer stop()
 

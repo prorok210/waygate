@@ -21,16 +21,18 @@ type RotateTableStats struct {
 	Scanned        int `json:"scanned"`
 	Rotated        int `json:"rotated"`
 	AlreadyCurrent int `json:"already_current"`
+	LegacyV1Found  int `json:"legacy_v1_found,omitempty"`
 }
 
 // RotateKeyReport summarizes an atomic database key-rotation pass.
 type RotateKeyReport struct {
-	OldKeyID     string                      `json:"old_key_id"`
-	NewKeyID     string                      `json:"new_key_id"`
-	DryRun       bool                        `json:"dry_run"`
-	Columns      map[string]RotateTableStats `json:"columns"`
-	TotalScanned int                         `json:"total_scanned"`
-	TotalRotated int                         `json:"total_rotated"`
+	OldKeyID          string                      `json:"old_key_id"`
+	NewKeyID          string                      `json:"new_key_id"`
+	DryRun            bool                        `json:"dry_run"`
+	Columns           map[string]RotateTableStats `json:"columns"`
+	TotalScanned      int                         `json:"total_scanned"`
+	TotalRotated      int                         `json:"total_rotated"`
+	LegacyV1Remaining int                         `json:"legacy_v1_remaining"`
 }
 
 type stringIDColumnSpec struct {
@@ -192,6 +194,9 @@ func recordRotateStats(report *RotateKeyReport, col string, stats RotateTableSta
 	report.Columns[col] = stats
 	report.TotalScanned += stats.Scanned
 	report.TotalRotated += stats.Rotated
+	if report.DryRun {
+		report.LegacyV1Remaining += stats.LegacyV1Found
+	}
 }
 
 func rotateStringIDColumnTx(
@@ -231,6 +236,9 @@ func rotateStringIDColumnTx(
 			continue
 		}
 		stats.Scanned++
+		if _, isV2 := crypto.ParseV2KeyID(val); !isV2 {
+			stats.LegacyV1Found++
+		}
 		reenc, changed, err := reencryptStringValue(oldBox, newBox, val, spec.aadFn(it.id))
 		if err != nil {
 			return stats, fmt.Errorf("rotate %s row %d: %w", spec.name, it.id, err)
@@ -285,6 +293,9 @@ func rotateAppSettingsSecretTx(
 			continue
 		}
 		stats.Scanned++
+		if _, isV2 := crypto.ParseV2KeyID(val); !isV2 {
+			stats.LegacyV1Found++
+		}
 		reenc, changed, err := reencryptStringValue(oldBox, newBox, val, AADAppSettingSecret(it.key))
 		if err != nil {
 			return stats, fmt.Errorf("rotate app_settings.secret_enc key %q: %w", it.key, err)
@@ -339,6 +350,9 @@ func rotateBytesIDColumnTx(
 			continue
 		}
 		stats.Scanned++
+		if _, isV2 := crypto.ParseBytesV2KeyID(it.val); !isV2 {
+			stats.LegacyV1Found++
+		}
 		reenc, changed, err := reencryptBytesValue(oldBox, newBox, it.val, spec.aadFn(it.id), spec.legacyAAD)
 		if err != nil {
 			return stats, fmt.Errorf("rotate %s row %d: %w", spec.name, it.id, err)

@@ -343,10 +343,13 @@ func writeRotateKeyOutput(stdout io.Writer, report *store.RotateKeyReport, opts 
 	if !report.DryRun && opts.inPlace {
 		writef(stdout, "next: restart waygated to load rotated %s (previous key backed up as %s.prev.%s)\n", masterPath, masterPath, report.OldKeyID)
 	}
+	if report.LegacyV1Remaining == 0 {
+		writef(stdout, "recommendation: 0 legacy v1 rows remain; you may enable crypto.strict_v2=true (or WAYGATE_CRYPTO_STRICT_V2=true) to reject legacy v1 ciphertexts\n")
+	}
 	return nil
 }
 
-func loadAppCryptoBox(masterPath string, lookupEnv func(string) (string, bool)) (*crypto.Box, error) {
+func loadAppCryptoBox(masterPath string, strictV2 bool, lookupEnv func(string) (string, bool)) (*crypto.Box, error) {
 	masterKey, err := crypto.LoadOrCreateKey(masterPath)
 	if err != nil {
 		return nil, fmt.Errorf("waygated: load master key: %w", err)
@@ -359,6 +362,7 @@ func loadAppCryptoBox(masterPath string, lookupEnv func(string) (string, bool)) 
 		if err != nil {
 			return nil, fmt.Errorf("waygated: initialize crypto box: %w", err)
 		}
+		box.SetStrictV2(strictV2)
 		return box, nil
 	}
 
@@ -382,5 +386,6 @@ func loadAppCryptoBox(masterPath string, lookupEnv func(string) (string, bool)) 
 	if err != nil {
 		return nil, fmt.Errorf("waygated: initialize crypto keyring: %w", err)
 	}
+	box.SetStrictV2(strictV2)
 	return box, nil
 }

@@ -33,6 +33,7 @@ export const CreateCloudflareWithZoneSelectionAndTest = meta.story({
   play: async ({ userEvent }) => {
     const dialog = await screen.findByRole('dialog');
     await expect(within(dialog).getByTestId('cloudflare-token-scopes-note')).toBeVisible();
+    await expect(within(dialog).queryByLabelText(/API Base URL/i)).not.toBeInTheDocument();
     await expect(within(dialog).getByRole('button', { name: 'Load zones' })).toBeDisabled();
 
     await userEvent.type(within(dialog).getByLabelText(/API Token/i), 'example-cf-token');

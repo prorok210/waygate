@@ -334,10 +334,23 @@ const coreHandlers = [
     return HttpResponse.json({ ...sub, ...patch, updated_at: STORY_NOW });
   }),
   http.delete('/api/v1/subscriptions/:id', () => HttpResponse.json({ ok: true })),
-  http.post('/api/v1/subscriptions/:id/rotate-token', ({ params }) => {
+  http.post('/api/v1/subscriptions/:id/rotate-token', async ({ params, request }) => {
     const sub = MOCK_SUBSCRIPTIONS.find((s) => s.id === parseId(params.id));
     if (!sub) return notFound('subscription');
-    return HttpResponse.json({ ...sub, sub_token: 'example-sub-token-rotated', updated_at: STORY_NOW });
+    const body = (await request.json().catch(() => ({}))) as { rotate_credentials?: boolean };
+    const rotateCredentials = body.rotate_credentials !== false;
+    return HttpResponse.json({
+      ...sub,
+      sub_token: 'example-sub-token-rotated',
+      vless_uuid: rotateCredentials ? '00000000-0000-4000-8000-000000009999' : sub.vless_uuid,
+      chains: rotateCredentials
+        ? sub.chains.map((chain, idx) => ({
+            ...chain,
+            client_uuid: `00000000-0000-4000-8000-0000000099${String(idx + 1).padStart(2, '0')}`,
+          }))
+        : sub.chains,
+      updated_at: STORY_NOW,
+    });
   }),
   http.get('/api/v1/subscriptions/:id/subscription', ({ params }) => {
     const sub = MOCK_SUBSCRIPTIONS.find((s) => s.id === parseId(params.id));

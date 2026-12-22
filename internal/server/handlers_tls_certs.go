@@ -2,10 +2,13 @@ package server
 
 import (
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/prorok210/waygate/internal/ipmgmt"
+	"github.com/prorok210/waygate/internal/redact"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 )
@@ -97,8 +100,31 @@ func (s *Server) writeNodeTLSCertError(w http.ResponseWriter, err error) {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "node or certificate not found")
 	case errors.Is(err, clustersync.ErrNodeTLSCertInvalid), errors.Is(err, ipmgmt.ErrInvalidConfig), errors.Is(err, store.ErrInvalidInput):
-		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		msg := sanitizeNodeTLSCertValidationError(err)
+		writeError(w, http.StatusBadRequest, "bad_request", msg)
 	default:
-		writeError(w, http.StatusBadGateway, "acme_renew_failed", err.Error())
+		if s.logger != nil && err != nil {
+			s.logger.Warn("node TLS certificate operation failed",
+				slog.String("error", redact.MaskDiagnostic(err.Error(), 512)),
+			)
+		}
+		writeError(w, http.StatusBadGateway, "acme_renew_failed", "TLS certificate operation failed")
 	}
+}
+
+func sanitizeNodeTLSCertValidationError(err error) string {
+	const fallback = "invalid TLS certificate request"
+	if err == nil {
+		return fallback
+	}
+	msg := redact.MaskDiagnostic(err.Error(), 256)
+	lower := strings.ToLower(msg)
+	if msg == "" || containsInternalPathFragment(msg) ||
+		strings.Contains(lower, "sqlstate") ||
+		strings.Contains(lower, "pgx") ||
+		strings.Contains(lower, "no such file") ||
+		strings.Contains(lower, "permission denied") {
+		return fallback
+	}
+	return msg
 }

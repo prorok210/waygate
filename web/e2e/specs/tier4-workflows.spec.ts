@@ -274,7 +274,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
 
     // Rotate token inside Delivery Drawer
     await page.getByRole('dialog').getByRole('button', { name: 'Rotate Token' }).click();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate Token' }).click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke & Reissue' }).click();
     await expectToast(page, 'Subscription token rotated');
 
     const newLinks = await api.get<Schemas['SubscriptionPreviewDTO']>(
@@ -285,8 +285,11 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     expect((await page.request.get(`${harness.subUrl}${oldPath}?format=vless`)).status()).toBe(404);
     const activeRes = await page.request.get(`${harness.subUrl}${newPath}?format=vless`);
     expect(activeRes.status()).toBe(200);
+    const refreshedAfterRotate = await api.get<{ vless_uuid: string }>(`/api/v1/subscriptions/${sub.id}`);
+    expect(refreshedAfterRotate.vless_uuid).not.toBe(originalUuid);
     const decodedVless = Buffer.from((await activeRes.text()).trim(), 'base64').toString('utf8');
-    expect(decodedVless).toContain(originalUuid);
+    expect(decodedVless).toContain(refreshedAfterRotate.vless_uuid);
+    expect(decodedVless).not.toContain(originalUuid);
 
     // Edit subscription -> Clear Expiry (tri-state expire_at: null)
     await page.getByRole('button', { name: 'Edit Subscription' }).click();

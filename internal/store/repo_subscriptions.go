@@ -272,6 +272,137 @@ func (s *Store) RotateSubscriptionToken(ctx context.Context, id int64, newSubTok
 	return requireAffected(tag)
 }
 
+// RotateSubscriptionCredentials atomically rotates a subscription's sub_token, vless_uuid,
+// and every bound subscription_chains.client_uuid in a single PostgreSQL transaction,
+// returning the previous sub_token so callers can invalidate mirror caches.
+func (s *Store) RotateSubscriptionCredentials(
+	ctx context.Context,
+	id int64,
+	newSubToken string,
+	newVLESSUUID string,
+	preferredChainUUIDs map[int64]string,
+	genChainUUID func() (string, error),
+) (string, error) {
+	if id <= 0 || newSubToken == "" || newVLESSUUID == "" {
+		return "", fmt.Errorf("%w: subscription id, sub_token, and vless_uuid are required", ErrInvalidInput)
+	}
+	if genChainUUID == nil {
+		return "", fmt.Errorf("%w: chain uuid generator is required", ErrInvalidInput)
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return "", mapDBError("store: begin rotate subscription credentials", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(ctx)
+		}
+	}()
+
+	var oldSubToken string
+	if err := tx.QueryRow(ctx, `
+		SELECT sub_token FROM subscriptions WHERE id = $1 FOR UPDATE`, id).Scan(&oldSubToken); err != nil {
+		return "", mapDBError("store: lock subscription for credential rotation", err)
+	}
+
+	now := nowUTC()
+	if _, err := tx.Exec(ctx, `
+		UPDATE subscriptions
+		SET sub_token = $1, vless_uuid = $2, updated_at = $3
+		WHERE id = $4`,
+		newSubToken, newVLESSUUID, now, id); err != nil {
+		return "", mapDBError("store: rotate subscription credentials", err)
+	}
+
+	chainIDs, err := listSubscriptionChainIDsForUpdateTx(ctx, tx, id)
+	if err != nil {
+		return "", err
+	}
+
+	if err := rotateSubscriptionChainUUIDsTx(ctx, tx, id, newVLESSUUID, chainIDs, preferredChainUUIDs, genChainUUID); err != nil {
+		return "", err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return "", mapDBError("store: commit rotate subscription credentials", err)
+	}
+	committed = true
+	return oldSubToken, nil
+}
+
+func listSubscriptionChainIDsForUpdateTx(ctx context.Context, tx pgx.Tx, subID int64) ([]int64, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT chain_id FROM subscription_chains WHERE subscription_id = $1 ORDER BY chain_id FOR UPDATE`, subID)
+	if err != nil {
+		return nil, mapDBError("store: lock subscription chains for credential rotation", err)
+	}
+	defer rows.Close()
+
+	var chainIDs []int64
+	for rows.Next() {
+		var cid int64
+		if scanErr := rows.Scan(&cid); scanErr != nil {
+			return nil, mapDBError("store: scan subscription chain id for credential rotation", scanErr)
+		}
+		chainIDs = append(chainIDs, cid)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapDBError("store: iterate subscription chains for credential rotation", err)
+	}
+	return chainIDs, nil
+}
+
+func rotateSubscriptionChainUUIDsTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	subID int64,
+	newVLESSUUID string,
+	chainIDs []int64,
+	preferredChainUUIDs map[int64]string,
+	genChainUUID func() (string, error),
+) error {
+	usedUUIDs := map[string]struct{}{newVLESSUUID: {}}
+	for _, cid := range chainIDs {
+		nextUUID := strings.TrimSpace(preferredChainUUIDs[cid])
+		if nextUUID != "" {
+			usedUUIDs[nextUUID] = struct{}{}
+		} else {
+			var err error
+			nextUUID, err = allocateUniqueChainUUID(usedUUIDs, genChainUUID)
+			if err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE subscription_chains
+			SET client_uuid = $1
+			WHERE subscription_id = $2 AND chain_id = $3`,
+			nextUUID, subID, cid); err != nil {
+			return mapDBError("store: rotate subscription chain client_uuid", err)
+		}
+	}
+	return nil
+}
+
+func allocateUniqueChainUUID(used map[string]struct{}, gen func() (string, error)) (string, error) {
+	for range 8 {
+		candidate, err := gen()
+		if err != nil {
+			return "", fmt.Errorf("store: generate chain client_uuid: %w", err)
+		}
+		if candidate == "" {
+			return "", fmt.Errorf("%w: generated empty chain client_uuid", ErrInvalidInput)
+		}
+		if _, dup := used[candidate]; !dup {
+			used[candidate] = struct{}{}
+			return candidate, nil
+		}
+	}
+	return "", fmt.Errorf("%w: failed to allocate unique chain client_uuid", ErrInvalidInput)
+}
+
 // DeleteSubscription removes a subscription by ID.
 func (s *Store) DeleteSubscription(ctx context.Context, id int64) error {
 	tag, err := s.pool.Exec(ctx, `DELETE FROM subscriptions WHERE id = $1`, id)

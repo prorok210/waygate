@@ -61,6 +61,7 @@ type appOptions struct {
 	telegramPollTimeout      time.Duration
 	sessionCleanupInterval   time.Duration
 	driftReconcileInterval   time.Duration
+	revocationSyncInterval   time.Duration
 	resolveIPs               func(ctx context.Context, host string) ([]netip.Addr, error)
 	webFS                    fs.FS
 	webEmbedded              bool
@@ -78,6 +79,12 @@ type appOptions struct {
 func withDisableMetricsCollector() AppOption {
 	return func(o *appOptions) {
 		o.disableMetricsCollector = true
+	}
+}
+
+func withRevocationSyncInterval(d time.Duration) AppOption {
+	return func(o *appOptions) {
+		o.revocationSyncInterval = d
 	}
 }
 
@@ -232,7 +239,11 @@ type App struct {
 
 	sessionCleanupInterval  time.Duration
 	driftReconcileInterval  time.Duration
+	revocationSyncInterval  time.Duration
 	disableMetricsCollector bool
+
+	seenRevokedMu      sync.Mutex
+	seenRevokedSerials map[string]struct{}
 
 	mu              sync.Mutex
 	reconcileMu     *sync.Mutex
@@ -253,6 +264,7 @@ type appDefaults struct {
 	clock                  func() time.Time
 	sessionCleanupInterval time.Duration
 	driftReconcileInterval time.Duration
+	revocationSyncInterval time.Duration
 	resolveIPs             func(ctx context.Context, host string) ([]netip.Addr, error)
 }
 
@@ -265,22 +277,7 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		return nil, err
 	}
 	defaults := resolveAppDefaults(cfgCopy, &o)
-
-	a := &App{
-		cfg:                     cfgCopy,
-		logger:                  defaults.logger,
-		clock:                   defaults.clock,
-		sseHub:                  server.NewSSEHub(server.SSEHubConfig{Now: defaults.clock}),
-		connectedIPs:            server.NewConnectedIPTracker(),
-		reconcileMu:             &sync.Mutex{},
-		nodeStatusState:         make(map[int64]trackedNodeStatus),
-		preAdminLn:              o.adminLn,
-		preSubLn:                o.subLn,
-		sessionCleanupInterval:  defaults.sessionCleanupInterval,
-		driftReconcileInterval:  defaults.driftReconcileInterval,
-		disableMetricsCollector: o.disableMetricsCollector,
-		errCh:                   make(chan error, 3),
-	}
+	a := newBaseApp(cfgCopy, &o, defaults)
 
 	var cleanups []func()
 	ok := false
@@ -339,6 +336,26 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 
 	ok = true
 	return a, nil
+}
+
+func newBaseApp(cfgCopy config.Config, o *appOptions, defaults appDefaults) *App {
+	return &App{
+		cfg:                     cfgCopy,
+		logger:                  defaults.logger,
+		clock:                   defaults.clock,
+		sseHub:                  server.NewSSEHub(server.SSEHubConfig{Now: defaults.clock}),
+		connectedIPs:            server.NewConnectedIPTracker(),
+		reconcileMu:             &sync.Mutex{},
+		nodeStatusState:         make(map[int64]trackedNodeStatus),
+		preAdminLn:              o.adminLn,
+		preSubLn:                o.subLn,
+		sessionCleanupInterval:  defaults.sessionCleanupInterval,
+		driftReconcileInterval:  defaults.driftReconcileInterval,
+		revocationSyncInterval:  defaults.revocationSyncInterval,
+		disableMetricsCollector: o.disableMetricsCollector,
+		seenRevokedSerials:      make(map[string]struct{}),
+		errCh:                   make(chan error, 3),
+	}
 }
 
 func collectAppOptions(opts []AppOption) appOptions {
@@ -417,6 +434,10 @@ func resolveAppDefaults(cfgCopy config.Config, o *appOptions) appDefaults {
 	if driftReconcileInterval <= 0 {
 		driftReconcileInterval = max(cfgCopy.MetricsInterval()*4, defaultMinDriftReconcileInterval)
 	}
+	revocationSyncInterval := o.revocationSyncInterval
+	if revocationSyncInterval <= 0 {
+		revocationSyncInterval = tunnel.DefaultRevocationSyncInterval
+	}
 	resolveIPs := o.resolveIPs
 	if resolveIPs == nil {
 		resolveIPs = clustersync.NewBoundedDNSResolver(defaultDNSResolveTimeout)
@@ -426,6 +447,7 @@ func resolveAppDefaults(cfgCopy config.Config, o *appOptions) appDefaults {
 		clock:                  clock,
 		sessionCleanupInterval: sessionCleanupInterval,
 		driftReconcileInterval: driftReconcileInterval,
+		revocationSyncInterval: revocationSyncInterval,
 		resolveIPs:             resolveIPs,
 	}
 }
@@ -481,7 +503,7 @@ func warnInsecureRemotePostgresDSN(logger *slog.Logger, dsn string) {
 }
 
 func (a *App) initCoreStorage() error {
-	box, err := loadAppCryptoBox(a.cfg.MasterKeyPath, os.LookupEnv)
+	box, err := loadAppCryptoBox(a.cfg.MasterKeyPath, a.cfg.Crypto.StrictV2, os.LookupEnv)
 	if err != nil {
 		return err
 	}
@@ -514,6 +536,9 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 		f, err := loadAgentClientFactory(a.cfg.PKIDir, a.cfg.AgentTimeout(), a.logger)
 		if err != nil {
 			return err
+		}
+		if a.store != nil {
+			f.SetRevocationChecker(a.store.IsCertSerialRevoked)
 		}
 		a.pkiFactory = f
 		if a.tunnelRegistry != nil {
@@ -825,6 +850,7 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 		ProviderResolver:     &serverProviderResolverAdapter{inner: a.providerResolver},
 		PKIDir:               a.cfg.PKIDir,
 		TunnelStatus:         tunnelStatusAdapter{reg: a.tunnelRegistry},
+		EvictNodeMTLSClient:  a.evictNodeMTLSClient,
 		AgentTunnelEnabled:   a.tunnelServer != nil,
 		AgentTunnelListen:    a.effectiveTunnelListenAddr(),
 		AgentTunnelPublicURL: a.cfg.AgentTunnelPublicURL,
@@ -961,6 +987,9 @@ func (a *App) Start(ctx context.Context) error {
 	runCtx, cancel := context.WithCancel(ctx)
 	a.cancel = cancel
 	a.started = true
+	if a.store != nil {
+		a.seedPKIRevocationWatermark(runCtx)
+	}
 	a.launchBackgroundLoops(runCtx, adminLn, subLn, tunnelLn)
 
 	a.logger.Info("waygated started",
@@ -1062,6 +1091,10 @@ func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn, tunn
 				a.reportFatal(fmt.Errorf("reverse tunnel server: %w", tErr))
 			}
 		})
+	}
+	if a.store != nil {
+		a.spawnLoop(func() { a.runPKIRevocationWatcher(runCtx) })
+		a.spawnLoop(func() { a.runPeriodicPKIRevocationSync(runCtx) })
 	}
 	if !a.disableMetricsCollector {
 		a.spawnLoop(func() { _ = a.collector.Run(runCtx) })

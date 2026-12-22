@@ -43,7 +43,7 @@ export const usersEn = {
     rotateTitle: 'Rotate token for {{name}}?',
     rotateTitleFallback: 'Rotate subscription token?',
     rotateDesc:
-      'The current subscription URL will be invalidated immediately. Existing vless_uuid and chain client_uuid values stay preserved.',
+      'Rotates sub_token, vless_uuid, and all chain client_uuids, syncs active nodes, and invalidates mirror caches. Clients must refresh their subscription URL to reconnect.',
     rotatedTitle: 'Subscription token rotated',
     rotateFailedTitle: 'Rotation failed',
   },

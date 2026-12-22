@@ -778,6 +778,19 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 	hStrict.ServeHTTP(recInactive, httptest.NewRequest(http.MethodGet, "/s/"+disabledProf.SubToken+"?format=singbox", nil))
 	require.Equal(t, http.StatusForbidden, recInactive.Code)
 	assert.Empty(t, recInactive.Header().Get(HeaderFormatWarning))
+
+	// MED-01: Inactive 200 OK HTML and JSON emit X-Waygate-Token-Inactive: 1; active profiles do not.
+	for _, fmtName := range []string{"html", "json"} {
+		recInact := httptest.NewRecorder()
+		hStrict.ServeHTTP(recInact, httptest.NewRequest(http.MethodGet, "/s/"+disabledProf.SubToken+"?format="+fmtName, nil))
+		require.Equal(t, http.StatusOK, recInact.Code)
+		assert.Equal(t, "1", recInact.Header().Get(HeaderTokenInactive), "inactive %s must emit %s", fmtName, HeaderTokenInactive)
+
+		recAct := httptest.NewRecorder()
+		hStrict.ServeHTTP(recAct, httptest.NewRequest(http.MethodGet, "/s/"+tcpProf.SubToken+"?format="+fmtName, nil))
+		require.Equal(t, http.StatusOK, recAct.Code)
+		assert.Empty(t, recAct.Header().Get(HeaderTokenInactive), "active %s must not emit %s", fmtName, HeaderTokenInactive)
+	}
 }
 
 func TestResolveFormatForProfile(t *testing.T) {

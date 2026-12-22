@@ -34,9 +34,12 @@ export const subscriptionsApi = {
     ),
   remove: (id: number) =>
     unwrapOpenApi(openapiClient.DELETE('/api/v1/subscriptions/{id}', { params: { path: { id } } })),
-  rotateToken: (id: number) =>
+  rotateToken: (id: number, body?: Schemas['RotateSubscriptionTokenRequest']) =>
     unwrapOpenApi(
-      openapiClient.POST('/api/v1/subscriptions/{id}/rotate-token', { params: { path: { id } } }),
+      openapiClient.POST('/api/v1/subscriptions/{id}/rotate-token', {
+        params: { path: { id } },
+        body,
+      }),
     ),
   links: (id: number, options?: RequestOptions) =>
     unwrapOpenApi(
