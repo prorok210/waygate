@@ -90,73 +90,75 @@ function ToastInner({ children }: { children: ReactNode }) {
   return (
     <ToastContext.Provider value={value}>
       {children}
-      <BaseToast.Viewport
-        aria-live="polite"
-        aria-relevant="additions"
-        className="pointer-events-none fixed top-3 right-3 left-3 z-[45] flex flex-col items-center gap-2 md:top-auto md:right-6 md:bottom-6 md:left-auto md:items-end"
-      >
-        {manager.toasts.map((item) => {
-          if (item.transitionStatus === 'ending') {
-            return <BaseToast.Root key={item.id} toast={item} hidden aria-hidden="true" />;
-          }
-          const severity = toSeverity(item.type);
-          const isError = severity === 'error';
-          const customData = item.data as ToastCustomData | undefined;
-          return (
-            <BaseToast.Root
-              key={item.id}
-              toast={item}
-              data-slot="toast"
-              data-type={severity}
-              data-toast-id={item.id}
-              role={isError ? 'alert' : 'status'}
-              aria-live={isError ? 'assertive' : 'polite'}
-              render={({
-                'aria-modal': _ariaModal,
-                'aria-labelledby': _ariaLabelledBy,
-                'aria-describedby': _ariaDescribedBy,
-                ...rootProps
-              }) => <div {...rootProps} />}
-              className={cn(
-                'pointer-events-auto relative flex w-full max-w-[360px] items-start gap-3 overflow-hidden rounded-lg border border-line-rim bg-elevated p-3.5 pl-4 shadow-overlay',
-              )}
-            >
-              <span
-                aria-hidden="true"
-                className={cn('absolute inset-y-0 left-0 w-[3px]', BAR_CLASSES[severity])}
-              />
-              <span className="mt-0.5 inline-flex shrink-0 items-center" aria-hidden="true">
-                {ICON_MAP[severity]}
-              </span>
-              <BaseToast.Content className="flex min-w-0 flex-1 flex-col gap-1">
-                <BaseToast.Title render={<p />} className="type-table text-fg">
-                  {item.title}
-                </BaseToast.Title>
-                {item.description ? (
-                  <BaseToast.Description render={<p />} className="type-meta break-words text-fg-secondary">
-                    {item.description}
-                  </BaseToast.Description>
-                ) : null}
-                {customData?.action ? (
-                  <div className="mt-1">
-                    <BaseButton
-                      type="button"
-                      onClick={() => {
-                        customData.action?.onClick();
-                        dismiss(item.id);
-                      }}
-                      className="waygate-touch-target waygate-pill inline-flex h-7 items-center rounded-sm border border-line-hairline bg-surface px-2.5 text-[0.75rem] leading-none font-medium text-fg hover:border-line-control-hover"
-                    >
-                      <PillLabel>{customData.action.label}</PillLabel>
-                    </BaseButton>
-                  </div>
-                ) : null}
-              </BaseToast.Content>
-              <CloseButton aria-label="Dismiss notification" onClick={() => dismiss(item.id)} />
-            </BaseToast.Root>
-          );
-        })}
-      </BaseToast.Viewport>
+      <BaseToast.Portal>
+        <BaseToast.Viewport
+          aria-live="polite"
+          aria-relevant="additions"
+          className="pointer-events-none fixed top-3 right-3 left-3 z-[80] flex flex-col items-center gap-2 md:top-auto md:right-auto md:bottom-6 md:left-6 md:items-start"
+        >
+          {manager.toasts.map((item) => {
+            if (item.transitionStatus === 'ending') {
+              return <BaseToast.Root key={item.id} toast={item} hidden aria-hidden="true" />;
+            }
+            const severity = toSeverity(item.type);
+            const isError = severity === 'error';
+            const customData = item.data as ToastCustomData | undefined;
+            return (
+              <BaseToast.Root
+                key={item.id}
+                toast={item}
+                data-slot="toast"
+                data-type={severity}
+                data-toast-id={item.id}
+                role={isError ? 'alert' : 'status'}
+                aria-live={isError ? 'assertive' : 'polite'}
+                render={({
+                  'aria-modal': _ariaModal,
+                  'aria-labelledby': _ariaLabelledBy,
+                  'aria-describedby': _ariaDescribedBy,
+                  ...rootProps
+                }) => <div {...rootProps} />}
+                className={cn(
+                  'pointer-events-auto relative flex w-full max-w-[360px] items-start gap-3 overflow-hidden rounded-lg border border-line-rim bg-elevated p-3.5 pl-4 shadow-overlay',
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn('absolute inset-y-0 left-0 w-[3px]', BAR_CLASSES[severity])}
+                />
+                <span className="mt-0.5 inline-flex shrink-0 items-center" aria-hidden="true">
+                  {ICON_MAP[severity]}
+                </span>
+                <BaseToast.Content className="flex min-w-0 flex-1 flex-col gap-1">
+                  <BaseToast.Title render={<p />} className="type-table text-fg">
+                    {item.title}
+                  </BaseToast.Title>
+                  {item.description ? (
+                    <BaseToast.Description render={<p />} className="type-meta break-words text-fg-secondary">
+                      {item.description}
+                    </BaseToast.Description>
+                  ) : null}
+                  {customData?.action ? (
+                    <div className="mt-1">
+                      <BaseButton
+                        type="button"
+                        onClick={() => {
+                          customData.action?.onClick();
+                          dismiss(item.id);
+                        }}
+                        className="waygate-touch-target waygate-pill inline-flex h-7 items-center rounded-sm border border-line-hairline bg-surface px-2.5 text-[0.75rem] leading-none font-medium text-fg hover:border-line-control-hover"
+                      >
+                        <PillLabel>{customData.action.label}</PillLabel>
+                      </BaseButton>
+                    </div>
+                  ) : null}
+                </BaseToast.Content>
+                <CloseButton aria-label="Dismiss notification" onClick={() => dismiss(item.id)} />
+              </BaseToast.Root>
+            );
+          })}
+        </BaseToast.Viewport>
+      </BaseToast.Portal>
     </ToastContext.Provider>
   );
 }

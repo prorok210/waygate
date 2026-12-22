@@ -13,7 +13,7 @@ Waygate is a self-hosted management system for multi-hop VPN and proxy infrastru
 - **Node Agent (`waygate-agent`)** — lightweight per-node daemon communicating over HTTP/JSON TLS 1.3 mTLS (outbound reverse tunnel or direct mode), validating and supervising modular proxy cores (**Xray**, **sing-box**, **HAProxy**, or agent-first `none`), serving managed subscription mirrors, running route probes, and collecting host metrics.
 - **Web UI (`web/`)** — administrative SPA console (EN / RU) for cluster operations, nodes, chains, gateways, users, subscriptions, mirrors, alerts, settings, and audit logging.
 
-**Tech Stack:** Go 1.27 (`CGO_ENABLED=0`), PostgreSQL 16+ (`pgx/v5`), OpenAPI 3.0.3, React 19, TypeScript 5.9, Vite, Tailwind CSS v4, TanStack (Router, Query, Table, Form), Vitest, Storybook 11, Playwright.
+**Tech Stack:** Go 1.27 (`CGO_ENABLED=0`), PostgreSQL 16+ (`pgx/v5`), OpenAPI 3.0.3, React 19, TypeScript 5.9, Vite, Tailwind CSS v4, TanStack (Router, Query, Form), Vitest, Storybook 11, Playwright.
 
 ## Repository Layout
 

@@ -767,37 +767,58 @@ describe('common/ui Overlays & Controls', () => {
     expect(screen.getByRole('dialog', { name: 'Mirror Drawer' })).toBeInTheDocument();
   });
 
-  it('does not match form getByLabel queries on toast status regions and keeps viewport z-[45] below modal drawers', async () => {
+  it('portals toasts at z-[80] outside modal Drawer aria-hidden siblings, remains dismissible, and never collides with form getByLabel', async () => {
     const user = userEvent.setup({ delay: null });
 
-    function ToastAndCheckboxHarness() {
+    function ToastWithModalDrawerHarness() {
       const { toast } = useToast();
+      const [drawerOpen, setDrawerOpen] = useState(true);
       return (
-        <div>
-          <Button
-            onClick={() => toast({ severity: 'success', title: 'Chain "alpha-chain" created and applied.' })}
-          >
-            Trigger
-          </Button>
-          <label>
-            <input type="checkbox" />
-            alpha-chain
-          </label>
+        <div data-testid="app-root-shell">
+          <Drawer open={drawerOpen} onOpenChange={setDrawerOpen} title="Edit Node">
+            <Button
+              onClick={() =>
+                toast({
+                  severity: 'error',
+                  title: 'Chain "alpha-chain" failed validation.',
+                })
+              }
+            >
+              Trigger Drawer Error
+            </Button>
+            <label>
+              <input type="checkbox" />
+              alpha-chain
+            </label>
+          </Drawer>
         </div>
       );
     }
 
     render(
       <ToastProvider>
-        <ToastAndCheckboxHarness />
+        <ToastWithModalDrawerHarness />
       </ToastProvider>,
     );
 
-    await user.click(screen.getByRole('button', { name: 'Trigger' }));
-    expect(screen.getByRole('status')).toHaveTextContent('alpha-chain');
-    // Must match strictly the checkbox, never the toast status div
+    const dialog = screen.getByRole('dialog', { name: 'Edit Node' });
+    await user.click(within(dialog).getByRole('button', { name: 'Trigger Drawer Error' }));
+
+    const alertToast = screen.getByRole('alert');
+    expect(alertToast).toHaveTextContent('Chain "alpha-chain" failed validation.');
+    // Must be portaled outside the app shell's modal aria-hidden sibling tree
+    const appShell = document.querySelector('[data-testid="app-root-shell"]');
+    expect(appShell?.contains(alertToast)).toBe(false);
+    expect(alertToast.closest('[aria-hidden="true"]')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Notifications' }).className).toContain('z-[80]');
+
+    // Must match strictly the checkbox, never the toast alert/status div
     const checkbox = screen.getByLabelText('alpha-chain');
     expect(checkbox).toHaveAttribute('type', 'checkbox');
-    expect(screen.getByRole('region', { name: 'Notifications' }).className).toContain('z-[45]');
+
+    // Toast remains interactive and dismissible while modal Drawer stays open
+    await user.click(within(alertToast).getByRole('button', { name: 'Dismiss notification' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Edit Node' })).toBeInTheDocument();
   });
 });

@@ -98,7 +98,7 @@ describe('TelemetryChart responsive width (custom SVG plot)', () => {
     expect(screen.getByTestId('telemetry-chart-average')).toHaveTextContent('Window avg');
   });
 
-  it('adapts Recharts SVG width, plot geometry, and ResizeObserver lifecycle across container resizes and view toggles', async () => {
+  it('adapts TelemetrySvgPlot SVG width, plot geometry, and ResizeObserver lifecycle across container resizes and view toggles', async () => {
     const user = userEvent.setup({ delay: null });
     let mockWidth = 960;
     Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
@@ -136,7 +136,7 @@ describe('TelemetryChart responsive width (custom SVG plot)', () => {
     const activeObservers = MockResizeObserver.instances.filter((obs) => !obs.disconnected);
     expect(activeObservers.length).toBeGreaterThanOrEqual(1);
 
-    // Resizing container updates Recharts ResponsiveContainer width and curve coordinates
+    // Resizing container updates TelemetrySvgPlot width and curve coordinates
     mockWidth = 420;
     act(() => {
       for (const obs of activeObservers) {
@@ -150,7 +150,7 @@ describe('TelemetryChart responsive width (custom SVG plot)', () => {
       container.querySelector('.telemetry-primary-area .telemetry-area-curve')?.getAttribute('d') ?? '';
     expect(narrowPathD).not.toBe(widePathD);
 
-    // Switching to Table View disconnects Recharts ResizeObserver cleanly
+    // Switching to Table View disconnects ResizeObserver cleanly
     await user.click(screen.getByRole('button', { name: 'Table View' }));
     expect(activeObservers.every((obs) => obs.disconnected)).toBe(true);
 
