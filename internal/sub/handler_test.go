@@ -371,9 +371,10 @@ func TestHandler_StatusEnforcementAllFormats(t *testing.T) {
 
 			require.Equal(t, http.StatusOK, rec.Code)
 			body := rec.Body.String()
-			for _, leak := range []string{"happ://", "v2rayng://", "hiddify://", "streisand://", "shadowrocket://", "198.51.100.10", "2001:db8::10", p.VLESSUUID, "<svg"} {
+			for _, leak := range []string{"happ://", "v2rayng://", "hiddify://", "streisand://", "shadowrocket://", "198.51.100.10", "2001:db8::10", p.VLESSUUID, `role="img"`, `class="qr-box"`, `data-qr-format`} {
 				assert.NotContainsf(t, body, leak, "blocked HTML response leaked %q", leak)
 			}
+			assert.Equal(t, 1, strings.Count(body, "<svg"), "blocked HTML must contain only the static BrandMark SVG")
 		})
 	}
 }

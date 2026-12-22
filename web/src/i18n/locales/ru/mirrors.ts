@@ -4,15 +4,15 @@ import type { mirrorsEn } from '../en/mirrors';
 export const mirrorsRu = {
   heading: 'Зеркала подписок',
   description:
-    'HTTPS-зеркала подписок на нодах с обратным подключением. Активные зеркала автоматически попадают в выдачу подписок и скрываются при сбое.',
+    'HTTPS-зеркала подписок на узлах с обратным подключением. Активные зеркала автоматически попадают в выдачу подписок и скрываются при сбое.',
   addMirror: 'Добавить зеркало',
   refresh: 'Обновить',
   retry: 'Повторить',
   loadError: 'Не удалось загрузить список зеркал подписок.',
   emptyTitle: 'Управляемых зеркал пока нет',
   emptyDescription:
-    'Разверните HTTPS-зеркало на reverse-ноде, чтобы клиенты получали подписки без прямого доступа к панели управления.',
-  searchPlaceholder: 'Фильтр по домену или ноде…',
+    'Разверните HTTPS-зеркало на reverse-узле, чтобы клиенты получали подписки без прямого доступа к панели управления.',
+  searchPlaceholder: 'Фильтр по домену или узлу…',
   tableAria: 'Таблица зеркал подписок',
   sectionSwitch: {
     aria: 'Тип зеркал',
@@ -114,9 +114,9 @@ export const mirrorsRu = {
     reverse_proxy: 'Reverse Proxy',
   },
   modeDescriptions: {
-    dedicated_port: 'Выделенный TLS-порт напрямую на агенте ноды (поддерживает :443 на нодах без ядра)',
+    dedicated_port: 'Выделенный TLS-порт напрямую на агенте узла (поддерживает :443 на узлах без ядра)',
     haproxy_sni: 'Маршрутизирует SNI зеркала через HAProxy :443 на loopback агента',
-    haproxyOnly: 'Доступно только для нод с ядром HAProxy',
+    haproxyOnly: 'Доступно только для узлов с ядром HAProxy',
   },
   tlsModes: {
     custom_pem: 'Custom PEM / Origin-сертификат',
@@ -173,15 +173,15 @@ export const mirrorsRu = {
   form: {
     createTitle: 'Развернуть зеркало подписок',
     editTitle: 'Редактировать зеркало · {{domain}}',
-    subtitle: 'Настройте HTTPS-зеркало подписок на выбранной reverse-ноде.',
+    subtitle: 'Настройте HTTPS-зеркало подписок на выбранном reverse-узле.',
     nodeLabel: 'Нода',
-    nodePlaceholder: 'Выберите reverse-ноду…',
+    nodePlaceholder: 'Выберите reverse-узел…',
     noReverseNodesHint:
-      'Пока нет нод в режиме Reverse Tunnel. Сначала подключите ноду через Reverse Tunnel в разделе «Узлы».',
+      'Пока нет узлов в режиме Reverse Tunnel. Сначала подключите узел через Reverse Tunnel в разделе «Узлы».',
     domainLabel: 'Домен зеркала',
     subdomainLabel: 'Поддомен зеркала',
     domainPlaceholder: 'sub.example.com',
-    domainHelper: 'Публичный DNS-домен, указывающий на ноду или Cloudflare CDN.',
+    domainHelper: 'Публичный DNS-домен, указывающий на узел или Cloudflare CDN.',
     subdomainPlaceholder: 'amber-brook',
     zoneLabel: 'DNS-зона',
     regenerateSubdomain: 'Сгенерировать другой поддомен',
@@ -194,7 +194,7 @@ export const mirrorsRu = {
     listenModeLabel: 'Режим прослушивания',
     listenPortLabel: 'HTTPS-порт',
     listenPortHelper:
-      'Стандартный HTTPS-порт — 443 на нодах без прокси-ядра. Рядом с прокси-ядром используйте свободный порт 1024–65535.',
+      'Стандартный HTTPS-порт — 443 на узлах без прокси-ядра. Рядом с прокси-ядром используйте свободный порт 1024–65535.',
     listenPortXrayHelper:
       'Порт 443 занят Xray или внешним SNI-прокси. Укажите свободный порт (например, 8443 или 2096), не пересекающийся с Xray и цепочками.',
     listenPortShared443Helper: 'Режим HAProxy SNI всегда работает на стандартном HTTPS-порту 443.',
@@ -221,7 +221,7 @@ export const mirrorsRu = {
       'DNS-провайдеры ещё не добавлены. Сначала добавьте Cloudflare или DNS-плагин в разделе «Провайдеры».',
     manageProvidersLink: 'Открыть провайдеры',
     autoDnsLabel: 'Автоматически управлять DNS A/AAAA',
-    autoDnsHelper: 'Автоматически создаёт и обновляет A/AAAA-записи на IP ноды, в том числе при ротации IP.',
+    autoDnsHelper: 'Автоматически создаёт и обновляет A/AAAA-записи на IP узла, в том числе при ротации IP.',
     dnsProxiedLabel: 'Включить проксирование Cloudflare (orange cloud)',
     dnsProxiedHelper:
       'Недоступно для ACME TLS-ALPN-01, так как порт 443 должен напрямую завершать TLS на агенте.',
@@ -235,7 +235,7 @@ export const mirrorsRu = {
     enabledLabel: 'Включить сразу после создания',
     enabledEditLabel: 'Включено',
     preflightButton: 'Перепроверить готовность',
-    preflightRunning: 'Проверяем готовность ноды и DNS…',
+    preflightRunning: 'Проверяем готовность узла и DNS…',
     preflightPassed: 'Готово к развёртыванию',
     preflightFailed: 'Обнаружены ошибки готовности',
     preflightNodeOnline: 'Туннель онлайн',
@@ -246,11 +246,11 @@ export const mirrorsRu = {
     preflightHaproxyNoPrivNeeded:
       'Порт :443 слушает HAProxy; агент работает на loopback без CAP_NET_BIND_SERVICE',
     preflightXrayNoPrivNeeded:
-      'Xray-нода: зеркала работают на свободном непривилегированном порту (CAP_NET_BIND_SERVICE не нужен)',
+      'Узел с Xray: зеркала работают на свободном непривилегированном порту (CAP_NET_BIND_SERVICE не нужен)',
     preflightNodeCore: 'Ядро: {{core}}',
     preflightCapDropInTitle: 'Выдайте CAP_NET_BIND_SERVICE через systemd drop-in',
     preflightCapDropInBody:
-      'Для нод без ядра при порте < 1024 сохраните файл /etc/systemd/system/waygate-agent.service.d/cap-net-bind.conf и выполните systemctl daemon-reload && systemctl restart waygate-agent:',
+      'Для узлов без ядра при порте < 1024 сохраните файл /etc/systemd/system/waygate-agent.service.d/cap-net-bind.conf и выполните systemctl daemon-reload && systemctl restart waygate-agent:',
     preflightCopySnippet: 'Копировать сниппет',
     preflightSnippetCopied: 'Сниппет скопирован',
     preflightResolved: 'DNS-записи: {{ips}}',
@@ -262,7 +262,7 @@ export const mirrorsRu = {
     cancel: 'Отмена',
     dirtyConfirm: 'Сбросить несохранённые изменения формы зеркала?',
     validation: {
-      nodeRequired: 'Выберите ноду.',
+      nodeRequired: 'Выберите узел.',
       subdomainRequired: 'Укажите поддомен.',
       subdomainInvalid: 'Используйте строчные латинские буквы, цифры или дефис (например, amber-brook).',
       domainRequired: 'Укажите домен.',
@@ -281,9 +281,9 @@ export const mirrorsRu = {
   nodeCard: {
     heading: 'Зеркала подписок',
     shortHeading: 'Зеркала',
-    subtitle: 'Управляемые HTTPS-эндпоинты, развёрнутые на этой ноде.',
-    empty: 'На этой ноде пока не развёрнуты зеркала подписок.',
-    requiresReverse: 'Только для reverse-нод',
+    subtitle: 'Управляемые HTTPS-эндпоинты, развёрнутые на этом узле.',
+    empty: 'На этом узле пока не развёрнуты зеркала подписок.',
+    requiresReverse: 'Только для reverse-узлов',
     manageAll: 'Все зеркала',
   },
   external: {

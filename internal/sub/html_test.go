@@ -137,7 +137,11 @@ func TestRenderHTML_InactiveProfilesNeverLeakEndpointsOrDeepLinks(t *testing.T) 
 			assert.Contains(t, strings.ToLower(htmlOut), tc.wantNotice)
 
 			forbidden := []string{
-				"<svg",
+				`role="img"`,
+				`aria-label="Subscription QR code"`,
+				`class="qr-box"`,
+				`data-qr-format`,
+				`id="qr-toggle-btn"`,
 				"happ://",
 				"v2rayng://",
 				"hiddify://",
@@ -160,6 +164,8 @@ func TestRenderHTML_InactiveProfilesNeverLeakEndpointsOrDeepLinks(t *testing.T) 
 			for _, bad := range forbidden {
 				assert.NotContainsf(t, htmlOut, bad, "inactive HTML leaked forbidden content %q", bad)
 			}
+			// Only the static inline BrandMark SVG is allowed on inactive profiles (never QR SVGs).
+			assert.Equal(t, 1, strings.Count(htmlOut, "<svg"), "inactive HTML must contain only the static BrandMark SVG")
 		})
 	}
 }
@@ -308,4 +314,43 @@ func TestRenderHTML_AccessibilityFocusReducedMotionAndTablist(t *testing.T) {
 		assert.Contains(t, htmlOut, want)
 	}
 	assert.NotContains(t, htmlOut, `<span class="btn">`)
+}
+
+func TestRenderHTML_EmeraldTealBrandMobileFirstAndProgressStyling(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	p.TrafficUsedBytes = 0
+
+	htmlOut, err := RenderHTMLAt(p, now)
+	require.NoError(t, err)
+
+	// Unified Emerald-Teal dark/light palette tokens and inline SVG BrandMark.
+	assert.Contains(t, htmlOut, "--bg:#0b111e")
+	assert.Contains(t, htmlOut, "--accent:#14b8a6")
+	assert.Contains(t, htmlOut, "--cta-bg:#0f766e")
+	assert.Contains(t, htmlOut, `class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"`)
+
+	// Cross-browser styled <progress> track prevents glaring white bar at 0%.
+	assert.Contains(t, htmlOut, `<progress value="0" max="100"></progress>`)
+	assert.Contains(t, htmlOut, "progress::-webkit-progress-bar")
+	assert.Contains(t, htmlOut, "progress::-moz-progress-bar")
+
+	// Pure-CSS theme toggle labels prevent inverted "Dark theme" in sandboxed/no-JS dark previews.
+	assert.Contains(t, htmlOut, `class="theme-lbl-to-light"`)
+	assert.Contains(t, htmlOut, `class="theme-lbl-to-dark"`)
+	assert.Contains(t, htmlOut, `:root[data-theme="system"] .theme-lbl-to-light`)
+
+	// Mobile-first layout: Quick Setup + OS-detected primary CTA before Subscription Link & QR toggle.
+	quickIdx := strings.Index(htmlOut, `data-en="Quick Setup"`)
+	subLinkIdx := strings.Index(htmlOut, `id="sub-url-input"`)
+	assert.Positive(t, quickIdx)
+	assert.Greater(t, subLinkIdx, quickIdx, "Quick Setup primary CTA must precede Subscription Link & QR")
+	assert.Contains(t, htmlOut, `class="btn btn-primary btn-cta"`)
+	assert.Contains(t, htmlOut, `id="qr-toggle-btn"`)
+	assert.Contains(t, htmlOut, `id="qr-collapse-wrap"`)
+	assert.Contains(t, htmlOut, "min-height:44px")
+
+	// No duplicated "Open in App" grid inside Subscription Link card.
+	assert.NotContains(t, htmlOut, `data-en="Open in App"`)
+	assert.NotContains(t, htmlOut, `data-deeplinks-panel`)
 }

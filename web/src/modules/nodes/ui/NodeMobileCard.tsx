@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { NodeDTO } from '@/api/types';
 import { cn } from '@/common/cn';
-import { StatusBadge } from '@/common/ui';
+import { Chevron, StatusBadge } from '@/common/ui';
 import type { StatusTone } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
@@ -54,19 +54,22 @@ export function NodeMobileCard({
       )}
     >
       <div className="flex min-w-0 flex-col gap-1.5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Link
-            to="/nodes/$id"
-            params={{ id: String(node.id) }}
-            className="type-table truncate font-semibold text-fg hover:text-accent-signal hover:underline"
-          >
-            {node.name}
-          </Link>
-          {!node.enabled ? (
-            <StatusBadge variant="disabled" label={t('nodes.decommissionedBadge')} size="sm" />
-          ) : null}
-          <NodeCoreStatusCell node={node} layout="inline" />
-          <StatusBadge tone={linkTone} label={linkLabel} size="sm" />
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <Link
+              to="/nodes/$id"
+              params={{ id: String(node.id) }}
+              className="type-table truncate font-semibold text-fg hover:text-accent-signal hover:underline"
+            >
+              {node.name}
+            </Link>
+            {!node.enabled ? (
+              <StatusBadge variant="disabled" label={t('nodes.decommissionedBadge')} size="sm" />
+            ) : null}
+            <NodeCoreStatusCell node={node} layout="inline" />
+            <StatusBadge tone={linkTone} label={linkLabel} size="sm" />
+          </div>
+          <Chevron direction="right" size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-fg-muted" />
         </div>
         <NodeEndpointsCell node={node} variant="mobile" />
         {isReverseTunnelNode(node) ? (

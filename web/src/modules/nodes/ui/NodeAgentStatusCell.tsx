@@ -40,7 +40,7 @@ function resolveLinkLabelClass(status: NodeAgentLinkStatus): string {
 }
 
 export function NodeAgentStatusCell({ node, showStatusDot = true, middleSlot }: NodeAgentStatusCellProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const linkStatus = getNodeAgentLinkStatus(node);
   const dotSpec = resolveLinkDot(linkStatus);
   const reverse = isReverseTunnelNode(node);
@@ -63,7 +63,7 @@ export function NodeAgentStatusCell({ node, showStatusDot = true, middleSlot }: 
 
   const uptimeLabel =
     reverse && tunnelConnected && typeof node.tunnel?.uptime_sec === 'number'
-      ? t('nodes.tunnel.uptime', { duration: formatUptime(node.tunnel.uptime_sec) })
+      ? t('nodes.tunnel.uptime', { duration: formatUptime(node.tunnel.uptime_sec, lang) })
       : null;
 
   const metaSuffix = reverse ? uptimeLabel : node.agent_addr || null;

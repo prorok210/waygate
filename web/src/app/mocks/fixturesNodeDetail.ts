@@ -431,5 +431,4 @@ export function buildMockNodeConfig(nodeId: number): NodeConfigSnapshotDTO | nul
 export const MOCK_QR_SVG =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="160" height="160" fill="currentColor" role="img" aria-label="Subscription QR code"><rect x="2" y="2" width="7" height="7"/><rect x="15" y="2" width="7" height="7"/><rect x="2" y="15" width="7" height="7"/><rect x="11" y="11" width="4" height="4"/><rect x="17" y="17" width="5" height="5"/></svg>';
 
-export const MOCK_SUB_PAGE_PREVIEW_HTML =
-  '<!doctype html><html lang="en"><body><main><h1>Waygate Access</h1><p>Fast encrypted profiles for desktop and mobile</p></main></body></html>';
+export { MOCK_SUB_PAGE_PREVIEW_HTML, buildMockSubPagePreviewHtml } from './subPagePreviewMock';

@@ -1,17 +1,72 @@
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import zlib from 'node:zlib';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const apiTarget = process.env.WAYGATE_API_URL || 'http://127.0.0.1:8090';
 const rawBasePath = process.env.VITE_BASE_PATH?.trim() || '/';
 const basePath = rawBasePath.endsWith('/') ? rawBasePath : `${rawBasePath}/`;
 
+const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.mjs', '.css', '.svg', '.json']);
+const MIN_COMPRESS_BYTES = 256;
+
+async function walkFiles(dir: string): Promise<string[]> {
+  const entries = await fs.readdir(dir, { withFileTypes: true });
+  const out: string[] = [];
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...(await walkFiles(full)));
+    } else if (entry.isFile()) {
+      out.push(full);
+    }
+  }
+  return out;
+}
+
+function precompressBrotliPlugin(): Plugin {
+  let outDir = path.resolve(__dirname, 'dist');
+  return {
+    name: 'waygate-precompress-brotli',
+    apply: 'build',
+    configResolved(config) {
+      outDir = path.resolve(config.root, config.build.outDir);
+    },
+    async closeBundle() {
+      let files: string[];
+      try {
+        files = await walkFiles(outDir);
+      } catch {
+        return;
+      }
+      await Promise.all(
+        files.map(async (filePath) => {
+          const ext = path.extname(filePath).toLowerCase();
+          if (!COMPRESSIBLE_EXTS.has(ext)) return;
+          const raw = await fs.readFile(filePath);
+          if (raw.byteLength < MIN_COMPRESS_BYTES) return;
+          const compressed = zlib.brotliCompressSync(raw, {
+            params: {
+              [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
+              [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
+            },
+          });
+          if (compressed.byteLength < raw.byteLength) {
+            await fs.writeFile(`${filePath}.br`, compressed);
+          }
+        }),
+      );
+    },
+  };
+}
+
 export default defineConfig({
   cacheDir: path.resolve(__dirname, 'node_modules/.vite'),
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), precompressBrotliPlugin()],
   base: basePath,
   resolve: {
     alias: {
@@ -53,11 +108,22 @@ export default defineConfig({
     rolldownOptions: {
       output: {
         codeSplitting: {
+          includeDependenciesRecursively: false,
           groups: [
             {
               name: 'vendor-react',
               test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
               priority: 40,
+            },
+            {
+              name: 'vendor-tanstack-table',
+              test: /[\\/]node_modules[\\/]@tanstack[\\/](?:react-table|table-core)[\\/]/,
+              priority: 38,
+            },
+            {
+              name: 'vendor-tanstack-form',
+              test: /[\\/]node_modules[\\/]@tanstack[\\/](?:react-form|form-core)[\\/]/,
+              priority: 37,
             },
             {
               name: 'vendor-tanstack',
@@ -75,9 +141,24 @@ export default defineConfig({
               priority: 28,
             },
             {
-              name: 'vendor-ui',
-              test: /[\\/]node_modules[\\/](?:@ui-sdk|lucide-react|@dnd-kit)[\\/]/,
-              priority: 25,
+              name: 'vendor-dnd',
+              test: /[\\/]node_modules[\\/]@dnd-kit[\\/]/,
+              priority: 26,
+            },
+            {
+              name: 'common-ui-charts',
+              test: /[\\/]src[\\/]common[\\/]ui[\\/]TelemetryChart[\\/]/,
+              priority: 22,
+            },
+            {
+              name: 'i18n-core-en',
+              test: /[\\/]src[\\/]i18n[\\/]locales[\\/]en[\\/](?:core|common|auth|nav)\.ts$/,
+              priority: 22,
+            },
+            {
+              name: 'i18n-core-ru',
+              test: /[\\/]src[\\/]i18n[\\/]locales[\\/]ru[\\/](?:core|common|auth|nav)\.ts$/,
+              priority: 22,
             },
             {
               name: 'i18n-en',
@@ -90,9 +171,9 @@ export default defineConfig({
               priority: 20,
             },
             {
-              name: 'common-ui',
-              test: /[\\/]src[\\/]common[\\/]ui[\\/]/,
-              priority: 15,
+              name: 'module-nodes-workbench',
+              test: /[\\/]src[\\/]modules[\\/]nodes[\\/]ui[\\/]NodeConfigWorkbench[\\/]/,
+              priority: 12,
             },
             {
               name: 'module-nodes',

@@ -179,7 +179,8 @@ describe('NodesPage (S04)', () => {
     await screen.findAllByText('edge-eu-01');
     const table = await screen.findByRole('table');
     const row = within(table).getByText('edge-eu-01').closest('tr') as HTMLElement;
-    await user.click(within(row).getByRole('button', { name: 'Delete' }));
+    await user.click(within(row).getByTestId('node-actions-menu-1'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete' }));
 
     const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: 'Delete Node' }));
@@ -379,7 +380,8 @@ describe('NodesPage (S04)', () => {
     await screen.findAllByText('edge-confirm-01');
     const table = await screen.findByRole('table');
     const row = within(table).getByText('edge-confirm-01').closest('tr') as HTMLElement;
-    await user.click(within(row).getByRole('button', { name: 'Restart' }));
+    await user.click(within(row).getByTestId('node-actions-menu-7'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Restart' }));
 
     expect(restartSpy).not.toHaveBeenCalled();
     const dialog = await screen.findByRole('alertdialog');
@@ -460,7 +462,9 @@ describe('NodesPage (S04)', () => {
     expect(within(noneRow).getByTestId('node-conn-mode-10')).toHaveTextContent('Online · mTLS');
     expect(within(noneRow).getByTestId('node-transport-unconfigured')).toHaveTextContent('—');
     expect(within(noneRow).getByRole('button', { name: 'Sync' })).toBeDisabled();
-    expect(within(noneRow).getByRole('button', { name: 'Restart' })).toBeDisabled();
+    await user.click(within(noneRow).getByTestId('node-actions-menu-10'));
+    expect(await screen.findByRole('menuitem', { name: 'Restart' })).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Escape}');
 
     const xrayRow = within(table).getByText('xray-up-11').closest('tr') as HTMLElement;
     expect(within(xrayRow).getByText('Xray')).toBeInTheDocument();
@@ -468,7 +472,12 @@ describe('NodesPage (S04)', () => {
     expect(within(xrayRow).getByTestId('node-conn-mode-11')).toHaveTextContent('Online · mTLS');
     expect(within(xrayRow).getByTestId('node-endpoint-ipv6-11')).toHaveTextContent('2001:db8::11');
     expect(within(xrayRow).getByRole('button', { name: 'Sync' })).toBeEnabled();
-    expect(within(xrayRow).getByRole('button', { name: 'Restart' })).toBeEnabled();
+    await user.click(within(xrayRow).getByTestId('node-actions-menu-11'));
+    expect(await screen.findByRole('menuitem', { name: 'Restart' })).not.toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await user.keyboard('{Escape}');
 
     const mobileXrayCard = screen.getByTestId('mobile-node-card-11');
     expect(within(mobileXrayCard).getByTestId('mobile-node-endpoint-ipv6-11')).toHaveTextContent(
@@ -609,6 +618,7 @@ describe('NodesPage (S04)', () => {
       ],
     });
 
+    const user = userEvent.setup({ delay: null });
     const { wrapper } = renderWithProviders(
       <>
         <LocationProbe />
@@ -621,7 +631,6 @@ describe('NodesPage (S04)', () => {
     const table = await screen.findByRole('table');
     expect(screen.queryByText('1/2 probes reachable')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Run IP Checks' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /More actions/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Change IP' })).not.toBeInTheDocument();
 
     const row3 = within(table).getByText('exit-us-03').closest('tr') as HTMLElement;
@@ -634,10 +643,14 @@ describe('NodesPage (S04)', () => {
       expect.stringContaining('IP probe failed (IPV4)'),
     );
     expect(within(row3).getByRole('button', { name: 'Sync' })).toBeInTheDocument();
-    expect(within(row3).getByRole('button', { name: 'Restart' })).toBeInTheDocument();
-    expect(within(row3).getByRole('button', { name: 'Disable' })).toBeInTheDocument();
-    expect(within(row3).getByRole('button', { name: 'Make Subscription Mirror' })).toBeDisabled();
-    expect(within(row3).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+    await user.click(within(row3).getByTestId('node-actions-menu-3'));
+    expect(await screen.findByRole('menuitem', { name: 'Restart' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Disable' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Make Subscription Mirror' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
   });
 
   it('supports provider server discovery, IP auto-match, metadata prefill, and empty-IP offer inside AddNodeDrawer', async () => {

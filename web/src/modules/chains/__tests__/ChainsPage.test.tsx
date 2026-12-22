@@ -324,14 +324,14 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     const table = screen.getByRole('table');
     expect(within(table).getByText('Шлюз (gw-egress-01)')).toBeInTheDocument();
     expect(within(table).getByText('Прямой')).toBeInTheDocument();
-    expect(within(table).getByText('Blackhole')).toBeInTheDocument();
+    expect(within(table).getByText('Сброс')).toBeInTheDocument();
     expect(within(table).queryByText('Gateway (gw-egress-01)')).not.toBeInTheDocument();
     expect(within(table).queryByText('Direct')).not.toBeInTheDocument();
 
     // Mobile cards also render localized egress labels
     expect(screen.getByTestId('chain-mobile-card-1')).toHaveTextContent('Шлюз (gw-egress-01)');
     expect(screen.getByTestId('chain-mobile-card-2')).toHaveTextContent('Прямой');
-    expect(screen.getByTestId('chain-mobile-card-3')).toHaveTextContent('Blackhole');
+    expect(screen.getByTestId('chain-mobile-card-3')).toHaveTextContent('Сброс');
 
     // Localized egress search works in RU without toolbar Reset button
     fireEvent.change(screen.getByLabelText('Поиск цепочек'), { target: { value: 'Прямой' } });

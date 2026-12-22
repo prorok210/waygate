@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import type { ClusterApplyResponse, ClusterPendingChangesResponse } from '@/api/types';
 import { type ToastInput, useOptionalToast } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, usePlural } from '@/i18n';
 import { clusterKeys, clusterMutations, clusterQueries } from '../api/cluster.queries';
 
 export interface UseClusterPendingOptions {
@@ -19,6 +19,7 @@ export function useClusterPending(options: UseClusterPendingOptions = {}) {
   const toastCtx = useOptionalToast();
   const notifyToast = onToast ?? toastCtx?.toast;
   const { t } = useI18n();
+  const plural = usePlural();
   const [applyError, setApplyError] = useState<string | null>(null);
 
   const pendingQuery = useQuery({
@@ -41,8 +42,11 @@ export function useClusterPending(options: UseClusterPendingOptions = {}) {
       notifyToast?.({
         severity: 'success',
         title: t('cluster.applyModal.toastSuccessTitle'),
-        description: t('cluster.applyModal.toastSuccessDescription', {
-          count: res.applied_count,
+        description: plural(res.applied_count, {
+          one: t('cluster.applyModal.toastSuccessDescriptionOne'),
+          few: t('cluster.applyModal.toastSuccessDescriptionFew'),
+          many: t('cluster.applyModal.toastSuccessDescription'),
+          other: t('cluster.applyModal.toastSuccessDescription'),
         }),
       });
       onApplySuccess?.(res);

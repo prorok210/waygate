@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router';
 import type { ChainDTO } from '@/api/types';
 import { formatUtcTime } from '@/common/format';
 import { Button, ConfirmDialog, InlineAlertBanner, Plus, Probe, SubHeaderStrip, useToast } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, usePlural } from '@/i18n';
 import {
   type ChainDeleteError,
   type ChainStatusFilter,
@@ -21,6 +21,7 @@ import { subscriptionsKeys, subscriptionsQueries } from '@/modules/subscriptions
 
 export function ChainsPage() {
   const { t } = useI18n();
+  const plural = usePlural();
   const { toast } = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -91,10 +92,15 @@ export function ChainsPage() {
     });
   }, [chains, statusFilter, searchQuery, gatewaysById, t]);
 
-  const freshnessLabel = t('chains.freshness', {
+  const configuredChainsSummary = plural(chains.length, {
+    one: t('chains.configuredSummaryOne'),
+    few: t('chains.configuredSummaryFew'),
+    many: t('chains.configuredSummaryMany'),
+    other: t('chains.configuredSummaryMany'),
+  });
+  const freshnessLabel = t('chains.freshnessSummary', {
     time: chainsQuery.dataUpdatedAt > 0 ? formatUtcTime(chainsQuery.dataUpdatedAt, true) : '--:--:-- UTC',
-    count: chains.length,
-    noun: chains.length === 1 ? t('chains.chainSingular') : t('chains.chainPlural'),
+    summary: configuredChainsSummary,
   });
 
   const deleteBoundSubs = deleteTarget ? (subCountByChainId.get(deleteTarget.id) ?? 0) : 0;

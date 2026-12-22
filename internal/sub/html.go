@@ -13,83 +13,104 @@ import (
 	"time"
 )
 
-const htmlPageCSS = `:root{color-scheme:light dark;--bg:#f4f5f8;--card:#ffffff;--surface:#eceff5;--text:#0f1420;--muted:#4a5568;--border:#d8dee9;--divider:#e5e9f2;--accent:#4338ca;--accent-hover:#3730a3;--accent-text:#ffffff;--focus-ring:#4f46e5;--ok-bg:#dcfce7;--ok-fg:#166534;--warn-bg:#fef3c7;--warn-fg:#92400e;--err-bg:#fee2e2;--err-fg:#991b1b;--banner-bg:#eef2ff;--banner-fg:#312e81;--banner-border:#c7d2fe}
-:root[data-theme="dark"]{color-scheme:dark;--bg:#0a0b0d;--card:#12151b;--surface:#181c24;--text:#ffffff;--muted:#94a0b8;--border:rgba(255,255,255,0.12);--divider:rgba(255,255,255,0.08);--accent:#4f46e5;--accent-hover:#5e6ad2;--accent-text:#ffffff;--focus-ring:#7c86e8;--ok-bg:#152d2b;--ok-fg:#34d399;--warn-bg:#2e271a;--warn-fg:#fbbf24;--err-bg:#301e23;--err-fg:#f87171;--banner-bg:#1a1e33;--banner-fg:#e0e7ff;--banner-border:rgba(124,134,232,0.42)}
-@media (prefers-color-scheme:dark){:root[data-theme="system"],:root:not([data-theme]){color-scheme:dark;--bg:#0a0b0d;--card:#12151b;--surface:#181c24;--text:#ffffff;--muted:#94a0b8;--border:rgba(255,255,255,0.12);--divider:rgba(255,255,255,0.08);--accent:#4f46e5;--accent-hover:#5e6ad2;--accent-text:#ffffff;--focus-ring:#7c86e8;--ok-bg:#152d2b;--ok-fg:#34d399;--warn-bg:#2e271a;--warn-fg:#fbbf24;--err-bg:#301e23;--err-fg:#f87171;--banner-bg:#1a1e33;--banner-fg:#e0e7ff;--banner-border:rgba(124,134,232,0.42)}}
+const htmlPageCSS = `:root{color-scheme:light dark;--bg:#f4f7f9;--bg-glow:radial-gradient(ellipse 80% 45% at 50% 0%,rgba(15,118,110,0.07),transparent 70%);--card:#ffffff;--surface:#eef3f7;--input:#f8fafc;--text:#0f172a;--muted:#475569;--border:rgba(15,23,42,0.12);--divider:rgba(15,23,42,0.08);--accent:#14b8a6;--accent-signal:#0f766e;--cta-bg:#0f766e;--cta-hover:#0d6962;--accent-text:#ffffff;--accent-tint:rgba(15,118,110,0.10);--focus-ring:#0f766e;--ok-bg:#dcfce7;--ok-fg:#166534;--warn-bg:#fef3c7;--warn-fg:#92400e;--err-bg:#fee2e2;--err-fg:#991b1b;--banner-bg:#f0fdfa;--banner-fg:#115e59;--banner-border:#99f6e4;--shadow-card:0 1px 2px rgba(15,23,42,0.05),0 6px 18px rgba(15,23,42,0.04)}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#0b111e;--bg-glow:radial-gradient(ellipse 80% 45% at 50% 0%,rgba(20,184,166,0.12),transparent 70%);--card:#121a2b;--surface:#182338;--input:#0d1525;--text:#f8fafc;--muted:#94a3b8;--border:rgba(148,163,184,0.16);--divider:rgba(148,163,184,0.10);--accent:#14b8a6;--accent-signal:#2dd4bf;--cta-bg:#0f766e;--cta-hover:#0d6962;--accent-text:#ffffff;--accent-tint:rgba(20,184,166,0.14);--focus-ring:#2dd4bf;--ok-bg:#112c2d;--ok-fg:#34d399;--warn-bg:#2c2519;--warn-fg:#fbbf24;--err-bg:#311d27;--err-fg:#f87171;--banner-bg:rgba(20,184,166,0.12);--banner-fg:#ccfbf1;--banner-border:rgba(45,212,191,0.34);--shadow-card:0 1px 2px rgba(2,6,23,0.42),0 6px 20px rgba(2,6,23,0.28)}
+@media (prefers-color-scheme:dark){:root[data-theme="system"],:root:not([data-theme]){color-scheme:dark;--bg:#0b111e;--bg-glow:radial-gradient(ellipse 80% 45% at 50% 0%,rgba(20,184,166,0.12),transparent 70%);--card:#121a2b;--surface:#182338;--input:#0d1525;--text:#f8fafc;--muted:#94a3b8;--border:rgba(148,163,184,0.16);--divider:rgba(148,163,184,0.10);--accent:#14b8a6;--accent-signal:#2dd4bf;--cta-bg:#0f766e;--cta-hover:#0d6962;--accent-text:#ffffff;--accent-tint:rgba(20,184,166,0.14);--focus-ring:#2dd4bf;--ok-bg:#112c2d;--ok-fg:#34d399;--warn-bg:#2c2519;--warn-fg:#fbbf24;--err-bg:#311d27;--err-fg:#f87171;--banner-bg:rgba(20,184,166,0.12);--banner-fg:#ccfbf1;--banner-border:rgba(45,212,191,0.34);--shadow-card:0 1px 2px rgba(2,6,23,0.42),0 6px 20px rgba(2,6,23,0.28)}}
 *{box-sizing:border-box}
-body{margin:0;padding:24px 16px 40px;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);line-height:1.5;min-height:100vh}
+body{margin:0;padding:20px 14px 36px;font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background-color:var(--bg);background-image:var(--bg-glow);background-repeat:no-repeat;color:var(--text);line-height:1.5;min-height:100vh}
 a:focus-visible,button:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--focus-ring);outline-offset:2px}
-.wrap{max-width:800px;margin:0 auto;display:grid;gap:16px}
+.wrap{width:100%;max-width:780px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:14px}
 .topbar{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
-.brand{display:grid;gap:4px}
+.brand{display:grid;gap:4px;min-width:0}
 .brand-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
-.brand-mark{display:inline-grid;place-items:center;width:30px;height:30px;border-radius:8px;background:var(--accent);color:var(--accent-text);font-weight:800;font-size:0.95rem;letter-spacing:-0.04em;flex-shrink:0}
+.brand-mark{display:inline-grid;place-items:center;width:34px;height:34px;border-radius:10px;background:var(--accent-tint);border:1px solid var(--banner-border);flex-shrink:0}
+.brand-mark svg{display:block;width:22px;height:22px}
 .controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:20px}
-h1{margin:0;font-size:1.45rem;letter-spacing:-0.015em}
-h2{margin:0 0 12px;font-size:1.02rem;letter-spacing:-0.01em}
-.muted{color:var(--muted);font-size:0.9rem}
-.meta-row{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
-.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--surface);border:1px solid var(--border);font-size:0.82rem;color:var(--muted)}
+.theme-lbl-to-light{display:none}
+.theme-lbl-to-dark{display:inline}
+:root[data-theme="dark"] .theme-lbl-to-light{display:inline}
+:root[data-theme="dark"] .theme-lbl-to-dark{display:none}
+@media (prefers-color-scheme:dark){:root[data-theme="system"] .theme-lbl-to-light,:root:not([data-theme]) .theme-lbl-to-light{display:inline}:root[data-theme="system"] .theme-lbl-to-dark,:root:not([data-theme]) .theme-lbl-to-dark{display:none}}
+.lang-opt{color:var(--muted);font-weight:500}
+.lang-sep{color:var(--muted);opacity:0.55;margin:0 2px}
+:root[lang="en"] .lang-en,:root[lang="ru"] .lang-ru{color:var(--accent-signal);font-weight:700}
+.card{min-width:0;max-width:100%;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:18px;box-shadow:var(--shadow-card)}
+h1{margin:0;font-size:1.35rem;letter-spacing:-0.02em;line-height:1.25}
+h2{margin:0 0 12px;font-size:1rem;letter-spacing:-0.01em}
+.muted{color:var(--muted);font-size:0.88rem}
+.meta-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:4px 10px;border-radius:999px;background:var(--surface);border:1px solid var(--border);font-size:0.8rem;color:var(--muted)}
 .pill strong{color:var(--text);font-weight:600}
-.badge{display:inline-flex;align-items:center;padding:5px 11px;border-radius:999px;font-size:0.78rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em}
+.badge{display:inline-flex;align-items:center;padding:4px 10px;border-radius:999px;font-size:0.75rem;font-weight:700;text-transform:uppercase;letter-spacing:0.04em}
 .badge-active{background:var(--ok-bg);color:var(--ok-fg)}
 .badge-disabled,.badge-expired{background:var(--err-bg);color:var(--err-fg)}
 .badge-limited{background:var(--warn-bg);color:var(--warn-fg)}
-.banner{background:var(--banner-bg);color:var(--banner-fg);border-color:var(--banner-border);padding:14px 18px;font-size:0.93rem;font-weight:500}
-.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:16px;margin-top:16px;padding-top:16px;border-top:1px solid var(--divider)}
+.banner{background:var(--banner-bg);color:var(--banner-fg);border-color:var(--banner-border);padding:12px 16px;font-size:0.9rem;font-weight:500}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:14px;padding-top:14px;border-top:1px solid var(--divider)}
 .stat{padding:2px 0}
-.stat-label{font-size:0.8rem;color:var(--muted);margin-bottom:4px}
-.stat-val{font-weight:600;font-size:1rem;font-variant-numeric:tabular-nums}
-progress{width:100%;height:8px;margin-top:10px;accent-color:var(--accent)}
+.stat-label{font-size:0.78rem;color:var(--muted);margin-bottom:3px}
+.stat-val{font-weight:600;font-size:0.96rem;font-variant-numeric:tabular-nums}
+progress{appearance:none;-webkit-appearance:none;display:block;width:100%;height:8px;margin-top:8px;border:none;border-radius:999px;background:var(--surface);overflow:hidden}
+progress::-webkit-progress-bar{background:var(--surface);border-radius:999px}
+progress::-webkit-progress-value{background:linear-gradient(90deg,var(--cta-bg),var(--accent));border-radius:999px;transition:width 0.2s ease}
+progress::-moz-progress-bar{background:linear-gradient(90deg,var(--cta-bg),var(--accent));border-radius:999px}
 .notice{padding:16px 18px;border-radius:10px;background:var(--err-bg);color:var(--err-fg);font-weight:500}
 .notice-limited{background:var(--warn-bg);color:var(--warn-fg)}
-.sub-grid{display:grid;grid-template-columns:auto 1fr;gap:18px;align-items:center}
+.sub-grid{display:grid;grid-template-columns:1fr auto;gap:16px;align-items:center}
 @media (max-width:640px){.sub-grid{grid-template-columns:1fr}}
-.qr-box{display:flex;justify-content:center;padding:12px;background:#ffffff;border-radius:12px;border:1px solid var(--border);width:fit-content;margin:0 auto}
-.qr-box svg{display:block;width:190px;max-width:100%;height:auto}
-.sub-actions{display:grid;gap:12px;min-width:0}
+.qr-collapse{display:grid;justify-items:center}
+@media (max-width:640px){.qr-collapse:not(.is-open){display:none}}
+.qr-box{display:flex;justify-content:center;padding:10px;background:#ffffff;border-radius:12px;border:1px solid var(--border);width:fit-content;margin:0 auto}
+.qr-box svg{display:block;width:164px;max-width:100%;height:auto}
+.sub-actions{display:grid;gap:10px;min-width:0}
 .copy-row{display:flex;gap:8px;flex-wrap:wrap}
-.url-input{flex:1 1 220px;min-width:0;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:1rem}
-.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--text);text-decoration:none;font-size:0.88rem;font-weight:500;white-space:nowrap;cursor:pointer;transition:border-color 0.15s ease,background-color 0.15s ease,transform 0.12s ease}
+.url-input{flex:1 1 220px;min-width:0;min-height:44px;padding:10px 12px;border:1px solid var(--border);border-radius:10px;background:var(--input);color:var(--text);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:1rem}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:10px 16px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text);text-decoration:none;font-size:0.9rem;font-weight:600;white-space:nowrap;cursor:pointer;transition:border-color 0.15s ease,background-color 0.15s ease,transform 0.12s ease}
 .btn:hover{border-color:var(--focus-ring)}
 .btn:active:not(:disabled){transform:scale(0.98)}
-.btn-sm{padding:7px 11px;font-size:0.82rem;border-radius:8px}
-.btn-primary{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
-.btn-primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
-.app-static{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:9px 14px;border-radius:8px;border:1px dashed var(--border);background:transparent;color:var(--muted);font-size:0.88rem;font-weight:500;white-space:nowrap;cursor:default}
-.btn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px}
-.os-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:14px}
-.os-tab{padding:7px 13px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:0.85rem;font-weight:600;cursor:pointer;transition:border-color 0.15s ease,color 0.15s ease}
+.btn-sm{min-height:44px;padding:8px 12px;font-size:0.82rem;border-radius:9px}
+.btn-primary{background:linear-gradient(180deg,var(--cta-bg),var(--cta-hover));border-color:var(--cta-bg);color:var(--accent-text)}
+.btn-primary:hover{background:var(--cta-hover);border-color:var(--accent)}
+.btn-cta{width:100%;font-size:0.96rem}
+.btn.qr-toggle-btn{display:none}
+@media (max-width:640px){.copy-row .btn{width:100%}.btn.qr-toggle-btn{display:inline-flex;width:100%}}
+.app-static{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:10px 14px;border-radius:10px;border:1px dashed var(--border);background:transparent;color:var(--muted);font-size:0.88rem;font-weight:500;white-space:nowrap;cursor:default}
+.apps-stack{display:grid;gap:10px;min-width:0}
+.btn-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:8px;min-width:0}
+.os-tabs{display:flex;gap:6px;flex-wrap:nowrap;max-width:100%;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch;margin-bottom:14px;padding-bottom:2px}
+.os-tabs::-webkit-scrollbar{display:none}
+.os-tab{flex:0 0 auto;min-height:44px;padding:8px 14px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:0.85rem;font-weight:600;white-space:nowrap;cursor:pointer;transition:border-color 0.15s ease,color 0.15s ease,background-color 0.15s ease}
 .os-tab:hover{border-color:var(--focus-ring);color:var(--text)}
-.os-tab.is-active{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
+.os-tab.is-active{background:var(--cta-bg);border-color:var(--accent);color:var(--accent-text)}
+.os-panel{min-width:0}
 .os-panel[hidden]{display:none}
-.steps{margin:12px 0 0;padding-left:20px;display:grid;gap:6px;font-size:0.9rem;color:var(--muted)}
-.compat-note{margin:12px 0 0;font-size:0.85rem;color:var(--muted)}
+.steps{margin:12px 0 0;padding-left:20px;display:grid;gap:5px;font-size:0.88rem;color:var(--muted)}
+.compat-note{margin:12px 0 0;font-size:0.84rem;color:var(--muted)}
 .ep-list{display:grid;border-top:1px solid var(--divider)}
 .ep-item{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--divider)}
 .ep-item:last-child{border-bottom:none;padding-bottom:0}
-.ep-name{font-weight:600;font-size:0.94rem}
+.ep-name{font-weight:600;font-size:0.92rem}
 .ep-badges{display:flex;flex-wrap:wrap;gap:6px}
 .ep-badge{display:inline-flex;align-items:center;padding:3px 9px;border-radius:999px;font-size:0.75rem;font-weight:600;border:1px solid var(--border);background:var(--surface);color:var(--text)}
 .ep-badge-relay{background:var(--banner-bg);color:var(--banner-fg);border-color:var(--banner-border)}
-.qr-formats{margin-top:14px;border-top:1px solid var(--divider);padding-top:12px}
-.qr-formats summary{cursor:pointer;font-size:0.88rem;font-weight:600;color:var(--focus-ring)}
-.qr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-top:12px}
+.qr-formats{margin-top:12px;border-top:1px solid var(--divider);padding-top:10px}
+.qr-formats summary{display:flex;align-items:center;min-height:44px;cursor:pointer;font-size:0.88rem;font-weight:600;color:var(--accent-signal)}
+.qr-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:10px}
 .qr-card{display:grid;justify-items:center;gap:8px;padding:12px;border:1px solid var(--divider);border-radius:10px;background:var(--surface)}
 .qr-card svg{display:block;width:132px;height:132px;background:#ffffff;padding:8px;border-radius:8px}
 .qr-card-label{font-size:0.82rem;font-weight:600;color:var(--text)}
-.mirror-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:14px}
-.mirror-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:8px;border:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:0.82rem;font-weight:600;cursor:pointer;transition:border-color 0.15s ease,color 0.15s ease}
+.mirror-bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-bottom:12px}
+.mirror-btn{display:inline-flex;align-items:center;gap:6px;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--muted);font-size:0.82rem;font-weight:600;cursor:pointer;transition:border-color 0.15s ease,color 0.15s ease}
 .mirror-btn:hover{border-color:var(--focus-ring);color:var(--text)}
-.mirror-btn.is-active{background:var(--accent);border-color:var(--accent);color:var(--accent-text)}
+.mirror-btn.is-active{background:var(--cta-bg);border-color:var(--accent);color:var(--accent-text)}
 .mirror-btn .mirror-host{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:0.78rem;font-weight:500}
 .btn:disabled{opacity:0.65;cursor:default}
-.qr-box[hidden],.btn-grid[hidden],.qr-grid[hidden]{display:none}
+.qr-box[hidden],.apps-stack[hidden],.btn-grid[hidden],.qr-grid[hidden]{display:none}
+@media (max-width:640px){body{padding:14px 12px 28px}.card{padding:15px}h1{font-size:1.22rem}.controls{width:100%}.controls .btn{flex:1 1 auto}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0.01ms !important;animation-duration:0.01ms !important}}
 `
 
-const htmlPageJS = `(function(){var root=document.documentElement;var themeBtn=document.getElementById("theme-toggle-btn");var langBtn=document.getElementById("lang-toggle-btn");var copyBtn=document.getElementById("copy-sub-btn");var subInp=document.getElementById("sub-url-input");var mirrorBtns=document.querySelectorAll(".mirror-btn");var defMirrorBtn=document.getElementById("set-default-mirror-btn");var activeMirrorIdx="0";function safeGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}function safeSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}function currentTheme(){var t=root.getAttribute("data-theme")||"system";if(t==="dark"||t==="light"){return t;}if(window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches){return "dark";}return "light";}function applyTheme(t){root.setAttribute("data-theme",t);if(!themeBtn){return;}var eff=currentTheme();var lang=root.getAttribute("lang")||"en";if(eff==="dark"){themeBtn.textContent=lang==="ru"?"Светлая тема":"Light theme";}else{themeBtn.textContent=lang==="ru"?"Тёмная тема":"Dark theme";}}function updateDefaultMirrorLabel(){if(!defMirrorBtn||!mirrorBtns.length){return;}var savedHost=safeGet("wg_sub_mirror_host")||"";var curHost="";for(var i=0;i<mirrorBtns.length;i++){if(mirrorBtns[i].getAttribute("data-mirror-idx")===activeMirrorIdx){curHost=mirrorBtns[i].getAttribute("data-mirror-host")||"";break;}}var lang=root.getAttribute("lang")==="ru"?"ru":"en";var isDef=savedHost!==""&&savedHost===curHost;defMirrorBtn.textContent=isDef?(lang==="ru"?"По умолчанию ✓":"Default ✓"):(lang==="ru"?"Сделать по умолчанию":"Set as default");defMirrorBtn.disabled=isDef;defMirrorBtn.setAttribute("aria-pressed",isDef?"true":"false");}function applyLang(lang){if(lang!=="ru"&&lang!=="en"){lang="en";}root.setAttribute("lang",lang);var nodes=document.querySelectorAll("[data-en][data-ru]");for(var i=0;i<nodes.length;i++){nodes[i].textContent=nodes[i].getAttribute("data-"+lang);}if(langBtn){langBtn.textContent="EN / RU";}applyTheme(root.getAttribute("data-theme")||"system");updateDefaultMirrorLabel();}var savedTheme=safeGet("wg_sub_theme");if(savedTheme==="dark"||savedTheme==="light"||savedTheme==="system"){applyTheme(savedTheme);}else{applyTheme(root.getAttribute("data-theme")||"system");}var savedLang=safeGet("wg_sub_lang");if(savedLang==="en"||savedLang==="ru"){applyLang(savedLang);}if(themeBtn){themeBtn.addEventListener("click",function(){var next=currentTheme()==="dark"?"light":"dark";safeSet("wg_sub_theme",next);applyTheme(next);});}if(langBtn){langBtn.addEventListener("click",function(){var cur=root.getAttribute("lang")==="ru"?"ru":"en";var next=cur==="ru"?"en":"ru";safeSet("wg_sub_lang",next);applyLang(next);});}if(mirrorBtns.length){function selectMirror(idx){activeMirrorIdx=String(idx);var chosenUrl="";for(var i=0;i<mirrorBtns.length;i++){var active=mirrorBtns[i].getAttribute("data-mirror-idx")===activeMirrorIdx;mirrorBtns[i].classList.toggle("is-active",active);mirrorBtns[i].setAttribute("aria-pressed",active?"true":"false");if(active){chosenUrl=mirrorBtns[i].getAttribute("data-mirror-url")||"";}}if(subInp&&chosenUrl){subInp.value=chosenUrl;}var qrPanels=document.querySelectorAll("[data-qr-panel]");for(var q=0;q<qrPanels.length;q++){qrPanels[q].hidden=qrPanels[q].getAttribute("data-qr-panel")!==activeMirrorIdx;}var dlPanels=document.querySelectorAll("[data-deeplinks-panel]");for(var d=0;d<dlPanels.length;d++){dlPanels[d].hidden=dlPanels[d].getAttribute("data-deeplinks-panel")!==activeMirrorIdx;}var oaPanels=document.querySelectorAll("[data-os-apps-panel]");for(var o=0;o<oaPanels.length;o++){oaPanels[o].hidden=oaPanels[o].getAttribute("data-os-apps-panel")!==activeMirrorIdx;}var fqPanels=document.querySelectorAll("[data-format-qrs-panel]");for(var f=0;f<fqPanels.length;f++){fqPanels[f].hidden=fqPanels[f].getAttribute("data-format-qrs-panel")!==activeMirrorIdx;}updateDefaultMirrorLabel();}var mirrorBar=document.querySelector(".mirror-bar");var initIdx=(mirrorBar&&mirrorBar.getAttribute("data-initial-mirror-idx"))||"0";var savedMirrorHost=safeGet("wg_sub_mirror_host");if(savedMirrorHost){for(var m=0;m<mirrorBtns.length;m++){if(mirrorBtns[m].getAttribute("data-mirror-host")===savedMirrorHost){initIdx=mirrorBtns[m].getAttribute("data-mirror-idx")||initIdx;break;}}}selectMirror(initIdx);for(var mb=0;mb<mirrorBtns.length;mb++){mirrorBtns[mb].addEventListener("click",function(){selectMirror(this.getAttribute("data-mirror-idx")||"0");});}if(defMirrorBtn){defMirrorBtn.addEventListener("click",function(){for(var i=0;i<mirrorBtns.length;i++){if(mirrorBtns[i].getAttribute("data-mirror-idx")===activeMirrorIdx){safeSet("wg_sub_mirror_host",mirrorBtns[i].getAttribute("data-mirror-host")||"");break;}}updateDefaultMirrorLabel();});}}if(copyBtn&&subInp){copyBtn.addEventListener("click",function(){var text=subInp.value;function mark(){var lang=root.getAttribute("lang")==="ru"?"ru":"en";copyBtn.textContent=lang==="ru"?"Скопировано":"Copied";setTimeout(function(){var cur=root.getAttribute("lang")==="ru"?"ru":"en";copyBtn.textContent=cur==="ru"?"Копировать":"Copy URL";},1800);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(mark,fallback);}else{fallback();}function fallback(){subInp.focus();subInp.select();try{document.execCommand("copy");mark();}catch(e){}}});}var tabs=document.querySelectorAll(".os-tab");var panels=document.querySelectorAll(".os-panel");if(tabs.length&&panels.length){function selectOS(os,focusTab){for(var i=0;i<tabs.length;i++){var active=tabs[i].getAttribute("data-os")===os;tabs[i].classList.toggle("is-active",active);tabs[i].setAttribute("aria-selected",active?"true":"false");tabs[i].setAttribute("tabindex",active?"0":"-1");if(active&&focusTab){tabs[i].focus();}}for(var j=0;j<panels.length;j++){panels[j].hidden=panels[j].getAttribute("data-os-panel")!==os;}}var ua=(navigator.userAgent||"").toLowerCase();var detected="ios";if(ua.indexOf("android")>=0){detected="android";}else if(ua.indexOf("iphone")>=0||ua.indexOf("ipad")>=0||ua.indexOf("ipod")>=0){detected="ios";}else if(ua.indexOf("mac")>=0){detected="macos";}else if(ua.indexOf("win")>=0){detected="windows";}else if(ua.indexOf("linux")>=0){detected="linux";}selectOS(detected,false);for(var k=0;k<tabs.length;k++){(function(idx){tabs[idx].addEventListener("click",function(){selectOS(this.getAttribute("data-os"),false);});tabs[idx].addEventListener("keydown",function(ev){var nextIdx=null;if(ev.key==="ArrowRight"){nextIdx=(idx+1)%tabs.length;}else if(ev.key==="ArrowLeft"){nextIdx=(idx-1+tabs.length)%tabs.length;}else if(ev.key==="Home"){nextIdx=0;}else if(ev.key==="End"){nextIdx=tabs.length-1;}if(nextIdx!==null){ev.preventDefault();selectOS(tabs[nextIdx].getAttribute("data-os"),true);}});})(k);}}})();`
+const htmlPageJS = `(function(){var root=document.documentElement;var themeBtn=document.getElementById("theme-toggle-btn");var langBtn=document.getElementById("lang-toggle-btn");var copyBtn=document.getElementById("copy-sub-btn");var subInp=document.getElementById("sub-url-input");var qrToggleBtn=document.getElementById("qr-toggle-btn");var qrCollapse=document.getElementById("qr-collapse-wrap");var mirrorBtns=document.querySelectorAll(".mirror-btn");var defMirrorBtn=document.getElementById("set-default-mirror-btn");var activeMirrorIdx="0";function safeGet(k){try{return localStorage.getItem(k);}catch(e){return null;}}function safeSet(k,v){try{localStorage.setItem(k,v);}catch(e){}}function currentTheme(){var t=root.getAttribute("data-theme")||"system";if(t==="dark"||t==="light"){return t;}if(window.matchMedia&&window.matchMedia("(prefers-color-scheme:dark)").matches){return "dark";}return "light";}function applyTheme(t){root.setAttribute("data-theme",t);}function updateQrToggleLabel(){if(!qrToggleBtn||!qrCollapse){return;}var open=qrCollapse.classList.contains("is-open");var lang=root.getAttribute("lang")==="ru"?"ru":"en";qrToggleBtn.setAttribute("aria-expanded",open?"true":"false");qrToggleBtn.textContent=open?(lang==="ru"?"Скрыть QR-код":"Hide QR code"):(lang==="ru"?"Показать QR-код для другого устройства":"Show QR code for another device");}function updateDefaultMirrorLabel(){if(!defMirrorBtn||!mirrorBtns.length){return;}var savedHost=safeGet("wg_sub_mirror_host")||"";var curHost="";for(var i=0;i<mirrorBtns.length;i++){if(mirrorBtns[i].getAttribute("data-mirror-idx")===activeMirrorIdx){curHost=mirrorBtns[i].getAttribute("data-mirror-host")||"";break;}}var lang=root.getAttribute("lang")==="ru"?"ru":"en";var isDef=savedHost!==""&&savedHost===curHost;defMirrorBtn.textContent=isDef?(lang==="ru"?"По умолчанию ✓":"Default ✓"):(lang==="ru"?"Сделать по умолчанию":"Set as default");defMirrorBtn.disabled=isDef;defMirrorBtn.setAttribute("aria-pressed",isDef?"true":"false");}function applyLang(lang){if(lang!=="ru"&&lang!=="en"){lang="en";}root.setAttribute("lang",lang);var nodes=document.querySelectorAll("[data-en][data-ru]");for(var i=0;i<nodes.length;i++){nodes[i].textContent=nodes[i].getAttribute("data-"+lang);}applyTheme(root.getAttribute("data-theme")||"system");updateDefaultMirrorLabel();updateQrToggleLabel();}var savedTheme=safeGet("wg_sub_theme");if(savedTheme==="dark"||savedTheme==="light"||savedTheme==="system"){applyTheme(savedTheme);}else{applyTheme(root.getAttribute("data-theme")||"system");}var savedLang=safeGet("wg_sub_lang");if(savedLang==="en"||savedLang==="ru"){applyLang(savedLang);}if(themeBtn){themeBtn.addEventListener("click",function(){var next=currentTheme()==="dark"?"light":"dark";safeSet("wg_sub_theme",next);applyTheme(next);});}if(langBtn){langBtn.addEventListener("click",function(){var cur=root.getAttribute("lang")==="ru"?"ru":"en";var next=cur==="ru"?"en":"ru";safeSet("wg_sub_lang",next);applyLang(next);});}if(qrToggleBtn&&qrCollapse){qrToggleBtn.addEventListener("click",function(){qrCollapse.classList.toggle("is-open");updateQrToggleLabel();});updateQrToggleLabel();}if(mirrorBtns.length){function selectMirror(idx){activeMirrorIdx=String(idx);var chosenUrl="";for(var i=0;i<mirrorBtns.length;i++){var active=mirrorBtns[i].getAttribute("data-mirror-idx")===activeMirrorIdx;mirrorBtns[i].classList.toggle("is-active",active);mirrorBtns[i].setAttribute("aria-pressed",active?"true":"false");if(active){chosenUrl=mirrorBtns[i].getAttribute("data-mirror-url")||"";}}if(subInp&&chosenUrl){subInp.value=chosenUrl;}var qrPanels=document.querySelectorAll("[data-qr-panel]");for(var q=0;q<qrPanels.length;q++){qrPanels[q].hidden=qrPanels[q].getAttribute("data-qr-panel")!==activeMirrorIdx;}var oaPanels=document.querySelectorAll("[data-os-apps-panel]");for(var o=0;o<oaPanels.length;o++){oaPanels[o].hidden=oaPanels[o].getAttribute("data-os-apps-panel")!==activeMirrorIdx;}var fqPanels=document.querySelectorAll("[data-format-qrs-panel]");for(var f=0;f<fqPanels.length;f++){fqPanels[f].hidden=fqPanels[f].getAttribute("data-format-qrs-panel")!==activeMirrorIdx;}updateDefaultMirrorLabel();}var mirrorBar=document.querySelector(".mirror-bar");var initIdx=(mirrorBar&&mirrorBar.getAttribute("data-initial-mirror-idx"))||"0";var savedMirrorHost=safeGet("wg_sub_mirror_host");if(savedMirrorHost){for(var m=0;m<mirrorBtns.length;m++){if(mirrorBtns[m].getAttribute("data-mirror-host")===savedMirrorHost){initIdx=mirrorBtns[m].getAttribute("data-mirror-idx")||initIdx;break;}}}selectMirror(initIdx);for(var mb=0;mb<mirrorBtns.length;mb++){mirrorBtns[mb].addEventListener("click",function(){selectMirror(this.getAttribute("data-mirror-idx")||"0");});}if(defMirrorBtn){defMirrorBtn.addEventListener("click",function(){for(var i=0;i<mirrorBtns.length;i++){if(mirrorBtns[i].getAttribute("data-mirror-idx")===activeMirrorIdx){safeSet("wg_sub_mirror_host",mirrorBtns[i].getAttribute("data-mirror-host")||"");break;}}updateDefaultMirrorLabel();});}}if(copyBtn&&subInp){copyBtn.addEventListener("click",function(){var text=subInp.value;function mark(){var lang=root.getAttribute("lang")==="ru"?"ru":"en";copyBtn.textContent=lang==="ru"?"Скопировано":"Copied";setTimeout(function(){var cur=root.getAttribute("lang")==="ru"?"ru":"en";copyBtn.textContent=cur==="ru"?"Копировать ссылку":"Copy URL";},1800);}if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(text).then(mark,fallback);}else{fallback();}function fallback(){subInp.focus();subInp.select();try{document.execCommand("copy");mark();}catch(e){}}});}var tabs=document.querySelectorAll(".os-tab");var panels=document.querySelectorAll(".os-panel");if(tabs.length&&panels.length){function selectOS(os,focusTab){for(var i=0;i<tabs.length;i++){var active=tabs[i].getAttribute("data-os")===os;tabs[i].classList.toggle("is-active",active);tabs[i].setAttribute("aria-selected",active?"true":"false");tabs[i].setAttribute("tabindex",active?"0":"-1");if(active&&focusTab){tabs[i].focus();}}for(var j=0;j<panels.length;j++){panels[j].hidden=panels[j].getAttribute("data-os-panel")!==os;}}var ua=(navigator.userAgent||"").toLowerCase();var detected="ios";if(ua.indexOf("android")>=0){detected="android";}else if(ua.indexOf("iphone")>=0||ua.indexOf("ipad")>=0||ua.indexOf("ipod")>=0){detected="ios";}else if(ua.indexOf("mac")>=0){detected="macos";}else if(ua.indexOf("win")>=0){detected="windows";}else if(ua.indexOf("linux")>=0){detected="linux";}selectOS(detected,false);for(var k=0;k<tabs.length;k++){(function(idx){tabs[idx].addEventListener("click",function(){selectOS(this.getAttribute("data-os"),false);});tabs[idx].addEventListener("keydown",function(ev){var nextIdx=null;if(ev.key==="ArrowRight"){nextIdx=(idx+1)%tabs.length;}else if(ev.key==="ArrowLeft"){nextIdx=(idx-1+tabs.length)%tabs.length;}else if(ev.key==="Home"){nextIdx=0;}else if(ev.key==="End"){nextIdx=tabs.length-1;}if(nextIdx!==null){ev.preventDefault();selectOS(tabs[nextIdx].getAttribute("data-os"),true);}});})(k);}}})();`
 
 const htmlPageTemplate = `<!DOCTYPE html>
 <html lang="{{.Lang}}" data-theme="{{.Theme}}">
@@ -110,7 +131,7 @@ const htmlPageTemplate = `<!DOCTYPE html>
     <div class="topbar">
       <div class="brand">
         <div class="brand-row">
-          <span class="brand-mark" aria-hidden="true">W</span>
+          <span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32" width="22" height="22" fill="none" aria-hidden="true"><path d="M3 7.5L7.6 7.5L12.2 24.5L7.6 24.5Z" fill="#0f766e"/><path d="M13.7 7.5L18.3 7.5L24.4 24.5L19.8 24.5Z" fill="#0d6962"/><path d="M7.6 24.5L12.2 24.5L18.3 7.5L13.7 7.5Z" fill="#2dd4bf"/><path d="M19.8 24.5L24.4 24.5L29 7.5L24.4 7.5Z" fill="#38bdf8"/></svg></span>
           <h1>{{.Title}}</h1>
           <span data-en="{{.Status}}" data-ru="{{.StatusRU}}" class="badge badge-{{.Status}}">{{.StatusLabel}}</span>
         </div>
@@ -132,8 +153,8 @@ const htmlPageTemplate = `<!DOCTYPE html>
         {{- if .SupportURL}}
         <a class="btn btn-sm" href="{{.SupportURL}}" rel="noopener noreferrer" data-en="Support" data-ru="Поддержка">{{if eq .Lang "ru"}}Поддержка{{else}}Support{{end}}</a>
         {{- end}}
-        <button id="theme-toggle-btn" class="btn btn-sm" type="button" data-en="{{.ThemeToggleEN}}" data-ru="{{.ThemeToggleRU}}">{{.ThemeToggleLabel}}</button>
-        <button id="lang-toggle-btn" class="btn btn-sm" type="button" aria-label="Switch language">EN / RU</button>
+        <button id="theme-toggle-btn" class="btn btn-sm" type="button"><span class="theme-lbl-to-light" data-en="Light theme" data-ru="Светлая тема">{{if eq .Lang "ru"}}Светлая тема{{else}}Light theme{{end}}</span><span class="theme-lbl-to-dark" data-en="Dark theme" data-ru="Тёмная тема">{{if eq .Lang "ru"}}Тёмная тема{{else}}Dark theme{{end}}</span></button>
+        <button id="lang-toggle-btn" class="btn btn-sm" type="button" aria-label="Switch language"><span class="lang-opt lang-en">EN</span><span class="lang-sep" aria-hidden="true">/</span><span class="lang-opt lang-ru">RU</span></button>
       </div>
     </div>
 
@@ -153,9 +174,8 @@ const htmlPageTemplate = `<!DOCTYPE html>
   </section>
 
   {{- if .IsActive}}
-  {{- if .SubscriptionURL}}
   <section class="card">
-    <h2 data-en="Subscription Link" data-ru="Ссылка подписки">{{if eq .Lang "ru"}}Ссылка подписки{{else}}Subscription Link{{end}}</h2>
+    <h2 data-en="Quick Setup" data-ru="Быстрая настройка">{{if eq .Lang "ru"}}Быстрая настройка{{else}}Quick Setup{{end}}</h2>
     {{- if .HasMirrors}}
     <div class="mirror-bar" role="group" aria-label="Subscription mirrors" data-initial-mirror-idx="{{.InitialSourceIdx}}">
       {{- range .SourceOptions}}
@@ -164,53 +184,6 @@ const htmlPageTemplate = `<!DOCTYPE html>
       <button id="set-default-mirror-btn" class="btn btn-sm" type="button" data-en="Set as default" data-ru="Сделать по умолчанию">{{if eq .Lang "ru"}}Сделать по умолчанию{{else}}Set as default{{end}}</button>
     </div>
     {{- end}}
-    <div class="sub-grid">
-      {{- if .HasMirrors}}
-      <div>
-        {{- range .SourceOptions}}
-        {{- if .QRSVG}}
-        <div class="qr-box" data-qr-panel="{{.Index}}"{{if ne .Index $.InitialSourceIdx}} hidden{{end}}>{{.QRSVG}}</div>
-        {{- end}}
-        {{- end}}
-      </div>
-      {{- else if .QRSVG}}
-      <div class="qr-box">{{.QRSVG}}</div>
-      {{- end}}
-      <div class="sub-actions">
-        <div class="copy-row">
-          <input id="sub-url-input" class="url-input" type="text" readonly value="{{.InitialSubURL}}" aria-label="Subscription URL">
-          <button id="copy-sub-btn" class="btn btn-primary" type="button" data-en="Copy URL" data-ru="Копировать">{{if eq .Lang "ru"}}Копировать{{else}}Copy URL{{end}}</button>
-        </div>
-        {{- if .HasMirrors}}
-        {{- if .DeepLinks}}
-        <div>
-          <div class="stat-label" data-en="Open in App" data-ru="Открыть в приложении">{{if eq .Lang "ru"}}Открыть в приложении{{else}}Open in App{{end}}</div>
-          {{- range .SourceOptions}}
-          <div class="btn-grid" data-deeplinks-panel="{{.Index}}"{{if ne .Index $.InitialSourceIdx}} hidden{{end}}>
-            {{- range .DeepLinks}}
-            <a class="btn" href="{{.URL}}">{{.Name}}</a>
-            {{- end}}
-          </div>
-          {{- end}}
-        </div>
-        {{- end}}
-        {{- else if .DeepLinks}}
-        <div>
-          <div class="stat-label" data-en="Open in App" data-ru="Открыть в приложении">{{if eq .Lang "ru"}}Открыть в приложении{{else}}Open in App{{end}}</div>
-          <div class="btn-grid">
-            {{- range .DeepLinks}}
-            <a class="btn" href="{{.URL}}">{{.Name}}</a>
-            {{- end}}
-          </div>
-        </div>
-        {{- end}}
-      </div>
-    </div>
-  </section>
-  {{- end}}
-
-  <section class="card">
-    <h2 data-en="Quick Setup" data-ru="Быстрая настройка">{{if eq .Lang "ru"}}Быстрая настройка{{else}}Quick Setup{{end}}</h2>
     <div class="os-tabs" role="tablist">
       {{- range $idx, $tab := .OSTabs}}
       <button id="os-tab-{{$tab.ID}}" class="os-tab{{if eq $idx 0}} is-active{{end}}" type="button" role="tab" data-os="{{$tab.ID}}" aria-controls="os-panel-{{$tab.ID}}" aria-selected="{{if eq $idx 0}}true{{else}}false{{end}}" tabindex="{{if eq $idx 0}}0{{else}}-1{{end}}">{{$tab.Label}}</button>
@@ -221,29 +194,59 @@ const htmlPageTemplate = `<!DOCTYPE html>
       {{- if $tab.Apps}}
       {{- if $.HasMirrors}}
       {{- range $tab.SourceApps}}
-      <div class="btn-grid" data-os-apps-panel="{{.SourceIdx}}"{{if ne .SourceIdx $.InitialSourceIdx}} hidden{{end}}>
-        {{- range .Apps}}
-        {{- if .URL}}
-        <a class="btn" href="{{.URL}}">{{.Name}}</a>
+      <div class="apps-stack" data-os-apps-panel="{{.SourceIdx}}"{{if ne .SourceIdx $.InitialSourceIdx}} hidden{{end}}>
+        {{- range $appIdx, $app := .Apps}}
+        {{- if eq $appIdx 0}}
+        {{- if $app.URL}}
+        <a class="btn btn-primary btn-cta" href="{{$app.URL}}">{{$app.Name}}</a>
         {{- else}}
-        <span class="app-static">{{.Name}}</span>
+        <span class="app-static">{{$app.Name}}</span>
         {{- end}}
+        {{- end}}
+        {{- end}}
+        {{- if gt (len .Apps) 1}}
+        <div class="btn-grid">
+          {{- range $appIdx, $app := .Apps}}
+          {{- if gt $appIdx 0}}
+          {{- if $app.URL}}
+          <a class="btn" href="{{$app.URL}}">{{$app.Name}}</a>
+          {{- else}}
+          <span class="app-static">{{$app.Name}}</span>
+          {{- end}}
+          {{- end}}
+          {{- end}}
+        </div>
         {{- end}}
       </div>
       {{- end}}
       {{- else}}
-      <div class="btn-grid">
-        {{- range $tab.Apps}}
-        {{- if .URL}}
-        <a class="btn" href="{{.URL}}">{{.Name}}</a>
+      <div class="apps-stack">
+        {{- range $appIdx, $app := $tab.Apps}}
+        {{- if eq $appIdx 0}}
+        {{- if $app.URL}}
+        <a class="btn btn-primary btn-cta" href="{{$app.URL}}">{{$app.Name}}</a>
         {{- else}}
-        <span class="app-static">{{.Name}}</span>
+        <span class="app-static">{{$app.Name}}</span>
         {{- end}}
+        {{- end}}
+        {{- end}}
+        {{- if gt (len $tab.Apps) 1}}
+        <div class="btn-grid">
+          {{- range $appIdx, $app := $tab.Apps}}
+          {{- if gt $appIdx 0}}
+          {{- if $app.URL}}
+          <a class="btn" href="{{$app.URL}}">{{$app.Name}}</a>
+          {{- else}}
+          <span class="app-static">{{$app.Name}}</span>
+          {{- end}}
+          {{- end}}
+          {{- end}}
+        </div>
         {{- end}}
       </div>
       {{- end}}
       {{- else}}
-      <p class="muted" data-en="No client apps enabled for this platform. Copy the subscription link above." data-ru="Для этой платформы не выбрано приложение. Скопируйте ссылку подписки выше.">{{if eq $.Lang "ru"}}Для этой платформы не выбрано приложение. Скопируйте ссылку подписки выше.{{else}}No client apps enabled for this platform. Copy the subscription link above.{{end}}</p>
+      <p class="muted" data-en="No client apps enabled for this platform. Copy the subscription link below." data-ru="Для этой платформы не выбрано приложение. Скопируйте ссылку подписки ниже.">{{if eq $.Lang "ru"}}Для этой платформы не выбрано приложение. Скопируйте ссылку подписки ниже.{{else}}No client apps enabled for this platform. Copy the subscription link below.{{end}}</p>
       {{- end}}
       <ol class="steps">
         <li data-en="{{$tab.Step1EN}}" data-ru="{{$tab.Step1RU}}">{{$tab.Step1}}</li>
@@ -253,6 +256,36 @@ const htmlPageTemplate = `<!DOCTYPE html>
     </div>
     {{- end}}
   </section>
+
+  {{- if .SubscriptionURL}}
+  <section class="card">
+    <h2 data-en="Subscription Link & QR" data-ru="Ссылка подписки и QR">{{if eq .Lang "ru"}}Ссылка подписки и QR{{else}}Subscription Link &amp; QR{{end}}</h2>
+    <div class="sub-grid">
+      <div class="sub-actions">
+        <div class="copy-row">
+          <input id="sub-url-input" class="url-input" type="text" readonly value="{{.InitialSubURL}}" aria-label="Subscription URL">
+          <button id="copy-sub-btn" class="btn btn-primary" type="button" data-en="Copy URL" data-ru="Копировать ссылку">{{if eq .Lang "ru"}}Копировать ссылку{{else}}Copy URL{{end}}</button>
+        </div>
+        {{- if or .HasMirrors .QRSVG}}
+        <button id="qr-toggle-btn" class="btn qr-toggle-btn" type="button" aria-expanded="false" aria-controls="qr-collapse-wrap" data-en="Show QR code for another device" data-ru="Показать QR-код для другого устройства">{{if eq .Lang "ru"}}Показать QR-код для другого устройства{{else}}Show QR code for another device{{end}}</button>
+        {{- end}}
+      </div>
+      {{- if or .HasMirrors .QRSVG}}
+      <div id="qr-collapse-wrap" class="qr-collapse">
+        {{- if .HasMirrors}}
+        {{- range .SourceOptions}}
+        {{- if .QRSVG}}
+        <div class="qr-box" data-qr-panel="{{.Index}}"{{if ne .Index $.InitialSourceIdx}} hidden{{end}}>{{.QRSVG}}</div>
+        {{- end}}
+        {{- end}}
+        {{- else if .QRSVG}}
+        <div class="qr-box">{{.QRSVG}}</div>
+        {{- end}}
+      </div>
+      {{- end}}
+    </div>
+  </section>
+  {{- end}}
 
   <section class="card">
     <h2 data-en="Download Formats" data-ru="Форматы конфигурации">{{if eq .Lang "ru"}}Форматы конфигурации{{else}}Download Formats{{end}}</h2>
@@ -395,9 +428,6 @@ type defaultHTMLViewData struct {
 	HTMLTemplateData
 	StatusLabel      string
 	StatusRU         string
-	ThemeToggleLabel string
-	ThemeToggleEN    string
-	ThemeToggleRU    string
 	TrafficSummaryEN string
 	TrafficSummaryRU string
 	ExpirySummaryEN  string
@@ -505,11 +535,6 @@ func buildDefaultHTMLViewData(data HTMLTemplateData, pageCfg PageConfig, expireA
 	trafficRU, _, _ := summarizeTrafficForLang(data.TrafficUsedBytes, data.TrafficLimitBytes, LangRU)
 	expiryEN := formatExpirySummary(expireAt, LangEN)
 	expiryRU := formatExpirySummary(expireAt, LangRU)
-	themeEN, themeRU := themeToggleLabels(pageCfg.DefaultTheme)
-	themeLabel := themeEN
-	if data.Lang == LangRU {
-		themeLabel = themeRU
-	}
 	statusRU := statusLabelRU(UserStatus(data.Status))
 	statusLabel := data.Status
 	if data.Lang == LangRU {
@@ -530,9 +555,6 @@ func buildDefaultHTMLViewData(data HTMLTemplateData, pageCfg PageConfig, expireA
 		HTMLTemplateData: data,
 		StatusLabel:      statusLabel,
 		StatusRU:         statusRU,
-		ThemeToggleLabel: themeLabel,
-		ThemeToggleEN:    themeEN,
-		ThemeToggleRU:    themeRU,
 		TrafficSummaryEN: trafficEN,
 		TrafficSummaryRU: trafficRU,
 		ExpirySummaryEN:  expiryEN,
@@ -898,13 +920,6 @@ func statusLabelRU(status UserStatus) string {
 	default:
 		return "Отключена"
 	}
-}
-
-func themeToggleLabels(theme string) (string, string) {
-	if theme == ThemeDark {
-		return "Light theme", "Светлая тема"
-	}
-	return "Dark theme", "Тёмная тема"
 }
 
 func inactiveStatusNotice(status UserStatus, lang string) string {

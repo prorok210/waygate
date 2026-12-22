@@ -11,7 +11,7 @@ export function InlineCloudVmStrip({ cloudInfo }: { cloudInfo: UseNodeCloudProvi
   const hasDrift = Boolean(cloudInfo.data?.ipv4_drift || cloudInfo.data?.ipv6_drift);
 
   if (cloudInfo.isLoading && !cloudInfo.data) {
-    return <Skeleton className="h-9 w-full" />;
+    return <Skeleton className="h-[50px] w-full rounded-md" />;
   }
 
   if (cloudInfo.error) {
@@ -36,7 +36,7 @@ export function InlineCloudVmStrip({ cloudInfo }: { cloudInfo: UseNodeCloudProvi
 
   return (
     <div data-testid="node-cloud-status-card" className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-line-hairline bg-input/60 px-3 py-2">
+      <div className="flex min-h-[50px] flex-wrap items-center justify-between gap-2 rounded-md border border-line-hairline bg-input/60 px-3 py-2">
         <div className="flex flex-wrap items-center gap-2 text-[0.8125rem]">
           <StatusBadge tone={getCloudVmStatusTone(server.status)} label={statusLabel} size="sm" />
           <span translate="no" className="font-medium text-fg">

@@ -1,9 +1,16 @@
 import type { ProviderDescriptorDTO } from '@/api/types';
 import { Button, Plus } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, type I18nKey } from '@/i18n';
 import { listProviderCapabilities } from '../model/providerHelpers';
 import { ProviderCapabilityBadges } from './ProviderCapabilityBadges';
 import { ProviderLogo } from './ProviderLogo';
+
+const CATALOG_DESCRIPTION_KEY_BY_KIND: Readonly<Record<string, I18nKey>> = {
+  hetzner: 'providers.catalogDescriptions.hetzner',
+  sprintbox: 'providers.catalogDescriptions.sprintbox',
+  webdock: 'providers.catalogDescriptions.webdock',
+  cloudflare: 'providers.catalogDescriptions.cloudflare',
+};
 
 export interface ProviderCatalogCardProps {
   descriptor: ProviderDescriptorDTO;
@@ -11,8 +18,10 @@ export interface ProviderCatalogCardProps {
 }
 
 export function ProviderCatalogCard({ descriptor, onCreate }: ProviderCatalogCardProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const hasCapabilities = listProviderCapabilities(descriptor.capabilities).length > 0;
+  const localizedDescKey = lang === 'ru' ? CATALOG_DESCRIPTION_KEY_BY_KIND[descriptor.kind] : undefined;
+  const description = localizedDescKey ? t(localizedDescKey) : descriptor.description;
 
   return (
     <article
@@ -32,7 +41,7 @@ export function ProviderCatalogCard({ descriptor, onCreate }: ProviderCatalogCar
           </h2>
         </div>
 
-        <p className="type-meta text-fg-secondary">{descriptor.description}</p>
+        <p className="type-meta text-fg-secondary">{description}</p>
 
         {hasCapabilities ? (
           <div className="flex flex-col gap-2">

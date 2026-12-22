@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/common/cn';
 import { Button } from './Button';
-import { StatusCrit, StatusInfo, StatusOk, StatusWarn } from './icons';
+import { StatusCrit, StatusInfo, StatusOk, StatusWarn } from './icons/StatusCoreIcons';
 
 export type InlineAlertSeverity = 'success' | 'info' | 'warning' | 'error';
 

@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import type { SubscriptionDTO } from '@/api/types';
 import { Button, StatusBadge } from '@/common/ui';
-import { useI18n, useStatusLabel } from '@/i18n';
+import { useI18n } from '@/i18n';
 import { extractSubscriptionOnlineIps, formatDateShortUTC } from '../model/formatters';
 import { OnlineIpsList } from './OnlineIpsList';
 import { QuotaDisplay } from './QuotaDisplay';
@@ -27,7 +27,6 @@ export function SubscriptionMobileCard({
   onDelete,
 }: SubscriptionMobileCardProps) {
   const { t } = useI18n();
-  const statusLabel = useStatusLabel();
 
   return (
     <div className="flex flex-col gap-2.5">
@@ -48,7 +47,7 @@ export function SubscriptionMobileCard({
             · {formatDateShortUTC(sub.expire_at, t('common.never'))}
           </span>
         </div>
-        <StatusBadge variant={sub.status} label={statusLabel(sub.status)} size="sm" />
+        <StatusBadge variant={sub.status} label={t(`subscriptions.statuses.${sub.status}`)} size="sm" />
       </div>
 
       <QuotaDisplay

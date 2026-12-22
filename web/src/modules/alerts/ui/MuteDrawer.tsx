@@ -94,7 +94,12 @@ function MuteDrawerForm({ rules, nodes, initialRuleId, initialNodeId, onClose }:
 
           <form.Field name="ruleId">
             {(field) => (
-              <FormField id="mute-rule-id" label={t('alerts.muteDrawer.ruleLabel')} optional>
+              <FormField
+                id="mute-rule-id"
+                label={t('alerts.muteDrawer.ruleLabel')}
+                optional
+                optionalLabel={t('common.optional')}
+              >
                 <Select
                   id="mute-rule-id"
                   name="rule_id"
@@ -114,7 +119,12 @@ function MuteDrawerForm({ rules, nodes, initialRuleId, initialNodeId, onClose }:
 
           <form.Field name="nodeId">
             {(field) => (
-              <FormField id="mute-node-id" label={t('alerts.muteDrawer.nodeLabel')} optional>
+              <FormField
+                id="mute-node-id"
+                label={t('alerts.muteDrawer.nodeLabel')}
+                optional
+                optionalLabel={t('common.optional')}
+              >
                 <Select
                   id="mute-node-id"
                   name="node_id"
@@ -261,6 +271,7 @@ function MuteDrawerForm({ rules, nodes, initialRuleId, initialNodeId, onClose }:
                 id="mute-reason"
                 label={t('alerts.muteDrawer.reasonLabel')}
                 optional
+                optionalLabel={t('common.optional')}
                 helperText={t('alerts.muteDrawer.reasonHelper')}
                 error={error}
               >

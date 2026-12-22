@@ -4,7 +4,8 @@ import { Button as PrimitiveButton } from '@ui-sdk/react/button';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { type ButtonSize, type ButtonVariant, getButtonClassName } from './buttonStyles';
-import { CloseIcon, StatusInfo } from './icons';
+import { CloseIcon } from './icons/ActionIcons';
+import { StatusInfo } from './icons/StatusCoreIcons';
 
 export type { ButtonSize, ButtonVariant };
 

@@ -16,7 +16,7 @@ import {
   SubHeaderStrip,
   useToast,
 } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, usePlural } from '@/i18n';
 import {
   ChainCanvas,
   type ChainDeleteError,
@@ -43,6 +43,7 @@ export interface ChainDetailPageProps {
 export function ChainDetailPage({ mode }: ChainDetailPageProps) {
   const { id } = useParams({ strict: false });
   const { t } = useI18n();
+  const plural = usePlural();
   const { toast } = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -188,10 +189,12 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
   const visibleProbeError = builder.isDirty ? null : activeProbeError;
   const isProbing = chain ? probes.probingChainIds.has(chain.id) : false;
 
-  const hopCountLabel =
-    builder.draft.hops.length === 1
-      ? t('chains.hopCountSingle')
-      : t('chains.hopCountPlural', { count: builder.draft.hops.length });
+  const hopCountLabel = plural(builder.draft.hops.length, {
+    one: t('chains.hopCountSingle'),
+    few: t('chains.hopCountFew'),
+    many: t('chains.hopCountPlural'),
+    other: t('chains.hopCountPlural'),
+  });
 
   const entryPortSummary = formatChainEntryPortSummary(
     resolveChainEntryPort({

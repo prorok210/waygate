@@ -148,6 +148,12 @@ export const providersEn = {
     'Provider kind "{{kind}}" is legacy or its external plugin is no longer loaded. You can still rename or delete this provider, but credentials editing and connection tests are disabled.',
   catalogLoadErrorTitle: 'Failed to load provider schema',
   providersLoadErrorTitle: 'Failed to load configured providers',
+  catalogDescriptions: {
+    hetzner: 'Hetzner Cloud REST API v1 Primary and Floating IP allocation.',
+    sprintbox: 'Sprintbox cloud VPS API for automated IP management and server reboots.',
+    webdock: 'Webdock cloud VPS API for server discovery and automated IP operations.',
+    cloudflare: 'Cloudflare API v4 DNS record management for A/AAAA cutovers and ACME DNS-01.',
+  },
   testUnsupportedTooltip: 'Connection testing is unavailable for this provider type',
   loadingSchema: 'Loading provider schema…',
 } as const;

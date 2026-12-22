@@ -103,7 +103,7 @@ export function ProvidersPage() {
 
   const handleSelectNode = (node: NodeDTO) => {
     setEditTarget(null);
-    void navigate({ to: '/nodes/$nodeId', params: { nodeId: String(node.id) } });
+    void navigate({ to: '/nodes/$id', params: { id: String(node.id) } });
   };
 
   return (

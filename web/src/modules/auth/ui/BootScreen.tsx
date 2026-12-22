@@ -2,7 +2,11 @@ import { useState } from 'react';
 import type { HealthResponse } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
-import { BrandLockupHorizontal, BrandMark, Button, Pill, Refresh, StatusBadge } from '@/common/ui';
+import { Button } from '@/common/ui/Button';
+import { Pill } from '@/common/ui/Pill';
+import { StatusBadge } from '@/common/ui/StatusBadge';
+import { Refresh } from '@/common/ui/icons/ActionIcons';
+import { BrandLockupHorizontal, BrandMark } from '@/common/ui/icons/BrandMark';
 import { useI18n } from '@/i18n';
 import { useAuth } from '../hooks/AuthContext';
 

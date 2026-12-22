@@ -131,7 +131,7 @@ export function NodeIPAndProvidersTab({
       />
 
       {/* 2. Unified IP Health, Active Rotation, & History card */}
-      <div className="waygate-card overflow-hidden rounded-lg border border-line-hairline bg-surface">
+      <div className="waygate-card min-h-[340px] overflow-hidden rounded-lg border border-line-hairline bg-surface">
         <NodeIPStatusCard
           embedded
           node={node}
@@ -175,56 +175,58 @@ export function NodeIPAndProvidersTab({
           />
         </div>
 
-        {activeHistoryTab === 'checks' ? (
-          <section aria-label={t('nodes.ipTab.latestChecksTitle')}>
-            <DataTable
-              className="rounded-none border-0 shadow-none"
-              tableLayout="fixed"
-              tableClassName="min-w-[880px]"
-              variant="dense"
-              columns={checkColumns}
-              rows={state.checks}
-              getRowKey={(c) => c.id}
-              labels={tableLabels}
-              renderMobileCard={(c) => (
-                <div className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span translate="no" className="type-mono-sm min-w-0 truncate text-fg">
-                      {formatHostPort(c.ip, c.port) || '—'}
-                    </span>
-                    <StatusBadge
-                      variant={c.ok ? 'up' : 'failed'}
-                      label={c.ok ? t('nodes.health.up') : t('ip.checks.statusFailed')}
-                      size="sm"
-                      className="shrink-0"
-                    />
+        <div className="min-h-[120px]">
+          {activeHistoryTab === 'checks' ? (
+            <section aria-label={t('nodes.ipTab.latestChecksTitle')}>
+              <DataTable
+                className="rounded-none border-0 shadow-none"
+                tableLayout="fixed"
+                tableClassName="min-w-[880px]"
+                variant="dense"
+                columns={checkColumns}
+                rows={state.checks}
+                getRowKey={(c) => c.id}
+                labels={tableLabels}
+                renderMobileCard={(c) => (
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span translate="no" className="type-mono-sm min-w-0 truncate text-fg">
+                        {formatHostPort(c.ip, c.port) || '—'}
+                      </span>
+                      <StatusBadge
+                        variant={c.ok ? 'up' : 'failed'}
+                        label={c.ok ? t('nodes.health.up') : t('ip.checks.statusFailed')}
+                        size="sm"
+                        className="shrink-0"
+                      />
+                    </div>
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[0.75rem] text-fg-secondary">
+                      <span className="type-mono-sm">
+                        <span className="uppercase">{c.family}</span> · {formatUtcTimestamp(c.checked_at)}
+                      </span>
+                      <span className="type-mono-sm shrink-0 text-fg">{c.rtt_ms} ms</span>
+                    </div>
+                    {c.detail ? (
+                      <p className="type-meta break-words [overflow-wrap:anywhere] text-fg-secondary">
+                        {c.detail}
+                      </p>
+                    ) : null}
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-[0.75rem] text-fg-secondary">
-                    <span className="type-mono-sm">
-                      <span className="uppercase">{c.family}</span> · {formatUtcTimestamp(c.checked_at)}
-                    </span>
-                    <span className="type-mono-sm shrink-0 text-fg">{c.rtt_ms} ms</span>
-                  </div>
-                  {c.detail ? (
-                    <p className="type-meta break-words [overflow-wrap:anywhere] text-fg-secondary">
-                      {c.detail}
-                    </p>
-                  ) : null}
-                </div>
-              )}
-              emptyState={<p className="type-body text-fg-muted">{t('nodes.ipTab.checksEmpty')}</p>}
+                )}
+                emptyState={<p className="type-body text-fg-muted">{t('nodes.ipTab.checksEmpty')}</p>}
+              />
+            </section>
+          ) : (
+            <NodeIPRotationsSection
+              embedded
+              rotations={state.rotations}
+              activeRotation={state.activeRotation}
+              selectedHistoryRotation={state.selectedHistoryRotation}
+              onSelectRotation={state.setUserSelectedRotationId}
+              onMutated={state.handleIPStateMutated}
             />
-          </section>
-        ) : (
-          <NodeIPRotationsSection
-            embedded
-            rotations={state.rotations}
-            activeRotation={state.activeRotation}
-            selectedHistoryRotation={state.selectedHistoryRotation}
-            onSelectRotation={state.setUserSelectedRotationId}
-            onMutated={state.handleIPStateMutated}
-          />
-        )}
+          )}
+        </div>
       </div>
 
       <ChangeNodeIPDrawer

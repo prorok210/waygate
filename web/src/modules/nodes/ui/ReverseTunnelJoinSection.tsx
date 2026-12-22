@@ -74,6 +74,7 @@ export function ReverseTunnelJoinSection({
           id="reverse-join-node-name"
           label={t('nodes.addDrawer.reverseNodeNameLabel')}
           optional
+          optionalLabel={t('common.optional')}
           helperText={t('nodes.addDrawer.reverseNodeNameHelper')}
         >
           <TextInput

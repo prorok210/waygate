@@ -92,6 +92,8 @@ export const commonEn = {
   },
   table: {
     showingRange: 'Showing {{start}}–{{end}} of {{total}}',
+    showingWindowCapOne: 'Showing {{count}} {{label}} (window capped at {{cap}})',
+    showingWindowCapFew: 'Showing {{count}} {{label}} (window capped at {{cap}})',
     showingWindowCap: 'Showing {{count}} {{label}} (window capped at {{cap}})',
     records: 'records',
     page: 'Page {{page}}',

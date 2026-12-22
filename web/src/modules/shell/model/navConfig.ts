@@ -1,4 +1,7 @@
+import { normalizePath } from '@/common/router';
 import type { I18nKey } from '@/i18n';
+
+export { normalizePath };
 
 export type NavGroupId = 'overview' | 'infrastructure' | 'chains' | 'users' | 'operations' | 'system';
 
@@ -182,12 +185,6 @@ export const MAIN_NAV_GROUPS: Array<{
 
 // 4 direct route slots + 5th "More" drawer trigger in FloatingIconRail
 export const MOBILE_QUICK_IDS = new Set(['overview', 'nodes', 'chains', 'alerts']);
-
-export function normalizePath(pathname: string): string {
-  if (!pathname) return '/';
-  const trimmed = pathname.replace(/\/+$/, '');
-  return trimmed === '' ? '/' : trimmed;
-}
 
 export function isNavItemActive(item: NavItemDef, pathname: string): boolean {
   const norm = normalizePath(pathname);

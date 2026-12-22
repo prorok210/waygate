@@ -1,4 +1,4 @@
-import { SegmentedControl, type SegmentedOption } from '@/common/ui';
+import { SegmentedControl, type SegmentedOption } from '@/common/ui/SegmentedControl';
 import { useI18n } from './context';
 import type { Lang } from './translate';
 

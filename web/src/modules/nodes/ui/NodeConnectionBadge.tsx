@@ -11,7 +11,7 @@ export interface NodeConnectionBadgeProps {
 }
 
 export function NodeConnectionBadge({ node, compact = false }: NodeConnectionBadgeProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const reverse = isReverseTunnelNode(node);
 
   if (!reverse) {
@@ -30,7 +30,7 @@ export function NodeConnectionBadge({ node, compact = false }: NodeConnectionBad
     node.tunnel?.transport === 'wss' ? t('nodes.tunnel.transportWss') : t('nodes.tunnel.transportMtls');
   const uptimeLabel =
     connected && typeof node.tunnel?.uptime_sec === 'number'
-      ? t('nodes.tunnel.uptime', { duration: formatUptime(node.tunnel.uptime_sec) })
+      ? t('nodes.tunnel.uptime', { duration: formatUptime(node.tunnel.uptime_sec, lang) })
       : null;
 
   if (compact) {

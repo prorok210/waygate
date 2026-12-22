@@ -115,6 +115,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
             id="subpage-subtitle"
             label={t('settings.subPage.subtitleLabel')}
             optional
+            optionalLabel={t('common.optional')}
             error={state.fieldErrors.subtitle}
           >
             <TextInput
@@ -132,6 +133,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
           id="subpage-announcement"
           label={t('settings.subPage.announcementLabel')}
           optional
+          optionalLabel={t('common.optional')}
           error={state.fieldErrors.announcement}
           helperText={t('settings.subPage.announcementHelper')}
         >
@@ -149,6 +151,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
           id="subpage-support-url"
           label={t('settings.subPage.supportUrlLabel')}
           optional
+          optionalLabel={t('common.optional')}
           error={state.fieldErrors.support_url}
           helperText={t('settings.subPage.supportUrlHelper')}
         >
@@ -241,6 +244,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
             id="subpage-custom-html"
             label={t('settings.subPage.customHtmlLabel')}
             optional={!state.form.custom_template_enabled}
+            optionalLabel={t('common.optional')}
             required={state.form.custom_template_enabled}
             error={state.fieldErrors.custom_template_html}
             helperText={t('settings.subPage.customHtmlHelper')}
@@ -291,6 +295,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
         error={state.activePreviewError}
         viewport={state.viewport}
         onViewportChange={state.setViewport}
+        stripBuiltinScripts={!state.form.custom_template_enabled}
       />
 
       <ConfirmDialog

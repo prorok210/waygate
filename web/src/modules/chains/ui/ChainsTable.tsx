@@ -14,7 +14,7 @@ import {
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useDataTableLabels, useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n, usePlural } from '@/i18n';
 import type { ChainProbeError } from '../hooks/useChainProbes';
 import { formatLocalizedEgressLabel } from '../model/chainDraft';
 import { ChainCoreBadges, ChainLastProbeCell } from './ChainStatusCells';
@@ -88,6 +88,14 @@ export function ChainsTable({
   onDeleteChain,
 }: ChainsTableProps) {
   const { t } = useI18n();
+  const plural = usePlural();
+  const formatHops = (count: number) =>
+    plural(count, {
+      one: t('chains.hopCountSingle'),
+      few: t('chains.hopCountFew'),
+      many: t('chains.hopCountPlural'),
+      other: t('chains.hopCountPlural'),
+    });
   const tableLabels = useDataTableLabels();
   const enabledCount = chains.filter((c) => c.enabled).length;
   const disabledCount = chains.length - enabledCount;
@@ -127,9 +135,7 @@ export function ChainsTable({
       header: t('chains.colHops'),
       renderCell: (chain) => (
         <span className="type-table tabular-nums text-fg-secondary xl:whitespace-nowrap">
-          {chain.hops.length === 1
-            ? t('chains.hopCountSingle')
-            : t('chains.hopCountPlural', { count: chain.hops.length })}
+          {formatHops(chain.hops.length)}
         </span>
       ),
     },
@@ -214,10 +220,7 @@ export function ChainsTable({
   ];
 
   const renderMobileCard = (chain: ChainDTO) => {
-    const hopCountLabel =
-      chain.hops.length === 1
-        ? t('chains.hopCountSingle')
-        : t('chains.hopCountPlural', { count: chain.hops.length });
+    const hopCountLabel = formatHops(chain.hops.length);
     const isProbing = probingChainIds.has(chain.id);
 
     return (

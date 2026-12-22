@@ -341,6 +341,8 @@ export function useNodeIPAndProviders(detail: NodeDetailDTO, options: UseNodeIPA
     setDnsMeta,
     checks,
     rotations,
+    checksLoading: checksQuery.isPending && !checksQuery.data,
+    rotationsLoading: rotationsQuery.isPending && !rotationsQuery.data,
     activeRotation,
     selectedHistoryRotation,
     userSelectedRotationId,

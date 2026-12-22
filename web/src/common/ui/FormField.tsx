@@ -4,9 +4,7 @@ import { Field, FieldDescription, FieldLabel } from '@ui-sdk/react/field';
 import { Input as SdkInput } from '@ui-sdk/react/input';
 import { Textarea as SdkTextarea } from '@ui-sdk/react/textarea';
 import { cn } from '@/common/cn';
-import { Select } from './Select';
-import type { SelectProps } from './Select';
-import { StatusCrit } from './icons';
+import { StatusCrit } from './icons/StatusCoreIcons';
 
 export interface FormFieldProps {
   id: string;
@@ -121,9 +119,6 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(
   },
 );
 TextInput.displayName = 'TextInput';
-
-export type FormSelectProps = SelectProps;
-export const FormSelect = Select;
 
 export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   hasError?: boolean;

@@ -13,6 +13,8 @@ export const usersEn = {
   searchLabel: 'Search users',
   searchPlaceholder: 'Search username, display name, @telegram, IP…',
   statusFilterLabel: 'User status filter',
+  filterActive: 'Active',
+  filterDisabled: 'Disabled',
   loadError: 'Unable to load users.',
   offline: 'Offline',
   onlineWithIp: 'Online ({{ip}})',

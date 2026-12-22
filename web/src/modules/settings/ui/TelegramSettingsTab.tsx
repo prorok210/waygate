@@ -96,6 +96,7 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
               id="telegram-bot-token"
               label={t('settings.telegram.botTokenLabel')}
               optional={state.tokenConfigured && !state.clearToken}
+              optionalLabel={t('common.optional')}
               helperText={
                 state.tokenConfigured
                   ? t('settings.telegram.botTokenHelperConfigured')
@@ -135,6 +136,7 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
             id="telegram-api-base-url"
             label={t('settings.telegram.apiBaseUrlLabel')}
             optional
+            optionalLabel={t('common.optional')}
             error={state.apiBaseUrlError}
             helperText={t('settings.telegram.apiBaseUrlHelper')}
           >

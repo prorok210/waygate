@@ -109,7 +109,16 @@ export function useMirrorForm({
     });
   };
 
+  const preflightSeqRef = useRef(0);
+
+  const resetPreflight = () => {
+    preflightSeqRef.current += 1;
+    setPreflightResult(null);
+    setPreflightError(null);
+  };
+
   const applyBoundZone = (zone: BoundMirrorZoneDTO, subOverride?: string) => {
+    resetPreflight();
     setValues((prev) => {
       const sub =
         subOverride !== undefined
@@ -156,6 +165,7 @@ export function useMirrorForm({
   };
 
   const regenerateSubdomain = () => {
+    resetPreflight();
     const nextSub = generateSubdomainLabel({
       strategy: mirrorSettings.subdomain_strategy,
       prefix: mirrorSettings.subdomain_prefix,
@@ -183,6 +193,7 @@ export function useMirrorForm({
       applyBoundZone(targetZone, matched?.subdomain);
       return;
     }
+    resetPreflight();
     setValues((prev) => ({
       ...prev,
       domain_mode: 'manual',
@@ -193,14 +204,27 @@ export function useMirrorForm({
     setSubmitError(null);
   };
 
-  const preflightSeqRef = useRef(0);
+  const hasPreflightBlockingError = Boolean(
+    preflightResult &&
+    (!preflightResult.ok ||
+      preflightResult.errors.length > 0 ||
+      (preflightResult.hints ?? []).some((hint) => hint.severity === 'error')),
+  );
 
   const updateField = <K extends keyof MirrorFormValues>(field: K, value: MirrorFormValues[K]) => {
     if (field === 'listen_mode') setListenModeTouched(true);
-    if (field === 'node_id' || field === 'listen_mode') {
-      preflightSeqRef.current += 1;
-      setPreflightResult(null);
-      setPreflightError(null);
+    if (
+      field === 'node_id' ||
+      field === 'listen_mode' ||
+      field === 'domain' ||
+      field === 'subdomain' ||
+      field === 'listen_port' ||
+      field === 'tls_mode' ||
+      field === 'dns_provider_id' ||
+      field === 'dns_zone_id' ||
+      field === 'auto_dns'
+    ) {
+      resetPreflight();
     }
     setValues((prev) =>
       applyMirrorFieldUpdate(prev, field, value, {
@@ -326,6 +350,9 @@ export function useMirrorForm({
   };
 
   const handleSubmit = () => {
+    if (hasPreflightBlockingError) {
+      return;
+    }
     const selectedSupportsTxt = values.dns_provider_id
       ? txtSupportByProviderId?.get(values.dns_provider_id)
       : undefined;
@@ -367,6 +394,7 @@ export function useMirrorForm({
     preflightResult,
     preflightError,
     preflightPending: preflightMutation.isPending,
+    hasPreflightBlockingError,
     savePending: saveMutation.isPending,
     updateField,
     selectBoundZone,

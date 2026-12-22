@@ -1,17 +1,16 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/common/cn';
+import { Refresh, Rollback } from './icons/ActionIcons';
 import {
   CoreHaproxy,
   CoreSingbox,
   CoreXray,
-  Refresh,
-  Rollback,
   StatusCrit,
   StatusInfo,
   StatusMuted,
   StatusOk,
   StatusWarn,
-} from './icons';
+} from './icons/StatusCoreIcons';
 import { Pill } from './Pill';
 
 export type StatusTone = 'ok' | 'warn' | 'crit' | 'info' | 'violet' | 'teal' | 'orchid' | 'muted';

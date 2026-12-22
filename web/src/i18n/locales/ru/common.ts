@@ -95,6 +95,8 @@ export const commonRu = {
   },
   table: {
     showingRange: 'Показано {{start}}–{{end}} из {{total}}',
+    showingWindowCapOne: 'Показано {{count}} {{label}} (окно ограничено {{cap}})',
+    showingWindowCapFew: 'Показаны {{count}} {{label}} (окно ограничено {{cap}})',
     showingWindowCap: 'Показано {{count}} {{label}} (окно ограничено {{cap}})',
     records: 'записей',
     page: 'Страница {{page}}',

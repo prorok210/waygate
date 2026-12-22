@@ -5,6 +5,7 @@ import { useCopyFeedback } from '@/common/hooks/useCopyFeedback';
 import { Button, Check, Chevron, Copy, InlineAlertBanner, Pill, PillLabel, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { formatCountdown } from '../hooks/useReverseJoinToken';
+import { formatJoinCommandMultiline } from '../model/joinCommandFormat';
 
 export interface JoinCommandBoxProps {
   generated: CreateNodeJoinTokenResponse;
@@ -38,7 +39,9 @@ export function JoinCommandBox({
   const manualOpen = isCurrentToken && manualState.open;
   const manualCopyError = isCurrentToken ? manualState.copyError : null;
 
+  const displayJoinCommand = formatJoinCommandMultiline(generated.join_command);
   const manualCommand = generated.manual_join_command?.trim() ?? '';
+  const displayManualCommand = formatJoinCommandMultiline(manualCommand);
   const manualCopyKey = `manual:${generated.id}`;
   const { copiedKey, copy } = useCopyFeedback({
     resetMs: 2000,
@@ -105,11 +108,11 @@ export function JoinCommandBox({
           aria-label={t('nodes.addDrawer.reverseCommandLabel')}
           data-testid="reverse-join-command-text"
           className={cn(
-            'type-mono-sm m-0 max-w-full rounded-md border border-line-hairline bg-input text-fg whitespace-pre-wrap break-all select-all',
+            'type-mono-sm m-0 max-w-full overflow-x-auto rounded-md border border-line-hairline bg-input text-fg whitespace-pre-wrap [overflow-wrap:anywhere] select-all',
             isInline ? 'px-3 py-2.5' : 'px-3.5 py-3',
           )}
         >
-          <code>{generated.join_command}</code>
+          <code>{displayJoinCommand}</code>
         </pre>
 
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -161,11 +164,11 @@ export function JoinCommandBox({
                 aria-label={t('nodes.addDrawer.reverseManualCommandLabel')}
                 data-testid="manual-join-command-text"
                 className={cn(
-                  'type-mono-sm m-0 max-w-full rounded-md border border-line-hairline bg-input text-fg whitespace-pre-wrap break-all select-all',
+                  'type-mono-sm m-0 max-w-full overflow-x-auto rounded-md border border-line-hairline bg-input text-fg whitespace-pre-wrap [overflow-wrap:anywhere] select-all',
                   isInline ? 'px-3 py-2.5' : 'px-3.5 py-3',
                 )}
               >
-                <code>{manualCommand}</code>
+                <code>{displayManualCommand}</code>
               </pre>
               <div className="flex justify-end">
                 <Button

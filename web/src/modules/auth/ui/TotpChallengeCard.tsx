@@ -1,12 +1,8 @@
-import {
-  BrandLockupHorizontal,
-  Button,
-  FormField,
-  InlineAlertBanner,
-  Pill,
-  PillLabel,
-  TextInput,
-} from '@/common/ui';
+import { Button } from '@/common/ui/Button';
+import { FormField, TextInput } from '@/common/ui/FormField';
+import { InlineAlertBanner } from '@/common/ui/InlineAlertBanner';
+import { Pill, PillLabel } from '@/common/ui/Pill';
+import { BrandLockupHorizontal } from '@/common/ui/icons/BrandMark';
 import { useI18n } from '@/i18n';
 import type { FormEvent, RefObject } from 'react';
 import type { AuthFormErrorState } from '../hooks/useSignIn';
@@ -48,7 +44,7 @@ export function TotpChallengeCard({
   return (
     <section
       aria-labelledby="totp-title"
-      className="waygate-card flex w-full max-w-[400px] flex-col gap-5 rounded-xl border border-line-rim bg-surface p-6 sm:p-8"
+      className="waygate-card flex w-full max-w-[420px] flex-col gap-5 rounded-xl border border-line-hairline bg-surface p-6 sm:p-8"
     >
       <header className="flex flex-col gap-3">
         <BrandLockupHorizontal markSize={20} />
@@ -99,7 +95,7 @@ export function TotpChallengeCard({
           size="sm"
           disabled={submitting || challengeExhausted}
           onClick={onToggleMode}
-          className="self-start"
+          className="-ml-2 self-start"
         >
           {mode === 'totp' ? t('auth.useRecoveryCode') : t('auth.useAuthenticatorCode')}
         </Button>

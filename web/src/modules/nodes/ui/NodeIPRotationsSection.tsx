@@ -22,7 +22,7 @@ export function NodeIPRotationsSection({
   onSelectRotation,
   onMutated,
 }: NodeIPRotationsSectionProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const statusLabel = useStatusLabel();
   const tableLabels = useDataTableLabels();
 
@@ -70,7 +70,9 @@ export function NodeIPRotationsSection({
       key: 'updated',
       header: t('nodes.ipTab.colUpdated'),
       renderCell: (r) => (
-        <span className="type-mono-sm text-fg-muted">{formatRelativeTime(r.updated_at)}</span>
+        <span className="type-mono-sm text-fg-muted">
+          {formatRelativeTime(r.updated_at, undefined, lang)}
+        </span>
       ),
     },
     {
@@ -118,7 +120,9 @@ export function NodeIPRotationsSection({
                 {r.old_ipv4 || r.old_ipv6 || '—'} → {r.new_ipv4 || r.new_ipv6 || '—'}
               </span>
               <div className="flex items-center justify-between gap-2">
-                <span className="type-mono-sm text-fg-muted">{formatRelativeTime(r.updated_at)}</span>
+                <span className="type-mono-sm text-fg-muted">
+                  {formatRelativeTime(r.updated_at, undefined, lang)}
+                </span>
                 <Button
                   size="sm"
                   variant={isSelected ? 'primary' : 'ghost'}

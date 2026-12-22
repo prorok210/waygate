@@ -4,6 +4,7 @@ import { Fragment, useCallback, useMemo, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { cn } from '@/common/cn';
 import { Button } from './Button';
+import { DataTableFooter } from './DataTableFooter';
 import {
   DEFAULT_DATA_TABLE_LABELS,
   getAriaSortValue,
@@ -13,7 +14,7 @@ import {
   getMobileCardClassParts,
   getRowClassParts,
   isInteractiveDescendant,
-  resolvePaginationFooter,
+  updateTableScrollEdges,
 } from './DataTable.types';
 import type {
   DataTableColumn,
@@ -58,43 +59,6 @@ function DataTableExpandCell<T>({ row, table }: CellContext<T, unknown>) {
     >
       <Chevron size={14} direction={isExpanded ? 'down' : 'right'} />
     </button>
-  );
-}
-
-function DataTableFooter({
-  pagination,
-  labels,
-}: {
-  pagination: DataTablePagination;
-  labels: Required<DataTableLabels>;
-}) {
-  if (pagination.mode === 'window-cap') {
-    return (
-      <div className="flex min-h-11 items-center justify-between border-t border-line-divider px-5 py-2 text-[0.75rem] text-fg-muted">
-        <span className="type-meta tabular-nums">
-          {labels.showingWindowCap(
-            pagination.showingCount,
-            pagination.label ?? labels.records,
-            pagination.cap,
-          )}
-        </span>
-      </div>
-    );
-  }
-  const footer = resolvePaginationFooter(pagination, labels);
-
-  return (
-    <div className="flex min-h-11 items-center justify-between border-t border-line-divider px-5 py-2">
-      <span className="type-meta tabular-nums text-fg-muted">{footer.summary}</span>
-      <div className="flex items-center gap-2">
-        <Button variant="secondary" size="sm" disabled={footer.disablePrev} onClick={footer.onPrev}>
-          {labels.previous}
-        </Button>
-        <Button variant="secondary" size="sm" disabled={footer.disableNext} onClick={footer.onNext}>
-          {labels.next}
-        </Button>
-      </div>
-    </div>
   );
 }
 
@@ -201,6 +165,15 @@ export function DataTable<T>({
     ? 'transition-[background-color] duration-150 ease-out group-hover:bg-elevated-hover'
     : undefined;
 
+  const scrollContainerRef = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    updateTableScrollEdges(el);
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => updateTableScrollEdges(el));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   const handleRowKeyDown = (event: KeyboardEvent<HTMLElement>, row: T) => {
     if (!onRowClick || (event.key !== 'Enter' && event.key !== ' ')) return;
     if (isInteractiveDescendant(event.target, event.currentTarget)) return;
@@ -242,7 +215,11 @@ export function DataTable<T>({
         <div className="px-5 py-4">{isFiltered && filteredEmptyState ? filteredEmptyState : emptyState}</div>
       ) : (
         <>
-          <div className="hidden overflow-x-auto md:block">
+          <div
+            ref={scrollContainerRef}
+            onScroll={(event) => updateTableScrollEdges(event.currentTarget)}
+            className="waygate-table-scroll hidden overflow-x-auto md:block"
+          >
             <table
               className={cn(
                 'w-full text-left',

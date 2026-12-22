@@ -4,7 +4,7 @@ import { useNavigate } from '@tanstack/react-router';
 import { ApiError } from '@/api/client';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { parseRouterTarget } from '@/common/router';
-import { useToast } from '@/common/ui';
+import { useToast } from '@/common/ui/ToastProvider';
 import { useI18n } from '@/i18n';
 import { authApi } from '../api/auth.queries';
 import { resolveOptionalReturnUrl } from '../model/returnUrl';

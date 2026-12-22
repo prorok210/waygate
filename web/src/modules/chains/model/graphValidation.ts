@@ -9,23 +9,12 @@ import type {
 import { MAX_CHAIN_HOPS, draftFromChain, getNodeCoreType, isNodeCoreConfiguredForChain } from './chainDraft';
 import { validateChainClientInbound } from './clientInboundValidation';
 import { resolveTerminatingHopIdx, validateHAProxySharedPorts } from './haproxyValidation';
+import { validateChainMetadata } from './metadataValidation';
 import { validateSNIMuxEntryPort } from './sniMuxValidation';
 import { resolveEffectiveNodeTransitInbound, validateHopTransitInbounds } from './transitInboundValidation';
 
 export { resolveTerminatingHopIdx } from './haproxyValidation';
 export { createEmptyDraft, getHopGatewayOptions, getHopNodeOptions } from './hopOptions';
-
-const SAFE_CHAIN_NAME_RE = /^[A-Za-z0-9_.-]+$/;
-
-function hasControlChars(value: string): boolean {
-  for (let i = 0; i < value.length; i += 1) {
-    const code = value.charCodeAt(i);
-    if (code < 0x20 || code === 0x7f) {
-      return true;
-    }
-  }
-  return false;
-}
 
 export function computeHopRoles(
   hops: ReadonlyArray<{ kind: ChainHopKind; nodeId: number | null }>,
@@ -54,68 +43,6 @@ export interface AnalyzeChainOptions {
   editingChainId?: number | null;
 }
 
-function validateMetadata(
-  draft: ChainDraft,
-  gatewaysById: ReadonlyMap<number, GatewayDTO>,
-  issues: GraphValidationIssue[],
-): void {
-  const trimmedName = draft.name.trim();
-  if (!trimmedName) {
-    issues.push({ field: 'name', severity: 'error', message: 'Chain name is required.' });
-  } else if (trimmedName.length > 128) {
-    issues.push({
-      field: 'name',
-      severity: 'error',
-      message: 'Chain name must be 128 characters or fewer.',
-    });
-  } else if (!SAFE_CHAIN_NAME_RE.test(trimmedName) || hasControlChars(trimmedName)) {
-    issues.push({
-      field: 'name',
-      severity: 'error',
-      message: 'Chain name may only contain letters, digits, ".", "_", and "-" (no spaces or slashes).',
-    });
-  }
-
-  const trimmedLabel = draft.label.trim();
-  if (trimmedLabel.length > 64 || hasControlChars(trimmedLabel) || /[\r\n\t]/.test(trimmedLabel)) {
-    issues.push({
-      field: 'label',
-      severity: 'error',
-      message: 'Display label must be 64 printable characters or fewer.',
-    });
-  }
-
-  if (!Number.isInteger(draft.entryPort) || draft.entryPort < 0 || draft.entryPort > 65535) {
-    issues.push({
-      field: 'entryPort',
-      severity: 'error',
-      message: 'Entry port must be an integer between 0 (auto) and 65535.',
-    });
-  }
-
-  if (draft.egressMode === 'gateway') {
-    if (draft.gatewayId === null || draft.gatewayId <= 0) {
-      issues.push({
-        field: 'gatewayId',
-        severity: 'error',
-        message: 'Select an egress gateway when Egress Mode is Gateway.',
-      });
-    } else if (!gatewaysById.has(draft.gatewayId)) {
-      issues.push({
-        field: 'gatewayId',
-        severity: 'error',
-        message: `Egress gateway #${draft.gatewayId} was not found.`,
-      });
-    }
-  } else if (draft.gatewayId !== null) {
-    issues.push({
-      field: 'gatewayId',
-      severity: 'error',
-      message: 'Chain-level gateway_id is only permitted when Egress Mode is Gateway.',
-    });
-  }
-}
-
 function validateHops(
   draft: ChainDraft,
   nodesById: ReadonlyMap<number, NodeDTO>,
@@ -126,8 +53,12 @@ function validateHops(
     issues.push({ ...target, severity: 'error', message });
 
   if (draft.hops.length < 1 || draft.hops.length > MAX_CHAIN_HOPS) {
-    pushError(`Chain must contain between 1 and ${MAX_CHAIN_HOPS} hops (currently ${draft.hops.length}).`, {
+    issues.push({
       field: 'hops',
+      severity: 'error',
+      code: 'hopsRange',
+      vars: { max: MAX_CHAIN_HOPS, count: draft.hops.length },
+      message: `Chain must contain between 1 and ${MAX_CHAIN_HOPS} hops (currently ${draft.hops.length}).`,
     });
   }
 
@@ -139,7 +70,12 @@ function validateHops(
     if (!hop) continue;
 
     if (i === 0 && hop.kind !== 'node') {
-      pushError('Hop 0 must be a managed node.', { hopIndex: i });
+      issues.push({
+        hopIndex: i,
+        severity: 'error',
+        code: 'hop0MustBeNode',
+        message: 'Hop 0 must be a managed node.',
+      });
     }
 
     if (hop.kind === 'gateway') {
@@ -310,7 +246,7 @@ export function analyzeChainDraft(draft: ChainDraft, options: AnalyzeChainOption
   const nodesById = new Map<number, NodeDTO>(options.nodes.map((n) => [n.id, n]));
   const gatewaysById = new Map<number, GatewayDTO>(options.gateways.map((g) => [g.id, g]));
 
-  validateMetadata(draft, gatewaysById, issues);
+  validateChainMetadata(draft, gatewaysById, issues);
   validateHops(draft, nodesById, gatewaysById, issues);
 
   const terminatingHopIdx = resolveTerminatingHopIdx(draft.hops, nodesById);
@@ -324,6 +260,7 @@ export function analyzeChainDraft(draft: ChainDraft, options: AnalyzeChainOption
       issues.push({
         field: 'hops',
         severity: 'error',
+        code: 'needsTerminatingNode',
         message: 'Chain requires at least one Xray or sing-box node to terminate client sessions.',
       });
     }
@@ -393,9 +330,10 @@ export function analyzeChainDraft(draft: ChainDraft, options: AnalyzeChainOption
   let summary = '';
   let summaryDescriptor: GraphSummaryDescriptor;
   if (hasErrors) {
-    const firstError = issues.find((issue) => issue.severity === 'error')?.message;
+    const firstIssue = issues.find((issue) => issue.severity === 'error');
+    const firstError = firstIssue?.message;
     summary = firstError ?? 'Routing graph validation failed.';
-    summaryDescriptor = { kind: 'error', message: firstError };
+    summaryDescriptor = { kind: 'error', message: firstError, issue: firstIssue };
   } else if (!draft.enabled) {
     summary = 'Chain is disabled; structural draft verified without updating live nodes.';
     summaryDescriptor = { kind: 'disabled' };

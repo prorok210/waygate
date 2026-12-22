@@ -3,11 +3,17 @@ import { formatUtcTimestamp } from '@/common/format';
 import {
   Button,
   Check,
+  Chevron,
   Copy,
   DataTable,
   type DataTableColumn,
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  EditIcon,
   EmptyState,
   Mirror,
+  MoreHorizontal,
   PauseIcon,
   PlayIcon,
   Probe,
@@ -68,7 +74,7 @@ export function MirrorsTable({
             <span
               translate="no"
               title={mirror.url}
-              className="type-mono-sm max-w-[230px] truncate text-fg transition-colors group-hover:text-accent-signal"
+              className="type-mono-sm max-w-[200px] truncate text-fg transition-colors group-hover:text-accent-signal xl:max-w-[230px]"
             >
               {mirror.url}
             </span>
@@ -203,14 +209,21 @@ export function MirrorsTable({
       header: t('mirrors.columns.actions'),
       align: 'right',
       stickyLast: true,
+      className: 'pl-2 last:pr-3',
       renderCell: (mirror) => {
         const isBusy = busyMirrorId === mirror.id;
+        const toggleLabel = mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable');
         return (
-          <div className="flex w-full items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
+          <div
+            data-testid={`mirror-actions-${mirror.id}`}
+            className="flex w-full flex-nowrap items-center justify-end gap-1"
+            onClick={(e) => e.stopPropagation()}
+          >
             <Button
               type="button"
               variant="secondary"
               size="sm"
+              className="whitespace-nowrap"
               leftIcon={<Probe size={12} />}
               disabled={!mirror.enabled || isBusy}
               onClick={() => onCheck(mirror)}
@@ -219,31 +232,53 @@ export function MirrorsTable({
             >
               {t('mirrors.actions.checkNow')}
             </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              leftIcon={mirror.enabled ? <PauseIcon size={12} /> : <PlayIcon size={12} />}
-              disabled={isBusy}
-              onClick={() => onToggleEnabled(mirror, !mirror.enabled)}
-              aria-label={`${mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable')} ${mirror.domain}`}
-              data-testid={`mirror-toggle-${mirror.id}`}
+            <DropdownMenu
+              align="end"
+              trigger={
+                <Button
+                  type="button"
+                  variant="icon-only"
+                  size="sm"
+                  className="h-7 w-7 p-0"
+                  aria-label={t('mirrors.actions.moreActions', { domain: mirror.domain })}
+                  title={t('common.moreActions')}
+                  data-testid={`mirror-actions-menu-${mirror.id}`}
+                >
+                  <MoreHorizontal size={14} />
+                </Button>
+              }
             >
-              {mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable')}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              disabled={isBusy}
-              onClick={() => onDelete(mirror)}
-              aria-label={`${t('mirrors.actions.delete')} ${mirror.domain}`}
-              title={t('mirrors.actions.delete')}
-              className="text-fg-secondary hover:text-crit"
-              data-testid={`mirror-delete-${mirror.id}`}
-            >
-              <Trash size={14} />
-            </Button>
+              <DropdownMenuItem
+                value="edit"
+                icon={<EditIcon size={14} />}
+                data-testid={`mirror-edit-${mirror.id}`}
+                onSelect={() => onEdit(mirror)}
+              >
+                {t('mirrors.actions.edit')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                value="toggle"
+                icon={mirror.enabled ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
+                disabled={isBusy}
+                aria-label={`${toggleLabel} ${mirror.domain}`}
+                data-testid={`mirror-toggle-${mirror.id}`}
+                onSelect={() => onToggleEnabled(mirror, !mirror.enabled)}
+              >
+                {toggleLabel}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                value="delete"
+                tone="danger"
+                icon={<Trash size={14} />}
+                disabled={isBusy}
+                aria-label={`${t('mirrors.actions.delete')} ${mirror.domain}`}
+                data-testid={`mirror-delete-${mirror.id}`}
+                onSelect={() => onDelete(mirror)}
+              >
+                {t('mirrors.actions.delete')}
+              </DropdownMenuItem>
+            </DropdownMenu>
           </div>
         );
       },
@@ -266,6 +301,7 @@ export function MirrorsTable({
       title={t('mirrors.heading')}
       columns={columns}
       rows={[...mirrors]}
+      tableClassName="min-w-[920px]"
       getRowKey={(m) => m.id}
       onRowClick={(mirror) => onEdit(mirror)}
       labels={tableLabels}
@@ -300,7 +336,10 @@ export function MirrorsTable({
                   {isCopied ? <Check size={13} /> : <Copy size={13} />}
                 </Button>
               </div>
-              <MirrorStatusBadge status={mirror.status} />
+              <div className="flex shrink-0 items-center gap-1.5">
+                <MirrorStatusBadge status={mirror.status} />
+                <Chevron direction="right" size={16} aria-hidden="true" className="text-fg-muted" />
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 text-fg-secondary">
               <Link

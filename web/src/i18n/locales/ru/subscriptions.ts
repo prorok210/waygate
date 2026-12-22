@@ -16,7 +16,7 @@ export const subscriptionsRu = {
   shownCountMany: 'Показано подписок: {{count}}',
   emptyTitle: 'Подписок пока нет',
   emptyDescription:
-    'Создайте профиль подписки для пользователя, чтобы выпустить ссылки VLESS, Clash и Sing-Box.',
+    'Создайте профиль подписки для пользователя, чтобы выпустить ссылки VLESS, Clash и sing-box.',
   filteredEmptyTitle: 'Нет подписок по текущим фильтрам',
   filteredEmptyDescription:
     'Сбросьте фильтр по статусу, пользователю или поиску, чтобы увидеть все подписки.',
@@ -169,7 +169,7 @@ export const subscriptionsRu = {
     formatLoadError: 'Не удалось загрузить клиентские форматы.',
     noFormatPayload: 'Пустой ответ для выбранного формата.',
     singboxXhttpWarning:
-      'Формат Sing-Box не поддерживает транспорт Xray XHTTP нативно; используйте VLESS, Clash или Xray JSON.',
+      'Формат sing-box не поддерживает транспорт Xray XHTTP нативно; используйте VLESS, Clash или Xray JSON.',
     assignedChainsHeading: 'Привязанные цепочки ({{count}})',
     assignedChainsAria: 'Привязанные цепочки',
     noAssignedChains: 'К этой подписке не привязано ни одной цепочки.',

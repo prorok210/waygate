@@ -6,6 +6,7 @@ import { clearProbePreferences, readProbePreferences } from '@/common/probePrefe
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { AuthProvider } from '@/modules/auth';
+import { stripPreviewScripts } from '@/modules/settings/model/stripPreviewScripts';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { selectRadixOption } from '@/test/testUtils';
@@ -324,7 +325,7 @@ describe('SettingsPage (S17)', () => {
       if (url.endsWith('/api/v1/settings/subscription-page/preview')) {
         previewCalls += 1;
         return jsonResponse({
-          html: '<!doctype html><html><body><h1>Preview</h1></body></html>',
+          html: '<!doctype html><html><body><h1>Preview</h1><script>localStorage.getItem("wg-theme")</script></body></html>',
           csp: "default-src 'none'; style-src 'unsafe-inline'",
         });
       }
@@ -638,5 +639,13 @@ describe('SettingsPage (S17)', () => {
     await userEvent.setup({ delay: null }).click(mirrorsTab);
     expect(await screen.findByTestId('settings-mirror-defaults-tab')).toBeInTheDocument();
     expect(await screen.findByTestId('bound-zone-row-example.com')).toBeInTheDocument();
+  });
+
+  it('stripPreviewScripts removes inline and external script blocks while preserving styles and SVG', () => {
+    const raw =
+      '<!doctype html><html><head><style>body{color:#fff}</style><script src="x.js"></script></head><body><svg><path d="M0 0"/></svg><script nonce="abc">\nlocalStorage.getItem("k");\n</script></body></html>';
+    expect(stripPreviewScripts(raw)).toBe(
+      '<!doctype html><html><head><style>body{color:#fff}</style></head><body><svg><path d="M0 0"/></svg></body></html>',
+    );
   });
 });

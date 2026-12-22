@@ -22,7 +22,7 @@ export function RecentAuditCard({
   onRetry,
   className,
 }: RecentAuditCardProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const navigate = useNavigate();
 
   return (
@@ -83,7 +83,7 @@ export function RecentAuditCard({
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <StatusBadge tone={tone} label={entry.action} size="sm" className="max-w-full" />
                     <span className="type-meta shrink-0 text-fg-muted tabular-nums">
-                      {formatRelativeTime(entry.created_at)}
+                      {formatRelativeTime(entry.created_at, undefined, lang)}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 text-[0.75rem]">

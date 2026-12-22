@@ -213,4 +213,26 @@ describe('SSEProvider', () => {
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['mirrors'] });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['subscriptions'] });
   });
+
+  it('invalidates node tlsCerts query on node_tls_certs.updated event', () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+
+    render(
+      <QueryClientProvider client={queryClient}>
+        <SSEProvider>
+          <div>child</div>
+        </SSEProvider>
+      </QueryClientProvider>,
+    );
+
+    const es = MockProviderEventSource.instances[0];
+    expect(es).toBeDefined();
+
+    act(() => {
+      es?.emitNamed('node_tls_certs.updated', { node_id: 7, timestamp: 1796083250 });
+    });
+
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'tlsCerts', 7] });
+  });
 });

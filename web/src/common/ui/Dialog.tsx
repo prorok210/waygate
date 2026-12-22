@@ -144,9 +144,12 @@ export function Dialog({
           : null;
       const restoreOutside = hideModalOutside(el);
       if (!el.contains(document.activeElement)) {
-        const firstFocusable = el.querySelector<HTMLElement>(
-          'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        const firstFormControl = el.querySelector<HTMLElement>(
+          'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])',
         );
+        const firstFocusable =
+          firstFormControl ??
+          el.querySelector<HTMLElement>('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])');
         (firstFocusable ?? el).focus({ preventScroll: true });
       }
       return () => {

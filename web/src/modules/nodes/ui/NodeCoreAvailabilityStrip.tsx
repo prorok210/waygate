@@ -1,7 +1,11 @@
 import { useState } from 'react';
 import type { TimeseriesRange } from '@/api/types';
 import { cn } from '@/common/cn';
-import { Skeleton, formatChartAxisTimestamp, formatChartTooltipTimestamp } from '@/common/ui';
+import { Skeleton } from '@/common/ui';
+import {
+  formatChartAxisTimestamp,
+  formatChartTooltipTimestamp,
+} from '@/common/ui/TelemetryChart/telemetryMath';
 import { useI18n } from '@/i18n';
 import type {
   CoreAvailabilityBucket,

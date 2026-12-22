@@ -1,11 +1,11 @@
 import type { ChainDTO } from '@/api/types';
 import { cn } from '@/common/cn';
-import { Button, Chevron, HoverPopover, NavChains, Pill, Trash } from '@/common/ui';
+import { Button, EditIcon, HoverPopover, NavChains, Pill, Trash, isInteractiveDescendant } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { getProtocolToneClass } from '../../model/transportTone';
 
 export const EDITOR_INBOUNDS_GRID_COLS_CLASS =
-  'lg:grid-cols-[minmax(135px,1.25fr)_72px_92px_minmax(125px,1.05fr)_minmax(140px,1.3fr)_minmax(135px,1.1fr)_56px]';
+  'lg:grid-cols-[minmax(135px,1.25fr)_72px_92px_minmax(125px,1.05fr)_minmax(140px,1.3fr)_minmax(135px,1.1fr)_76px]';
 
 export interface XrayClientInboundRowProps {
   rowTestId: string;
@@ -76,20 +76,16 @@ export function XrayClientInboundRow({
   return (
     <div
       data-testid={rowTestId}
+      onClick={(event) => {
+        if (isInteractiveDescendant(event.target, event.currentTarget)) return;
+        onEdit();
+      }}
       className={cn(
-        'group relative grid grid-cols-1 items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-elevated-hover/35 lg:grid',
+        'group grid cursor-pointer grid-cols-1 items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-elevated-hover/35 lg:grid',
         EDITOR_INBOUNDS_GRID_COLS_CLASS,
       )}
     >
-      <button
-        type="button"
-        data-testid={editTestId}
-        aria-label={t('cores.xrayForm.inboundsEditRowAria', { tag })}
-        onClick={onEdit}
-        className="absolute inset-0 z-0 cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus-ring"
-      />
-
-      <div className="pointer-events-none relative z-10 flex min-w-0 flex-col gap-0.5">
+      <div className="flex min-w-0 flex-col gap-0.5">
         <div className="flex flex-wrap items-center gap-1.5">
           <span translate="no" className="type-mono-sm truncate font-semibold text-fg">
             {tag}
@@ -113,13 +109,13 @@ export function XrayClientInboundRow({
         {label ? <span className="type-meta truncate text-fg-muted">{label}</span> : null}
       </div>
 
-      <div className="pointer-events-none relative z-10 flex items-center gap-2 lg:block">
+      <div className="flex items-center gap-2 lg:block">
         <span translate="no" className="type-mono-sm text-fg tabular-nums">
           :{port}
         </span>
       </div>
 
-      <div className="pointer-events-none relative z-10 flex items-center">
+      <div className="flex items-center">
         <Pill
           size="xs"
           translate="no"
@@ -129,7 +125,7 @@ export function XrayClientInboundRow({
         </Pill>
       </div>
 
-      <div className="pointer-events-none relative z-10 flex min-w-0 flex-wrap items-center gap-1.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
         <span
           className={cn(
             'text-[0.8125rem] whitespace-nowrap',
@@ -143,14 +139,14 @@ export function XrayClientInboundRow({
         ) : null}
       </div>
 
-      <div className="pointer-events-none relative z-10 min-w-0">
+      <div className="min-w-0">
         <span translate="no" className="type-mono-sm block truncate text-fg-secondary">
           {sni || '—'}
         </span>
       </div>
 
       <div
-        className="pointer-events-none relative z-10 flex flex-wrap items-center gap-1.5 lg:justify-end"
+        className="flex flex-wrap items-center gap-1.5 lg:justify-end"
         title={isBound ? boundChains.map((c) => c.name).join(', ') : undefined}
       >
         {!isBound ? (
@@ -175,9 +171,20 @@ export function XrayClientInboundRow({
         )}
       </div>
 
-      <div className="pointer-events-none relative z-10 flex items-center justify-end gap-1">
+      <div className="flex items-center justify-end gap-1" onClick={(event) => event.stopPropagation()}>
+        <Button
+          variant="icon-only"
+          size="sm"
+          className="size-8 p-0"
+          data-testid={editTestId}
+          aria-label={t('cores.xrayForm.inboundsEditRowAria', { tag })}
+          title={t('cores.xrayForm.inboundsEditRowAria', { tag })}
+          onClick={onEdit}
+        >
+          <EditIcon size={14} />
+        </Button>
         {deleteDisabled ? (
-          <div className="pointer-events-auto">
+          <div>
             <HoverPopover
               side="top"
               align="end"
@@ -192,7 +199,7 @@ export function XrayClientInboundRow({
                   data-testid={deleteTestId}
                   aria-label={deleteAriaLabel}
                   title={deleteTooltip}
-                  className="waygate-touch-target inline-flex size-8 shrink-0 cursor-not-allowed items-center justify-center rounded-md border border-transparent bg-transparent text-fg-muted opacity-35 focus-visible:outline-2 focus-visible:outline-focus-ring"
+                  className="waygate-touch-target inline-flex size-8 shrink-0 cursor-not-allowed items-center justify-center rounded-md border border-transparent bg-transparent text-fg-secondary opacity-55 focus-visible:outline-2 focus-visible:outline-focus-ring"
                 >
                   <Trash size={14} />
                 </button>
@@ -210,7 +217,7 @@ export function XrayClientInboundRow({
           <Button
             variant="danger-ghost"
             size="sm"
-            className="pointer-events-auto size-8 p-0"
+            className="size-8 p-0 text-fg-secondary hover:text-crit"
             data-testid={deleteTestId}
             aria-label={deleteAriaLabel}
             title={deleteTooltip}
@@ -219,12 +226,6 @@ export function XrayClientInboundRow({
             <Trash size={14} />
           </Button>
         )}
-        <Chevron
-          direction="right"
-          size={15}
-          aria-hidden="true"
-          className="hidden shrink-0 text-fg-muted transition-transform duration-150 group-hover:translate-x-0.5 group-hover:text-fg lg:block"
-        />
       </div>
     </div>
   );

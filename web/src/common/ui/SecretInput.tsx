@@ -3,7 +3,8 @@ import type { ChangeEventHandler } from 'react';
 import { Button as PrimitiveButton } from '@ui-sdk/react/button';
 import { PasswordInput, PasswordInputControl, PasswordInputToggle } from '@ui-sdk/react/password-input';
 import { cn } from '@/common/cn';
-import { Copy, EyeOff, EyeOpen, StatusOk } from './icons';
+import { Copy, EyeOff, EyeOpen } from './icons/ActionIcons';
+import { StatusOk } from './icons/StatusCoreIcons';
 
 function dedupeIdList(value: unknown): string | undefined {
   if (typeof value !== 'string') return undefined;

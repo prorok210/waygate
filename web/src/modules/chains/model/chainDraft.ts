@@ -10,6 +10,7 @@ import type {
   PatchChainRequest,
 } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
+import type { GraphValidationIssueCode } from './graphSummary';
 
 export const MAX_CHAIN_HOPS = 16;
 
@@ -45,11 +46,13 @@ export interface GraphValidationIssue {
   hopIndex?: number;
   field?: string;
   severity: 'error' | 'warning';
+  code?: GraphValidationIssueCode;
+  vars?: Record<string, string | number>;
   message: string;
 }
 
 export type GraphSummaryDescriptor =
-  | { kind: 'error'; message?: string }
+  | { kind: 'error'; message?: string; issue?: GraphValidationIssue }
   | { kind: 'disabled' }
   | { kind: 'blackhole' }
   | { kind: 'valid_with_relay'; relayName?: string; relayIndex: number; termName?: string; termIndex: number }

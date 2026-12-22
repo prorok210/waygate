@@ -17,6 +17,8 @@ export const usersRu = {
   searchLabel: 'Поиск пользователей',
   searchPlaceholder: 'Логин, имя, @telegram, IP…',
   statusFilterLabel: 'Фильтр пользователей по статусу',
+  filterActive: 'Активные',
+  filterDisabled: 'Отключённые',
   loadError: 'Не удалось загрузить пользователей.',
   offline: 'Офлайн',
   onlineWithIp: 'Онлайн ({{ip}})',

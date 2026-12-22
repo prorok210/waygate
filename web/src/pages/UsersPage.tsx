@@ -133,8 +133,8 @@ export function UsersPage() {
 
   const statusTabs: ReadonlyArray<{ value: UserStatusFilter; label: string; count: number }> = [
     { value: '', label: t('common.all'), count: page.allUsers.length },
-    { value: 'active', label: t('common.active'), count: page.activeCount },
-    { value: 'disabled', label: t('common.disabled'), count: page.disabledCount },
+    { value: 'active', label: t('users.filterActive'), count: page.activeCount },
+    { value: 'disabled', label: t('users.filterDisabled'), count: page.disabledCount },
   ];
 
   const toolbar = (

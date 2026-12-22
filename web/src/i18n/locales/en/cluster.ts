@@ -3,9 +3,12 @@ export const clusterEn = {
     title: 'Pending core changes',
     summaryDisruptive:
       '{{count}} node awaiting apply ({{disruptive}} will restart/reload and drop active connections)',
+    summaryDisruptiveFew:
+      '{{count}} nodes awaiting apply ({{disruptive}} will restart/reload and drop active connections)',
     summaryDisruptivePlural:
       '{{count}} nodes awaiting apply ({{disruptive}} will restart/reload and drop active connections)',
     summaryGraceful: '{{count}} node awaiting graceful HAProxy reload (active connections preserved)',
+    summaryGracefulFew: '{{count}} nodes awaiting graceful HAProxy reload (active connections preserved)',
     summaryGracefulPlural: '{{count}} nodes awaiting graceful HAProxy reload (active connections preserved)',
     moreNodes: '+{{count}} more',
     reviewApply: 'Apply Changes',
@@ -37,7 +40,9 @@ export const clusterEn = {
       config_changed: 'Structural config updated',
     },
     toastSuccessTitle: 'Changes applied',
-    toastSuccessDescription: 'Updated configuration applied on {{count}} node(s).',
+    toastSuccessDescriptionOne: 'Updated configuration applied on {{count}} node.',
+    toastSuccessDescriptionFew: 'Updated configuration applied on {{count}} nodes.',
+    toastSuccessDescription: 'Updated configuration applied on {{count}} nodes.',
     toastErrorTitle: 'Apply failed',
   },
 } as const;

@@ -1,6 +1,12 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
+import { registerLocaleMessages } from '@/i18n';
+import { en } from '@/i18n/locales/en';
+import { ru } from '@/i18n/locales/ru';
+
+registerLocaleMessages('en', en);
+registerLocaleMessages('ru', ru);
 
 afterEach(() => {
   cleanup();

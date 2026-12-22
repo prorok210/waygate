@@ -190,7 +190,8 @@ function MirrorFormDrawerBody({
             form="mirror-form"
             variant="primary"
             loading={form.savePending}
-            disabled={reverseNodes.length === 0 || form.savePending}
+            disabled={reverseNodes.length === 0 || form.savePending || form.hasPreflightBlockingError}
+            title={form.hasPreflightBlockingError ? t('mirrors.form.preflightFailed') : undefined}
             data-testid="mirror-submit-button"
           >
             {form.isEdit ? t('mirrors.form.saveEdit') : t('mirrors.form.saveCreate')}

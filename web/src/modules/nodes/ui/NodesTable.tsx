@@ -5,8 +5,12 @@ import { cn } from '@/common/cn';
 import {
   Button,
   DataTable,
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
   EmptyState,
   Mirror,
+  MoreHorizontal,
   NavNodes,
   PauseIcon,
   PillLabel,
@@ -202,10 +206,11 @@ export function NodesTable({
             ? t('nodes.mirrorRequiresEnabledHint')
             : t('nodes.makeSubscriptionMirror');
         const toggleLabel = node.enabled ? t('nodes.disable') : t('nodes.enable');
+        const moreActionsLabel = `${t('common.moreActions')} ${node.name}`;
         return (
           <div
             data-testid={`node-actions-${node.id}`}
-            className="flex w-full flex-nowrap items-center justify-end gap-0.5"
+            className="flex w-full flex-nowrap items-center justify-end gap-1"
             onClick={(event) => event.stopPropagation()}
           >
             <span title={coreActionTitle ?? t('nodes.sync')} className="inline-flex">
@@ -220,54 +225,62 @@ export function NodesTable({
                 <Refresh size={14} />
               </Button>
             </span>
-            <span title={coreActionTitle ?? t('nodes.restart')} className="inline-flex">
-              <Button
-                variant="icon-only"
-                size="sm"
-                className="h-7 w-7 p-0"
-                aria-label={t('nodes.restart')}
+            <DropdownMenu
+              align="end"
+              trigger={
+                <Button
+                  variant="icon-only"
+                  size="sm"
+                  className="h-7 w-7 p-0"
+                  aria-label={moreActionsLabel}
+                  title={t('common.moreActions')}
+                  data-testid={`node-actions-menu-${node.id}`}
+                >
+                  <MoreHorizontal size={14} />
+                </Button>
+              }
+            >
+              <DropdownMenuItem
+                value="restart"
+                icon={<Rollback size={14} />}
                 disabled={!node.enabled || !coreConfigured || isBusy}
-                onClick={() => onRestart(node)}
+                title={coreActionTitle ?? t('nodes.restart')}
+                data-testid={`node-action-restart-${node.id}`}
+                onSelect={() => onRestart(node)}
               >
-                <Rollback size={14} />
-              </Button>
-            </span>
-            <span title={toggleLabel} className="inline-flex">
-              <Button
-                variant="icon-only"
-                size="sm"
-                className="h-7 w-7 p-0"
-                aria-label={toggleLabel}
+                {t('nodes.restart')}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                value="toggle"
+                icon={node.enabled ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
                 disabled={isBusy}
-                onClick={() => onToggleEnabled(node, !node.enabled)}
+                data-testid={`node-action-toggle-${node.id}`}
+                onSelect={() => onToggleEnabled(node, !node.enabled)}
               >
-                {node.enabled ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
-              </Button>
-            </span>
-            <span title={mirrorTitle} className="inline-flex">
-              <Button
-                variant="icon-only"
-                size="sm"
-                className="h-7 w-7 p-0"
-                aria-label={t('nodes.makeSubscriptionMirror')}
+                {toggleLabel}
+              </DropdownMenuItem>
+              <DropdownMenuItem
+                value="mirror"
+                icon={<Mirror size={14} />}
                 disabled={mirrorDisabled}
-                onClick={() => onMakeMirror?.(node)}
+                title={mirrorTitle}
+                data-testid={`node-action-mirror-${node.id}`}
+                onSelect={() => onMakeMirror?.(node)}
               >
-                <Mirror size={14} />
-              </Button>
-            </span>
-            <span title={t('nodes.delete')} className="inline-flex">
-              <Button
-                variant="danger-ghost"
-                size="sm"
-                className="h-7 w-7 p-0"
-                aria-label={t('nodes.delete')}
+                {t('nodes.makeSubscriptionMirror')}
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                value="delete"
+                tone="danger"
+                icon={<Trash size={14} />}
                 disabled={isBusy}
-                onClick={() => onDelete(node)}
+                data-testid={`node-action-delete-${node.id}`}
+                onSelect={() => onDelete(node)}
               >
-                <Trash size={14} />
-              </Button>
-            </span>
+                {t('nodes.delete')}
+              </DropdownMenuItem>
+            </DropdownMenu>
           </div>
         );
       },
@@ -286,6 +299,7 @@ export function NodesTable({
       title={t('nodes.tableTitle')}
       columns={columns}
       rows={nodes}
+      tableClassName="min-w-[860px]"
       getRowKey={(n) => n.id}
       labels={tableLabels}
       loading={loading}
@@ -309,7 +323,7 @@ export function NodesTable({
             placeholder={t('nodes.searchPlaceholder')}
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            className="w-full sm:w-56"
+            className="w-full sm:w-64"
           />
 
           <div

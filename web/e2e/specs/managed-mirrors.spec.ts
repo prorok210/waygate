@@ -388,16 +388,21 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       const directRow = nodesTable.locator('tr', { hasText: seeded.node.name });
       await expect(directRow.getByTestId('node-mirror-indicator')).toHaveCount(0);
 
-      const revMirrorBtn = revRow.getByRole('button', { name: 'Make Subscription Mirror', exact: true });
+      await revRow.locator('[data-testid^="node-actions-menu-"]').click();
+      const revMirrorBtn = page.getByRole('menuitem', { name: 'Make Subscription Mirror', exact: true });
       await expect(revMirrorBtn).toBeVisible();
       await expect(revMirrorBtn).toBeEnabled();
-      const directMirrorBtn = directRow.getByRole('button', {
+      await page.keyboard.press('Escape');
+
+      await directRow.locator('[data-testid^="node-actions-menu-"]').click();
+      const directMirrorBtn = page.getByRole('menuitem', {
         name: 'Make Subscription Mirror',
         exact: true,
       });
       await expect(directMirrorBtn).toBeVisible();
-      await expect(directMirrorBtn).toBeDisabled();
-      await expect(directMirrorBtn.locator('..')).toHaveAttribute('title', /reverse-tunnel/i);
+      await expect(directMirrorBtn).toHaveAttribute('aria-disabled', 'true');
+      await expect(directMirrorBtn).toHaveAttribute('title', /reverse-tunnel/i);
+      await page.keyboard.press('Escape');
 
       await indicator.click();
       await expect(page).toHaveURL(/\/subscriptions\?tab=mirrors/);
@@ -461,12 +466,14 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
         )
         .toBe(200);
 
-      // Inline Disable stops HTTPS listener; Enable brings it back
-      await mirrorsTable.getByRole('button', { name: `Disable ${mirrorDomain}` }).click();
+      // Row overflow menu Disable stops HTTPS listener; Enable brings it back
+      await mirrorsTable.getByRole('button', { name: `Mirror actions for ${mirrorDomain}` }).click();
+      await page.getByRole('menuitem', { name: `Disable ${mirrorDomain}` }).click();
       await expectToast(page, 'Mirror disabled', { timeout: 10_000 });
       await expectListenerClosed(editPort, mirrorDomain, certPEM);
 
-      await mirrorsTable.getByRole('button', { name: `Enable ${mirrorDomain}` }).click();
+      await mirrorsTable.getByRole('button', { name: `Mirror actions for ${mirrorDomain}` }).click();
+      await page.getByRole('menuitem', { name: `Enable ${mirrorDomain}` }).click();
       await expectToast(page, 'Mirror enabled', { timeout: 10_000 });
       await expect
         .poll(
@@ -703,10 +710,11 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.keyboard.press('Escape');
       await page.getByRole('dialog').getByRole('button', { name: 'Cancel' }).click();
 
-      // Back to Mirrors tab for the remainder of the lifecycle checks (inline Delete button)
+      // Back to Mirrors tab for the remainder of the lifecycle checks (row overflow Delete action)
       await page.goto(`${isolated.baseURL}/subscriptions?tab=mirrors`);
 
-      await mirrorsTable.getByRole('button', { name: `Delete ${mirrorDomain}` }).click();
+      await mirrorsTable.getByRole('button', { name: `Mirror actions for ${mirrorDomain}` }).click();
+      await page.getByRole('menuitem', { name: `Delete ${mirrorDomain}` }).click();
       const confirmDialog = page.getByRole('alertdialog');
       await expect(confirmDialog).toBeVisible();
       await confirmDialog.getByRole('button', { name: 'Delete Mirror' }).click();

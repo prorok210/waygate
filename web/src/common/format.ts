@@ -172,14 +172,17 @@ export function formatBps(bytesPerSec: number): string {
   return `${kbps.toFixed(0)} Kbps`;
 }
 
-export function formatUptime(seconds: number): string {
+export function formatUptime(seconds: number, lang: 'en' | 'ru' = 'en'): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '—';
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor((seconds % 86400) / 3600);
   const mins = Math.floor((seconds % 3600) / 60);
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${mins}m`;
-  return `${mins}m`;
+  const dUnit = lang === 'ru' ? 'д' : 'd';
+  const hUnit = lang === 'ru' ? 'ч' : 'h';
+  const mUnit = lang === 'ru' ? 'м' : 'm';
+  if (days > 0) return `${days}${dUnit} ${hours}${hUnit}`;
+  if (hours > 0) return `${hours}${hUnit} ${mins}${mUnit}`;
+  return `${mins}${mUnit}`;
 }
 
 function toValidDate(tsSecOrIso: number | string | null | undefined): Date | null {
@@ -224,11 +227,22 @@ export function formatDateTime(iso: string | null | undefined): string {
 export function formatRelativeTime(
   tsSecOrIso: number | string | null | undefined,
   nowMs: number = Date.now(),
+  lang: 'en' | 'ru' = 'en',
 ): string {
   const date = toValidDate(tsSecOrIso);
   if (!date) return '—';
 
   const diffSec = Math.max(0, Math.floor((nowMs - date.getTime()) / 1000));
+  if (lang === 'ru') {
+    if (diffSec < 10) return 'только что';
+    if (diffSec < 60) return `${diffSec}с назад`;
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return `${diffMin}м назад`;
+    const diffHr = Math.floor(diffMin / 60);
+    if (diffHr < 24) return `${diffHr}ч назад`;
+    const diffDays = Math.floor(diffHr / 24);
+    return `${diffDays}д назад`;
+  }
   if (diffSec < 10) return 'just now';
   if (diffSec < 60) return `${diffSec}s ago`;
   const diffMin = Math.floor(diffSec / 60);

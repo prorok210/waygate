@@ -17,8 +17,13 @@ import {
 import addonMsw from 'msw-storybook-addon';
 import { parseStandardSearch, stringifyStandardSearch } from '@/common/router';
 import { ToastProvider } from '@/common/ui';
-import { I18nProvider, type Lang } from '@/i18n';
+import { I18nProvider, registerLocaleMessages, type Lang } from '@/i18n';
+import { en } from '@/i18n/locales/en';
+import { ru } from '@/i18n/locales/ru';
 import { auditPage, type Rule } from '../scripts/verify/audit';
+
+registerLocaleMessages('en', en);
+registerLocaleMessages('ru', ru);
 
 export const STORY_NOW = new Date('2026-12-02T15:00:00Z');
 
