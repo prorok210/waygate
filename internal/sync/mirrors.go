@@ -873,7 +873,7 @@ func (m *MirrorManager) preserveExistingMirrorCert(
 }
 
 // DeleteMirror cancels any in-flight provisioning for id, optionally cleans up Auto-DNS A/AAAA records,
-// removes the mirror from SQLite, pushes updated config to the node agent, and updates mirror feeds.
+// removes the mirror from PostgreSQL, pushes updated config to the node agent, and updates mirror feeds.
 func (m *MirrorManager) DeleteMirror(ctx context.Context, id int64, cleanupDNS bool) error {
 	slot := m.mirrorSlot(id)
 	slot.writeMu.Lock()

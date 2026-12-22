@@ -1452,7 +1452,7 @@ func (s *ClusterSyncer) recoverStoppedCoreLocked(
 }
 
 // RestartNode triggers POST /agent/v1/core/restart (falling back to /agent/v1/xray/restart
-// on legacy xray agents) serialized under syncMu, persists updated runtime status in SQLite,
+// on legacy xray agents) serialized under syncMu, persists updated runtime status in PostgreSQL,
 // and re-syncs live users on enabled nodes with SupportsLiveUserSync.
 func (s *ClusterSyncer) RestartNode(ctx context.Context, nodeID int64) (string, error) {
 	s.syncMu.Lock()

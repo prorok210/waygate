@@ -40,7 +40,7 @@ type SubProviderConfig struct {
 	Clock               func() time.Time
 }
 
-// SubProvider implements internal/sub.Provider backed by SQLite store.Store and
+// SubProvider implements internal/sub.Provider backed by PostgreSQL store.Store and
 // internal/xray.BuildSubscriptionEndpointsFromChains. It never decrypts node
 // REALITY private keys or gateway secrets.
 type SubProvider struct {
@@ -267,7 +267,7 @@ func (p *SubProvider) resolveRenderOptions() *sub.RenderOptions {
 	return &copied
 }
 
-// GetProfileByToken loads the subscription + parent user for subToken from SQLite,
+// GetProfileByToken loads the subscription + parent user for subToken from PostgreSQL,
 // forces StatusDisabled fail-closed if the parent user is disabled, and (when active)
 // builds deterministic public VLESS endpoints from enabled non-blackhole chains.
 func (p *SubProvider) GetProfileByToken(ctx context.Context, subToken string) (*sub.Profile, error) {

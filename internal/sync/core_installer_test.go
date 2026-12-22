@@ -715,7 +715,7 @@ func TestClusterSyncerCoreInstallProxyViaCPAndDirectEndToEndMTLS(t *testing.T) {
 		<-agentDone
 	})
 
-	// 4. Wire real ClusterSyncer + MTLSClientFactory + SQLite Store.
+	// 4. Wire real ClusterSyncer + MTLSClientFactory + PostgreSQL Store.
 	st, box := openAgentFirstTestStoreAndBox(t)
 
 	factory, err := NewMTLSClientFactory(caBundle.CertPEM, clientBundle.CertPEM, clientBundle.KeyPEM, 10*time.Second)

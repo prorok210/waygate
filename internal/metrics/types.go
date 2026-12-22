@@ -169,7 +169,7 @@ func (s NodeSnapshot) ToSample() Sample {
 	}
 }
 
-// Sample maps cleanly to the metric_samples PostgreSQL table.
+// Sample maps cleanly to the PostgreSQL metric_samples table.
 type Sample struct {
 	ID            int64   `json:"id,omitempty"`
 	NodeID        int64   `json:"node_id"`

@@ -16,7 +16,7 @@ const (
 	// KeySize is the required AES-256 key length in bytes.
 	KeySize = 32
 
-	// VersionPrefix prefixes versioned encrypted strings stored in SQLite *_enc columns.
+	// VersionPrefix prefixes versioned encrypted strings stored in PostgreSQL *_enc columns.
 	VersionPrefix = "v1:"
 
 	// maxRandomTokenBytes bounds RandomToken allocations to prevent misuse.

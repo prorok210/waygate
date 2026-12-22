@@ -1,4 +1,4 @@
-.PHONY: help web-install web-build web-check web-e2e test-db-up test-db-down test lint generate generate-check coverage build build-linux gitleaks check hooks clean
+.PHONY: help docs-check web-install web-build web-check web-e2e test-db-up test-db-down test lint generate generate-check coverage build build-linux gitleaks check hooks clean
 
 GO ?= go
 NPM ?= npm
@@ -17,6 +17,9 @@ EMBEDWEB_PKGS := ./web ./internal/server ./cmd/waygated
 
 help: ## Show available targets
 	@awk 'BEGIN {FS = ":.*##"} /^[a-zA-Z0-9_-]+:.*##/ {printf "  %-16s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+
+docs-check: ## Verify documentation hygiene, forbidden stale terms, and local links
+	bash scripts/docs-check.sh
 
 web-install: ## Install frontend dependencies from package-lock.json
 	$(NPM) --prefix web ci
@@ -114,7 +117,7 @@ gitleaks: ## Scan full git history for secrets (excluding generated gh-pages bun
 	@command -v gitleaks >/dev/null 2>&1 || { echo "gitleaks is required in PATH" >&2; exit 1; }
 	gitleaks git --log-opts="--exclude=refs/heads/gh-pages --exclude=refs/remotes/*/gh-pages --all" --redact --no-banner .
 
-check: web-check lint test gitleaks ## Run the full local verification gate
+check: docs-check web-check lint test gitleaks ## Run the full local verification gate
 
 hooks: ## Install local pre-commit hook (blocks direct commits to main + runs gitleaks)
 	@hook_path="$$(git rev-parse --git-path hooks/pre-commit)"; \
