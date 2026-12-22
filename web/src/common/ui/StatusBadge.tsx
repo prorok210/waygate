@@ -8,6 +8,7 @@ import {
   StatusCrit,
   StatusInfo,
   StatusMuted,
+  StatusNeutral,
   StatusOk,
   StatusWarn,
 } from './icons/StatusCoreIcons';
@@ -32,6 +33,7 @@ export type StatusVariant =
   | 'info'
   | 'resolved'
   | 'muted'
+  | 'neutral'
   | 'planned'
   | 'gated'
   | 'cutting_over'
@@ -67,6 +69,7 @@ const VARIANT_MAP: Record<StatusVariant, VariantSpec> = {
   info: { tone: 'info', label: 'Info', icon: <StatusInfo size={14} /> },
   resolved: { tone: 'ok', label: 'Resolved', icon: <StatusOk size={14} /> },
   muted: { tone: 'muted', label: 'Muted', icon: <StatusMuted size={14} /> },
+  neutral: { tone: 'muted', label: 'Not Checked', icon: <StatusNeutral size={14} /> },
   planned: { tone: 'info', label: 'Planned', icon: <StatusInfo size={14} /> },
   gated: { tone: 'violet', label: 'Gated', icon: <StatusInfo size={14} /> },
   cutting_over: { tone: 'warn', label: 'Cutting Over', icon: <Refresh size={14} /> },

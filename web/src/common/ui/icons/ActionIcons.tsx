@@ -1,5 +1,6 @@
 import {
   Activity,
+  ArrowUpDown as LucideArrowUpDown,
   ArrowUpRight as LucideArrowUpRight,
   Check as LucideCheck,
   ChevronDown,
@@ -131,6 +132,10 @@ export function CloseIcon(props: IconProps) {
 
 export function Plus(props: IconProps) {
   return renderActionIcon(LucidePlus, props);
+}
+
+export function ArrowUpDown(props: IconProps) {
+  return renderActionIcon(LucideArrowUpDown, props);
 }
 
 export function ArrowUpRight(props: IconProps) {

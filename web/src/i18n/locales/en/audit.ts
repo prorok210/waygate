@@ -10,7 +10,7 @@ export const auditEn = {
   filterTargetKind: 'Target Kind',
   filterTargetId: 'Target ID',
   filterPageSize: 'Page Size',
-  placeholderActor: 'Actor (e.g. ops-admin)…',
+  placeholderActor: 'Actor…',
   placeholderTargetId: 'Target ID…',
   allActions: 'All actions',
   allTargetKinds: 'All target kinds',

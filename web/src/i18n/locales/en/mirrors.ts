@@ -300,6 +300,9 @@ export const mirrorsEn = {
   subscriptionsTab: 'Subscriptions',
   mirrorsTab: 'Mirrors',
   mirrorsTabWithCount: 'Mirrors ({{count}})',
+  shownCountOne: 'Showing {{count}} mirror',
+  shownCountFew: 'Showing {{count}} mirrors',
+  shownCountMany: 'Showing {{count}} mirrors',
   tabsAria: 'Subscriptions sections',
   manageMirrorsLink: 'Manage mirrors',
   generalHint:

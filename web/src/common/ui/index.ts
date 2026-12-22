@@ -31,6 +31,7 @@ export * from './StatusBadge';
 export * from './SubHeaderStrip';
 export * from './Switch';
 export * from './Tabs';
+export * from './ToastContext';
 export * from './ToastProvider';
 export * from './TwoLineEntityCell';
 export * from './icons';

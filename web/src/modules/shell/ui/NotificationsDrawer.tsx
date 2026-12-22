@@ -140,7 +140,7 @@ export function NotificationsDrawer({
                 <div className="flex min-w-0 items-center gap-2">
                   <StatusBadge variant={severityVariant} label={statusLabel(severityVariant)} size="sm" />
                   <span translate="no" className="type-table truncate text-fg">
-                    {alert.rule_name || `Alert #${alert.id}`}
+                    {alert.rule_name || t('nav.commandEntityAlertFallback', { id: alert.id })}
                   </span>
                 </div>
                 <span className="type-mono-sm shrink-0 text-fg-muted">

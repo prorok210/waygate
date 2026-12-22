@@ -224,7 +224,7 @@ export function useClusterOverview() {
         ...(ev.rule_id !== null ? { rule_id: ev.rule_id } : {}),
         ...(ev.node_id !== null ? { node_id: ev.node_id } : {}),
         preset: '1h',
-        reason: 'Muted 1h from Cluster Overview',
+        reason: t('overview.recentAlerts.muteReason1h'),
       });
     },
     onSuccess: (_res, ev) => {

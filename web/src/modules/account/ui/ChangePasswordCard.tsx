@@ -34,7 +34,7 @@ export function ChangePasswordCard({ onDirtyChange }: ChangePasswordCardProps) {
   return (
     <section
       aria-labelledby="change-password-heading"
-      className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5"
+      className="waygate-card flex h-full flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5"
     >
       <div className="flex flex-col gap-1">
         <h2 id="change-password-heading" className="type-heading-display text-fg">
@@ -91,7 +91,10 @@ export function ChangePasswordCard({ onDirtyChange }: ChangePasswordCardProps) {
             error={form.fieldErrors.next}
             helperText={
               form.newPassword.length > 0
-                ? t('account.password.newHelperBytes', { bytes: form.newPasswordBytes })
+                ? t('account.password.newHelperBytes', {
+                    chars: form.newPasswordChars,
+                    bytes: form.newPasswordBytes,
+                  })
                 : t('account.password.newHelperEmpty')
             }
           >

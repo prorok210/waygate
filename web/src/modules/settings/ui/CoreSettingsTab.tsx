@@ -46,7 +46,7 @@ function TemplateEditorCard({
   placeholder,
   onChange,
 }: TemplateEditorCardProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const bytes = getUtf8ByteLength(value);
   const tone = getBudgetTone(bytes, MAX_TEMPLATE_BYTES);
   const counterColor = tone === 'over' ? 'text-crit' : tone === 'warn' ? 'text-warn' : 'text-fg-muted';
@@ -59,7 +59,7 @@ function TemplateEditorCard({
           <p className="type-meta text-fg-secondary">{description}</p>
         </div>
         <Pill size="sm" translate="no" className={cn('mono bg-surface', counterColor)}>
-          {t('settings.core.templateBudget', { used: formatKiB(bytes) })}
+          {t('settings.core.templateBudget', { used: formatKiB(bytes, lang) })}
         </Pill>
       </div>
 

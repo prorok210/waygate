@@ -341,14 +341,14 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(page).toHaveURL(/\/nodes/);
     });
 
-    test('S03.B3 Configure Providers CTA from empty overview navigates to /settings?tab=dns', async ({
+    test('S03.B3 Configure DNS CTA from empty overview navigates to /settings?tab=dns', async ({
       page,
       api,
       harness,
     }) => {
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/`);
-      await page.getByRole('button', { name: 'Configure Providers' }).click();
+      await page.getByRole('button', { name: 'Configure DNS' }).click();
       await expect(page).toHaveURL(/\/settings\?tab=dns$/);
     });
 
@@ -1158,7 +1158,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await page.goto(`${harness.baseURL}/users/${seeded.user.id}`);
       await expect(
         page.getByText(
-          'User account is disabled — all owned subscriptions are suspended in Xray and unavailable on the public subscription listener.',
+          'User account is disabled — all owned subscriptions are suspended in Xray / sing-box and unavailable on the public subscription listener.',
         ),
       ).toBeVisible();
 

@@ -167,7 +167,7 @@ export const nodesCoreRu = {
     },
     haproxyTitle: 'HAProxy',
     haproxySummary:
-      'Высокопроизводительный L4 TCP/TLS SNI-passthrough релей для входных узлов перед выходными Xray-узлами.',
+      'Высокопроизводительный L4 TCP/TLS SNI-passthrough релей для входных узлов перед выходными узлами Xray или sing-box.',
     haproxyCaps: {
       l4Passthrough: 'L4 Passthrough',
       sniRouting: 'SNI-маршрутизация',

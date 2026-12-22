@@ -33,7 +33,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "24"
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -70,7 +70,6 @@ jobs:
 
   check-go:
     name: Check Go & gitleaks
-    needs: [check-web]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -102,7 +101,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: "^1.27"
           cache: true
           cache-dependency-path: |
             go.sum
@@ -110,15 +109,6 @@ jobs:
 
       - name: Install gitleaks (pinned v8.30.1)
         uses: ./.github/actions/install-gitleaks
-
-      - name: Download built Web UI assets
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: waygate-web-dist
-          path: web/dist
-
-      - name: Verify embedded Web UI bundle
-        run: test -f web/dist/index.html
 
       - name: Run documentation checks
         run: make docs-check
@@ -140,10 +130,6 @@ jobs:
             echo "Forbidden test/dev/sqlite dependency found in production binary dependency graph" >&2
             exit 1
           fi
-          if go list -tags embedweb -deps ./cmd/waygated | grep -E "${forbidden}"; then
-            echo "Forbidden test/dev/sqlite dependency found in embedweb production binary dependency graph" >&2
-            exit 1
-          fi
           agent_forbidden='internal/store|internal/auth|jackc/pgx|sqlite|github\.com/prorok210/waygate/internal/sub($|/)|golang\.org/x/net/html'
           if go list -deps ./cmd/waygate-agent | grep -E "${agent_forbidden}"; then
             echo "Forbidden control-plane/database/subscription dependency found in waygate-agent dependency graph" >&2
@@ -160,16 +146,77 @@ jobs:
           go_total="$(go tool cover -func=coverage.out | awk '/^total:/ {print $NF}')"
           echo "statements=${go_total}" >> "${GITHUB_OUTPUT}"
 
+  check-go-embedweb:
+    name: Check Go (embedweb)
+    needs: [check-web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: waygate
+          POSTGRES_PASSWORD: waygate
+          POSTGRES_DB: waygate_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U waygate -d waygate_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+          --tmpfs /var/lib/postgresql/data
+    env:
+      WAYGATE_TEST_DATABASE_URL: postgres://waygate:waygate@127.0.0.1:5432/waygate_test?sslmode=disable
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "^1.27"
+          cache: true
+          cache-dependency-path: |
+            go.sum
+            tools/go.sum
+
+      - name: Download built Web UI assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: waygate-web-dist
+          path: web/dist
+
+      - name: Verify embedded Web UI bundle
+        run: test -f web/dist/index.html
+
+      - name: Run Go embedweb linters
+        run: make lint-embedweb
+
+      - name: Run Go embedweb tests with race detector
+        run: make test-embedweb
+
+      - name: Verify embedweb binary dependency hygiene
+        run: |
+          set -euo pipefail
+          forbidden='testify|objx|kin-openapi|gorilla/mux|jsonschema|mockery|golangci|sqlite|google\.golang\.org/grpc|google\.golang\.org/protobuf|google\.golang\.org/genproto'
+          if go list -tags embedweb -deps ./cmd/waygated | grep -E "${forbidden}"; then
+            echo "Forbidden test/dev/sqlite dependency found in embedweb production binary dependency graph" >&2
+            exit 1
+          fi
+
   check:
     name: Check (Web UI, Go, gitleaks)
-    needs: [check-web, check-go]
+    needs: [check-web, check-go, check-go-embedweb]
     # Keep always() so cancelled runs fail closed instead of concluding skipped (which branch protection treats as passing).
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Write combined coverage summary
-        if: needs.check-web.result == 'success' && needs.check-go.result == 'success'
+        if: needs.check-web.result == 'success' && needs.check-go.result == 'success' && needs.check-go-embedweb.result == 'success'
         env:
           GO_STATEMENTS: ${{ needs.check-go.outputs.go_statements }}
           WEB_LINES: ${{ needs.check-web.outputs.web_lines }}
@@ -194,10 +241,11 @@ jobs:
         env:
           CHECK_WEB_RESULT: ${{ needs.check-web.result }}
           CHECK_GO_RESULT: ${{ needs.check-go.result }}
+          CHECK_GO_EMBEDWEB_RESULT: ${{ needs.check-go-embedweb.result }}
         run: |
           set -euo pipefail
-          if [ "${CHECK_WEB_RESULT}" != "success" ] || [ "${CHECK_GO_RESULT}" != "success" ]; then
-            echo "Check gate failed: check-web=${CHECK_WEB_RESULT}, check-go=${CHECK_GO_RESULT}" >&2
+          if [ "${CHECK_WEB_RESULT}" != "success" ] || [ "${CHECK_GO_RESULT}" != "success" ] || [ "${CHECK_GO_EMBEDWEB_RESULT}" != "success" ]; then
+            echo "Check gate failed: check-web=${CHECK_WEB_RESULT}, check-go=${CHECK_GO_RESULT}, check-go-embedweb=${CHECK_GO_EMBEDWEB_RESULT}" >&2
             exit 1
           fi
 
@@ -214,7 +262,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "24"
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -250,9 +298,50 @@ jobs:
       - name: Build static Storybook bundle
         run: npm --prefix web run build-storybook
 
+  build-e2e-bins:
+    name: Build E2E Binaries
+    needs: [check-web]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "^1.27"
+          cache: true
+          cache-dependency-path: go.sum
+
+      - name: Download built Web UI assets
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: waygate-web-dist
+          path: web/dist
+
+      - name: Verify embedded Web UI bundle
+        run: test -f web/dist/index.html
+
+      - name: Build embedded waygated and waygate-agent binaries
+        run: make build-go
+
+      - name: Upload E2E binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: waygate-e2e-bins
+          path: |
+            bin/waygated
+            bin/waygate-agent
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
   web-e2e-shard:
     name: Web UI E2E (Shard ${{ matrix.shard }}/3)
-    needs: [check-web]
+    needs: [build-e2e-bins]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     services:
@@ -282,19 +371,10 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: |
-            go.sum
-            tools/go.sum
-
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "24"
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
 
@@ -304,10 +384,18 @@ jobs:
           name: waygate-web-dist
           path: web/dist
 
-      - name: Install Playwright dependencies and build embedded binaries
+      - name: Download prebuilt E2E binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: waygate-e2e-bins
+          path: bin
+
+      - name: Verify prebuilt E2E binaries and install Playwright dependencies
         run: |
+          set -euo pipefail
+          chmod +x bin/waygated bin/waygate-agent
+          test -x bin/waygated && test -x bin/waygate-agent
           make web-install
-          make build-go
 
       - name: Resolve Playwright version
         id: playwright-version
@@ -352,7 +440,7 @@ jobs:
 
   web-e2e:
     name: Web UI E2E (Playwright Chromium)
-    needs: [web-e2e-shard]
+    needs: [build-e2e-bins, web-e2e-shard]
     # Keep always() so cancelled runs fail closed instead of concluding skipped (which branch protection treats as passing).
     if: always()
     runs-on: ubuntu-latest
@@ -360,11 +448,12 @@ jobs:
     steps:
       - name: Verify all E2E shards succeeded
         env:
+          BUILD_E2E_BINS_RESULT: ${{ needs.build-e2e-bins.result }}
           E2E_SHARD_RESULT: ${{ needs.web-e2e-shard.result }}
         run: |
           set -euo pipefail
-          if [ "${E2E_SHARD_RESULT}" != "success" ]; then
-            echo "E2E gate failed: web-e2e-shard=${E2E_SHARD_RESULT}" >&2
+          if [ "${BUILD_E2E_BINS_RESULT}" != "success" ] || [ "${E2E_SHARD_RESULT}" != "success" ]; then
+            echo "E2E gate failed: build-e2e-bins=${BUILD_E2E_BINS_RESULT}, web-e2e-shard=${E2E_SHARD_RESULT}" >&2
             exit 1
           fi
 
@@ -395,7 +484,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: "^1.27"
           cache: true
           cache-dependency-path: |
             go.sum
@@ -486,7 +575,7 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "24"
+          node-version-file: .nvmrc
           cache: npm
           cache-dependency-path: web/package-lock.json
 

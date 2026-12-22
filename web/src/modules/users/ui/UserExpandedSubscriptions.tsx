@@ -1,6 +1,6 @@
 import type { Schemas } from '@/api/types';
 import { Button, InlineAlertBanner, Plus, Skeleton, StatusBadge } from '@/common/ui';
-import { useI18n, useStatusLabel } from '@/i18n';
+import { useI18n } from '@/i18n';
 import { QuotaDisplay, SubscriptionChainsBadge, formatDateShortUTC } from '@/modules/subscriptions';
 
 export interface UserExpandedSubscriptionsProps {
@@ -25,7 +25,6 @@ export function UserExpandedSubscriptions({
   onEditSubscription,
 }: UserExpandedSubscriptionsProps) {
   const { t } = useI18n();
-  const statusLabel = useStatusLabel();
 
   if (loading) {
     return (
@@ -92,7 +91,7 @@ export function UserExpandedSubscriptions({
             </div>
 
             <div data-testid="user-expanded-sub-status" className="justify-self-end lg:justify-self-start">
-              <StatusBadge variant={sub.status} label={statusLabel(sub.status)} size="sm" />
+              <StatusBadge variant={sub.status} label={t(`subscriptions.statuses.${sub.status}`)} size="sm" />
             </div>
 
             <div data-testid="user-expanded-sub-quota" className="col-span-2 min-w-0 lg:col-span-1">

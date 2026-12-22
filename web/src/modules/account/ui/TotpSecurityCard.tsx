@@ -26,7 +26,7 @@ export function TotpSecurityCard() {
   return (
     <section
       aria-labelledby="totp-security-heading"
-      className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5"
+      className="waygate-card flex h-full flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-col gap-1">

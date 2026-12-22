@@ -60,7 +60,7 @@ export const usersEn = {
     enableUser: 'Enable User',
     deleteUser: 'Delete User',
     disabledBanner:
-      'User account is disabled — all owned subscriptions are suspended in Xray and unavailable on the public subscription listener.',
+      'User account is disabled — all owned subscriptions are suspended in Xray / sing-box and unavailable on the public subscription listener.',
     summaryAria: 'User profile, traffic, and IP activity summary',
     profileSummary: 'Profile',
     displayName: 'Display Name',
@@ -82,13 +82,14 @@ export const usersEn = {
       'Create a subscription profile for {{username}} to generate delivery links and QR codes.',
     disableDialogTitle: 'Disable user {{username}}?',
     disableDialogDesc:
-      'Disabling this user immediately removes all owned subscriptions from Xray and causes public subscription endpoints to return unavailable until re-enabled.',
+      'Disabling this user immediately removes all owned subscriptions from Xray / sing-box and causes public subscription endpoints to return unavailable until re-enabled.',
     deleteDialogTitle: 'Delete user {{username}}?',
     deleteDialogDesc:
-      'This permanently deletes {{username}} and cascades deletion to all {{count}} owned subscription(s). Active Xray access will be revoked immediately.',
+      'This permanently deletes {{username}} and cascades deletion to all {{count}} owned subscription(s). Active Xray / sing-box access will be revoked immediately.',
     deleteSubTitle: 'Delete subscription {{name}}?',
     deleteSubFallback: 'Delete subscription?',
-    deleteSubDesc: 'This permanently deletes the subscription profile and revokes its Xray credentials.',
+    deleteSubDesc:
+      'This permanently deletes the subscription profile and revokes its Xray / sing-box credentials.',
     toasts: {
       userDisabledTitle: 'User disabled',
       userDisabledDesc: '{{username}} and all owned subscriptions are suspended.',

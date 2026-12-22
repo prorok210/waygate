@@ -22,7 +22,7 @@ import {
 import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n, usePlural } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
-import { MirrorsSettingsTab } from '@/modules/mirrors';
+import { MirrorsSettingsTab, mirrorsQueries } from '@/modules/mirrors';
 import { nodesQueries } from '@/modules/nodes';
 import { ExternalMirrorUrlsCard, settingsQueries } from '@/modules/settings';
 import {
@@ -52,7 +52,13 @@ export function SubscriptionsPage() {
     enabled: page.activeTab === 'mirrors',
     retry: false,
   });
+  const mirrorsQuery = useQuery({
+    ...mirrorsQueries.list(),
+    enabled: page.activeTab === 'mirrors',
+    retry: false,
+  });
   const manualUrlsCount = (generalSettingsQuery.data?.sub_mirror_urls ?? []).length;
+  const mirrorsCount = mirrorsQuery.data?.items?.length ?? 0;
 
   const chainsQuery = useQuery({
     ...chainsQueries.list(),
@@ -64,11 +70,6 @@ export function SubscriptionsPage() {
     enabled: page.formState.open || page.parsedSubId !== null || page.activeTab === 'mirrors',
     retry: false,
   });
-
-  const handleTabSelect = (next: SubscriptionsTab) => {
-    if (next === page.activeTab) return;
-    page.setActiveTab(next);
-  };
 
   const statusFilters: ReadonlyArray<{ value: SubscriptionStatusFilter; label: string }> = [
     { value: '', label: t('subscriptions.statuses.all') },
@@ -258,14 +259,13 @@ export function SubscriptionsPage() {
     </div>
   );
 
-  const freshnessText = plural(page.filteredSubs.length, {
-    one: t('subscriptions.shownCountOne'),
-    few: t('subscriptions.shownCountFew'),
-    many: t('subscriptions.shownCountMany'),
-    other: t('subscriptions.shownCountMany'),
+  const isMirrors = page.activeTab === 'mirrors';
+  const freshnessText = plural(isMirrors ? mirrorsCount : page.filteredSubs.length, {
+    one: t(isMirrors ? 'mirrors.shownCountOne' : 'subscriptions.shownCountOne'),
+    few: t(isMirrors ? 'mirrors.shownCountFew' : 'subscriptions.shownCountFew'),
+    many: t(isMirrors ? 'mirrors.shownCountMany' : 'subscriptions.shownCountMany'),
+    other: t(isMirrors ? 'mirrors.shownCountMany' : 'subscriptions.shownCountMany'),
   });
-
-  const mirrorsTabLabel = t('mirrors.mirrorsTab');
 
   return (
     <div className="flex flex-col gap-5">
@@ -298,7 +298,9 @@ export function SubscriptionsPage() {
 
       <Tabs<SubscriptionsTab>
         value={page.activeTab}
-        onValueChange={handleTabSelect}
+        onValueChange={(next) => {
+          if (next !== page.activeTab) page.setActiveTab(next);
+        }}
         variant="underline"
         aria-label={t('mirrors.tabsAria')}
         listClassName="w-full"
@@ -321,6 +323,8 @@ export function SubscriptionsPage() {
                 onRetry={page.retryList}
                 isFiltered={page.isFiltered}
                 toolbar={toolbar}
+                mobileSkeletonHeight={280}
+                mobileSkeletonCount={3}
                 renderMobileCard={(sub) => (
                   <SubscriptionMobileCard
                     sub={sub}
@@ -361,7 +365,7 @@ export function SubscriptionsPage() {
           {
             id: 'subscriptions-tab-mirrors',
             value: 'mirrors',
-            label: mirrorsTabLabel,
+            label: t('mirrors.mirrorsTab'),
             content: (
               <MirrorsSettingsTab
                 nodes={nodesQuery.data?.items ?? []}

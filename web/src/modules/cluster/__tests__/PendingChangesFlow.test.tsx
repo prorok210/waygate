@@ -135,6 +135,8 @@ describe('Cluster explicit pending changes flow', () => {
       );
       expect(screen.getByTestId('pending-changes-bar')).toBeInTheDocument();
     });
+    // Error is rendered inside ApplyChangesModal's inline banner without popping a redundant error toast over the modal
+    expect(document.querySelector('[data-slot="toast"][data-type="error"]')).toBeNull();
 
     // Clear simulated failure and retry apply -> converges and hides modal + bar.
     setMockClusterApplyError(null);

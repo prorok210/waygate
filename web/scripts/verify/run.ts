@@ -640,7 +640,11 @@ async function capture(
   });
   try {
     await context.addInitScript(() => {
-      window.localStorage.setItem('waygate.lang', 'en');
+      try {
+        window.localStorage.setItem('waygate.lang', 'en');
+      } catch {
+        // Sandboxed iframes (e.g. <iframe sandbox="" srcDoc="...">) have an opaque origin.
+      }
       let state = 0x57415947;
       const nextU32 = () => {
         state = (state + 0x6d2b79f5) | 0;

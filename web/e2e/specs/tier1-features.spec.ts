@@ -480,7 +480,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         page.getByRole('region', { name: 'Live Fleet Health' }).getByText('No nodes registered yet'),
       ).toBeVisible();
       await expect(page.getByRole('button', { name: 'Add Node', exact: true }).first()).toBeVisible();
-      await expect(page.getByRole('button', { name: 'Configure Providers' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Configure DNS' })).toBeVisible();
       assertNoErrors();
     });
 
@@ -2427,7 +2427,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('alertdialog').getByRole('button', { name: 'Disable User' }).click();
       await expect(
         page.getByText(
-          'User account is disabled — all owned subscriptions are suspended in Xray and unavailable on the public subscription listener.',
+          'User account is disabled — all owned subscriptions are suspended in Xray / sing-box and unavailable on the public subscription listener.',
         ),
       ).toBeVisible();
 

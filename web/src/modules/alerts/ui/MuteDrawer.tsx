@@ -166,7 +166,7 @@ function MuteDrawerForm({ rules, nodes, initialRuleId, initialNodeId, onClose }:
                       : 'border-line-control bg-input text-fg-secondary hover:border-line-control-hover hover:text-fg',
                   )}
                 >
-                  <PillLabel>{item.label}</PillLabel>
+                  <PillLabel>{t(`alerts.muteDrawer.presets.${item.value}`)}</PillLabel>
                 </button>
               );
             })}

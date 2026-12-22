@@ -165,7 +165,7 @@ const MOCK_WEBHOOK: Schemas['SecurityWebhookStatusDTO'] = {
   max_body_bytes: 65536,
 };
 
-function renderAlertsPage(initialEntry = '/alerts') {
+function renderAlertsPage(initialEntry = '/alerts', lang: 'en' | 'ru' = 'en') {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
@@ -176,7 +176,7 @@ function renderAlertsPage(initialEntry = '/alerts') {
     queryClient,
     ...render(
       <QueryClientProvider client={queryClient}>
-        <I18nProvider initialLang="en">
+        <I18nProvider initialLang={lang}>
           <ToastProvider>
             <TestMemoryRouter
               initialEntries={[initialEntry]}
@@ -678,5 +678,16 @@ describe('AlertsPage (S11)', () => {
     expect(screen.getByText(/Showing 1 alert event \(/)).toBeInTheDocument();
     await user.clear(searchInput);
     expect(screen.getByText(/Showing 2 alert events/)).toBeInTheDocument();
+  });
+
+  it('localizes MuteDrawer duration presets in Russian locale', async () => {
+    const user = userEvent.setup({ delay: null });
+    renderAlertsPage('/alerts?tab=mutes', 'ru');
+    const createBtns = await screen.findAllByRole('button', { name: 'Заглушить' });
+    await user.click(createBtns[0]!);
+    const dialog = await screen.findByRole('dialog');
+    for (const label of ['15 мин', '1 ч', '8 ч', '24 ч', 'До решения', 'Вручную']) {
+      expect(within(dialog).getByRole('radio', { name: label })).toBeInTheDocument();
+    }
   });
 });

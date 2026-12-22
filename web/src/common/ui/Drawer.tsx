@@ -90,9 +90,12 @@ export function Drawer({
         previousActiveRef.current = document.activeElement;
       }
       if (!el.contains(document.activeElement)) {
-        const firstFocusable = el.querySelector<HTMLElement>(
-          'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+        const firstFormControl = el.querySelector<HTMLElement>(
+          'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])',
         );
+        const firstFocusable =
+          firstFormControl ??
+          el.querySelector<HTMLElement>('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])');
         (firstFocusable ?? el).focus({ preventScroll: true });
       }
       return () => {
@@ -111,6 +114,15 @@ export function Drawer({
     },
     [open],
   );
+
+  const resolveInitialFocus = useCallback(() => {
+    const el = popupRef.current;
+    if (!el) return true;
+    const firstFormControl = el.querySelector<HTMLElement>(
+      'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])',
+    );
+    return firstFormControl ?? true;
+  }, []);
 
   const showDiscardConfirm = confirmDiscardOpen;
   const sideClasses =
@@ -146,6 +158,7 @@ export function Drawer({
           ref={setPopupNode}
           aria-modal="true"
           aria-label={ariaLabel}
+          initialFocus={resolveInitialFocus}
           finalFocus={() => previousActiveRef.current ?? true}
           className={cn(
             'fixed inset-y-0 z-50 m-0 flex h-full w-screen max-w-[100vw] flex-col p-0',

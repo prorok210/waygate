@@ -16,7 +16,7 @@ export const gatewaysEn = {
   filterProtocolAria: 'Filter by protocol',
   allProtocols: 'All Protocols ({{count}})',
   searchAria: 'Search gateways',
-  searchPlaceholder: 'Search name, host, SNI…',
+  searchPlaceholder: 'Name, host, SNI…',
   colGateway: 'Gateway',
   colProtocol: 'Protocol',
   colTransportSecurity: 'Transport / Security',

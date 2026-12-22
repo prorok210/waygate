@@ -1,12 +1,13 @@
-export const CANVAS_ENTRY_WIDTH = 136;
+export const CANVAS_ENTRY_WIDTH = 112;
 export const CANVAS_HOP_WIDTH = 248;
-export const CANVAS_EDGE_WIDTH = 136;
-export const CANVAS_EGRESS_WIDTH = 184;
-export const CANVAS_PADDING_X = 24;
+export const CANVAS_EDGE_WIDTH = 88;
+export const CANVAS_EGRESS_WIDTH = 148;
+export const CANVAS_PADDING_X = 16;
 export const CANVAS_VIEWPORT_INSET_X = 16;
 export const CANVAS_DEFAULT_HEIGHT = 276;
 
 export const CANVAS_MIN_SCALE = 0.45;
+export const CANVAS_COMPACT_AUTO_FIT_MIN_SCALE = 0.85;
 export const CANVAS_MAX_SCALE = 1.5;
 export const CANVAS_ZOOM_STEP = 0.1;
 
@@ -21,7 +22,11 @@ export function computeNaturalCanvasWidth(hopCount: number): number {
   );
 }
 
-export function computeAutoFitScale(containerWidth: number, contentWidth: number): number {
+export function computeAutoFitScale(
+  containerWidth: number,
+  contentWidth: number,
+  minScale = CANVAS_MIN_SCALE,
+): number {
   if (!Number.isFinite(containerWidth) || !Number.isFinite(contentWidth)) {
     return 1;
   }
@@ -29,14 +34,15 @@ export function computeAutoFitScale(containerWidth: number, contentWidth: number
     return 1;
   }
   const availableWidth = Math.max(0, containerWidth - CANVAS_VIEWPORT_INSET_X);
+  const floorScale = Math.max(CANVAS_MIN_SCALE, Math.min(1, minScale));
   if (availableWidth <= 0) {
-    return CANVAS_MIN_SCALE;
+    return floorScale;
   }
   if (availableWidth >= contentWidth) {
     return 1;
   }
   const raw = availableWidth / contentWidth;
-  return Math.max(CANVAS_MIN_SCALE, Math.min(1, Number(raw.toFixed(4))));
+  return Math.max(floorScale, Math.min(1, Number(raw.toFixed(4))));
 }
 
 export function clampManualScale(scale: number): number {

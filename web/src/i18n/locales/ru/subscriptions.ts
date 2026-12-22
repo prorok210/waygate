@@ -89,7 +89,7 @@ export const subscriptionsRu = {
     title: 'Удалить подписку {{name}}?',
     titleFallback: 'Удалить подписку?',
     description:
-      'Подписка {{username}} / {{name}} будет удалена безвозвратно, а её ссылка и учётные данные в Xray станут недействительными.',
+      'Подписка {{username}} / {{name}} будет удалена безвозвратно, а её ссылка и учётные данные в Xray и sing-box станут недействительными.',
     confirm: 'Удалить подписку',
   },
   form: {
@@ -176,6 +176,7 @@ export const subscriptionsRu = {
       'Формат sing-box не поддерживает транспорт Xray XHTTP нативно; используйте VLESS, Clash или Xray JSON.',
     assignedChainsHeading: 'Привязанные цепочки ({{count}})',
     assignedChainsAria: 'Привязанные цепочки',
+    clientUuidPrefix: 'UUID клиента:',
     noAssignedChains: 'К этой подписке не привязано ни одной цепочки.',
     inspectChainAria: 'Открыть цепочку {{name}}',
     sharedUuidHint:

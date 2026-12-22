@@ -13,7 +13,7 @@ import {
   buildResetPasswordPayload,
   createStepUpResetFormSchema,
 } from '../model/adminForm.schema';
-import { getUtf8ByteLength } from '../model/adminUtils';
+import { getCodePointLength, getUtf8ByteLength } from '../model/adminUtils';
 import { translateAdminFormError } from './useCreateAdminForm';
 import type { AdminApiErrorState } from './useCreateAdminForm';
 
@@ -156,6 +156,7 @@ export function useStepUpResetPassword(
     isSelfTarget,
     requiresTotp,
     newPasswordLength: newPasswordValue.length,
+    newPasswordChars: newPasswordValue.length > 0 ? getCodePointLength(newPasswordValue) : 0,
     newPasswordBytes: newPasswordValue.length > 0 ? getUtf8ByteLength(newPasswordValue) : 0,
     apiError,
     isServiceBusy,

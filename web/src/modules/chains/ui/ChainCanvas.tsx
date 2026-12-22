@@ -17,8 +17,10 @@ import {
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
+  CANVAS_COMPACT_AUTO_FIT_MIN_SCALE,
   CANVAS_EGRESS_WIDTH,
   CANVAS_ENTRY_WIDTH,
+  CANVAS_MIN_SCALE,
   CANVAS_PADDING_X,
   computeNaturalCanvasWidth,
 } from '../model/canvasLayout';
@@ -175,7 +177,9 @@ export function ChainCanvas({
               {hopQuotaLabel}
             </Pill>
           </div>
-          <p className="type-meta text-fg-secondary">{t('chains.canvasSubtitle')}</p>
+          <p className="type-meta text-fg-secondary">
+            {isMobileViewport ? t('chains.canvasSubtitleMobile') : t('chains.canvasSubtitle')}
+          </p>
         </div>
 
         <Button
@@ -215,6 +219,7 @@ export function ChainCanvas({
       ) : (
         <ZoomableCanvasViewport
           naturalWidth={naturalWidth}
+          minAutoFitScale={draft.hops.length <= 4 ? CANVAS_COMPACT_AUTO_FIT_MIN_SCALE : CANVAS_MIN_SCALE}
           defaultContainerWidth={defaultContainerWidth}
           enableCanvasDropzone={isPaletteDragging}
           onScaleChange={onZoomScaleChange}
@@ -371,12 +376,13 @@ export function ChainCanvas({
               <p className="type-meta text-fg-muted">{t('chains.advancedUuidsHint')}</p>
               <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
                 {transitUuidHops.map(({ hop, idx }) => {
+                  const hopLabel = t('chains.hopBadge', { index: idx });
                   const targetName =
-                    hop.nodeId !== null ? (nodesById.get(hop.nodeId)?.name ?? `Hop ${idx}`) : `Hop ${idx}`;
+                    hop.nodeId !== null ? (nodesById.get(hop.nodeId)?.name ?? hopLabel) : hopLabel;
                   return (
                     <div key={`uuid-${hop.clientKey}`} className="flex flex-col gap-1">
                       <label htmlFor={`hop-uuid-${idx}`} className="type-mono-sm text-fg-secondary">
-                        Hop {idx} · {targetName}
+                        {hopLabel} · {targetName}
                       </label>
                       <TextInput
                         id={`hop-uuid-${idx}`}

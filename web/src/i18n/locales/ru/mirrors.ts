@@ -24,7 +24,7 @@ export const mirrorsRu = {
     defaultZonePrefix: 'Зона по умолчанию:',
     moreZonesCount: 'и ещё {{count}}',
     noZoneBound: 'Привяжите DNS-зону, чтобы поддомены, DNS-записи и сертификаты создавались автоматически.',
-    configureLink: 'Зоны и дефолты',
+    configureLink: 'Зоны и настройки по умолчанию',
     bindZoneLink: 'Привязать DNS-зону',
   },
   settings: {
@@ -221,7 +221,7 @@ export const mirrorsRu = {
     manageProvidersLink: 'Открыть настройки DNS',
     autoDnsLabel: 'Автоматически управлять DNS A/AAAA',
     autoDnsHelper: 'Автоматически создаёт и обновляет A/AAAA-записи при изменении IP узла.',
-    dnsProxiedLabel: 'Включить проксирование Cloudflare (orange cloud)',
+    dnsProxiedLabel: 'Включить режим прокси (проксирование Cloudflare)',
     dnsProxiedHelper:
       'Недоступно для ACME TLS-ALPN-01, так как порт 443 должен напрямую завершать TLS на агенте.',
     replaceCertButton: 'Заменить TLS-сертификат и приватный ключ',
@@ -303,8 +303,11 @@ export const mirrorsRu = {
   subscriptionsTab: 'Подписки',
   mirrorsTab: 'Зеркала',
   mirrorsTabWithCount: 'Зеркала ({{count}})',
+  shownCountOne: 'Показано {{count}} зеркало',
+  shownCountFew: 'Показаны {{count}} зеркала',
+  shownCountMany: 'Показано {{count}} зеркал',
   tabsAria: 'Разделы подписок',
   manageMirrorsLink: 'Управление зеркалами',
   generalHint:
-    'Управляемые HTTPS-зеркала, внешние URL и DNS/TLS-дефолты настраиваются в «Подписки → Зеркала».',
+    'Управляемые HTTPS-зеркала, внешние URL и настройки DNS/TLS по умолчанию настраиваются в «Подписки → Зеркала».',
 } as const satisfies DeepStringify<typeof mirrorsEn>;

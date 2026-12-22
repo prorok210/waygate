@@ -90,7 +90,7 @@ export const TabsList = forwardRef<HTMLDivElement, TabsListProps>(
         className={cn(
           variant === 'pill'
             ? 'inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1'
-            : 'flex flex-wrap items-center gap-5 border-b border-line-hairline',
+            : 'scrollbar-none flex max-w-full flex-nowrap items-center gap-5 overflow-x-auto border-b border-line-hairline md:flex-wrap md:overflow-visible',
           className,
         )}
         {...rest}
@@ -116,12 +116,12 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
       value={value}
       disabled={disabled}
       className={cn(
-        'waygate-touch-target inline-flex items-center justify-center gap-1.5 text-[0.75rem] leading-none font-medium whitespace-nowrap select-none',
+        'waygate-touch-target inline-flex shrink-0 items-center justify-center gap-1.5 text-[0.75rem] leading-none font-medium whitespace-nowrap select-none',
         'transition-[background-color,color,border-color] duration-150 ease-out',
         'disabled:cursor-not-allowed disabled:opacity-45 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45',
         variant === 'pill'
           ? 'waygate-pill h-8 rounded-sm border border-transparent px-3 text-fg-secondary hover:text-fg data-[active]:waygate-pill-active data-[active]:border-accent-signal/35 data-[active]:text-fg'
-          : '-mb-px h-10 border-b-2 border-transparent px-1 text-[0.8125rem] text-fg-secondary hover:text-fg data-[active]:border-accent-signal data-[active]:text-accent-signal',
+          : 'h-10 border-b-2 border-transparent px-1 text-[0.8125rem] text-fg-secondary hover:text-fg data-[active]:border-accent-signal data-[active]:text-accent-signal md:-mb-px',
         className,
       )}
       {...rest}

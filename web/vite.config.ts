@@ -64,13 +64,7 @@ function precompressBrotliPlugin(): Plugin {
   };
 }
 
-const PRIMARY_FONT_PRELOADS = [
-  'IBMPlexSans-Regular.woff2',
-  'IBMPlexSans-Medium.woff2',
-  'IBMPlexSans-SemiBold.woff2',
-  'SpaceGrotesk-Bold.woff2',
-  'JetBrainsMono-Regular.woff2',
-];
+const PRIMARY_FONT_PRELOADS = ['IBMPlexSans-Regular.woff2', 'IBMPlexSans-Medium.woff2'];
 
 function rewriteFontPreloadsPlugin(): Plugin {
   return {
@@ -141,7 +135,7 @@ export default defineConfig({
           groups: [
             {
               name: 'vendor-react',
-              test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler)[\\/]/,
+              test: /[\\/]node_modules[\\/](?:react|react-dom|scheduler|use-sync-external-store)[\\/]/,
               priority: 40,
             },
             {
@@ -155,8 +149,13 @@ export default defineConfig({
               priority: 35,
             },
             {
-              name: 'vendor-base-ui',
-              test: /[\\/]node_modules[\\/](?:@base-ui|@floating-ui|tabbable|reselect|use-sync-external-store|@babel[\\/]runtime)[\\/]/,
+              name: 'vendor-base-ui-core',
+              test: /[\\/]node_modules[\\/](?:@base-ui[\\/]react[\\/](?:button|input|field|fieldset|radio|radio-group|merge-props|use-render|tooltip[\\/]trigger[\\/]TooltipTriggerDataAttributes|internals[\\/](?:composite|direction-context|field-|form-context|labelable-provider|use-button|TransitionStatusDataAttributes|createBaseUIEventDetails|createFlushBeforePaint|getStateAttributesProps|handleHiddenInputInvalid|noop|reason-parts|reasons|resolveRenderedAriaLabel|resolveRenderedId|serializeValue|stateAttributesMapping|useAnimationsFinished|useBaseUiId|useOpenChangeComplete|useRenderElement|useTransitionStatus|useValueChanged)|utils[\\/](?:dispatchClickWithModifiers|getFiniteAnimations|resolveClassName|resolveRef|resolveStyle|useFocusableWhenDisabled|useRegisteredLabelId|popups[\\/](?:CommonPopupDataAttributes|CommonTriggerDataAttributes|constants|element|event|popupStateMapping)))|@base-ui[\\/]utils[\\/](?!store[\\/]|lruMemoize)|@floating-ui[\\/]utils[\\/]|@babel[\\/]runtime[\\/])/,
+              priority: 32,
+            },
+            {
+              name: 'vendor-base-ui-overlays',
+              test: /[\\/]node_modules[\\/](?:@base-ui|@floating-ui|tabbable|reselect)[\\/]/,
               priority: 30,
             },
             {
@@ -166,7 +165,7 @@ export default defineConfig({
             },
             {
               name: 'vendor-zod',
-              test: /[\\/]node_modules[\\/]zod[\\/]/,
+              test: /[\\/]node_modules[\\/]zod(?:[\\/]|$)/,
               priority: 28,
             },
             {

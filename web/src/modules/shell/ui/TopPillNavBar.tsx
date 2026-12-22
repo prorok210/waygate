@@ -2,6 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router';
 import type { SSEConnectionState } from '@/api/sseClient';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
+import { getCommandShortcutLabel } from '@/common/platform';
 import {
   BrandLockupHorizontal,
   Chevron,
@@ -95,6 +96,7 @@ export function TopPillNavBar({
   ];
 
   const formattedAlertCount = activeAlertsCount > 99 ? '99+' : String(activeAlertsCount);
+  const shortcutLabel = getCommandShortcutLabel();
 
   return (
     <header className="@container sticky top-0 z-40 flex h-14 w-full shrink-0 items-center justify-between gap-2 border-b border-line-hairline bg-rail/95 px-3 backdrop-blur-md sm:px-5 lg:px-4">
@@ -130,15 +132,15 @@ export function TopPillNavBar({
           </span>
           <kbd
             aria-hidden="true"
-            className="type-mono-sm ml-auto hidden shrink-0 items-center rounded-sm border border-line-hairline bg-surface px-1.5 py-0.5 text-fg-muted @[36rem]:inline-flex"
+            className="waygate-kbd-shortcut type-mono-sm ml-auto hidden shrink-0 items-center rounded-sm border border-line-hairline bg-surface px-1.5 py-0.5 text-fg-muted @[36rem]:inline-flex"
           >
-            ⌘K
+            {shortcutLabel}
           </kbd>
         </button>
       </div>
 
       {/* Right utility cluster */}
-      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+      <div className="flex shrink-0 items-center gap-2 sm:gap-1.5">
         {/* Compact inline Live connection indicator (Desktop/Tablet) */}
         <ShellLiveStatus
           state={sseState}
