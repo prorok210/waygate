@@ -48,7 +48,7 @@ Run `waygated <subcommand> --help` for full flag details:
 - `waygated reality keygen [--json]` — generate an X25519 REALITY keypair and 16-hex-char `short_id`.
 - `waygated admin init | reset-password --username <user> [--password-stdin | --password-file <0600-path>]` — create an admin or reset a password (revoking active sessions).
 - `waygated migrate [--config <path>]` — run pending PostgreSQL migrations under an advisory lock and exit (recommended before rolling out `serve` when `database.auto_migrate` is `false`).
-- `waygated serve [--config <path>]` — run control-plane listeners, metrics, alerts, reconciliation, and Telegram integration.
+- `waygated serve [--config <path>] [--allow-unsafe-raw-config]` — run control-plane listeners, metrics, alerts, reconciliation, and Telegram integration.
 
 ---
 

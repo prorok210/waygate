@@ -1094,7 +1094,10 @@ export type paths = {
          * @description Returns the node core configuration snapshot with private keys and secrets redacted. Rejects `reveal_secrets` query parameters with `400`; use `POST /api/v1/nodes/{id}/config/reveal-secrets` instead.
          */
         get: operations["getNodeConfig"];
-        /** Update node core type, config mode, core config, or template/raw payload */
+        /**
+         * Update node core type, config mode, core config, or template/raw payload
+         * @description Updates node core settings and optionally applies them to the agent. Using `config_mode: "raw"` requires opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise) and an active step-up verification window (`403 step_up_required`).
+         */
         put: operations["updateNodeConfig"];
         post?: never;
         delete?: never;
@@ -1112,7 +1115,10 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Preview candidate core wire config without persisting changes */
+        /**
+         * Preview candidate core wire config without persisting changes
+         * @description Renders a candidate core config preview without mutating persisted state. Using `config_mode: "raw"` requires opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise), and `raw` mode or `reveal_secrets: true` requires an active step-up verification window (`403 step_up_required`).
+         */
         post: operations["previewNodeConfig"];
         delete?: never;
         options?: never;
@@ -1166,7 +1172,10 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Validate candidate node config locally and optionally dry-run on the node agent */
+        /**
+         * Validate candidate node config locally and optionally dry-run on the node agent
+         * @description Validates a candidate node configuration locally and optionally dry-runs it on the node agent. Using `config_mode: "raw"` requires opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise) and an active step-up verification window (`403 step_up_required`).
+         */
         post: operations["validateNodeConfig"];
         delete?: never;
         options?: never;
@@ -3691,7 +3700,10 @@ export type components = {
             };
             name: string;
         };
-        /** @enum {string} */
+        /**
+         * @description Node configuration mode. `raw` mode is disabled by default (`403 raw_config_disabled` unless `allow_unsafe_raw_config` is enabled) and requires an active step-up verification window (`403 step_up_required`).
+         * @enum {string}
+         */
         NodeConfigMode: "managed" | "template" | "raw";
         NodeConfigPreviewDTO: {
             config_format: string;
@@ -5558,7 +5570,7 @@ export type components = {
             /** @description Optional announcement banner (trimmed; all ASCII control characters `< 0x20` or `0x7f`, including `\n` and `\t`, rejected). */
             announcement?: string;
             custom_template_enabled?: boolean;
-            /** @description Custom Go HTML template (max 262144 bytes; required non-empty when `custom_template_enabled` is `true`). */
+            /** @description Custom Go HTML template (max 262144 bytes; required non-empty when `custom_template_enabled` is `true`). Validated with an HTML AST parser that rejects `<script>`, inline `on*` event handlers, `javascript:`/`vbscript:`/`data:` active URIs, `<meta http-equiv>`, `<iframe>`, `<object>`, `<embed>`, `<base>`, and `<form>`; served under `script-src 'none'` CSP. */
             custom_template_html?: string;
             /**
              * @description Default landing page language (`""` defaults to `"en"`; allowed values `"en"`, `"ru"`).

@@ -1127,6 +1127,7 @@ paths:
       tags: [Nodes]
       operationId: updateNodeConfig
       summary: Update node core type, config mode, core config, or template/raw payload
+      description: "Updates node core settings and optionally applies them to the agent. Using `config_mode: \"raw\"` requires opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise) and an active step-up verification window (`403 step_up_required`)."
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1206,6 +1207,7 @@ paths:
       tags: [Nodes]
       operationId: previewNodeConfig
       summary: Preview candidate core wire config without persisting changes
+      description: "Renders a candidate core config preview without mutating persisted state. Using `config_mode: \"raw\"` requires opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise), and `raw` mode or `reveal_secrets: true` requires an active step-up verification window (`403 step_up_required`)."
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1246,6 +1248,7 @@ paths:
       tags: [Nodes]
       operationId: validateNodeConfig
       summary: Validate candidate node config locally and optionally dry-run on the node agent
+      description: "Validates a candidate node configuration locally and optionally dry-runs it on the node agent. Using `config_mode: \"raw\"` requires opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise) and an active step-up verification window (`403 step_up_required`)."
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -4738,6 +4741,7 @@ components:
     NodeConfigMode:
       type: string
       enum: ["managed", "template", "raw"]
+      description: "Node configuration mode. `raw` mode is disabled by default (`403 raw_config_disabled` unless `allow_unsafe_raw_config` is enabled) and requires an active step-up verification window (`403 step_up_required`)."
 
     TransitTransport:
       type: string
@@ -8994,7 +8998,7 @@ components:
         custom_template_html:
           type: string
           maxLength: 262144
-          description: Custom Go HTML template (max 262144 bytes; required non-empty when `custom_template_enabled` is `true`).
+          description: "Custom Go HTML template (max 262144 bytes; required non-empty when `custom_template_enabled` is `true`). Validated with an HTML AST parser that rejects `<script>`, inline `on*` event handlers, `javascript:`/`vbscript:`/`data:` active URIs, `<meta http-equiv>`, `<iframe>`, `<object>`, `<embed>`, `<base>`, and `<form>`; served under `script-src 'none'` CSP."
 
     SubscriptionPagePreviewResponse:
       type: object
