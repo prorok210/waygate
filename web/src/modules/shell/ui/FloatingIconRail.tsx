@@ -89,12 +89,7 @@ export function FloatingIconRail({
   return (
     <>
       {/* Desktop sidebar slot (1024px+): docked 232px when pinned, 64px rail with smooth floating hover/focus auto-expand when unpinned */}
-      <div
-        className={cn(
-          'relative hidden shrink-0 transition-[width] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] lg:block',
-          pinned ? 'w-[232px]' : 'w-16',
-        )}
-      >
+      <div className={cn('relative hidden shrink-0 lg:block', pinned ? 'w-[232px]' : 'w-16')}>
         <aside
           aria-label={t('nav.sidebarRail')}
           data-testid="sidebar-rail"
@@ -121,7 +116,7 @@ export function FloatingIconRail({
             }
           }}
           className={cn(
-            'flex h-[calc(100vh-3.5rem)] flex-col border-r bg-rail transition-[width,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            'flex h-[calc(100vh-3.5rem)] flex-col border-r bg-rail transition-[box-shadow,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
             pinned
               ? 'sticky top-14 w-[232px] border-line-hairline'
               : cn(

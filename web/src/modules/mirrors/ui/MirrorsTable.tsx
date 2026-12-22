@@ -132,7 +132,7 @@ export function MirrorsTable({
               <span className="type-label text-fg">{t(`mirrors.tlsModes.${mirror.tls_mode}`)}</span>
               {mirror.auto_dns ? (
                 <StatusBadge
-                  tone={mirror.dns_proxied ? 'info' : 'muted'}
+                  tone={mirror.dns_proxied ? 'info' : 'ok'}
                   size="sm"
                   label={
                     mirror.dns_proxied ? t('mirrors.cert.autoDnsProxied') : t('mirrors.cert.autoDnsDirect')
@@ -386,10 +386,9 @@ export function MirrorsTable({
               </Button>
               <Button
                 type="button"
-                variant="ghost"
+                variant="danger-ghost"
                 size="sm"
                 disabled={isBusy}
-                className="text-fg-secondary hover:text-crit"
                 onClick={() => onDelete(mirror)}
               >
                 {t('mirrors.actions.delete')}

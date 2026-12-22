@@ -371,7 +371,7 @@ export function XrayClientInboundDrawer({
           <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
             {isPrimary ? (
               <div className="flex flex-col gap-1.5">
-                <div className="flex h-10 items-center justify-between gap-3 rounded-md border border-line-hairline bg-input/50 px-3">
+                <div className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-line-hairline bg-input/50 px-3 py-1.5 md:min-h-9">
                   <label
                     htmlFor={`${idPrefix}-accept-proxy-switch`}
                     className="cursor-pointer text-[0.8125rem] font-medium text-fg"
@@ -412,8 +412,13 @@ export function XrayClientInboundDrawer({
               </FormField>
             )}
 
-            <div className={isPrimary ? 'flex flex-col gap-1.5' : 'flex flex-col gap-1.5 sm:pt-[22px]'}>
-              <div className="flex h-10 items-center justify-between gap-3 rounded-md border border-line-hairline bg-input/50 px-3">
+            <div className="flex flex-col gap-1.5">
+              {!isPrimary ? (
+                <span aria-hidden="true" className="type-table hidden select-none sm:block sm:invisible">
+                  &nbsp;
+                </span>
+              ) : null}
+              <div className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-line-hairline bg-input/50 px-3 py-1.5 md:min-h-9">
                 <label
                   htmlFor={`${idPrefix}-sni-mux`}
                   className="cursor-pointer text-[0.8125rem] font-medium text-fg"

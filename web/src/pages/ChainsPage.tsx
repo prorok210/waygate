@@ -203,7 +203,16 @@ export function ChainsPage() {
         }
         description={
           deleteTarget
-            ? t('chains.deleteDescription', { name: deleteTarget.name, count: deleteBoundSubs })
+            ? plural(
+                deleteBoundSubs,
+                {
+                  one: t('chains.deleteDescriptionOne'),
+                  few: t('chains.deleteDescriptionFew'),
+                  many: t('chains.deleteDescription'),
+                  other: t('chains.deleteDescription'),
+                },
+                { name: deleteTarget.name },
+              )
             : ''
         }
         confirmLabel={t('chains.deleteConfirm')}

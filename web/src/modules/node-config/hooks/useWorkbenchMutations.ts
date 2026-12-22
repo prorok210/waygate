@@ -220,7 +220,9 @@ export function useWorkbenchMutations({
       toast({
         severity: 'success',
         title: apply ? t('nodes.workbench.savedAppliedToast') : t('nodes.workbench.savedPendingToast'),
-        description: t('nodes.workbench.renderedHashDesc', { hash: res.rendered_hash.slice(0, 8) }),
+        description: apply
+          ? t('nodes.workbench.renderedHashDesc', { hash: res.rendered_hash.slice(0, 8) })
+          : t('nodes.workbench.savedPendingDesc', { hash: res.rendered_hash.slice(0, 8) }),
       });
       onSaveSuccess?.(apply);
     },

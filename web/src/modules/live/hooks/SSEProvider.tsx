@@ -20,7 +20,12 @@ import type {
   SSENodeStatusEvent,
   SSENodeTLSCertsUpdatedEvent,
 } from '@/api/types';
-import { SSEContext, type SSEContextValue } from './sseContext';
+import {
+  SSEConnectionStateContext,
+  SSEControlsContext,
+  type SSEConnectionStateValue,
+  type SSEControlsValue,
+} from './sseContext';
 
 export interface SSEProviderProps {
   enabled?: boolean;
@@ -40,19 +45,17 @@ export function SSEProvider({
   const queryClient = useQueryClient();
   const [state, setState] = useState<SSEConnectionState>(initialPaused ? 'paused' : 'connecting');
   const [paused, setPausedState] = useState(initialPaused);
-  const [lastEventAt, setLastEventAt] = useState<number | null>(null);
   const [consecutiveErrors, setConsecutiveErrors] = useState(0);
 
   const client = useMemo(
     () =>
       new SSEClient({
         onStateChange: (nextState, errors) => {
-          setState(nextState);
-          setPausedState(nextState === 'paused');
-          setConsecutiveErrors(errors);
+          setState((prev) => (prev === nextState ? prev : nextState));
+          setPausedState((prev) => (prev === (nextState === 'paused') ? prev : nextState === 'paused'));
+          setConsecutiveErrors((prev) => (prev === errors ? prev : errors));
         },
-        onEvent: (eventType, payload, ts) => {
-          setLastEventAt(ts);
+        onEvent: (eventType, payload) => {
           if (eventType === 'metric_tick') {
             const tick = payload as Partial<SSEMetricTickEvent> | null | undefined;
             if (!tick || typeof tick !== 'object') return;
@@ -143,8 +146,7 @@ export function SSEProvider({
             void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
           }
         },
-        onPollData: (summary, firing, ts) => {
-          setLastEventAt(ts);
+        onPollData: (summary, firing) => {
           queryClient.setQueryData(metricsKeys.summary(), summary);
           queryClient.setQueryData(alertsKeys.events({ state: 'firing', limit: 50 }), firing);
         },
@@ -206,12 +208,8 @@ export function SSEProvider({
     [client],
   );
 
-  const value = useMemo<SSEContextValue>(
+  const controlsValue = useMemo<SSEControlsValue>(
     () => ({
-      state,
-      paused,
-      lastEventAt,
-      consecutiveErrors,
       pause,
       resume,
       setPaused,
@@ -219,19 +217,21 @@ export function SSEProvider({
       reconnectNow,
       subscribe,
     }),
-    [
-      state,
-      paused,
-      lastEventAt,
-      consecutiveErrors,
-      pause,
-      resume,
-      setPaused,
-      togglePaused,
-      reconnectNow,
-      subscribe,
-    ],
+    [pause, resume, setPaused, togglePaused, reconnectNow, subscribe],
   );
 
-  return <SSEContext.Provider value={value}>{children}</SSEContext.Provider>;
+  const stateValue = useMemo<SSEConnectionStateValue>(
+    () => ({
+      state,
+      paused,
+      consecutiveErrors,
+    }),
+    [state, paused, consecutiveErrors],
+  );
+
+  return (
+    <SSEControlsContext.Provider value={controlsValue}>
+      <SSEConnectionStateContext.Provider value={stateValue}>{children}</SSEConnectionStateContext.Provider>
+    </SSEControlsContext.Provider>
+  );
 }

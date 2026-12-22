@@ -4,10 +4,10 @@ import {
   Button,
   FormField,
   InlineAlertBanner,
+  Pill,
   Refresh,
   Select,
   type SelectOption,
-  StatusBadge,
   TextInput,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -84,7 +84,7 @@ export function MirrorFormACMESection({
 
       {isAcme ? (
         <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-input p-3">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="flex flex-col gap-3">
             <FormField id="mirror-acme-provider" label={t('mirrors.form.acmeProviderLabel')}>
               <Select
                 id="mirror-acme-provider"
@@ -138,11 +138,9 @@ export function MirrorFormACMESection({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="type-label text-fg">{t('mirrors.form.dnsSectionTitle')}</span>
           {isZoneBound && boundProvider ? (
-            <StatusBadge
-              tone="muted"
-              size="sm"
-              label={`${boundProvider.provider.name} · ${boundProvider.provider.kind}`}
-            />
+            <Pill size="sm" className="border-line-hairline bg-muted-tint text-fg-secondary">
+              {`${boundProvider.provider.name} · ${boundProvider.provider.kind}`}
+            </Pill>
           ) : null}
         </div>
 

@@ -24,9 +24,10 @@ vi.mock('@/modules/live', () => ({
   useSSE: () => ({
     state: 'live' as const,
     paused: false,
+    pause: vi.fn(),
+    resume: vi.fn(),
     setPaused: vi.fn(),
     togglePaused: vi.fn(),
-    lastEventAt: null,
     consecutiveErrors: 0,
     reconnectNow: vi.fn(),
     subscribe: (eventType: string, handler: (payload: unknown) => void) => {

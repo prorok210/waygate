@@ -56,6 +56,7 @@ export interface CanvasEdgeLabels {
   directOk: string;
   dropLabel: string;
   privateOverlay: string;
+  unitMs?: string;
 }
 
 const EDGE_STYLE_BY_STATE: Record<InlineProbeState, { stroke: string; dashed: boolean; pillClass: string }> =
@@ -144,12 +145,13 @@ export function resolveCanvasEdgeView(params: {
     }
     if (probing) return makeEdgeView(edgeIndex, 'probing', 'egress', labels.probing);
 
+    const unitMs = labels.unitMs ?? 'ms';
     const gwProbe = probeResult?.gateway_probe;
     if (gwProbe) {
       const state = resolveEgressProbeState(false, gwProbe);
-      if (state === 'ok') return makeEdgeView(edgeIndex, 'ok', 'egress', `${gwProbe.rtt_ms} ms ✓`);
+      if (state === 'ok') return makeEdgeView(edgeIndex, 'ok', 'egress', `${gwProbe.rtt_ms} ${unitMs} ✓`);
       if (state === 'degraded')
-        return makeEdgeView(edgeIndex, 'degraded', 'egress', `${gwProbe.rtt_ms} ms ⚠`);
+        return makeEdgeView(edgeIndex, 'degraded', 'egress', `${gwProbe.rtt_ms} ${unitMs} ⚠`);
       if (state === 'skipped-fail')
         return makeEdgeView(edgeIndex, 'skipped-fail', 'egress', labels.skippedFail);
       return makeEdgeView(edgeIndex, 'fail', 'egress', labels.failedShort, {
@@ -200,13 +202,14 @@ export function resolveCanvasEdgeView(params: {
   if (hopState === 'skipped-wg0') {
     return makeEdgeView(edgeIndex, 'skipped-wg0', attr, labels.skippedRelay);
   }
+  const unitMs = labels.unitMs ?? 'ms';
   if (hopState === 'degraded') {
     const famLabel = formatHopProbeFamily(rawFamily, hopProbe, labels.privateOverlay);
-    return makeEdgeView(edgeIndex, 'degraded', attr, `${famLabel} · ${hopProbe.rtt_ms} ms ⚠`, {
+    return makeEdgeView(edgeIndex, 'degraded', attr, `${famLabel} · ${hopProbe.rtt_ms} ${unitMs} ⚠`, {
       errorText: hopProbe.error || null,
     });
   }
-  return makeEdgeView(edgeIndex, 'ok', attr, `${family} · ${hopProbe.rtt_ms} ms ✓`);
+  return makeEdgeView(edgeIndex, 'ok', attr, `${family} · ${hopProbe.rtt_ms} ${unitMs} ✓`);
 }
 
 export function resolveCanvasHopProbeState(params: {

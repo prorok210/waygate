@@ -42,6 +42,7 @@ export interface EdgePillLabels {
   skipped: string;
   skippedFail: string;
   privateOverlay: string;
+  unitMs?: string;
 }
 
 export function getEdgePillView(
@@ -52,6 +53,7 @@ export function getEdgePillView(
   probing: boolean,
   labels: EdgePillLabels,
 ): EdgePillView {
+  const unitMs = labels.unitMs ?? 'ms';
   if (edgeIndex === 0) {
     return {
       label: '',
@@ -90,7 +92,7 @@ export function getEdgePillView(
     }
     if (egressState === 'ok' && gwProbe) {
       return {
-        label: `${gwProbe.rtt_ms} ms ✓`,
+        label: `${gwProbe.rtt_ms} ${unitMs} ✓`,
         strokeColor: 'var(--color-ok)',
         dashed: false,
         pillClass: 'border-ok/50 text-ok',
@@ -100,7 +102,7 @@ export function getEdgePillView(
     }
     if (egressState === 'degraded' && gwProbe) {
       return {
-        label: `${gwProbe.rtt_ms} ms ⚠`,
+        label: `${gwProbe.rtt_ms} ${unitMs} ⚠`,
         strokeColor: 'var(--color-warn)',
         dashed: false,
         pillClass: 'border-warn/50 text-warn',
@@ -192,7 +194,8 @@ export function getEdgePillView(
 
   if (hopState === 'skipped-wg0') {
     return {
-      label: hopProbe.rtt_ms > 0 ? `${family} · ${hopProbe.rtt_ms} ms ✓` : `${family} · ${labels.skipped}`,
+      label:
+        hopProbe.rtt_ms > 0 ? `${family} · ${hopProbe.rtt_ms} ${unitMs} ✓` : `${family} · ${labels.skipped}`,
       strokeColor: 'var(--color-accent-signal)',
       dashed: false,
       pillClass: hopProbe.rtt_ms > 0 ? 'border-ok/50 text-ok' : 'border-warn/45 text-warn',
@@ -204,7 +207,7 @@ export function getEdgePillView(
   if (hopState === 'degraded') {
     const famLabel = formatHopProbeFamily(rawFamily, hopProbe, labels.privateOverlay);
     return {
-      label: `${famLabel} · ${hopProbe.rtt_ms} ms ⚠`,
+      label: `${famLabel} · ${hopProbe.rtt_ms} ${unitMs} ⚠`,
       strokeColor: 'var(--color-warn)',
       dashed: false,
       pillClass: 'border-warn/50 text-warn',
@@ -214,7 +217,7 @@ export function getEdgePillView(
   }
 
   return {
-    label: `${family} · ${hopProbe.rtt_ms} ms ✓`,
+    label: `${family} · ${hopProbe.rtt_ms} ${unitMs} ✓`,
     strokeColor: 'var(--color-ok)',
     dashed: false,
     pillClass: 'border-ok/50 text-ok',

@@ -29,6 +29,9 @@ export const nodesDetailHostEn = {
   colInterface: 'Interface',
   colAddresses: 'Addresses',
   colMtu: 'MTU',
+  ifaceUp: 'Up',
+  ifaceDown: 'Down',
+  ifaceUnknown: 'Unknown',
 } as const;
 
 export const nodesDetailIpTabEn = {

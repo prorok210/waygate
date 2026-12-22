@@ -165,7 +165,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
     await selectRadixOption(page, transitSelect, 'sb-vision');
     await selectRadixOption(page, page.locator('#chain-client-inbound-select'), 'tuic-9443');
     await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await page.getByRole('button', { name: 'Save to plan' }).click();
     await expect(page).toHaveURL(/\/chains\/\d+/);
     await page.reload();
     await expect(page.locator('#hop-transit-inbound-1')).toContainText('sb-vision');
@@ -253,7 +253,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
     await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
 
     // Save in Auto mode (transit_inbound_tag === ""), reload, and confirm both UI and rendered configs match.
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await page.getByRole('button', { name: 'Save to plan' }).click();
     await expect(page).toHaveURL(/\/chains\/\d+/);
     const chainId = page.url().match(/\/chains\/(\d+)/)?.[1];
     expect(chainId).toBeTruthy();
@@ -355,7 +355,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
       await expect(backupSelect).toContainText('ws-cdn');
       await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
 
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Save to plan' }).click();
       await expect(page).toHaveURL(/\/chains\/\d+/);
       const chainId = page.url().match(/\/chains\/(\d+)/)?.[1];
       expect(chainId).toBeTruthy();
@@ -537,7 +537,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
     await selectRadixOption(page, page.locator('#hop-target-1'), String(sbExit.id));
     await selectRadixOption(page, page.locator('#hop-transit-inbound-1'), 'anytls-8445');
     await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await page.getByRole('button', { name: 'Save to plan' }).click();
     await expect(page).toHaveURL(/\/chains\/\d+/);
     const chainId = page.url().match(/\/chains\/(\d+)/)?.[1];
     expect(chainId).toBeTruthy();

@@ -201,11 +201,12 @@ export function MirrorFormAdvancedSection({
         </div>
       )}
 
-      <label className="flex cursor-pointer items-center gap-2 text-fg">
+      <label className="flex cursor-pointer items-center gap-2.5 text-fg">
         <input
           type="checkbox"
           checked={values.enabled}
           onChange={(e) => updateField('enabled', e.target.checked)}
+          className="size-4 accent-accent"
         />
         <span className="type-table">
           {isEdit ? t('mirrors.form.enabledEditLabel') : t('mirrors.form.enabledLabel')}

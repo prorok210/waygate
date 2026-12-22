@@ -64,9 +64,38 @@ function precompressBrotliPlugin(): Plugin {
   };
 }
 
+const PRIMARY_FONT_PRELOADS = [
+  'IBMPlexSans-Regular.woff2',
+  'IBMPlexSans-Medium.woff2',
+  'IBMPlexSans-SemiBold.woff2',
+  'SpaceGrotesk-Bold.woff2',
+  'JetBrainsMono-Regular.woff2',
+];
+
+function rewriteFontPreloadsPlugin(): Plugin {
+  return {
+    name: 'waygate-rewrite-font-preloads',
+    apply: 'build',
+    transformIndexHtml(html, ctx) {
+      if (!ctx.bundle) return html;
+      let next = html;
+      for (const fileName of PRIMARY_FONT_PRELOADS) {
+        const stem = fileName.replace(/\.woff2$/, '');
+        const emitted = Object.keys(ctx.bundle).find(
+          (key) => key.endsWith('.woff2') && path.basename(key).startsWith(`${stem}-`),
+        );
+        if (!emitted) continue;
+        const resolvedHref = `${basePath}${emitted.replace(/^\/+/, '')}`;
+        next = next.replaceAll(`/src/assets/fonts/${fileName}`, resolvedHref);
+      }
+      return next;
+    },
+  };
+}
+
 export default defineConfig({
   cacheDir: path.resolve(__dirname, 'node_modules/.vite'),
-  plugins: [react(), tailwindcss(), precompressBrotliPlugin()],
+  plugins: [react(), tailwindcss(), rewriteFontPreloadsPlugin(), precompressBrotliPlugin()],
   base: basePath,
   resolve: {
     alias: {
@@ -126,6 +155,16 @@ export default defineConfig({
               priority: 35,
             },
             {
+              name: 'vendor-base-ui',
+              test: /[\\/]node_modules[\\/](?:@base-ui|@floating-ui|tabbable|reselect|use-sync-external-store|@babel[\\/]runtime)[\\/]/,
+              priority: 30,
+            },
+            {
+              name: 'vendor-icons',
+              test: /[\\/]node_modules[\\/]lucide-react[\\/]/,
+              priority: 29,
+            },
+            {
               name: 'vendor-zod',
               test: /[\\/]node_modules[\\/]zod[\\/]/,
               priority: 28,
@@ -141,6 +180,11 @@ export default defineConfig({
               priority: 22,
             },
             {
+              name: 'common-ui-core',
+              test: /(?:[\\/]node_modules[\\/](?:clsx|tailwind-merge)[\\/]|[\\/]src[\\/]common[\\/](?:cn\.ts|hooks[\\/]useReducedMotion\.ts|ui[\\/](?:Button|buttonStyles|InlineAlertBanner|LiveDot|Pill|pillTypography|SecretInput|SegmentedControl|StatusBadge)\.tsx?|ui[\\/]icons[\\/](?:ActionIcons|BrandMark|StatusCoreIcons|types)\.tsx?)$)/,
+              priority: 21,
+            },
+            {
               name: 'i18n-core-en',
               test: /[\\/]src[\\/]i18n[\\/]locales[\\/]en[\\/](?:core|common|auth|nav)\.ts$/,
               priority: 22,
@@ -149,16 +193,6 @@ export default defineConfig({
               name: 'i18n-core-ru',
               test: /[\\/]src[\\/]i18n[\\/]locales[\\/]ru[\\/](?:core|common|auth|nav)\.ts$/,
               priority: 22,
-            },
-            {
-              name: 'i18n-en',
-              test: /[\\/]src[\\/]i18n[\\/]locales[\\/]en[\\/]/,
-              priority: 20,
-            },
-            {
-              name: 'i18n-ru',
-              test: /[\\/]src[\\/]i18n[\\/]locales[\\/]ru[\\/]/,
-              priority: 20,
             },
             {
               name: 'module-node-config-workbench',

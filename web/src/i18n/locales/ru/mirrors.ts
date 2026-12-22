@@ -93,7 +93,7 @@ export const mirrorsRu = {
   },
   columns: {
     url: 'URL зеркала',
-    node: 'Нода',
+    node: 'Узел',
     modePort: 'Режим / Порт',
     tls: 'TLS и срок действия',
     status: 'Статус',
@@ -173,7 +173,7 @@ export const mirrorsRu = {
     createTitle: 'Развернуть зеркало подписок',
     editTitle: 'Редактировать зеркало · {{domain}}',
     subtitle: 'Настройте HTTPS-зеркало подписок на выбранном reverse-узле.',
-    nodeLabel: 'Нода',
+    nodeLabel: 'Узел',
     nodePlaceholder: 'Выберите reverse-узел…',
     noReverseNodesHint:
       'Пока нет узлов в режиме Reverse Tunnel. Сначала подключите узел через Reverse Tunnel в разделе «Узлы».',

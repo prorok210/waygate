@@ -1,7 +1,7 @@
 import type { UserDetailDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Pill, StatusBadge } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, usePlural } from '@/i18n';
 import { QuotaDisplay, formatDateTimeUTC } from '@/modules/subscriptions';
 import { buildUserIpActivity } from '../model/ipActivity';
 import { UserIpActivityEntryItem } from './UserIpActivityEntryItem';
@@ -12,6 +12,7 @@ export interface UserOverviewCardProps {
 
 export function UserOverviewCard({ user }: UserOverviewCardProps) {
   const { t } = useI18n();
+  const plural = usePlural();
   const usedBytes = user.total_traffic_used_bytes ?? 0;
   const limitBytes = user.total_traffic_limit_bytes ?? 0;
   const displayName = (user.display_name ?? '').trim();
@@ -73,10 +74,16 @@ export function UserOverviewCard({ user }: UserOverviewCardProps) {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="type-header text-fg-muted">{t('users.detail.aggregateHeading')}</span>
             <Pill size="sm" className="mono bg-capsule px-2 text-fg-secondary">
-              {t('users.activeSubsRatio', {
-                active: user.active_subscriptions_count,
-                total: user.subscriptions_count,
-              })}
+              {plural(
+                user.active_subscriptions_count,
+                {
+                  one: t('users.activeSubsRatioOne'),
+                  few: t('users.activeSubsRatioFew'),
+                  many: t('users.activeSubsRatio'),
+                  other: t('users.activeSubsRatio'),
+                },
+                { active: user.active_subscriptions_count, total: user.subscriptions_count },
+              )}
             </Pill>
           </div>
 
@@ -98,7 +105,12 @@ export function UserOverviewCard({ user }: UserOverviewCardProps) {
               tone={ipEntries.length > 0 ? 'teal' : 'muted'}
               label={
                 ipEntries.length > 0
-                  ? t('users.detail.ipActivityCount', { count: ipEntries.length })
+                  ? plural(ipEntries.length, {
+                      one: t('users.detail.ipActivityCountOne'),
+                      few: t('users.detail.ipActivityCountFew'),
+                      many: t('users.detail.ipActivityCount'),
+                      other: t('users.detail.ipActivityCount'),
+                    })
                   : t('users.offline')
               }
               size="sm"

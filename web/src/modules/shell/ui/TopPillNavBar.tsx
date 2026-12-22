@@ -13,7 +13,7 @@ import {
   Search,
 } from '@/common/ui';
 import type { DropdownMenuItemConfig } from '@/common/ui';
-import { LangSwitcher, useI18n } from '@/i18n';
+import { LangSwitcher, useI18n, usePlural } from '@/i18n';
 import { ShellLiveStatus, ShellLiveStatusCompactButton } from './ShellLiveStatus';
 
 export interface TopPillNavBarProps {
@@ -61,6 +61,7 @@ export function TopPillNavBar({
 }: TopPillNavBarProps) {
   const navigate = useNavigate();
   const { t } = useI18n();
+  const plural = usePlural();
 
   const username = admin?.username ?? 'admin';
   const initials = getInitials(username);
@@ -170,7 +171,12 @@ export function TopPillNavBar({
           onClick={onToggleNotifications}
           aria-expanded={notificationsOpen}
           aria-controls="notifications-center"
-          aria-label={t('nav.notificationsTrigger', { count: activeAlertsCount })}
+          aria-label={plural(activeAlertsCount, {
+            one: t('nav.notificationsTriggerOne'),
+            few: t('nav.notificationsTriggerFew'),
+            many: t('nav.notificationsTrigger'),
+            other: t('nav.notificationsTrigger'),
+          })}
           className={cn(
             'waygate-touch-target inline-flex shrink-0 items-center justify-center rounded-md transition-[background-color,color] duration-150 ease-out',
             activeAlertsCount > 0 ? 'h-9 gap-1.5 px-2' : 'size-9',

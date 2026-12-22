@@ -9,10 +9,13 @@ export const commonRu = {
   refreshing: 'Обновление…',
   save: 'Сохранить',
   saving: 'Сохранение…',
+  confirm: 'Подтвердить',
   cancel: 'Отмена',
   close: 'Закрыть',
   dismiss: 'Скрыть',
   ok: 'ОК',
+  unitMs: 'мс',
+  unitSec: 'с',
   copy: 'Копировать',
   copiedShort: 'Скопировано',
   copied: 'Скопировано в буфер обмена: {{label}}.',
@@ -129,9 +132,13 @@ export const commonRu = {
   },
   dialog: {
     closeAria: 'Закрыть диалог',
+    closeInspectorAria: 'Закрыть панель',
     blockingDeletion: 'Активные ссылки, блокирующие удаление:',
     blockingDisable: 'Активные ссылки, блокирующие отключение:',
     blockingCoreSwitch: 'Активные цепочки, блокирующие смену драйвера ядра:',
     blockingCoreDeactivate: 'Активные цепочки, блокирующие деактивацию ядра:',
+  },
+  toast: {
+    dismissAria: 'Закрыть уведомление',
   },
 } as const satisfies DeepStringify<typeof commonEn>;

@@ -13,8 +13,7 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
     'bg-transparent border border-transparent text-btn-ghost-text hover:bg-btn-ghost-hover hover:text-fg',
   danger: 'bg-btn-danger-bg border border-crit/35 text-btn-primary-text hover:bg-btn-danger-hover',
   'danger-outline': 'bg-crit-tint/85 border border-crit/40 text-crit hover:bg-crit/20 hover:border-crit/60',
-  'danger-ghost':
-    'bg-transparent border border-transparent text-fg-secondary hover:bg-crit-tint hover:text-crit',
+  'danger-ghost': 'bg-transparent border border-transparent text-crit/85 hover:bg-crit-tint hover:text-crit',
   'icon-only':
     'bg-elevated/75 border border-line-hairline text-fg-secondary hover:bg-elevated-hover hover:border-line-rim hover:text-fg',
 };

@@ -18,7 +18,7 @@ import {
   TabsRoot,
   TabsTrigger,
 } from '@/common/ui';
-import { useI18n, useStatusLabel } from '@/i18n';
+import { useI18n, usePlural, useStatusLabel } from '@/i18n';
 import { countUnmutedFiringAlerts, findMatchingMute, formatMuteUntilShort } from '@/modules/alerts';
 import { useDrawerFocusRestore } from '../hooks/useDrawerFocusRestore';
 
@@ -58,6 +58,7 @@ export function NotificationsDrawer({
   onDismissMuteError,
 }: NotificationsDrawerProps) {
   const { t, lang } = useI18n();
+  const plural = usePlural();
   const statusLabel = useStatusLabel();
   const { pathname } = useLocation();
   const [tab, setTab] = useState<NotificationsTab>('all');
@@ -240,7 +241,12 @@ export function NotificationsDrawer({
               activeCount > 0 ? 'bg-crit-tint text-crit' : 'bg-muted-tint text-fg-secondary',
             )}
           >
-            {t('nav.notificationsActiveCount', { count: activeCount })}
+            {plural(activeCount, {
+              one: t('nav.notificationsActiveCountOne'),
+              few: t('nav.notificationsActiveCountFew'),
+              many: t('nav.notificationsActiveCount'),
+              other: t('nav.notificationsActiveCount'),
+            })}
           </Pill>
           <Pill
             size="md"

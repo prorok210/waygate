@@ -62,10 +62,10 @@ export const nodesWorkbenchEn = {
   advancedSubtitle: 'Keepalive, Xmux, sockopt, domain strategy, and traffic sniffing',
   validateDryRun: 'Validate',
   validateDryRunTooltip:
-    'Check schema on the control plane and run xray -test / haproxy -c on the live agent without applying',
-  saveOnly: 'Save',
+    'Check schema on the control plane and run xray -test / sing-box check / haproxy -c on the live agent without applying',
+  saveOnly: 'Save to plan',
   saveOnlyTooltip:
-    'Save configuration in the control plane without restarting the proxy core. Apply later from Pending Changes.',
+    'Save configuration to Pending Changes without restarting the proxy core. Active sessions stay untouched until applied.',
   saveAndApply: 'Save & Apply',
   saveAndApplyTooltip: 'Save draft, deploy rendered config to the agent, and reload the proxy core',
   resetDialogTitle: 'Reset to Builder Configuration?',
@@ -88,6 +88,7 @@ export const nodesWorkbenchEn = {
   codeEditorHint: 'Tab to indent · Shift+Tab to outdent · Esc to exit',
   savedAppliedToast: 'Configuration saved & applied',
   savedPendingToast: 'Configuration saved — awaiting Apply',
+  savedPendingDesc: 'Queued in Pending Changes ({{hash}}). Active sessions remain untouched until applied.',
   renderedHashDesc: 'Rendered hash {{hash}}',
   applyDeferredFallback:
     'Configuration was saved in the control-plane database, but applying to the live agent failed.',
@@ -112,7 +113,7 @@ export const nodesWorkbenchEn = {
   narrowViewportCaution:
     'Caution: Raw and template editing on narrow viewports should be verified with Validate (Dry-Run) before applying.',
   templatePlaceholder: 'Enter Go template overrides or full config template...',
-  rawPlaceholder: 'Paste raw Xray JSON or HAProxy config...',
+  rawPlaceholder: 'Paste raw Xray / sing-box JSON or HAProxy config...',
   loadFromRendered: 'Load Rendered',
   formatJson: 'Format JSON',
   formatShort: 'Format',

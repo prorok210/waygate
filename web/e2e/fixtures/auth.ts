@@ -144,13 +144,16 @@ export async function expectToast(
 }
 
 export async function dismissAllToasts(page: Page): Promise<void> {
-  const buttons = page.locator('[data-slot="toast"] button[aria-label="Dismiss notification"]');
+  const buttons = page.locator(
+    '[data-slot="toast"]:not([data-ending-style]) button[aria-label="Dismiss notification"]',
+  );
   while ((await buttons.count()) > 0) {
     await buttons
       .first()
       .click()
       .catch(() => undefined);
   }
+  await expect(page.locator('[data-slot="toast"]')).toHaveCount(0);
 }
 
 export class ApiTestError extends Error {

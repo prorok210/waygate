@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Dialog as BaseDialog } from '@base-ui/react/dialog';
 import { cn } from '@/common/cn';
 import { useDiscardConfirm } from '@/common/hooks/useDiscardConfirm';
+import { useOverlayLabels } from '@/common/overlayLabels';
 import { Button, CloseButton } from './Button';
 
 export type DrawerWidth = 320 | 480 | 520 | 560;
@@ -45,15 +46,20 @@ export function Drawer({
   hideHeader = false,
   ariaLabel,
   dirty = false,
-  dirtyMessage = 'You have unsaved changes. Discard them?',
-  keepEditingLabel = 'Keep Editing',
-  discardLabel = 'Discard Changes',
-  closeLabel = 'Close inspector',
+  dirtyMessage,
+  keepEditingLabel,
+  discardLabel,
+  closeLabel,
   footer,
   children,
   className,
   bodyClassName,
 }: DrawerProps) {
+  const labels = useOverlayLabels();
+  const resolvedDirtyMessage = dirtyMessage ?? labels.dirtyMessage;
+  const resolvedKeepEditingLabel = keepEditingLabel ?? labels.keepEditing;
+  const resolvedDiscardLabel = discardLabel ?? labels.discardChanges;
+  const resolvedCloseLabel = closeLabel ?? labels.closeInspector;
   const { confirmDiscardOpen, setConfirmDiscardOpen } = useDiscardConfirm(open, dirty);
   const popupRef = useRef<HTMLDivElement | null>(null);
   const previousActiveRef = useRef<HTMLElement | null>(null);
@@ -108,7 +114,9 @@ export function Drawer({
 
   const showDiscardConfirm = confirmDiscardOpen;
   const sideClasses =
-    side === 'left' ? 'left-0 border-r md:rounded-r-lg' : 'right-0 border-l md:rounded-l-lg';
+    side === 'left'
+      ? 'left-0 border-r md:rounded-r-lg data-[starting-style]:-translate-x-full data-[ending-style]:-translate-x-full'
+      : 'right-0 border-l md:rounded-l-lg data-[starting-style]:translate-x-full data-[ending-style]:translate-x-full';
 
   return (
     <BaseDialog.Root
@@ -132,7 +140,7 @@ export function Drawer({
       <BaseDialog.Portal>
         <BaseDialog.Backdrop
           data-slot="drawer-backdrop"
-          className="fixed inset-0 z-40 m-0 border-0 bg-backdrop p-0 backdrop-blur-[2px]"
+          className="fixed inset-0 z-40 m-0 border-0 bg-backdrop p-0 backdrop-blur-[2px] transition-opacity duration-150 ease-out data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:opacity-0"
         />
         <BaseDialog.Popup
           ref={setPopupNode}
@@ -143,6 +151,7 @@ export function Drawer({
             'fixed inset-y-0 z-50 m-0 flex h-full w-screen max-w-[100vw] flex-col p-0',
             'border-line-rim bg-elevated shadow-overlay',
             'md:max-w-[calc(100vw-80px)]',
+            'transition-[transform,opacity] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:opacity-0',
             'overscroll-contain focus-visible:outline-none focus-visible:shadow-overlay',
             sideClasses,
             WIDTH_CLASSES[width],
@@ -171,7 +180,7 @@ export function Drawer({
                   <BaseDialog.Description className="sr-only">{title}</BaseDialog.Description>
                 )}
               </div>
-              <CloseButton aria-label={closeLabel} onClick={attemptClose} />
+              <CloseButton aria-label={resolvedCloseLabel} onClick={attemptClose} />
             </header>
           )}
 
@@ -180,13 +189,13 @@ export function Drawer({
               role="alert"
               className="mx-6 mt-4 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-md border border-warn/40 bg-warn-tint p-3"
             >
-              <span className="type-table text-fg">{dirtyMessage}</span>
+              <span className="type-table text-fg">{resolvedDirtyMessage}</span>
               <div className="flex items-center gap-2">
                 <Button variant="secondary" size="sm" onClick={() => setConfirmDiscardOpen(false)}>
-                  {keepEditingLabel}
+                  {resolvedKeepEditingLabel}
                 </Button>
                 <Button variant="danger" size="sm" onClick={handleDiscard}>
-                  {discardLabel}
+                  {resolvedDiscardLabel}
                 </Button>
               </div>
             </div>

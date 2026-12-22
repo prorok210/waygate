@@ -5,7 +5,7 @@ export const alertsRu = {
   breadcrumbSection: 'Операции',
   title: 'Алерты и разбор инцидентов',
   subtitle: 'События алертов, пороговые правила и активные заглушения',
-  freshness: 'SSE {{sse}} · активных в окне: {{firing}} · на паузе: {{mutes}}',
+  freshness: '{{sse}} · активных в окне: {{firing}} · на паузе: {{mutes}}',
   newRule: 'Новое правило',
   newCustomRule: 'Новое пользовательское правило',
   newMute: 'Заглушить',

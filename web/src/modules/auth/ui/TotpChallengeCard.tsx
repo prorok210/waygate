@@ -95,7 +95,7 @@ export function TotpChallengeCard({
           size="sm"
           disabled={submitting || challengeExhausted}
           onClick={onToggleMode}
-          className="-ml-2 self-start"
+          className="self-center"
         >
           {mode === 'totp' ? t('auth.useRecoveryCode') : t('auth.useAuthenticatorCode')}
         </Button>

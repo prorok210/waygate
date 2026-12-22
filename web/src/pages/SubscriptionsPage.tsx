@@ -20,7 +20,7 @@ import {
   TextInput,
 } from '@/common/ui';
 import type { DataTableColumn, SelectOption } from '@/common/ui';
-import { useDataTableLabels, useI18n } from '@/i18n';
+import { useDataTableLabels, useI18n, usePlural } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
 import { MirrorsSettingsTab } from '@/modules/mirrors';
 import { nodesQueries } from '@/modules/nodes';
@@ -41,6 +41,7 @@ import { usersQueries } from '@/modules/users';
 
 export function SubscriptionsPage() {
   const { t } = useI18n();
+  const plural = usePlural();
   const tableLabels = useDataTableLabels();
   const page = useSubscriptionsPage();
   const [mirrorCreateOpen, setMirrorCreateOpen] = useState(false);
@@ -257,10 +258,12 @@ export function SubscriptionsPage() {
     </div>
   );
 
-  const freshnessText =
-    page.filteredSubs.length === 1
-      ? t('subscriptions.shownCountOne')
-      : t('subscriptions.shownCountMany', { count: page.filteredSubs.length });
+  const freshnessText = plural(page.filteredSubs.length, {
+    one: t('subscriptions.shownCountOne'),
+    few: t('subscriptions.shownCountFew'),
+    many: t('subscriptions.shownCountMany'),
+    other: t('subscriptions.shownCountMany'),
+  });
 
   const mirrorsTabLabel = t('mirrors.mirrorsTab');
 

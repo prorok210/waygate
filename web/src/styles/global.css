@@ -335,41 +335,6 @@
   line-height: 1;
 }
 
-/* GPU-composited FloatingIconRail expansion (zero width/padding layout animation) */
-.waygate-rail-clip {
-  clip-path: inset(0 calc(220px - 4rem) 0 0 round var(--radius-xl));
-  transition:
-    clip-path 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
-  will-change: clip-path, opacity;
-}
-
-.waygate-rail-clip[data-expanded='true'] {
-  clip-path: inset(0 0 0 0 round var(--radius-xl));
-}
-
-.waygate-rail-capsule-clip {
-  clip-path: inset(0 calc(100% - 3rem) 0 0 round var(--radius-lg));
-  transition:
-    clip-path 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    opacity 180ms cubic-bezier(0.22, 1, 0.36, 1);
-}
-
-.waygate-rail-capsule-clip[data-expanded='true'] {
-  clip-path: inset(0 0 0 0 round var(--radius-lg));
-}
-
-.waygate-rail-pill-clip {
-  clip-path: inset(0 calc(100% - 2.5rem) 0 0 round 9999px);
-  transition:
-    clip-path 200ms cubic-bezier(0.22, 1, 0.36, 1),
-    background-color 150ms ease-out;
-}
-
-.waygate-rail-pill-clip[data-expanded='true'] {
-  clip-path: inset(0 0 0 0 round 9999px);
-}
-
 .waygate-pill-label,
 .waygate-pill-label-lower {
   display: inline-block;

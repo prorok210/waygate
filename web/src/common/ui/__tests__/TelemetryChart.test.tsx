@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
@@ -423,5 +423,62 @@ describe('TelemetryChart & telemetryMath', () => {
     fireEvent.click(toggle);
     expect(screen.getByRole('table')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'View Chart' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('caches getBoundingClientRect across pointermove events and throttles rapid moves via requestAnimationFrame', () => {
+    const rafQueue: FrameRequestCallback[] = [];
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => {
+      rafQueue.push(cb);
+      return rafQueue.length;
+    });
+    vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {});
+
+    render(
+      <TestMemoryRouter>
+        <TelemetryChart
+          title="Scrub Perf"
+          points={[
+            { ts: 1733072400, primary: 10 },
+            { ts: 1733072700, primary: 50 },
+            { ts: 1733073000, primary: 90 },
+          ]}
+          range="1h"
+          primaryLabel="CPU"
+          unit="%"
+          formatValue={(v) => `${v.toFixed(0)}%`}
+        />
+      </TestMemoryRouter>,
+    );
+
+    const plotHost = screen.getByTestId('telemetry-plot-surface');
+    const rectSpy = vi.spyOn(plotHost, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      right: 640,
+      bottom: 220,
+      width: 640,
+      height: 220,
+      x: 0,
+      y: 0,
+      toJSON: () => ({}),
+    });
+
+    fireEvent.pointerEnter(plotHost);
+    expect(rectSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.pointerMove(plotHost, { clientX: 120, clientY: 100 });
+    fireEvent.pointerMove(plotHost, { clientX: 200, clientY: 100 });
+    fireEvent.pointerMove(plotHost, { clientX: 300, clientY: 100 });
+    fireEvent.pointerMove(plotHost, { clientX: 400, clientY: 100 });
+    fireEvent.pointerMove(plotHost, { clientX: 624, clientY: 100 });
+
+    expect(rectSpy).toHaveBeenCalledTimes(1);
+    expect(rafSpy).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      rafQueue.shift()?.(16);
+    });
+    expect(screen.getByTestId('telemetry-chart-tooltip')).toHaveTextContent('17:10 UTC');
+    expect(rectSpy).toHaveBeenCalledTimes(1);
   });
 });
