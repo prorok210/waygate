@@ -98,7 +98,7 @@ var (
 )
 
 // HashToken computes the hex-encoded SHA-256 hash of a raw bearer/session/challenge token.
-// Only this digest is persisted in SQLite sessions.token_hash or in-memory challenge maps.
+// Only this digest is persisted in PostgreSQL sessions.token_hash or in-memory challenge maps.
 func HashToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])

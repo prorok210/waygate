@@ -203,7 +203,7 @@ func (a *App) handleAgentEnroll(ctx context.Context, req tunnel.EnrollRequest, r
 		return nil, http.StatusBadRequest, "bad_request", errors.New("token and csr_pem are required")
 	}
 
-	// Validate CSR syntax, signature, and P-256 curve BEFORE touching SQLite or loading ca.key.
+	// Validate CSR syntax, signature, and P-256 curve BEFORE touching PostgreSQL or loading ca.key.
 	if err := pki.ValidateECDSACSR(csrPEM); err != nil {
 		return nil, http.StatusBadRequest, "invalid_csr", errors.New("invalid ECDSA P-256 CSR")
 	}

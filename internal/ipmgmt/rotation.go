@@ -37,7 +37,7 @@ var (
 	ErrVerifyFailed = errors.New("rotation verification failed")
 )
 
-// Rotation mirrors the SQLite ip_rotations table schema.
+// Rotation mirrors the PostgreSQL ip_rotations table schema.
 type Rotation struct {
 	ID           int64         `json:"id"`
 	NodeID       int64         `json:"node_id"`
