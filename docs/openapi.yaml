@@ -240,12 +240,54 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/auth/step-up:
+    post:
+      tags: [Auth]
+      operationId: verifyStepUp
+      summary: Verify operator credentials to unlock a 10-minute step-up window
+      description: |
+        Re-verifies the authenticated admin's password and (when TOTP 2FA is enabled) a live TOTP
+        or single-use recovery code. Grants a 10-minute step-up window on the current session for
+        sensitive operations (admin management, TOTP enrollment, secret reveal, and raw core config changes).
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/StepUpRequest"
+      responses:
+        "200":
+          description: Step-up verification succeeded and session grace window updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StepUpResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/auth/totp/setup:
     post:
       tags: [Auth]
       operationId: setupTOTP
       summary: Begin TOTP 2FA enrollment
-      description: Generates a pending Base32 TOTP secret, `otpauth://` URI, and optional SVG QR code.
+      description: Generates a pending Base32 TOTP secret, `otpauth://` URI, and optional SVG QR code. Requires an active step-up verification window.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -285,7 +327,7 @@ paths:
       description: |
         Verifies a live 6-digit TOTP code against the pending setup secret, enables TOTP 2FA,
         returns 8 single-use recovery codes once, revokes all prior sessions, and rotates session/CSRF cookies.
-        Requires `Content-Type: application/json` and is rate-limited.
+        Requires an active step-up verification window, `Content-Type: application/json`, and is rate-limited.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1058,21 +1100,15 @@ paths:
     get:
       tags: [Nodes]
       operationId: getNodeConfig
-      summary: Inspect node core config, rendered wire config, and deployed agent config
+      summary: Inspect node core config, rendered wire config, and deployed agent config (redacted)
+      description: Returns the node core configuration snapshot with private keys and secrets redacted. Rejects `reveal_secrets` query parameters with `400`; use `POST /api/v1/nodes/{id}/config/reveal-secrets` instead.
       security:
         - sessionCookie: []
       parameters:
         - $ref: "#/components/parameters/NodeId"
-        - name: reveal_secrets
-          in: query
-          required: false
-          description: Return unredacted private keys, short IDs, and templates (always records a `node.config.reveal_secrets` audit event).
-          schema:
-            type: boolean
-            default: false
       responses:
         "200":
-          description: Inspected node configuration snapshot.
+          description: Inspected node configuration snapshot with secrets redacted.
           content:
             application/json:
               schema:
@@ -1091,6 +1127,7 @@ paths:
       tags: [Nodes]
       operationId: updateNodeConfig
       summary: Update node core type, config mode, core config, or template/raw payload
+      description: "Updates node core settings and optionally applies them to the agent. Using `config_mode: \"raw\"` requires opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise) and an active step-up verification window (`403 step_up_required`)."
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1126,11 +1163,51 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/nodes/{id}/config/reveal-secrets:
+    post:
+      tags: [Nodes]
+      operationId: revealNodeConfigSecrets
+      summary: Reveal unredacted node core config, private keys, and templates
+      description: "Requires an active step-up verification window and always records a `node.config.reveal_secrets` audit event. Response carries `Cache-Control: no-store`."
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - $ref: "#/components/parameters/NodeId"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Unredacted node configuration snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeConfigSnapshotDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
   /api/v1/nodes/{id}/config/preview:
     post:
       tags: [Nodes]
       operationId: previewNodeConfig
       summary: Preview candidate core wire config without persisting changes
+      description: "Renders a candidate core config preview without mutating persisted state. Using `config_mode: \"raw\"` requires opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise), and `reveal_secrets: true` requires an active step-up verification window (`403 step_up_required`)."
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1171,6 +1248,7 @@ paths:
       tags: [Nodes]
       operationId: validateNodeConfig
       summary: Validate candidate node config locally and optionally dry-run on the node agent
+      description: "Validates a candidate node configuration locally and optionally dry-runs it on the node agent. Using `config_mode: \"raw\"` requires opt-in `allow_unsafe_raw_config` (`403 raw_config_disabled` otherwise)."
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3515,6 +3593,7 @@ paths:
       tags: [Admins]
       operationId: createAdmin
       summary: Create a new admin operator account
+      description: Creates a new admin operator account. Requires an active step-up verification window.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3553,7 +3632,7 @@ paths:
       tags: [Admins]
       operationId: deleteAdmin
       summary: Delete an admin operator account
-      description: Deletes the target admin atomically. Refuses self-deletion and deletion of the last remaining admin with `409 Conflict`.
+      description: Deletes the target admin atomically. Requires an active step-up verification window. Refuses self-deletion and deletion of the last remaining admin with `409 Conflict`.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3584,7 +3663,7 @@ paths:
       tags: [Admins]
       operationId: resetAdminPassword
       summary: Reset an admin account password
-      description: Requires acting admin `current_password` and `totp_code` when TOTP is enabled on the acting admin. Revokes all active sessions and TOTP challenges of the target admin.
+      description: Requires either an active step-up verification window or inline acting admin `current_password` (and `totp_code` or recovery code when TOTP is enabled). Revokes all active sessions and TOTP challenges of the target admin.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -4662,6 +4741,7 @@ components:
     NodeConfigMode:
       type: string
       enum: ["managed", "template", "raw"]
+      description: "Node configuration mode. `raw` mode is disabled by default (`403 raw_config_disabled` unless `allow_unsafe_raw_config` is enabled), and raw config mutations require an active step-up verification window (`403 step_up_required`)."
 
     TransitTransport:
       type: string
@@ -4911,6 +4991,35 @@ components:
         csrf_token:
           type: string
           example: example-csrf-token
+        step_up_expires_at:
+          type: string
+          format: date-time
+          description: UTC timestamp until which the current session's step-up grace window remains valid (omitted when inactive).
+
+    StepUpRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password:
+          type: string
+          format: password
+        totp_code:
+          type: string
+          description: Required when TOTP 2FA is enabled on the acting admin (6-digit TOTP or single-use recovery code).
+          example: "123456"
+
+    StepUpResponse:
+      type: object
+      required: [ok, step_up_expires_at]
+      properties:
+        ok:
+          type: boolean
+          example: true
+        step_up_expires_at:
+          type: string
+          format: date-time
+          description: UTC timestamp until which step-up verification stays active on the current session.
 
     TOTPSetupResponse:
       type: object
@@ -8657,7 +8766,7 @@ components:
     ResetAdminPasswordRequest:
       type: object
       additionalProperties: false
-      required: [new_password, current_password]
+      required: [new_password]
       properties:
         new_password:
           type: string
@@ -8751,7 +8860,7 @@ components:
 
     TelegramSettingsDTO:
       type: object
-      required: [enabled, bot_token_configured, allowed_chat_ids, api_base_url]
+      required: [enabled, bot_token_configured, allowed_chat_ids, allowed_user_ids, allow_mutations, api_base_url]
       properties:
         enabled:
           type: boolean
@@ -8764,6 +8873,16 @@ components:
           items:
             type: integer
             format: int64
+        allowed_user_ids:
+          type: array
+          description: Optional sender user ID allowlist restricting Telegram commands and inline callbacks in shared chats.
+          items:
+            type: integer
+            format: int64
+        allow_mutations:
+          type: boolean
+          description: Whether state-changing inline callbacks (toggle subscription/chain, reset traffic, rotate token, mute/unmute alerts) are enabled (default false).
+          example: false
         api_base_url:
           type: string
           example: https://telegram.example.com
@@ -8787,6 +8906,16 @@ components:
           items:
             type: integer
             format: int64
+        allowed_user_ids:
+          type: array
+          description: Optional sender user ID allowlist; omitted preserves the current list.
+          items:
+            type: integer
+            format: int64
+        allow_mutations:
+          type: boolean
+          description: Optional flag enabling state-changing inline callbacks; omitted preserves the current setting.
+          example: false
         api_base_url:
           type: string
           maxLength: 2048
@@ -8869,7 +8998,7 @@ components:
         custom_template_html:
           type: string
           maxLength: 262144
-          description: Custom Go HTML template (max 262144 bytes; required non-empty when `custom_template_enabled` is `true`).
+          description: "Custom Go HTML template (max 262144 bytes; required non-empty when `custom_template_enabled` is `true`). Validated with an HTML AST parser that rejects `<script>`, inline `on*` event handlers, `javascript:`/`vbscript:`/`data:` active URIs (including `srcset`), `<meta http-equiv>`, `<link>`, `<iframe>`, `<object>`, `<embed>`, `<base>`, `<form>`, `<animate>`, `<set>`, and `<use>`; served under `script-src 'none'` CSP."
 
     SubscriptionPagePreviewResponse:
       type: object

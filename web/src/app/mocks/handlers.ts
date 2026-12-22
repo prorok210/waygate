@@ -130,6 +130,12 @@ const coreHandlers = [
     }),
   ),
   http.post('/api/v1/auth/logout', () => HttpResponse.json({ ok: true })),
+  http.post('/api/v1/auth/step-up', () =>
+    HttpResponse.json({
+      ok: true,
+      step_up_expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
+    }),
+  ),
   http.post('/api/v1/auth/change-password', () =>
     HttpResponse.json({ ok: true, csrf_token: MOCK_ME.csrf_token }),
   ),

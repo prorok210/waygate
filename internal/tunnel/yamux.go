@@ -33,6 +33,8 @@ const (
 var (
 	// ErrNodeTunnelOffline indicates the target reverse-tunnel node has no active session.
 	ErrNodeTunnelOffline = errors.New("tunnel: node reverse tunnel is offline")
+	// ErrNodeDisabled indicates a disabled node attempted to connect over reverse tunnel.
+	ErrNodeDisabled = errors.New("tunnel: node is disabled")
 	// ErrStreamLimitReached indicates the per-node concurrent yamux stream limit is exhausted.
 	ErrStreamLimitReached = errors.New("tunnel: concurrent stream limit reached")
 	// ErrInvalidConfig indicates invalid tunnel client or server configuration.

@@ -48,7 +48,7 @@ Run `waygated <subcommand> --help` for full flag details:
 - `waygated reality keygen [--json]` — generate an X25519 REALITY keypair and 16-hex-char `short_id`.
 - `waygated admin init | reset-password --username <user> [--password-stdin | --password-file <0600-path>]` — create an admin or reset a password (revoking active sessions).
 - `waygated migrate [--config <path>]` — run pending PostgreSQL migrations under an advisory lock and exit (recommended before rolling out `serve` when `database.auto_migrate` is `false`).
-- `waygated serve [--config <path>]` — run control-plane listeners, metrics, alerts, reconciliation, and Telegram integration.
+- `waygated serve [--config <path>] [--allow-unsafe-raw-config]` — run control-plane listeners, metrics, alerts, reconciliation, and Telegram integration.
 
 ---
 
@@ -74,7 +74,7 @@ curl -fsSL https://github.com/prorok210/waygate/releases/latest/download/install
 - **Reference config (SSOT):** [`configs/waygate-agent.example.json`](../configs/waygate-agent.example.json). Run `waygate-agent serve --help` for the complete CLI flag list.
 - **Precedence for `serve`:** CLI flags > `WAYGATE_AGENT_*` env vars > JSON config (`--config` or `WAYGATE_AGENT_CONFIG`).
 - **Self-contained `/var/lib/waygate-agent` (`0700`/`0600`, no symlinks):** stores `state.json`, `cores/` (UI-installed `xray` and `sing-box` binaries), `runtime/` (active/`last-good` configs and `proc.json`), `logs/core.log`, `tls-certs/`, and `mirrors/`. No `polkit` rules, `/etc/{xray,sing-box,haproxy}` directories, or separate per-core systemd units are required.
-- **Zero-downtime agent restarts:** [`deploy/systemd/waygate-agent.service`](../deploy/systemd/waygate-agent.service) pairs `KillMode=process` with `--keep-core-on-exit` so restarting `waygate-agent` keeps active VPN connections alive and re-attaches via `runtime/proc.json`.
+- **Zero-downtime agent restarts:** [`deploy/systemd/waygate-agent.service`](../deploy/systemd/waygate-agent.service) pairs `KillMode=process` with `--keep-core-on-exit` so restarting or upgrading `waygate-agent` (`systemctl try-restart`) keeps active VPN connections alive and re-attaches via `runtime/proc.json`. Package removal (`waygate-agent.prerm`) stops the full cgroup (`systemctl kill --kill-who=all`) so proxy cores do not linger orphaned.
 
 ---
 
@@ -82,7 +82,7 @@ curl -fsSL https://github.com/prorok210/waygate/releases/latest/download/install
 
 ### Hardened Systemd Units
 
-- **Control Plane:** [`deploy/systemd/waygated.service`](../deploy/systemd/waygated.service) runs as `waygate:waygate` with `ReadWritePaths=/var/lib/waygate` and `ReadOnlyPaths=/etc/waygate`. Keep secret files (`0600 waygate:waygate`) in `/etc/waygate/`:
+- **Control Plane:** [`deploy/systemd/waygated.service`](../deploy/systemd/waygated.service) runs as `waygate:waygate` with `ReadWritePaths=/var/lib/waygate`, `ReadOnlyPaths=/etc/waygate`, and bounded memory (`MemoryHigh=512M`, `MemoryMax=768M`, `MemorySwapMax=0`, `GOMEMLIMIT=512MiB`). Raw core config editing is disabled by default (`allow_unsafe_raw_config: false`; opt in via `--allow-unsafe-raw-config` or `WAYGATE_ALLOW_UNSAFE_RAW_CONFIG=true`). Keep secret files (`0600 waygate:waygate`) in `/etc/waygate/`:
   - `/etc/waygate/database.url` (required when using `database.url_file`)
   - `/etc/waygate/telegram.token` (when Telegram is enabled)
   - `/etc/waygate/security-webhook.secret` (when `security_webhook.enabled` is `true`)

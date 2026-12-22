@@ -341,6 +341,8 @@ func TestTelegramInteractiveBotFullE2E(t *testing.T) {
 			"enabled":          true,
 			"bot_token_file":   tgTokenFile,
 			"allowed_chat_ids": []int64{allowedChatID},
+			"allowed_user_ids": []int64{tgUserID},
+			"allow_mutations":  true,
 		},
 	})
 
@@ -478,7 +480,8 @@ func TestTelegramInteractiveBotFullE2E(t *testing.T) {
 	})
 	assert.Equal(t, []string{"message", "callback_query"}, pollCall.allowedUpdates)
 
-	// 2. Unauthorized chat & bot CallbackQuery must be ignored with 0 API calls and 0 audit rows.
+	// 2. Unauthorized chat, bot, and unlisted group user CallbackQuery must be ignored with 0 API calls and 0 audit rows.
+	mockTG.EnqueueCallback(9, allowedChatID, 1, 9003, false, "cb-unlisted-user", "s:t:1")
 	mockTG.EnqueueCallback(10, deniedChatID, 1, 9001, false, "cb-denied", "a:m:1:1h")
 	mockTG.EnqueueCallback(11, allowedChatID, 1, 9002, true, "cb-bot", "s:t:1")
 
@@ -492,6 +495,7 @@ func TestTelegramInteractiveBotFullE2E(t *testing.T) {
 		assert.NotEqual(t, deniedChatID, c.chatID)
 		assert.NotEqual(t, "cb-denied", c.callbackID)
 		assert.NotEqual(t, "cb-bot", c.callbackID)
+		assert.NotEqual(t, "cb-unlisted-user", c.callbackID)
 	}
 
 	// 4. Node detail + CPU/RAM/Net/Traffic PNG charts.

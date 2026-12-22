@@ -326,6 +326,8 @@ type Config struct {
 	TrustedProxies []netip.Prefix
 	// SecureCookies controls cookie Secure flag policy: "auto" (default), "always", or "never".
 	SecureCookies string
+	// AllowUnsafeRawConfig opts in to raw proxy core config editing (disabled by default).
+	AllowUnsafeRawConfig bool
 
 	Nodes            NodeController
 	Gateways         GatewayService

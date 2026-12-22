@@ -210,67 +210,10 @@ func (d *HAProxyDriver) ValidateNode(nc NodeContext) error {
 	return nil
 }
 
-// ValidateWireConfig performs fail-closed size, control-char, and directive safety checks on raw haproxy.cfg.
+// ValidateWireConfig performs fail-closed size, control-char, and strict allowlist
+// section/directive validation on raw haproxy.cfg.
 func (d *HAProxyDriver) ValidateWireConfig(raw []byte) error {
-	if len(raw) > MaxRawConfigBytes {
-		return fmt.Errorf("%w: %d bytes > limit %d", ErrConfigTooLarge, len(raw), MaxRawConfigBytes)
-	}
-	text := string(raw)
-	if strings.TrimSpace(text) == "" {
-		return fmt.Errorf("%w: haproxy config is empty", ErrInvalidRawConfig)
-	}
-	if strings.IndexByte(text, 0) >= 0 {
-		return fmt.Errorf("%w: haproxy config contains NUL byte", ErrInvalidRawConfig)
-	}
-	if strings.ContainsRune(text, '\r') {
-		return fmt.Errorf("%w: haproxy config must use LF line endings without CR", ErrInvalidRawConfig)
-	}
-	if strings.Contains(text, "`") || strings.Contains(text, "$(") {
-		return fmt.Errorf("%w: haproxy config contains forbidden shell substitution tokens", ErrInvalidRawConfig)
-	}
-
-	hasListenerSection := false
-	for _, rawLine := range strings.Split(text, "\n") {
-		line := strings.TrimSpace(rawLine)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		if err := validateRawHAProxyLine(line); err != nil {
-			return err
-		}
-		lower := strings.ToLower(line)
-		if strings.HasPrefix(lower, "frontend ") || strings.HasPrefix(lower, "listen ") {
-			hasListenerSection = true
-		}
-	}
-	if !hasListenerSection {
-		return fmt.Errorf("%w: haproxy raw config must define at least one frontend or listen section", ErrInvalidRawConfig)
-	}
-	return nil
-}
-
-func validateRawHAProxyLine(line string) error {
-	for i := 0; i < len(line); i++ {
-		if line[i] < 0x20 && line[i] != '\t' || line[i] == 0x7f {
-			return fmt.Errorf("%w: haproxy config contains forbidden control character", ErrInvalidRawConfig)
-		}
-	}
-	lower := strings.ToLower(line)
-	for _, forbidden := range []string{
-		"lua-load",
-		"lua-load-per-thread",
-		"lua-prepend-path",
-		"external-check",
-		"stats socket",
-		"chroot",
-		"http-request lua",
-		"tcp-request content lua",
-	} {
-		if strings.HasPrefix(lower, forbidden) || strings.Contains(lower, " "+forbidden) || strings.Contains(lower, "\t"+forbidden) {
-			return fmt.Errorf("%w: forbidden haproxy directive %q", ErrInvalidRawConfig, forbidden)
-		}
-	}
-	return nil
+	return validateRawHAProxyConfig(raw)
 }
 
 // Render builds HAProxy wire configuration in managed, template, or raw mode.

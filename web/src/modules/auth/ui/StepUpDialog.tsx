@@ -1,0 +1,145 @@
+import type { FormEvent } from 'react';
+import type { StepUpRequest, StepUpResponse } from '@/api/types';
+import { Button, Dialog, FormField, InlineAlertBanner, Lock, SecretInput, TextInput } from '@/common/ui';
+import { useI18n } from '@/i18n';
+import { useStepUpDialog } from '../hooks/useStepUpDialog';
+
+export interface StepUpDialogProps {
+  open: boolean;
+  requiresTotp: boolean;
+  username?: string | null;
+  onVerify?: (payload: StepUpRequest) => Promise<StepUpResponse | void>;
+  onSuccess: (expiresAt?: string) => void;
+  onCancel: () => void;
+}
+
+const FORM_ID = 'auth-step-up-form';
+
+export function StepUpDialog({
+  open,
+  requiresTotp,
+  username,
+  onVerify,
+  onSuccess,
+  onCancel,
+}: StepUpDialogProps) {
+  const { t } = useI18n();
+  const {
+    password,
+    totpCode,
+    passwordError,
+    totpError,
+    apiError,
+    isPending,
+    handlePasswordChange,
+    handleTotpChange,
+    handleOpenChange,
+    submitStepUp,
+  } = useStepUpDialog({
+    requiresTotp,
+    onVerify,
+    onSuccess,
+    onCancel,
+  });
+
+  const handleSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    void submitStepUp();
+  };
+
+  const isServiceBusy = apiError?.code === t('auth.authBusyCode');
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={handleOpenChange}
+      size="sm"
+      dirty={false}
+      title={t('auth.stepUpTitle')}
+      description={t('auth.stepUpDescription')}
+      closeLabel={t('auth.stepUpCloseAria')}
+      footer={
+        <>
+          <Button variant="secondary" size="md" disabled={isPending} onClick={() => handleOpenChange(false)}>
+            {t('auth.stepUpCancel')}
+          </Button>
+          <Button type="submit" form={FORM_ID} variant="primary" size="md" loading={isPending}>
+            {t('auth.stepUpSubmit')}
+          </Button>
+        </>
+      }
+    >
+      <div className="mb-4 flex flex-col gap-3">
+        <div className="flex items-start gap-3 rounded-lg border border-accent-signal/25 bg-accent-tint p-3">
+          <span
+            aria-hidden="true"
+            className="mt-0.5 grid size-7 shrink-0 place-items-center rounded-md bg-elevated text-accent-signal"
+          >
+            <Lock size={14} />
+          </span>
+          <p className="type-body text-fg-secondary">{t('auth.stepUpGraceNotice')}</p>
+        </div>
+
+        {apiError ? (
+          <InlineAlertBanner
+            severity={isServiceBusy ? 'warning' : 'error'}
+            code={apiError.code}
+            message={apiError.message}
+            retryAfterSec={apiError.retryAfterSec}
+          />
+        ) : null}
+      </div>
+
+      <form id={FORM_ID} onSubmit={handleSubmit} className="flex flex-col gap-3.5" noValidate>
+        {username ? (
+          <input
+            type="text"
+            name="username"
+            value={username}
+            autoComplete="username"
+            readOnly
+            tabIndex={-1}
+            aria-hidden="true"
+            className="sr-only"
+          />
+        ) : null}
+
+        <FormField id="step-up-password" label={t('auth.stepUpPasswordLabel')} required error={passwordError}>
+          <SecretInput
+            id="step-up-password"
+            name="password"
+            value={password}
+            onChange={(event) => handlePasswordChange(event.target.value)}
+            autoComplete="current-password"
+            placeholder={t('auth.stepUpPasswordPlaceholder')}
+            hasError={Boolean(passwordError)}
+          />
+        </FormField>
+
+        {requiresTotp ? (
+          <FormField
+            id="step-up-totp-code"
+            label={t('auth.stepUpTotpLabel')}
+            required
+            error={totpError}
+            helperText={t('auth.stepUpTotpHelper')}
+          >
+            <TextInput
+              id="step-up-totp-code"
+              name="totp_code"
+              value={totpCode}
+              onChange={(event) => handleTotpChange(event.target.value)}
+              autoComplete="one-time-code"
+              maxLength={32}
+              spellCheck={false}
+              monospace
+              placeholder={t('auth.stepUpTotpPlaceholder')}
+              hasError={Boolean(totpError)}
+              disabled={isPending}
+            />
+          </FormField>
+        ) : null}
+      </form>
+    </Dialog>
+  );
+}

@@ -10,7 +10,8 @@
 # What this template does:
 #   - Creates a single unprivileged system user/group: waygate-agent.
 #   - Enforces /etc/waygate-agent (0700) and /var/lib/waygate-agent (0700) owned by waygate-agent:waygate-agent.
-#   - Downloads waygate-agent-linux-{amd64,arm64} over HTTPS and verifies SHA256SUMS before installing.
+#   - Downloads the GoReleaser waygate-agent_<version>_linux_{amd64,arm64}.tar.gz archive over HTTPS,
+#     verifies SHA256SUMS, and installs /usr/local/bin/waygate-agent.
 #   - Runs `waygate-agent join` as non-root user `waygate-agent` passing WAYGATE_JOIN_TOKEN via env
 #     (never via `--token` CLI arguments).
 #   - Installs hardened waygate-agent.service (KillMode=process, --keep-core-on-exit,
@@ -94,15 +95,20 @@ runcmd:
 
       WORKDIR="$(mktemp -d)"
       trap 'rm -rf "$WORKDIR"' EXIT
-      curl -fsSL --retry 3 --retry-delay 2 --proto '=https' --tlsv1.2 "${RELEASE_BASE_URL}/waygate-agent-linux-${ARCH}" -o "${WORKDIR}/waygate-agent-linux-${ARCH}"
       curl -fsSL --retry 3 --retry-delay 2 --proto '=https' --tlsv1.2 "${RELEASE_BASE_URL}/SHA256SUMS" -o "${WORKDIR}/SHA256SUMS"
+      grep -E "^[0-9a-f]{64}  waygate-agent_[^/[:space:]]+_linux_${ARCH}\.tar\.gz$" "${WORKDIR}/SHA256SUMS" > "${WORKDIR}/SHA256SUMS.target"
+      test "$(wc -l < "${WORKDIR}/SHA256SUMS.target" | tr -d '[:space:]')" -eq 1
+      ARCHIVE="$(awk '{print $2}' "${WORKDIR}/SHA256SUMS.target")"
+      case "$ARCHIVE" in
+        *..*) echo "unsafe archive name in SHA256SUMS: $ARCHIVE" >&2; exit 1 ;;
+      esac
+      curl -fsSL --retry 3 --retry-delay 2 --proto '=https' --tlsv1.2 "${RELEASE_BASE_URL}/${ARCHIVE}" -o "${WORKDIR}/${ARCHIVE}"
       (
         cd "$WORKDIR"
-        grep -E "^[0-9a-f]{64}  waygate-agent-linux-${ARCH}$" SHA256SUMS > SHA256SUMS.target
-        test -s SHA256SUMS.target
         sha256sum -c SHA256SUMS.target
       )
-      install -m 0755 -o root -g root "${WORKDIR}/waygate-agent-linux-${ARCH}" /usr/local/bin/waygate-agent
+      tar -xzf "${WORKDIR}/${ARCHIVE}" -C "${WORKDIR}" waygate-agent
+      install -m 0755 -o root -g root "${WORKDIR}/waygate-agent" /usr/local/bin/waygate-agent
 
       sudo -u waygate-agent env WAYGATE_JOIN_TOKEN='REPLACE_WITH_JOIN_TOKEN' \
         /usr/local/bin/waygate-agent join \

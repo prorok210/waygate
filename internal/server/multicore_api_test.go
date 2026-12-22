@@ -162,9 +162,11 @@ func TestNodeConfigEndpointsAndRevealSecretsAudit(t *testing.T) {
 	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created))
 	nodePath := "/api/v1/nodes/" + strconv.FormatInt(created.ID, 10) + "/config"
 
-	// 1. Invalid reveal_secrets query param -> 400.
-	badQuery := env.doReq(http.MethodGet, nodePath+"?reveal_secrets=maybe", nil, sess)
-	require.Equal(t, http.StatusBadRequest, badQuery.Code)
+	// 1. Any reveal_secrets query param on GET /config is rejected with 400 (secrets require POST + step-up).
+	for _, rawVal := range []string{"maybe", "true", "false"} {
+		badQuery := env.doReq(http.MethodGet, nodePath+"?reveal_secrets="+rawVal, nil, sess)
+		require.Equal(t, http.StatusBadRequest, badQuery.Code, "GET /config?reveal_secrets=%s must be rejected", rawVal)
+	}
 
 	// 2. GET /config (masked) -> 200, Cache-Control: no-store, NO reveal_secrets audit log.
 	nc.EXPECT().GetNodeConfig(mock.Anything, created.ID, false).Return(&clustersync.NodeConfigSnapshot{
@@ -183,7 +185,12 @@ func TestNodeConfigEndpointsAndRevealSecretsAudit(t *testing.T) {
 	require.Equal(t, http.StatusOK, maskedRec.Code)
 	assert.Equal(t, "no-store", maskedRec.Header().Get("Cache-Control"))
 
-	// 3. GET /config?reveal_secrets=true -> 200 + mandatory node.config.reveal_secrets audit log.
+	// 3. POST /config/reveal-secrets without step-up -> 403 step_up_required; after step-up -> 200 + mandatory audit log.
+	unsteppedRec := env.doReq(http.MethodPost, nodePath+"/reveal-secrets", map[string]any{}, sess)
+	require.Equal(t, http.StatusForbidden, unsteppedRec.Code)
+	assert.Contains(t, unsteppedRec.Body.String(), "step_up_required")
+
+	env.stepUp(t, sess)
 	nc.EXPECT().GetNodeConfig(mock.Anything, created.ID, true).Return(&clustersync.NodeConfigSnapshot{
 		NodeID:         created.ID,
 		CoreType:       core.CoreTypeXray,
@@ -196,8 +203,8 @@ func TestNodeConfigEndpointsAndRevealSecretsAudit(t *testing.T) {
 		InSync:         true,
 		SecretsMasked:  false,
 	}, nil).Once()
-	revealedRec := env.doReq(http.MethodGet, nodePath+"?reveal_secrets=true", nil, sess)
-	require.Equal(t, http.StatusOK, revealedRec.Code)
+	revealedRec := env.doReq(http.MethodPost, nodePath+"/reveal-secrets", map[string]any{}, sess)
+	require.Equal(t, http.StatusOK, revealedRec.Code, revealedRec.Body.String())
 	assert.Equal(t, "no-store", revealedRec.Header().Get("Cache-Control"))
 
 	logs, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "node.config.reveal_secrets"})

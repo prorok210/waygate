@@ -538,3 +538,89 @@ func TestReverseTunnelEnrollmentAppliesPresetsAndEnforcesServerUniquenessE2E(t *
 	defer func() { _ = tok3Resp.Body.Close() }()
 	require.Equal(t, http.StatusConflict, tok3Resp.StatusCode)
 }
+
+func TestReverseTunnelDisabledNodeRejectedAndAgentVersionValidated(t *testing.T) {
+	app, _, hc, csrf := setupE2EAppWithTunnel(t)
+	baseURL := "http://" + app.AdminAddr()
+
+	// 1. Create a join token and verify malformed agent_version is rejected fail-closed (400).
+	tokResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/node-join-tokens", map[string]any{
+		"node_name":   "rev-disable-01",
+		"ttl_minutes": 15,
+	})
+	defer func() { _ = tokResp.Body.Close() }()
+	require.Equal(t, http.StatusCreated, tokResp.StatusCode)
+	var createdTok server.CreateNodeJoinTokenResponse
+	require.NoError(t, json.NewDecoder(tokResp.Body).Decode(&createdTok))
+
+	_, err := tunnel.Enroll(context.Background(), tunnel.EnrollClientConfig{
+		ServerAddr:   "tls://" + app.TunnelAddr(),
+		Token:        createdTok.Token,
+		CASHA256:     createdTok.CASHA256,
+		AgentVersion: "1.0.0\r\ninjected",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "400")
+
+	// Valid enrollment succeeds with the still-unburned token.
+	enrolled, err := tunnel.Enroll(context.Background(), tunnel.EnrollClientConfig{
+		ServerAddr:   "tls://" + app.TunnelAddr(),
+		Token:        createdTok.Token,
+		CASHA256:     createdTok.CASHA256,
+		AgentVersion: "0.11.0-sec09",
+	})
+	require.NoError(t, err)
+
+	// 2. Connect reverse tunnel for the enabled node.
+	agentSrv, err := agent.NewServer(agent.ServerConfig{
+		TunnelOnly:   true,
+		Role:         "node",
+		AgentVersion: "0.11.0-sec09",
+		CoreManager:  agent.NewNoneCoreManager(),
+	})
+	require.NoError(t, err)
+
+	tClient, err := tunnel.NewClient(tunnel.ClientConfig{
+		ServerAddr: "tls://" + app.TunnelAddr(),
+		TLSProvider: func(serverName string) (*tls.Config, error) {
+			return pki.ClientTLSConfig(enrolled.CACertPEM, enrolled.NodeCertPEM, enrolled.NodeKeyPEM, serverName)
+		},
+		KeepAliveInterval: 5 * time.Second,
+		InitialBackoff:    50 * time.Millisecond,
+	})
+	require.NoError(t, err)
+
+	clientCtx, clientCancel := context.WithCancel(context.Background())
+	clientDone := make(chan struct{})
+	go func() {
+		defer close(clientDone)
+		_ = tClient.Run(clientCtx, agentSrv.ServeTunnel)
+	}()
+	t.Cleanup(func() {
+		clientCancel()
+		<-clientDone
+	})
+
+	isConnected := func() bool {
+		info, ok := app.TunnelRegistry().GetSessionInfo(enrolled.NodeID)
+		return ok && info.Connected
+	}
+
+	require.Eventually(t, isConnected, 5*time.Second, 25*time.Millisecond, "reverse tunnel should connect while node is enabled")
+
+	// 3. Disabling the node via PATCH /api/v1/nodes/{id} must immediately disconnect its tunnel
+	// and prevent subsequent reconnects while disabled.
+	patchResp := doAdminJSON(t, hc, csrf, http.MethodPatch, baseURL+"/api/v1/nodes/"+strconv.FormatInt(enrolled.NodeID, 10), map[string]any{
+		"enabled": false,
+	})
+	defer func() { _ = patchResp.Body.Close() }()
+	require.Equal(t, http.StatusOK, patchResp.StatusCode)
+
+	require.Eventually(t, func() bool {
+		return !isConnected()
+	}, 5*time.Second, 25*time.Millisecond, "active reverse tunnel must disconnect when node is disabled")
+
+	// Even after reconnect backoff attempts, disabled node must remain disconnected.
+	time.Sleep(250 * time.Millisecond)
+	assert.False(t, isConnected(), "disabled node must not be able to re-establish reverse tunnel")
+}

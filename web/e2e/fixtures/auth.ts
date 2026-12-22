@@ -387,6 +387,26 @@ export class ApiTestClient {
   }
 }
 
+export async function stepUpViaAPI(
+  client: ApiTestClient,
+  password: string,
+  totpOrRecoveryCode?: string,
+): Promise<void> {
+  const payload = totpOrRecoveryCode ? { password, totp_code: totpOrRecoveryCode } : { password };
+  await client.post('/api/v1/auth/step-up', payload);
+}
+
+export async function confirmStepUpDialog(page: Page, password: string, totpCode?: string): Promise<void> {
+  const pwInput = page.locator('#step-up-password');
+  await pwInput.waitFor({ state: 'visible', timeout: 10_000 });
+  await pwInput.fill(password);
+  if (totpCode) {
+    await page.locator('#step-up-totp-code').fill(totpCode);
+  }
+  await page.getByRole('button', { name: 'Verify & Continue' }).click();
+  await expect(pwInput).toBeHidden({ timeout: 10_000 });
+}
+
 export async function loginViaAPI(
   client: ApiTestClient,
   username: string,
@@ -543,6 +563,7 @@ export const apiSeed = {
 export async function resetTestState(
   api: ApiTestClient,
   mockAgent?: MockAgentHandle | MockAgentHandle[],
+  adminPassword = 'E2eAdminPass!2026',
 ): Promise<void> {
   const chains = await api.get<ChainListResponse>('/api/v1/chains');
   for (const chain of chains.items) {
@@ -589,8 +610,10 @@ export async function resetTestState(
   }
 
   const admins = await api.get<AdminListResponse>('/api/v1/admins').catch(() => ({ items: [] }));
-  for (const admin of admins.items) {
-    if (admin.username !== 'e2eadmin') {
+  const extraAdmins = admins.items.filter((admin) => admin.username !== 'e2eadmin');
+  if (extraAdmins.length > 0) {
+    await stepUpViaAPI(api, adminPassword).catch(() => undefined);
+    for (const admin of extraAdmins) {
       await api.delete(`/api/v1/admins/${admin.id}`).catch(() => undefined);
     }
   }

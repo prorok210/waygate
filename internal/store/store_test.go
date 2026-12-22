@@ -92,7 +92,7 @@ func TestOpenValidationPoolAndDatabaseInfo(t *testing.T) {
 	assert.Equal(t, "postgresql", info.Engine)
 	assert.Equal(t, "ok", info.Status)
 	assert.NotEmpty(t, info.ServerVersion)
-	assert.Equal(t, 7, info.SchemaVersion)
+	assert.Equal(t, 8, info.SchemaVersion)
 	assert.Equal(t, int32(4), info.Pool.MaxConns)
 
 	// Verify session TimeZone is normalized to UTC.
@@ -142,7 +142,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 7, ver)
+	require.Equal(t, 8, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -242,7 +242,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 7, gotVer)
+	require.Equal(t, 8, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -383,12 +383,20 @@ func (s *StoreSuite) TestAdminsAndSessionsCRUD() {
 	gotSess, err := s.store.GetSessionByTokenHash(s.ctx, activeSess.TokenHash)
 	s.Require().NoError(err)
 	s.Equal(activeSess.ID, gotSess.ID)
+	s.Nil(gotSess.StepUpExpiresAt, "fresh session must have nil step_up_expires_at")
+
+	stepUpUntil := baseTime.Add(10 * time.Minute)
+	s.Require().ErrorIs(s.store.SetSessionStepUpExpiresAt(s.ctx, activeSess.ID, admin.ID+999, stepUpUntil), ErrNotFound)
+	s.Require().ErrorIs(s.store.SetSessionStepUpExpiresAt(s.ctx, 0, admin.ID, stepUpUntil), ErrInvalidInput)
+	s.Require().NoError(s.store.SetSessionStepUpExpiresAt(s.ctx, activeSess.ID, admin.ID, stepUpUntil))
 
 	newSeen := baseTime.Add(5 * time.Minute)
 	s.Require().NoError(s.store.TouchSession(s.ctx, activeSess.ID, newSeen))
 	gotSess, err = s.store.GetSessionByTokenHash(s.ctx, activeSess.TokenHash)
 	s.Require().NoError(err)
 	s.True(gotSess.LastSeenAt.Equal(newSeen))
+	s.Require().NotNil(gotSess.StepUpExpiresAt)
+	s.True(gotSess.StepUpExpiresAt.Equal(stepUpUntil))
 
 	deleted, err := s.store.DeleteExpiredSessions(s.ctx, baseTime)
 	s.Require().NoError(err)
@@ -1861,6 +1869,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{5, "0005_chain_hop_transit_inbound.sql"},
 		{6, "0006_chain_hop_fallback_transit_inbound.sql"},
 		{7, "0007_node_traffic_stats_mode.sql"},
+		{8, "0008_session_step_up.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1875,7 +1884,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 7, ver)
+	require.Equal(t, 8, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{

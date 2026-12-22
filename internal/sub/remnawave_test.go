@@ -158,11 +158,34 @@ func TestCustomTemplate_CSPHashesValidationAndFailClosedInactive(t *testing.T) {
 {{else}}
   <div id="notice">{{.InactiveNotice}}</div>
 {{end}}
-<Script>console.log("ok");</Script>
 </body>
 </html>`
 
 	require.NoError(t, ValidateCustomTemplate(customTpl))
+
+	// Active XSS / script / redirect / active-element payloads MUST be rejected fail-closed.
+	for _, badTpl := range []string{
+		`<html><body><Script>console.log("ok");</Script></body></html>`,
+		`<html><body><img src=x onerror="alert(1)"></body></html>`,
+		`<html><body><a href="javascript:alert(1)">click</a></body></html>`,
+		`<html><body><a href="  java&#x09;script:alert(1)">click</a></body></html>`,
+		`<html><head><meta http-equiv="refresh" content="0;url=https://evil.example.com"></head><body>hi</body></html>`,
+		`<html><body><iframe src="https://evil.example.com"></iframe></body></html>`,
+		`<html><body><object data="https://evil.example.com"></object></body></html>`,
+		`<html><body><embed src="https://evil.example.com"></body></html>`,
+		`<html><head><base href="https://evil.example.com/"></head><body>hi</body></html>`,
+		`<html><body><form action="https://evil.example.com"><button>go</button></form></body></html>`,
+		`<html><body><svg><foreignObject><script>alert(1)</script></foreignObject></svg></body></html>`,
+		`<html><head><style>@import url("https://evil.example.com/x.css");</style></head><body>hi</body></html>`,
+	} {
+		require.ErrorIs(t, ValidateCustomTemplate(badTpl), ErrInvalidCustomTemplate, "expected rejection for %s", badTpl)
+	}
+
+	// Streaming limitWriter rejects template expansion bombs during Execute.
+	bigBlock := strings.Repeat("A", 16*1024)
+	expandBomb := `<html><body>{{range .DeepLinks}}` + strings.Repeat(bigBlock, 12) + `{{end}}</body></html>`
+	require.LessOrEqual(t, len(expandBomb), MaxCustomTemplateBytes)
+	require.ErrorIs(t, ValidateCustomTemplate(expandBomb), ErrInvalidCustomTemplate)
 
 	p := sampleActiveProfile(now)
 	p.PageConfig = &PageConfig{
@@ -171,7 +194,7 @@ func TestCustomTemplate_CSPHashesValidationAndFailClosedInactive(t *testing.T) {
 		CustomTemplateHTML:    customTpl,
 	}
 
-	// Active render emits dynamic strict CSP matching exact <style> and <script> hashes.
+	// Active render emits dynamic strict CSP matching exact <style> hashes and strictly script-src 'none'.
 	htmlOut, csp, err := RenderHTMLWithCSP(p, now, "")
 	require.NoError(t, err)
 	assert.Contains(t, htmlOut, "Custom Brand")
@@ -184,9 +207,8 @@ func TestCustomTemplate_CSPHashesValidationAndFailClosedInactive(t *testing.T) {
 	assert.Contains(t, csp, "frame-ancestors 'none'")
 
 	styleSum := sha256.Sum256([]byte(".card{color:#111}"))
-	scriptSum := sha256.Sum256([]byte(`console.log("ok");`))
 	assert.Contains(t, csp, "style-src 'sha256-"+base64.StdEncoding.EncodeToString(styleSum[:])+"'")
-	assert.Contains(t, csp, "script-src 'sha256-"+base64.StdEncoding.EncodeToString(scriptSum[:])+"'")
+	assert.Contains(t, csp, "script-src 'none'")
 
 	// Template without <style> or <script> emits 'none' for both.
 	plainTpl := `<html><body>{{if .IsActive}}{{.SubscriptionURL}}{{else}}{{.InactiveNotice}}{{end}}</body></html>`
@@ -393,4 +415,42 @@ func TestHandler_JSONAndDynamicConfigLiveReload(t *testing.T) {
 	h.ServeHTTP(recAcceptJSON, reqAcceptJSON)
 	require.Equal(t, http.StatusOK, recAcceptJSON.Code)
 	assert.Equal(t, "application/json; charset=utf-8", recAcceptJSON.Header().Get("Content-Type"))
+}
+
+func TestCustomHTMLSanitizerRejectsSVGAnimationLinkAndUnsafeSrcset(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+
+	badTemplates := []struct {
+		name string
+		html string
+	}{
+		{"svg animate", `<html><body><svg><a href="https://example.com"><animate attributeName="href" to="javascript:alert(1)"/></a></svg></body></html>`},
+		{"svg set", `<html><body><svg><set attributeName="href" to="javascript:alert(1)"/></svg></body></html>`},
+		{"svg use", `<html><body><svg><use href="https://evil.example.com/sprite.svg#x"/></svg></body></html>`},
+		{"link dns-prefetch", `<html><head><link rel="dns-prefetch" href="https://leak.example.com"/></head><body>ok</body></html>`},
+		{"srcset javascript", `<html><body><img srcset="javascript:alert(1) 1x"/></body></html>`},
+		{"srcset second candidate javascript", `<html><body><img srcset="https://example.com/a.png 1x, javascript:alert(1) 2x"/></body></html>`},
+		{"srcset tab obfuscated javascript", `<html><body><img srcset="ja&#x09;vascript:alert(1) 1x"/></body></html>`},
+		{"srcset data html", `<html><body><img srcset="data:text/html,<svg/> 1x"/></body></html>`},
+	}
+	for _, tc := range badTemplates {
+		t.Run(tc.name, func(t *testing.T) {
+			err := ValidateCustomTemplate(tc.html)
+			require.ErrorIs(t, err, ErrInvalidCustomTemplate, "template %q must be rejected", tc.html)
+		})
+	}
+
+	safeSrcset := `<html><body><img src="https://example.com/a.png" srcset="https://example.com/a.png 1x, https://example.com/b.png 2x" alt="logo"/></body></html>`
+	require.NoError(t, ValidateCustomTemplate(safeSrcset))
+
+	p := sampleActiveProfile(now)
+	p.PageConfig = &PageConfig{
+		CustomTemplateEnabled: true,
+		CustomTemplateHTML:    safeSrcset,
+	}
+	out, csp, err := RenderHTMLWithCSP(p, now, "")
+	require.NoError(t, err)
+	assert.Contains(t, out, `srcset="https://example.com/a.png 1x, https://example.com/b.png 2x"`)
+	assert.Contains(t, csp, "script-src 'none'")
 }

@@ -234,15 +234,22 @@ export function useNodeConfigWorkbench({
     ...(draftMode === 'managed' ? {} : { config_template: draftTemplate }),
   });
 
-  const applyRevealToggleState = (): boolean => {
+  const applyRevealToggleState = async (): Promise<boolean> => {
     const nextReveal = !revealSecrets;
+    if (nextReveal) {
+      try {
+        await queryClient.fetchQuery(nodesQueries.config(nodeId, true));
+      } catch {
+        return revealSecrets;
+      }
+    }
     setPreviewResult(null);
     if (nextReveal && activeOverrides?.template && hasRedactedSecrets(activeOverrides.template)) {
       setDraftOverrides((curr) => {
         if (!curr || curr.nodeId !== nodeId) return curr;
-        const { template: _drop, ...rest } = curr;
-        void _drop;
-        return Object.keys(rest).length <= 1 ? null : rest;
+        const next = { ...curr };
+        delete next.template;
+        return Object.keys(next).length <= 1 ? null : next;
       });
     }
     setRevealSecrets(nextReveal);
@@ -275,9 +282,7 @@ export function useNodeConfigWorkbench({
       t,
     );
     if (!issue) return true;
-    notifyValidationIssue(issue, () => {
-      applyRevealToggleState();
-    });
+    notifyValidationIssue(issue, () => void applyRevealToggleState());
     return false;
   };
 
@@ -309,10 +314,11 @@ export function useNodeConfigWorkbench({
   });
 
   const handleToggleRevealSecrets = () => {
-    const nextReveal = applyRevealToggleState();
-    if (previewOpen) {
-      mutations.runPreviewSilent(buildPayload(), { showError: true, revealOverride: nextReveal });
-    }
+    const wasRevealed = revealSecrets;
+    void applyRevealToggleState().then((nextReveal) => {
+      if (previewOpen && nextReveal !== wasRevealed)
+        mutations.runPreviewSilent(buildPayload(), { showError: true, revealOverride: nextReveal });
+    });
   };
 
   const setDraftMode = (mode: NodeConfigMode) => {
@@ -352,9 +358,7 @@ export function useNodeConfigWorkbench({
       });
     }
   };
-
   const handleFormatJson = () => formatJsonWithToast(draftTemplate, setDraftTemplate);
-
   const handleCopyCandidate = () => copyTextWithToast(candidateText, secretsMasked);
   const handleCopyPreview = (text: string, isConfig: boolean) =>
     copyTextWithToast(
@@ -364,7 +368,6 @@ export function useNodeConfigWorkbench({
     );
   const handleCopyEditor = () =>
     copyTextWithToast(draftTemplate, hasRedactedSecrets(draftTemplate) || snapshotHasMaskedCustomTemplate);
-
   const handleReloadLatest = () => {
     dirtyGuard.clearRemoteUpdate();
     setDraftOverrides(null);
@@ -373,13 +376,11 @@ export function useNodeConfigWorkbench({
     setValidationResult(null);
     void queryClient.invalidateQueries({ queryKey: nodesKeys.config(nodeId, revealSecrets) });
   };
-
   const requestSave = (apply: boolean) => {
     if (!validateBeforeAction()) return;
     if (isCoreChanging) return setPendingCoreSwitchApply(apply);
     mutations.runSave(apply);
   };
-
   const confirmCoreSwitchSave = () => {
     if (pendingCoreSwitchApply !== null) mutations.runSave(pendingCoreSwitchApply);
   };

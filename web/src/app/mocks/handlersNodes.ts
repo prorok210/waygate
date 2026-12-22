@@ -183,6 +183,10 @@ export const nodeHandlers = [
     const cfg = buildMockNodeConfig(parseId(params.id));
     return cfg ? HttpResponse.json(cfg) : notFound('node');
   }),
+  http.post('/api/v1/nodes/:id/config/reveal-secrets', ({ params }) => {
+    const cfg = buildMockNodeConfig(parseId(params.id));
+    return cfg ? HttpResponse.json({ ...cfg, secrets_masked: false }) : notFound('node');
+  }),
   http.post('/api/v1/nodes/:id/core/switch', async ({ params, request }) => {
     const id = parseId(params.id);
     const existing = getMockNode(id);

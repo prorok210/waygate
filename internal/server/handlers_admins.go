@@ -1,7 +1,6 @@
 package server
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -50,13 +49,16 @@ func (s *Server) handleCreateAdmin(w http.ResponseWriter, r *http.Request, ac *a
 	if requireJSONContentType(w, r) {
 		return
 	}
+	if !s.requireStepUp(w, ac) {
+		return
+	}
 	var req createAdminRequest
 	if err := decodeStrictJSON(w, r, &req, false); err != nil {
 		handleDecodeError(w, err)
 		return
 	}
 
-	created, err := s.auth.CreateAdmin(r.Context(), req.Username, req.Password)
+	created, err := s.auth.CreateAdminWithActor(r.Context(), ac.Admin.Username, req.Username, req.Password)
 	if err != nil {
 		switch {
 		case errors.Is(err, auth.ErrAuthBusy):
@@ -78,9 +80,6 @@ func (s *Server) handleCreateAdmin(w http.ResponseWriter, r *http.Request, ac *a
 		writeStoreError(w, err, "admin not found", "")
 		return
 	}
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "admin.create", "admin", strconv.FormatInt(adminRec.ID, 10), map[string]any{
-		"username": adminRec.Username,
-	})
 	writeJSON(w, http.StatusCreated, adminToDTO(*adminRec))
 }
 
@@ -91,6 +90,9 @@ func (s *Server) routeAdminByID(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodDelete {
 		writeMethodNotAllowed(w, http.MethodDelete)
+		return
+	}
+	if !s.requireStepUp(w, ac) {
 		return
 	}
 	id, err := parsePositiveID(r.PathValue("id"))
@@ -145,7 +147,7 @@ func (s *Server) routeAdminResetPassword(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "weak_password", "new password does not meet minimum strength requirements")
 		return
 	}
-	if !s.verifyActingAdminStepUp(w, r, ac.Admin.ID, ac.Admin.Username, req.CurrentPassword, req.TOTPCode) {
+	if !s.authorizeAdminPasswordResetStepUp(w, r, ac, req) {
 		return
 	}
 	target, err := s.store.GetAdminByID(r.Context(), id)
@@ -154,88 +156,38 @@ func (s *Server) routeAdminResetPassword(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	if err := s.auth.ResetAdminPassword(r.Context(), target.ID, req.NewPassword); err != nil {
-		switch {
-		case errors.Is(err, auth.ErrAuthBusy):
-			writeAuthBusy(w)
-		case errors.Is(err, auth.ErrWeakPassword):
-			writeError(w, http.StatusBadRequest, "weak_password", "new password does not meet minimum strength requirements")
-		case errors.Is(err, store.ErrNotFound):
-			writeError(w, http.StatusNotFound, "not_found", "admin not found")
-		default:
-			writeError(w, http.StatusInternalServerError, "internal_error", "failed to reset admin password")
-		}
+	auditMeta := map[string]any{
+		"target_username": target.Username,
+		"acting_self":     target.ID == ac.Admin.ID,
+	}
+	if err := s.auth.ResetAdminPasswordWithActor(r.Context(), ac.Admin.Username, target.ID, req.NewPassword, auditMeta); err != nil {
+		writeAdminResetPasswordError(w, err)
 		return
 	}
 
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "admin.password.reset", "admin", strconv.FormatInt(target.ID, 10), map[string]any{
-		"target_username": target.Username,
-		"acting_self":     target.ID == ac.Admin.ID,
-	})
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
 
-func (s *Server) verifyActingAdminStepUp(w http.ResponseWriter, r *http.Request, actingID int64, actingUsername, currentPassword, totpCode string) bool {
-	ctx := r.Context()
-	acting, err := s.store.GetAdminByID(ctx, actingID)
-	if err != nil {
-		writeError(w, http.StatusUnauthorized, "unauthorized", "acting admin not found")
-		return false
-	}
-
-	pwdOK, err := verifyActingPassword(ctx, currentPassword, acting.PasswordHash)
-	if err != nil && errors.Is(err, auth.ErrAuthBusy) {
-		writeAuthBusy(w)
-		return false
-	}
-	if err != nil || !pwdOK {
-		_ = s.auth.Audit().Record(ctx, actingUsername, "admin.password.reset.failed", "admin", strconv.FormatInt(actingID, 10), map[string]any{
-			"reason": "invalid_password",
-		})
-		writeError(w, http.StatusBadRequest, "invalid_credentials", "invalid current password")
-		return false
-	}
-
-	if !acting.TOTPEnabled {
+func (s *Server) authorizeAdminPasswordResetStepUp(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, req resetAdminPasswordRequest) bool {
+	if strings.TrimSpace(req.CurrentPassword) != "" || strings.TrimSpace(req.TOTPCode) != "" {
+		if _, err := s.auth.VerifyStepUp(r.Context(), ac.Session.ID, ac.Admin.ID, req.CurrentPassword, req.TOTPCode, "admin.password.reset"); err != nil {
+			writeStepUpError(w, err)
+			return false
+		}
 		return true
 	}
-	if s.cipher == nil {
-		writeServiceUnavailable(w, "TOTP encryption key is not configured")
-		return false
-	}
-	code := strings.TrimSpace(totpCode)
-	if code == "" {
-		writeError(w, http.StatusBadRequest, "invalid_totp", "totp_code is required")
-		return false
-	}
-	secret, err := s.cipher.DecryptString(acting.TOTPSecretEnc)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to verify TOTP")
-		return false
-	}
-	step, ok, err := auth.VerifyTOTPCode(secret, code, s.now())
-	if err != nil || !ok {
-		_ = s.auth.Audit().Record(ctx, actingUsername, "admin.password.reset.failed", "admin", strconv.FormatInt(actingID, 10), map[string]any{
-			"reason": "invalid_totp",
-		})
-		writeError(w, http.StatusBadRequest, "invalid_totp", "invalid verification code")
-		return false
-	}
-	advanced, err := s.store.AdvanceAdminTOTPLastStep(ctx, acting.ID, step)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "internal_error", "failed to verify TOTP")
-		return false
-	}
-	if !advanced {
-		_ = s.auth.Audit().Record(ctx, actingUsername, "admin.password.reset.failed", "admin", strconv.FormatInt(actingID, 10), map[string]any{
-			"reason": "totp_replayed",
-		})
-		writeError(w, http.StatusBadRequest, "totp_replayed", "verification code has already been used")
-		return false
-	}
-	return true
+	return s.requireStepUp(w, ac)
 }
 
-func verifyActingPassword(ctx context.Context, password, encodedHash string) (bool, error) {
-	return auth.VerifyPasswordContext(ctx, password, encodedHash)
+func writeAdminResetPasswordError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, auth.ErrAuthBusy):
+		writeAuthBusy(w)
+	case errors.Is(err, auth.ErrWeakPassword):
+		writeError(w, http.StatusBadRequest, "weak_password", "new password does not meet minimum strength requirements")
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "admin not found")
+	default:
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to reset admin password")
+	}
 }

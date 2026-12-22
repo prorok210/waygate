@@ -39,6 +39,11 @@ type changePasswordRequest struct {
 	TOTPCode        string `json:"totp_code"`
 }
 
+type stepUpRequest struct {
+	Password string `json:"password"`
+	TOTPCode string `json:"totp_code"`
+}
+
 func (s *Server) routeHealth(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeMethodNotAllowed(w, http.MethodGet)
@@ -206,10 +211,68 @@ func (s *Server) routeMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	auth.SetCSRFCookie(w, r, ac.Session.CSRFToken, ac.Session.ExpiresAt, s.now(), s.cookieOptions())
+	var stepUpExp *time.Time
+	if s.auth.HasActiveStepUp(ac.Session) && ac.Session.StepUpExpiresAt != nil {
+		t := ac.Session.StepUpExpiresAt.UTC()
+		stepUpExp = &t
+	}
 	writeJSON(w, http.StatusOK, MeResponse{
-		Admin:     ac.Admin,
-		CSRFToken: ac.Session.CSRFToken,
+		Admin:           ac.Admin,
+		CSRFToken:       ac.Session.CSRFToken,
+		StepUpExpiresAt: stepUpExp,
 	})
+}
+
+func (s *Server) routeAuthStepUp(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if requireJSONContentType(w, r) {
+		return
+	}
+	if _, ok := s.checkAuthRateLimit(w, r); !ok {
+		return
+	}
+	var req stepUpRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	expiresAt, err := s.auth.VerifyStepUp(r.Context(), ac.Session.ID, ac.Admin.ID, req.Password, req.TOTPCode, "session.step_up")
+	if err != nil {
+		writeStepUpError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, StepUpResponse{
+		OK:              true,
+		StepUpExpiresAt: expiresAt.UTC(),
+	})
+}
+
+func writeStepUpError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, auth.ErrAuthBusy):
+		writeAuthBusy(w)
+	case errors.Is(err, auth.ErrUnauthenticated):
+		writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		// Return 400 (not 401) so an authenticated UI session does not get logged out on a typo.
+		writeError(w, http.StatusBadRequest, "invalid_credentials", "invalid current password")
+	case errors.Is(err, auth.ErrTOTPReplay):
+		writeError(w, http.StatusBadRequest, "totp_replayed", "verification code has already been used")
+	case errors.Is(err, auth.ErrInvalidTOTPCode):
+		writeError(w, http.StatusBadRequest, "invalid_totp", "invalid verification code")
+	case errors.Is(err, auth.ErrEncryptionRequired):
+		writeServiceUnavailable(w, "TOTP encryption key is not configured")
+	default:
+		writeError(w, http.StatusInternalServerError, "internal_error", "step-up verification failed")
+	}
 }
 
 func (s *Server) routeTOTPSetup(w http.ResponseWriter, r *http.Request) {
@@ -219,6 +282,9 @@ func (s *Server) routeTOTPSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodPost {
 		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if !s.requireStepUp(w, ac) {
 		return
 	}
 	var empty struct{}
@@ -264,6 +330,9 @@ func (s *Server) routeTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if requireJSONContentType(w, r) {
+		return
+	}
+	if !s.requireStepUp(w, ac) {
 		return
 	}
 	if _, ok := s.checkAuthRateLimit(w, r); !ok {
@@ -315,6 +384,7 @@ func (s *Server) routeTOTPDisable(w http.ResponseWriter, r *http.Request) {
 	if requireJSONContentType(w, r) {
 		return
 	}
+	// Inline password + TOTP/recovery step-up is enforced by DisableTOTPAndRotateSessionWithUserAgent.
 	if _, ok := s.checkAuthRateLimit(w, r); !ok {
 		return
 	}
@@ -431,6 +501,7 @@ func (s *Server) routeAuthChangePassword(w http.ResponseWriter, r *http.Request)
 	if requireJSONContentType(w, r) {
 		return
 	}
+	// Inline current_password + TOTP/recovery step-up is enforced by ChangePassword.
 	if _, ok := s.checkAuthRateLimit(w, r); !ok {
 		return
 	}

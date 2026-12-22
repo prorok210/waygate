@@ -249,7 +249,7 @@ func TestXrayTemplateMergeBlocksReservedTagAndPortCollision(t *testing.T) {
 	n2.ConfigTemplate = `{
 		"inbounds": [
 			{"tag": "api", "listen": "127.0.0.1", "port": 10085, "protocol": "dokodemo-door", "settings": {"address": "127.0.0.1"}},
-			{"tag": "custom-socks", "listen": "0.0.0.0", "port": 2443, "protocol": "socks", "settings": {"udp": false}}
+			{"tag": "custom-vless", "listen": "0.0.0.0", "port": 2443, "protocol": "vless", "settings": {"clients": [], "decryption": "none"}, "streamSettings": {"network": "tcp", "security": "tls"}}
 		]
 	}`
 	_, err = drv.Render(RenderContext{
@@ -258,6 +258,21 @@ func TestXrayTemplateMergeBlocksReservedTagAndPortCollision(t *testing.T) {
 	})
 	require.ErrorIs(t, err, ErrInvalidTemplate)
 	assert.Contains(t, err.Error(), "collide on port 2443")
+
+	// 3. Non-loopback socks/http/dokodemo-door template inbound fails closed even on unused port.
+	n3 := baseNode
+	n3.ConfigTemplate = `{
+		"inbounds": [
+			{"tag": "api", "listen": "127.0.0.1", "port": 10085, "protocol": "dokodemo-door", "settings": {"address": "127.0.0.1"}},
+			{"tag": "custom-socks", "listen": "0.0.0.0", "port": 1080, "protocol": "socks", "settings": {"udp": false}}
+		]
+	}`
+	_, err = drv.Render(RenderContext{
+		State:    xray.ClusterState{Nodes: []xray.NodeConfig{n3}, Chains: chains, Bindings: bindings},
+		NodeName: n3.Name,
+	})
+	require.ErrorIs(t, err, ErrInvalidTemplate)
+	assert.Contains(t, err.Error(), "loopback")
 }
 
 func TestNormalizeCoreConfigRejectsInvalidXPaddingAndUnboundExternalReality(t *testing.T) {

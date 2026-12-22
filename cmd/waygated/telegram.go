@@ -72,6 +72,8 @@ func (m *reloadableTelegramManager) buildBot(cfg server.TelegramRuntimeConfig) (
 		BaseURL:           cfg.APIBaseURL,
 		AllowLoopbackHTTP: cfg.AllowLoopbackHTTP,
 		AllowedChatIDs:    cfg.AllowedChatIDs,
+		AllowedUserIDs:    cfg.AllowedUserIDs,
+		AllowMutations:    cfg.AllowMutations,
 		PollTimeout:       m.pollTimeout,
 		OnError:           m.onError,
 		Control:           ctrl,

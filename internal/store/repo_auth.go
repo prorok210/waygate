@@ -156,22 +156,25 @@ func prepareRotatedSession(adminID int64, newSess *Session) (createdAt, lastSeen
 
 func insertSessionTx(ctx context.Context, tx pgx.Tx, sess *Session, createdAt, lastSeenAt time.Time) (int64, error) {
 	var id int64
+	stepUpExp := utcPtrTime(sess.StepUpExpiresAt)
 	err := tx.QueryRow(ctx, `
 		INSERT INTO sessions(
-			admin_id, token_hash, csrf_token, user_agent, expires_at, last_seen_at, created_at
-		) VALUES($1, $2, $3, $4, $5, $6, $7)
+			admin_id, token_hash, csrf_token, user_agent, expires_at, step_up_expires_at, last_seen_at, created_at
+		) VALUES($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id`,
 		sess.AdminID,
 		sess.TokenHash,
 		sess.CSRFToken,
 		sess.UserAgent,
 		utcTime(sess.ExpiresAt),
+		stepUpExp,
 		lastSeenAt,
 		createdAt,
 	).Scan(&id)
 	if err != nil {
 		return 0, mapDBError("store: insert rotated session", err)
 	}
+	sess.StepUpExpiresAt = stepUpExp
 	return id, nil
 }
 
@@ -362,18 +365,20 @@ func (s *Store) CreateSession(ctx context.Context, sess *Session) error {
 		return fmt.Errorf("%w: session expires_at is required", ErrInvalidInput)
 	}
 	sess.ExpiresAt = utcTime(sess.ExpiresAt)
+	sess.StepUpExpiresAt = utcPtrTime(sess.StepUpExpiresAt)
 
 	var id int64
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO sessions(
-			admin_id, token_hash, csrf_token, user_agent, expires_at, last_seen_at, created_at
-		) VALUES($1, $2, $3, $4, $5, $6, $7)
+			admin_id, token_hash, csrf_token, user_agent, expires_at, step_up_expires_at, last_seen_at, created_at
+		) VALUES($1, $2, $3, $4, $5, $6, $7, $8)
 		RETURNING id`,
 		sess.AdminID,
 		sess.TokenHash,
 		sess.CSRFToken,
 		sess.UserAgent,
 		sess.ExpiresAt,
+		sess.StepUpExpiresAt,
 		sess.LastSeenAt,
 		sess.CreatedAt,
 	).Scan(&id)
@@ -384,17 +389,18 @@ func (s *Store) CreateSession(ctx context.Context, sess *Session) error {
 	return nil
 }
 
-const sessionSelectColumns = `id, admin_id, token_hash, csrf_token, user_agent, expires_at, last_seen_at, created_at`
+const sessionSelectColumns = `id, admin_id, token_hash, csrf_token, user_agent, expires_at, step_up_expires_at, last_seen_at, created_at`
 
 func scanSession(scanner pgx.Row) (*Session, error) {
 	var sess Session
 	if err := scanner.Scan(
 		&sess.ID, &sess.AdminID, &sess.TokenHash, &sess.CSRFToken, &sess.UserAgent,
-		&sess.ExpiresAt, &sess.LastSeenAt, &sess.CreatedAt,
+		&sess.ExpiresAt, &sess.StepUpExpiresAt, &sess.LastSeenAt, &sess.CreatedAt,
 	); err != nil {
 		return nil, err
 	}
 	sess.ExpiresAt = utcTime(sess.ExpiresAt)
+	sess.StepUpExpiresAt = utcPtrTime(sess.StepUpExpiresAt)
 	sess.LastSeenAt = utcTime(sess.LastSeenAt)
 	sess.CreatedAt = utcTime(sess.CreatedAt)
 	return &sess, nil
@@ -478,6 +484,22 @@ func (s *Store) TouchSession(ctx context.Context, id int64, seenAt time.Time) er
 	tag, err := s.pool.Exec(ctx, `UPDATE sessions SET last_seen_at = $1 WHERE id = $2`, seenAt, id)
 	if err != nil {
 		return mapDBError("store: touch session", err)
+	}
+	return requireAffected(tag)
+}
+
+// SetSessionStepUpExpiresAt records a step-up authentication grace-window expiry on a
+// specific session belonging to adminID. Returns ErrNotFound when the session does not
+// exist or belongs to a different admin.
+func (s *Store) SetSessionStepUpExpiresAt(ctx context.Context, sessionID, adminID int64, expiresAt time.Time) error {
+	if sessionID <= 0 || adminID <= 0 || expiresAt.IsZero() {
+		return fmt.Errorf("%w: session_id, admin_id, and expires_at are required", ErrInvalidInput)
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE sessions SET step_up_expires_at = $1 WHERE id = $2 AND admin_id = $3`,
+		utcTime(expiresAt), sessionID, adminID)
+	if err != nil {
+		return mapDBError("store: set session step_up_expires_at", err)
 	}
 	return requireAffected(tag)
 }

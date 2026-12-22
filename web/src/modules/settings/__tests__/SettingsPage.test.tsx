@@ -391,6 +391,8 @@ describe('SettingsPage (S17)', () => {
           enabled: false,
           bot_token_configured: true,
           allowed_chat_ids: [-1001234567890],
+          allowed_user_ids: [],
+          allow_mutations: false,
           api_base_url: 'https://api.telegram.org',
         });
       }
@@ -399,6 +401,8 @@ describe('SettingsPage (S17)', () => {
           enabled: false,
           bot_token_configured: false,
           allowed_chat_ids: [-1001234567890, -100999888777],
+          allowed_user_ids: [],
+          allow_mutations: false,
           api_base_url: 'https://api.telegram.org',
         });
       }
