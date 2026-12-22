@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT_DIR="$(cd -P "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$ROOT_DIR"
 
 failures=0
@@ -69,17 +69,42 @@ check_forbidden_pattern "stale 'agent_sni_mux' reference in Markdown docs" 'agen
 check_forbidden_pattern "stale SQLite integer-boolean 'publish_ipv6 = 0|1' syntax in Markdown docs" 'publish_ipv6[[:space:]]*=[[:space:]]*[01]([^[:alnum:]_]|$)' "${md_files[@]}"
 check_forbidden_pattern "stale 'SQLite' mention in Markdown docs" '(^|[^[:alnum:]_])sqlite([^[:alnum:]_]|$)' "${md_files[@]}"
 
-# 3. Verify all local relative Markdown links, #anchor fragments, and local HTML asset paths resolve on disk.
+# 3. Verify all local relative Markdown links, #anchor fragments, and local HTML asset paths resolve inside ROOT_DIR.
 extract_md_anchors() {
   local md_file="$1"
   LC_ALL=C awk '
-    BEGIN { in_fence = 0 }
-    /^[[:space:]]*(```|~~~)/ {
-      in_fence = !in_fence
-      next
+    function update_fence(line,    trimmed, ch, i, len, rest) {
+      trimmed = line
+      sub(/^[[:space:]]+/, "", trimmed)
+      ch = substr(trimmed, 1, 1)
+      if (ch != "`" && ch != "~") return 0
+      len = 0
+      for (i = 1; i <= length(trimmed); i++) {
+        if (substr(trimmed, i, 1) != ch) break
+        len++
+      }
+      if (len < 3) return 0
+      rest = substr(trimmed, len + 1)
+      if (!in_fence) {
+        if (ch == "`" && index(rest, "`") > 0) return 0
+        in_fence = 1
+        fence_char = ch
+        fence_len = len
+        return 1
+      }
+      if (ch == fence_char && len >= fence_len && rest ~ /^[[:space:]]*$/) {
+        in_fence = 0
+        fence_char = ""
+        fence_len = 0
+        return 1
+      }
+      return 0
     }
-    in_fence { next }
+    BEGIN { in_fence = 0; fence_char = ""; fence_len = 0 }
     {
+      if (update_fence($0)) next
+      if (in_fence) next
+
       # Explicit HTML anchors: id="..." or name="..."
       html = $0
       while (match(html, /(id|name)="[^"]+"/)) {
@@ -122,7 +147,34 @@ extract_md_anchors() {
 extract_local_links() {
   local md_file="$1"
   LC_ALL=C awk '
-    function emit(lineno, raw, target, anchor, hash_idx) {
+    function update_fence(line,    trimmed, ch, i, len, rest) {
+      trimmed = line
+      sub(/^[[:space:]]+/, "", trimmed)
+      ch = substr(trimmed, 1, 1)
+      if (ch != "`" && ch != "~") return 0
+      len = 0
+      for (i = 1; i <= length(trimmed); i++) {
+        if (substr(trimmed, i, 1) != ch) break
+        len++
+      }
+      if (len < 3) return 0
+      rest = substr(trimmed, len + 1)
+      if (!in_fence) {
+        if (ch == "`" && index(rest, "`") > 0) return 0
+        in_fence = 1
+        fence_char = ch
+        fence_len = len
+        return 1
+      }
+      if (ch == fence_char && len >= fence_len && rest ~ /^[[:space:]]*$/) {
+        in_fence = 0
+        fence_char = ""
+        fence_len = 0
+        return 1
+      }
+      return 0
+    }
+    function emit(lineno, raw,    target, anchor, hash_idx) {
       target = raw
       sub(/^[[:space:]]+/, "", target)
       sub(/[[:space:]]+$/, "", target)
@@ -144,13 +196,11 @@ extract_local_links() {
       if (target == "") target = "."
       printf "%d\t%s\t%s\n", lineno, target, anchor
     }
-    BEGIN { in_fence = 0 }
-    /^[[:space:]]*(```|~~~)/ {
-      in_fence = !in_fence
-      next
-    }
-    in_fence { next }
+    BEGIN { in_fence = 0; fence_char = ""; fence_len = 0 }
     {
+      if (update_fence($0)) next
+      if (in_fence) next
+
       line = $0
       # Strip inline backtick code spans to avoid false positives on code examples.
       while (match(line, /`[^`]*`/)) {
@@ -222,8 +272,24 @@ for md in "${md_files[@]}"; do
       continue
     fi
 
+    if [ "$target" != "." ]; then
+      if [ -d "$resolved" ]; then
+        canon_path="$(cd -P "$resolved" && pwd -P)"
+      else
+        abs_dir="$(cd -P "$(dirname "$resolved")" && pwd -P)"
+        canon_path="${abs_dir}/$(basename "$resolved")"
+      fi
+      case "$canon_path" in
+        "$ROOT_DIR"|"$ROOT_DIR"/*) ;;
+        *)
+          fail "local link escapes repository root in ${md}:${lineno} -> ${display_ref}"
+          continue
+          ;;
+      esac
+    fi
+
     if [ -n "$anchor" ] && [[ "$resolved" == *.md ]]; then
-      if ! extract_md_anchors "$resolved" | grep -Fxq -- "$anchor"; then
+      if ! extract_md_anchors "$resolved" | grep -Fx -- "$anchor" >/dev/null; then
         fail "broken anchor link in ${md}:${lineno} -> ${display_ref}"
       fi
     fi

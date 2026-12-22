@@ -32,10 +32,11 @@
 
 Requires Docker with the Compose plugin on a Linux VPS or local machine.
 
-1. **Configure your domain and database secret files:**
+1. **Clone the repository and configure your domain and database secret files:**
 
 ```sh
-cd deploy/docker
+git clone https://github.com/prorok210/waygate.git
+cd waygate/deploy/docker
 cp .env.example .env
 # Edit .env to set your public tunnel and subscription domains, then create secret files:
 mkdir -p secrets && chmod 700 secrets

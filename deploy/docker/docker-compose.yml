@@ -37,7 +37,10 @@ services:
       retries: 10
 
   waygated:
-    image: ghcr.io/prorok210/waygated:${WAYGATE_VERSION:-v0.12.0}
+    image: ghcr.io/prorok210/waygated:${WAYGATE_VERSION:-v0.13.0}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.waygated
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -61,11 +64,10 @@ services:
       WAYGATE_AGENT_TUNNEL_PUBLIC_URL: ${WAYGATE_AGENT_TUNNEL_PUBLIC_URL:-tls://tunnel.example.com:9443}
       WAYGATE_SUB_BASE_URL: ${WAYGATE_SUB_BASE_URL:-https://sub.example.com}
     secrets:
+      # Standalone docker compose mounts host files as-is; on Linux set
+      # chmod 600 and chown 65532:65532 on ./secrets/database.url.
       - source: waygate_db_url
         target: /run/secrets/waygate_db_url
-        uid: "65532"
-        gid: "65532"
-        mode: 0400
     ports:
       - "${WAYGATE_ADMIN_BIND:-127.0.0.1:8090}:8090"
       - "${WAYGATE_SUB_BIND:-127.0.0.1:8091}:8091"
