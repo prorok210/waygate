@@ -13,49 +13,12 @@ import {
   validateProviderConfigFields,
 } from './provider.schema';
 
-const SPRINTBOX_DESCRIPTOR: ProviderDescriptorDTO = {
-  kind: 'sprintbox',
-  display_name: 'Sprintbox',
-  description: 'Sprintbox official API VM discovery and reboot (manual IP updates).',
-  category: 'vm',
-  source: 'builtin',
-  fields: [
-    {
-      key: 'auth_login',
-      label: 'Account Login (AUTH-LOGIN)',
-      type: 'text',
-      required: true,
-      secret: false,
-      placeholder: 'a123456',
-    },
-    { key: 'auth_key', label: 'API Key (AUTH-KEY)', type: 'password', required: true, secret: true },
-    {
-      key: 'base_url',
-      label: 'API Base URL',
-      type: 'text',
-      required: false,
-      secret: false,
-      advanced: true,
-      placeholder: 'https://api.from.sh/sprintbox',
-    },
-  ],
-  node_fields: [{ key: 'server_id', label: 'Box Name', type: 'text', required: true, secret: false }],
-  capabilities: {
-    can_allocate_ip: false,
-    can_rotate_ip: false,
-    can_reboot_server: true,
-    can_discover_servers: true,
-    can_manage_dns: false,
-    requires_manual_ip: true,
-  },
-};
-
 const REQUIRED_SELECT_DESCRIPTOR: ProviderDescriptorDTO = {
-  kind: 'example-vm',
-  display_name: 'Example VM',
-  description: 'Example plugin VM provider',
-  category: 'vm',
-  source: 'plugin',
+  kind: 'custom-dns',
+  display_name: 'Custom DNS',
+  description: 'DNS provider with required select field',
+  category: 'dns',
+  source: 'builtin',
   fields: [
     { key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true },
     {
@@ -68,12 +31,8 @@ const REQUIRED_SELECT_DESCRIPTOR: ProviderDescriptorDTO = {
     },
   ],
   capabilities: {
-    can_allocate_ip: true,
-    can_rotate_ip: true,
-    can_reboot_server: true,
-    can_discover_servers: true,
-    can_manage_dns: false,
-    requires_manual_ip: false,
+    can_manage_dns: true,
+    can_manage_txt: true,
   },
 };
 
@@ -88,12 +47,8 @@ const CLOUDFLARE_DESCRIPTOR: ProviderDescriptorDTO = {
     { key: 'zone_id', label: 'Default Zone ID', type: 'text', required: false, secret: false },
   ],
   capabilities: {
-    can_allocate_ip: false,
-    can_rotate_ip: false,
-    can_reboot_server: false,
-    can_discover_servers: false,
     can_manage_dns: true,
-    requires_manual_ip: false,
+    can_manage_txt: true,
   },
 };
 
@@ -109,29 +64,29 @@ describe('provider.schema', () => {
         expect(noDesc.error.issues.map((i) => i.message)).toEqual(['errKindRequired']);
       }
 
-      const missingSecret = createProviderConfigFormSchema(SPRINTBOX_DESCRIPTOR).safeParse({
+      const missingSecret = createProviderConfigFormSchema(CLOUDFLARE_DESCRIPTOR).safeParse({
         name: '   ',
-        configValues: { auth_login: 'a123456', auth_key: '   ' },
+        configValues: { api_token: '   ', zone_id: 'zone-example-001' },
       });
       expect(missingSecret.success).toBe(false);
       if (!missingSecret.success) {
         expect(missingSecret.error.issues).toEqual([
           expect.objectContaining({
-            path: ['configValues', 'auth_key'],
-            message: 'errFieldRequired:API Key (AUTH-KEY)',
+            path: ['configValues', 'api_token'],
+            message: 'errFieldRequired:API Token',
           }),
         ]);
       }
 
-      const validBlankName = createProviderConfigFormSchema(SPRINTBOX_DESCRIPTOR).safeParse({
+      const validBlankName = createProviderConfigFormSchema(CLOUDFLARE_DESCRIPTOR).safeParse({
         name: '   ',
-        configValues: { auth_login: 'a123456', auth_key: 'example-key' },
+        configValues: { api_token: 'example-token', zone_id: 'zone-example-001' },
       });
       expect(validBlankName.success).toBe(true);
       if (validBlankName.success) {
-        expect(buildCreateProviderPayload(validBlankName.data, SPRINTBOX_DESCRIPTOR)).toEqual({
-          kind: 'sprintbox',
-          config: { auth_login: 'a123456', auth_key: 'example-key' },
+        expect(buildCreateProviderPayload(validBlankName.data, CLOUDFLARE_DESCRIPTOR)).toEqual({
+          kind: 'cloudflare',
+          config: { api_token: 'example-token', zone_id: 'zone-example-001' },
         });
       }
     });
@@ -162,7 +117,7 @@ describe('provider.schema', () => {
       });
     });
 
-    it('initializes defaults cleanly and omits optional select defaults when untouched', () => {
+    it('initializes defaults cleanly and omits optional fields when blank', () => {
       expect(createProviderConfigDefaultValues(REQUIRED_SELECT_DESCRIPTOR)).toEqual({
         name: '',
         configValues: {
@@ -171,33 +126,33 @@ describe('provider.schema', () => {
         },
       });
 
-      const sbSchema = createProviderConfigFormSchema(SPRINTBOX_DESCRIPTOR);
-      const validOptional = sbSchema.safeParse({
-        name: '  sb-eu  ',
-        configValues: { auth_login: '  a123456  ', auth_key: '  example-key  ' },
+      const cfSchema = createProviderConfigFormSchema(CLOUDFLARE_DESCRIPTOR);
+      const validOptional = cfSchema.safeParse({
+        name: '  cf-eu  ',
+        configValues: { api_token: '  example-token  ', zone_id: '  zone-example-001  ' },
       });
       expect(validOptional.success).toBe(true);
       if (validOptional.success) {
-        expect(buildCreateProviderPayload(validOptional.data, SPRINTBOX_DESCRIPTOR)).toEqual({
-          name: 'sb-eu',
-          kind: 'sprintbox',
+        expect(buildCreateProviderPayload(validOptional.data, CLOUDFLARE_DESCRIPTOR)).toEqual({
+          name: 'cf-eu',
+          kind: 'cloudflare',
           config: {
-            auth_login: 'a123456',
-            auth_key: 'example-key',
+            api_token: 'example-token',
+            zone_id: 'zone-example-001',
           },
         });
       }
 
       const reqSchema = createProviderConfigFormSchema(REQUIRED_SELECT_DESCRIPTOR);
       const validRequired = reqSchema.safeParse({
-        name: 'example-eu',
+        name: 'custom-dns-eu',
         configValues: { api_token: 'example-token' },
       });
       expect(validRequired.success).toBe(true);
       if (validRequired.success) {
         expect(buildCreateProviderPayload(validRequired.data, REQUIRED_SELECT_DESCRIPTOR)).toEqual({
-          name: 'example-eu',
-          kind: 'example-vm',
+          name: 'custom-dns-eu',
+          kind: 'custom-dns',
           config: {
             api_token: 'example-token',
             region: 'eu-central',

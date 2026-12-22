@@ -712,7 +712,6 @@ describe('NodeConfigWorkbench', () => {
     queryClient.setQueryData(['nodes', 'detail', 1], {
       node: makeNode(),
       chains: [],
-      ip_provider: null,
       dns_provider: null,
       latest_ip_checks: [],
       latest_metrics: null,

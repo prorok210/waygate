@@ -7,7 +7,6 @@ import type {
   NodeConfigResetRequest,
   NodeConfigUpdateRequest,
   NodeConfigValidateRequest,
-  NodeRotateIPRequest,
   PatchNodeRequest,
 } from '@/api/types';
 import { nodesApi } from './nodes.queries';
@@ -36,14 +35,6 @@ export const nodesMutations = {
   restart: () =>
     mutationOptions({
       mutationFn: (id: number) => nodesApi.restart(id),
-    }),
-  reboot: () =>
-    mutationOptions({
-      mutationFn: (id: number) => nodesApi.reboot(id),
-    }),
-  rotateIp: () =>
-    mutationOptions({
-      mutationFn: ({ id, body }: { id: number; body: NodeRotateIPRequest }) => nodesApi.rotateIp(id, body),
     }),
   realityKeygen: () =>
     mutationOptions({

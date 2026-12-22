@@ -1,5 +1,5 @@
 import type { DeepStringify } from '../../types';
-import type { nodesDnsSyncEn } from '../en/nodesDnsSync';
+import type { nodesAddDrawerDnsEn, nodesDnsSyncEn } from '../en/nodesDnsSync';
 
 export const nodesDnsSyncRu = {
   buttonLabel: 'Синхронизировать DNS',
@@ -43,3 +43,39 @@ export const nodesDnsSyncRu = {
     ipv6NotPublished: 'IPv6 задан, но «Публиковать IPv6» выключено. Включите его или задайте IPv4.',
   },
 } as const satisfies DeepStringify<typeof nodesDnsSyncEn>;
+
+export const nodesAddDrawerDnsRu = {
+  providersHeading: 'DNS-провайдер',
+  providersSubtitle: 'Привяжите DNS-провайдер для настройки доменных записей и автосинхронизации DNS.',
+  bindProviderButton: 'Привязать DNS-провайдера',
+  bindProviderEmpty: 'DNS-провайдеры ещё не настроены.',
+  bindProviderAllBoundHint: 'Все доступные DNS-провайдеры уже привязаны.',
+  unbindProvider: 'Отвязать {{name}}',
+  hostLabelHelper: 'Отображаемое имя узла в подписках (если пусто — используется имя узла).',
+  publicHostnameSyncedHelper: 'Задаётся через привязанный DNS-провайдер выше.',
+  publicHostnameManagedPlaceholder: 'Укажите зону и поддомен выше',
+  dnsConfigTitle: 'Настройка DNS',
+  dnsZoneLabel: 'DNS-зона',
+  dnsZonePlaceholder: 'Выберите DNS-зону...',
+  dnsZoneDefaultTag: 'по умолчанию',
+  dnsZoneLoading: 'Загрузка DNS-зон провайдера...',
+  dnsZoneEmpty: 'Для этого провайдера не найдено доступных зон.',
+  dnsZoneErrorPrefix: 'Не удалось загрузить DNS-зоны',
+  dnsZoneRefresh: 'Обновить зоны',
+  dnsSubdomainLabel: 'Поддомен',
+  dnsSubdomainPlaceholder: 'edge-eu-01',
+  dnsSubdomainNeedZone: 'Сначала выберите DNS-зону, чтобы задать поддомен.',
+  dnsRecordPreview: 'DNS-запись: {{fqdn}}',
+  dnsProxiedLabel: 'Проксирование Cloudflare',
+  dnsProxiedActiveBadge: 'Проксируется',
+  dnsProxiedHelper:
+    'Оставьте выключенным (DNS-only) для узлов VLESS / REALITY, чтобы TLS-соединения шли напрямую.',
+  dnsAdvancedToggle: 'Дополнительные параметры DNS',
+  dnsTtlLabel: 'TTL',
+  dnsTtlDefault: 'По умолчанию (120 с)',
+  dnsTtlAuto: 'Авто',
+  dnsTtlSeconds: '{{seconds}} с',
+  dnsTtlMinutes: '{{minutes}} мин',
+  dnsTtlHours: '{{hours}} ч',
+  dnsManualZoneIdLabel: 'ID зоны (ручной ввод)',
+} as const satisfies DeepStringify<typeof nodesAddDrawerDnsEn>;

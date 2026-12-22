@@ -72,7 +72,7 @@ test.describe('Explicit Node DNS Sync (#316)', () => {
         await route.fulfill({
           status: 502,
           contentType: 'application/json',
-          body: JSON.stringify({ code: 'ip_rotation_failed', error: 'upstream provider timeout' }),
+          body: JSON.stringify({ code: 'dns_sync_failed', error: 'upstream provider timeout' }),
         });
         return;
       }

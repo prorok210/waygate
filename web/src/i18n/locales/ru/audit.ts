@@ -14,7 +14,7 @@ export const auditRu = {
   filterTargetId: 'ID объекта',
   filterPageSize: 'Размер страницы',
   placeholderActor: 'Инициатор (ops-admin)…',
-  placeholderAction: 'Действие (ip_rotation.cutover)…',
+  placeholderAction: 'Действие (node.update)…',
   placeholderTargetKind: 'Тип объекта (node)…',
   placeholderTargetId: 'ID объекта…',
   perPageOption: '{{size}} на странице',

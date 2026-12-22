@@ -107,28 +107,17 @@ function EditNodeDrawerBody({ open, onOpenChange, node }: EditNodeDrawerProps) {
           <AddNodeProvidersSection
             idPrefix="edit-node-providers"
             embedded
-            showIpMatchActions
-            showManualOverride
             disabled={form.isSaving}
             allProviders={providers.allProviders}
             descriptorByKind={providers.descriptorByKind}
-            ipProviderId={fields.ipProviderId}
             dnsProviderId={fields.dnsProviderId}
-            ipProviderMeta={fields.ipProviderMeta}
             dnsProviderMeta={fields.dnsProviderMeta}
-            selectedIpProvider={providers.selectedIpProvider}
             selectedDnsProvider={providers.selectedDnsProvider}
-            selectedIpDescriptor={providers.selectedIpDescriptor}
             selectedDnsDescriptor={providers.selectedDnsDescriptor}
             nodeNameHint={fields.name}
             nodePublicDomain={fields.publicDomain}
-            nodePublicIpv4={fields.publicIpv4}
-            nodePublicIpv6={fields.publicIpv6}
-            serverDiscovery={providers.serverDiscovery}
             dnsZones={providers.dnsZones}
-            onIpProviderChange={fields.setIpProviderId}
             onDnsProviderChange={fields.setDnsProviderId}
-            onIpMetaChange={fields.setIpProviderMeta}
             onDnsMetaChange={fields.setDnsProviderMeta}
             syncDnsOnSave={providers.syncDnsOnSave}
             onSyncDnsOnSaveChange={providers.setSyncDnsOnSave}
@@ -182,46 +171,22 @@ function EditNodeDrawerBody({ open, onOpenChange, node }: EditNodeDrawerProps) {
           </FormField>
 
           <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-            <FormField
-              id="edit-node-ipv4"
-              label={t('nodes.addDrawer.publicIpv4')}
-              helperText={
-                providers.isIpLockedByProvider ? t('nodes.addDrawer.publicIpManagedHelper') : undefined
-              }
-            >
+            <FormField id="edit-node-ipv4" label={t('nodes.addDrawer.publicIpv4')}>
               <TextInput
                 id="edit-node-ipv4"
                 monospace
-                disabled={form.isSaving || providers.isIpLockedByProvider}
-                placeholder={
-                  providers.isIpLockedByProvider
-                    ? providers.hasSelectedVmServer
-                      ? t('nodes.addDrawer.publicIpNotAssignedPlaceholder')
-                      : t('nodes.addDrawer.publicIpManagedPlaceholder')
-                    : undefined
-                }
+                disabled={form.isSaving}
+                placeholder="198.51.100.11"
                 value={fields.publicIpv4}
                 onChange={(e) => fields.setPublicIpv4(e.target.value)}
               />
             </FormField>
-            <FormField
-              id="edit-node-ipv6"
-              label={t('nodes.addDrawer.publicIpv6')}
-              helperText={
-                providers.isIpLockedByProvider ? t('nodes.addDrawer.publicIpManagedHelper') : undefined
-              }
-            >
+            <FormField id="edit-node-ipv6" label={t('nodes.addDrawer.publicIpv6')}>
               <TextInput
                 id="edit-node-ipv6"
                 monospace
-                disabled={form.isSaving || providers.isIpLockedByProvider}
-                placeholder={
-                  providers.isIpLockedByProvider
-                    ? providers.hasSelectedVmServer
-                      ? t('nodes.addDrawer.publicIpNotAssignedPlaceholder')
-                      : t('nodes.addDrawer.publicIpManagedPlaceholder')
-                    : undefined
-                }
+                disabled={form.isSaving}
+                placeholder="2001:db8::11"
                 value={fields.publicIpv6}
                 onChange={(e) => fields.setPublicIpv6(e.target.value)}
               />

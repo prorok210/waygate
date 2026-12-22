@@ -21,13 +21,6 @@ const META_I18N_KEY_BY_KEY = {
   record_name: 'nodes.ipTab.metaLabels.record_name',
   proxied: 'nodes.ipTab.metaLabels.proxied',
   ttl: 'nodes.ipTab.metaLabels.ttl',
-  server_id: 'nodes.ipTab.metaLabels.server_id',
-  ip_type: 'nodes.ipTab.metaLabels.ip_type',
-  datacenter: 'nodes.ipTab.metaLabels.datacenter',
-  home_location: 'nodes.ipTab.metaLabels.home_location',
-  location: 'nodes.ipTab.metaLabels.location',
-  primary_ip_id_ipv4: 'nodes.ipTab.metaLabels.primary_ip_id_ipv4',
-  primary_ip_id_ipv6: 'nodes.ipTab.metaLabels.primary_ip_id_ipv6',
 } as const satisfies Record<string, I18nKey>;
 
 type KnownMetaKey = keyof typeof META_I18N_KEY_BY_KEY;
@@ -38,13 +31,6 @@ const DEFAULT_EN_META_LABELS: Readonly<Record<KnownMetaKey, string>> = {
   record_name: 'Record Name',
   proxied: 'Proxied',
   ttl: 'TTL (seconds)',
-  server_id: 'Server ID',
-  ip_type: 'IP Type',
-  datacenter: 'Datacenter',
-  home_location: 'Home Location',
-  location: 'Location',
-  primary_ip_id_ipv4: 'Primary IPv4 ID',
-  primary_ip_id_ipv6: 'Primary IPv6 ID',
 };
 
 export interface ProviderMetaPair {

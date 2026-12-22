@@ -1416,7 +1416,7 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	assert.NotContains(t, string(exitAgent.runner.LastConfig()), `"203.0.113.50"`)
 
 	// =========================================================================
-	// 8. IP checks + IP rotation wizard (plan -> gate -> cutover -> verify; second -> rollback)
+	// 8. IP checks across dual-stack exit+relay
 	// =========================================================================
 	var checksResp struct {
 		Items []server.IPCheckDTO `json:"items"`
@@ -1426,43 +1426,6 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	for _, c := range checksResp.Items {
 		assert.True(t, c.OK, "expected passing TLS IP check, got %+v", c)
 	}
-
-	// Rotation 1: plan -> gate -> cutover -> verify.
-	var rot1 server.IPRotationDTO
-	api.mustJSON(http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{
-		"node_id":  exitNode.ID,
-		"new_ipv4": "203.0.113.10",
-	}, http.StatusCreated, &rot1)
-	assert.Equal(t, "planned", rot1.State)
-	assert.Equal(t, "198.51.100.10", rot1.OldIPv4)
-	assert.Equal(t, "203.0.113.10", rot1.NewIPv4)
-
-	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/gate", rot1.ID), map[string]any{}, http.StatusOK, &rot1)
-	assert.Equal(t, "gated", rot1.State)
-
-	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/cutover", rot1.ID), map[string]any{}, http.StatusOK, &rot1)
-	assert.Equal(t, "verifying", rot1.State)
-
-	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/verify", rot1.ID), map[string]any{}, http.StatusOK, &rot1)
-	assert.Equal(t, "completed", rot1.State)
-	assert.Contains(t, string(relayAgent.runner.LastConfig()), `"203.0.113.10"`)
-
-	// Rotation 2: plan -> gate -> cutover -> rollback restores 203.0.113.10!
-	var rot2 server.IPRotationDTO
-	api.mustJSON(http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{
-		"node_id":  exitNode.ID,
-		"new_ipv4": "192.0.2.99",
-	}, http.StatusCreated, &rot2)
-	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/gate", rot2.ID), map[string]any{}, http.StatusOK, &rot2)
-	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/cutover", rot2.ID), map[string]any{}, http.StatusOK, &rot2)
-	assert.Equal(t, "verifying", rot2.State)
-	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/rollback", rot2.ID), map[string]any{}, http.StatusOK, &rot2)
-	assert.Equal(t, "rolled_back", rot2.State)
-
-	exitAfterRB, err := app.Store().GetNodeByID(appCtx, exitNode.ID)
-	require.NoError(t, err)
-	assert.Equal(t, "203.0.113.10", exitAfterRB.PublicIPv4)
-	assert.Contains(t, string(relayAgent.runner.LastConfig()), `"203.0.113.10"`)
 
 	// =========================================================================
 	// 9. Embedded SPA check & JSON 404 guarantee on /api/v1/nonexistent
@@ -1705,7 +1668,7 @@ func TestWaygatedTOTPSessionRotationAndSecureCookiesE2E(t *testing.T) {
 	assertSessionAndCSRFCookiesSecure(logoutResp, "logout")
 }
 
-func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
+func TestWaygatedCloudDNSSyncAndZeroDeltaQuotasE2E(t *testing.T) {
 	baselineGoroutines := runtime.NumGoroutine()
 
 	baseDir := t.TempDir()
@@ -1714,13 +1677,11 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	nodeCertDir := filepath.Join(baseDir, "node-certs")
 	subPrefix := "quota-sub-test"
 
-	// Mock combined Hetzner Cloud + Cloudflare API v4 server (disjoint paths).
+	// Mock Cloudflare API v4 server.
 	var (
-		cloudMu       sync.Mutex
-		cfDNSIP       = "198.51.100.10"
-		allocatedIPs  = map[int64]string{}
-		releasedIPIDs = map[int64]bool{}
-		cfUpdates     []string
+		cloudMu   sync.Mutex
+		cfDNSIP   = "198.51.100.10"
+		cfUpdates []string
 	)
 	mockCloudSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ") {
@@ -1730,30 +1691,6 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 
 		switch {
-		case r.Method == http.MethodPost && r.URL.Path == "/primary_ips":
-			cloudMu.Lock()
-			allocatedIPs[9001] = "203.0.113.88"
-			cloudMu.Unlock()
-			w.WriteHeader(http.StatusCreated)
-			_ = json.NewEncoder(w).Encode(map[string]any{
-				"primary_ip": map[string]any{
-					"id":          9001,
-					"ip":          "203.0.113.88",
-					"type":        "ipv4",
-					"assignee_id": 42,
-				},
-			})
-
-		case r.Method == http.MethodPost && r.URL.Path == "/primary_ips/9001/actions/unassign":
-			w.WriteHeader(http.StatusOK)
-			_ = json.NewEncoder(w).Encode(map[string]any{"action": map[string]any{"id": 1}})
-
-		case r.Method == http.MethodDelete && r.URL.Path == "/primary_ips/9001":
-			cloudMu.Lock()
-			releasedIPIDs[9001] = true
-			cloudMu.Unlock()
-			w.WriteHeader(http.StatusNoContent)
-
 		case r.Method == http.MethodGet && r.URL.Path == "/zones/zone-example-01/dns_records":
 			cloudMu.Lock()
 			cur := cfDNSIP
@@ -1976,19 +1913,8 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 	require.NoError(t, app.Syncer().ReconcileCluster(appCtx), "ReconcileCluster")
 
 	// =========================================================================
-	// Part A: POST /api/v1/ip/rotations/plan with dns_provider_id (Cloudflare) + allocate_ipv4 (Hetzner)
+	// Part A: Bind Cloudflare DNS provider, update node IP, and sync DNS record
 	// =========================================================================
-	var hetznerProv server.ProviderDTO
-	api.mustJSON(http.MethodPost, "/api/v1/providers", map[string]any{
-		"name": "hetzner-main",
-		"kind": "hetzner",
-		"config": map[string]string{
-			"api_token": "test-hetzner-token-" + strconv.FormatInt(time.Now().UnixNano(), 10),
-			"ip_type":   "primary",
-			"server_id": "42",
-		},
-	}, http.StatusCreated, &hetznerProv)
-
 	var cfProv server.ProviderDTO
 	api.mustJSON(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name": "cf-dns",
@@ -1999,54 +1925,30 @@ func TestWaygatedCloudDNSRotationAndZeroDeltaQuotasE2E(t *testing.T) {
 		},
 	}, http.StatusCreated, &cfProv)
 
-	var cloudRot server.IPRotationDTO
-	api.mustJSON(http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{
-		"node_id":         exitNode.ID,
-		"provider_id":     hetznerProv.ID,
+	api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", exitNode.ID), map[string]any{
+		"public_domain":   "exit.example.com",
+		"public_ipv4":     "203.0.113.88",
 		"dns_provider_id": cfProv.ID,
-		"allocate_ipv4":   true,
-		"domain":          "exit.example.com",
-	}, http.StatusCreated, &cloudRot)
-	assert.Equal(t, "planned", cloudRot.State)
-	require.NotNil(t, cloudRot.ProviderID)
-	assert.Equal(t, hetznerProv.ID, *cloudRot.ProviderID)
+	}, http.StatusOK, &exitNode)
 
-	storedRot, err := app.Store().GetIPRotationByID(appCtx, cloudRot.ID)
-	require.NoError(t, err, "GetIPRotationByID")
-	var parsedPlan ipmgmt.RotationPlan
-	require.NoError(t, json.Unmarshal([]byte(storedRot.PlanJSON), &parsedPlan), "unmarshal plan_json")
-	assert.Equal(t, ipmgmt.ProviderKindHetzner, parsedPlan.ProviderKind)
-	require.NotNil(t, parsedPlan.DNSProviderID)
-	assert.Equal(t, cfProv.ID, *parsedPlan.DNSProviderID)
-	assert.True(t, parsedPlan.AllocateIPv4)
-	assert.False(t, parsedPlan.AllocateIPv6)
-	require.Len(t, parsedPlan.DNSRecords, 1)
-	assert.Equal(t, "exit.example.com", parsedPlan.DNSRecords[0].Name)
-	assert.Equal(t, ipmgmt.FamilyIPv4, parsedPlan.DNSRecords[0].Family)
+	var dnsSyncRes server.NodeDNSSyncResponse
+	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/dns/sync", exitNode.ID), nil, http.StatusOK, &dnsSyncRes)
+	assert.True(t, dnsSyncRes.OK)
+	assert.Equal(t, "exit.example.com", dnsSyncRes.Domain)
 
-	var parsedRollback ipmgmt.RollbackPlan
-	require.NoError(t, json.Unmarshal([]byte(storedRot.RollbackJSON), &parsedRollback), "unmarshal rollback_json")
-	require.NotNil(t, parsedRollback.DNSProviderID)
-	assert.Equal(t, cfProv.ID, *parsedRollback.DNSProviderID)
-
-	// Execute gate -> cutover -> rollback through real mock Hetzner + Cloudflare providers!
-	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/gate", cloudRot.ID), map[string]any{}, http.StatusOK, &cloudRot)
-	assert.Equal(t, "gated", cloudRot.State)
-	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/cutover", cloudRot.ID), map[string]any{}, http.StatusOK, &cloudRot)
-	assert.Equal(t, "verifying", cloudRot.State)
-	assert.Equal(t, "203.0.113.88", cloudRot.NewIPv4)
-	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/ip/rotations/%d/rollback", cloudRot.ID), map[string]any{}, http.StatusOK, &cloudRot)
-	assert.Equal(t, "rolled_back", cloudRot.State)
+	// Restore original IPv4 and re-sync DNS record.
+	api.mustJSON(http.MethodPatch, fmt.Sprintf("/api/v1/nodes/%d", exitNode.ID), map[string]any{
+		"public_ipv4": "198.51.100.10",
+	}, http.StatusOK, &exitNode)
+	api.mustJSON(http.MethodPost, fmt.Sprintf("/api/v1/nodes/%d/dns/sync", exitNode.ID), nil, http.StatusOK, &dnsSyncRes)
 
 	cloudMu.Lock()
 	gotCFIP := cfDNSIP
 	gotCFUpdates := append([]string(nil), cfUpdates...)
-	gotReleased := releasedIPIDs[9001]
 	cloudMu.Unlock()
 	assert.Equal(t, "198.51.100.10", gotCFIP)
 	require.GreaterOrEqual(t, len(gotCFUpdates), 2)
 	assert.Equal(t, "203.0.113.88", gotCFUpdates[0])
-	assert.True(t, gotReleased)
 
 	// =========================================================================
 	// Part B: Scheduled daily quota reset & idle expiry on Collector.CollectOnce with 0 traffic deltas

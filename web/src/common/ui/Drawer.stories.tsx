@@ -38,7 +38,7 @@ const meta = preview.meta({
     open: false,
     onOpenChange: fn(),
     title: 'Audit Entry Inspector',
-    subtitle: 'ip.rotation.cutover · 2026-12-02 14:54 UTC',
+    subtitle: 'node.update · 2026-12-02 14:54 UTC',
     side: 'right',
     width: 480,
     children: null,

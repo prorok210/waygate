@@ -93,10 +93,8 @@ export function ProvidersTable({
   const lookupDescriptor = (kind: string) =>
     descriptorByKind.get(kind) ?? descriptorByKind.get(kind.toLowerCase());
 
-  const isTestSupported = (prov: ProviderDTO) => {
-    if (prov.kind.toLowerCase() === 'manual') return false;
-    return catalogLoading || catalogError || Boolean(lookupDescriptor(prov.kind));
-  };
+  const isTestSupported = (prov: ProviderDTO) =>
+    catalogLoading || catalogError || Boolean(lookupDescriptor(prov.kind));
 
   const columns: DataTableColumn<ProviderDTO>[] = [
     {

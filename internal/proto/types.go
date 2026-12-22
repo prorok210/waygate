@@ -75,6 +75,11 @@ const (
 // DisallowUnknownFields never receive unexpected JSON fields during rolling upgrades.
 const HeaderIncludeBuildTags = "X-Waygate-Include-Build-Tags"
 
+// HeaderIncludeHostIPs opts into detected_ipv4 / detected_ipv6 fields on PathHealth
+// and PathHostInfo so older waygated instances enforcing DisallowUnknownFields never
+// receive unexpected JSON fields during rolling upgrades.
+const HeaderIncludeHostIPs = "X-Waygate-Include-Host-IPs"
+
 // Artifact format values accepted for core binary installation.
 const (
 	CoreInstallFormatBinary = "binary"
@@ -157,6 +162,8 @@ type HealthResponse struct {
 	Mirrors               []MirrorRuntimeStatus `json:"mirrors,omitempty"`
 	TLSCertsDir           string                `json:"tls_certs_dir,omitempty"`
 	TrafficStatsMode      string                `json:"traffic_stats_mode,omitempty"`
+	DetectedIPv4          string                `json:"detected_ipv4,omitempty"`
+	DetectedIPv6          string                `json:"detected_ipv6,omitempty"`
 }
 
 // TLSCertSyncItem delivers one node-scoped managed TLS certificate bundle to waygate-agent.
@@ -558,6 +565,8 @@ type HostInfoResponse struct {
 	Interfaces    []HostInterfaceInfo `json:"interfaces"`
 	TCPCongestion string              `json:"tcp_congestion"`
 	Connections   HostConnectionsInfo `json:"connections"`
+	DetectedIPv4  string              `json:"detected_ipv4,omitempty"`
+	DetectedIPv6  string              `json:"detected_ipv6,omitempty"`
 }
 
 // HostCPUInfo describes the host processor model and logical core count.

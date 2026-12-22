@@ -8,7 +8,6 @@ import { useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { clusterKeys } from '@/modules/cluster';
-import { providersKeys } from '@/modules/providers';
 import { ensureNodeRealityIdentity } from '../api/ensureRealityIdentity';
 import { nodesApi, nodesKeys, nodesQueries } from '../api/nodes.queries';
 
@@ -44,16 +43,11 @@ export function useNodeDetail(rawId: string | undefined) {
   const validNodeId = Number.isSafeInteger(parsedId) && parsedId > 0 ? parsedId : null;
 
   const activeTab = parseNodeDetailTab(searchParams.get('tab'));
-  const rotationRaw = searchParams.get('rotation');
-  const initialRotationId =
-    rotationRaw && /^\d+$/.test(rotationRaw) ? Number.parseInt(rotationRaw, 10) : undefined;
-  const initialChangeIpOpen = searchParams.get('action') === 'change-ip';
   const [chartRange, setChartRange] = useState<TimeseriesRange>('24h');
   const [configDirty, setConfigDirty] = useState(false);
   const [pendingTabSwitch, setPendingTabSwitch] = useState<NodeDetailTab | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [restartOpen, setRestartOpen] = useState(false);
-  const [rebootOpen, setRebootOpen] = useState(false);
   const [deactivateCoreOpen, setDeactivateCoreOpen] = useState(false);
   const [activatingCoreType, setActivatingCoreType] = useState<string | null>(null);
   const [conflictDialog, setConflictDialog] = useState<{
@@ -114,36 +108,12 @@ export function useNodeDetail(rawId: string | undefined) {
     },
   });
 
-  const rebootMutation = useMutation({
-    mutationFn: () => nodesApi.reboot(validNodeId!),
-    onSuccess: (res) => {
-      setRebootOpen(false);
-      toast({
-        severity: 'success',
-        title: t('nodes.toasts.rebootTriggeredTitle'),
-        description: t('nodes.toasts.rebootTriggeredDescription', {
-          serverId: res.server_id,
-          status: res.status ?? 'accepted',
-        }),
-      });
-    },
-    onError: (err) => {
-      setRebootOpen(false);
-      toast({
-        severity: 'error',
-        title: t('nodes.toasts.rebootFailedTitle'),
-        description: err instanceof Error ? err.message : t('nodes.toasts.rebootFailedFallback'),
-      });
-    },
-  });
-
   const deleteMutation = useMutation({
     mutationFn: () => nodesApi.remove(validNodeId!),
     onSuccess: () => {
       setDeleteOpen(false);
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
       void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
-      void queryClient.invalidateQueries({ queryKey: providersKeys.serversAll() });
       toast({ severity: 'success', title: t('nodes.toasts.nodeDeletedGeneric') });
       void navigate({ to: '/nodes' });
     },
@@ -184,13 +154,7 @@ export function useNodeDetail(rawId: string | undefined) {
   const commitTabChange = (next: NodeDetailTab) => {
     setConfigDirty(false);
     setPendingTabSwitch(null);
-    updateParams({ tab: next, action: null, rotation: null });
-  };
-
-  const clearChangeIpAction = () => {
-    if (searchParams.get('action')) {
-      updateParams({ action: null });
-    }
+    updateParams({ tab: next });
   };
 
   const switchCoreMutation = useMutation({
@@ -301,9 +265,6 @@ export function useNodeDetail(rawId: string | undefined) {
   return {
     validNodeId,
     activeTab,
-    initialRotationId,
-    initialChangeIpOpen,
-    clearChangeIpAction,
     chartRange,
     setChartRange,
     configDirty,
@@ -318,8 +279,6 @@ export function useNodeDetail(rawId: string | undefined) {
     setDeleteOpen,
     restartOpen,
     setRestartOpen,
-    rebootOpen,
-    setRebootOpen,
     deactivateCoreOpen,
     setDeactivateCoreOpen,
     activatingCoreType,
@@ -331,7 +290,6 @@ export function useNodeDetail(rawId: string | undefined) {
     setConflictDialog,
     syncMutation,
     restartMutation,
-    rebootMutation,
     deleteMutation,
     navigateToNodes: () => void navigate({ to: '/nodes' }),
   };

@@ -231,17 +231,16 @@ func TestValidateBaseURL(t *testing.T) {
 	}
 }
 
-func TestDecodeStrictJSON(t *testing.T) {
+func TestDecodeExternalJSON(t *testing.T) {
 	t.Parallel()
 
 	type sample struct {
 		A string `json:"a"`
 	}
 	var dst sample
-	require.NoError(t, decodeStrictJSON([]byte(`{"a":"ok"}`), &dst))
+	require.NoError(t, decodeExternalJSON([]byte(`{"a":"ok","extra":1}`), &dst))
 	assert.Equal(t, "ok", dst.A)
-	require.Error(t, decodeStrictJSON([]byte(`{"a":"ok","extra":1}`), &dst))
-	require.Error(t, decodeStrictJSON([]byte(`{"a":"ok"}{"a":"trail"}`), &dst))
+	require.Error(t, decodeExternalJSON([]byte(`{"a":"ok"}{"a":"trail"}`), &dst))
 }
 
 func TestProviderTransportSSRFProxyAndCleanup(t *testing.T) {
@@ -267,30 +266,21 @@ func TestProviderTransportSSRFProxyAndCleanup(t *testing.T) {
 	require.True(t, ok)
 	assert.Nil(t, cfTr.Proxy, "cloudflare transport Proxy must be nil")
 
-	// CloseIdleConnections callable on all provider kinds & reusable client sharing works via WithHTTPClient.
-	hzProv, err := NewProvider(ProviderKindHetzner, map[string]string{"api_token": "test-token-hz"}, WithHTTPClient(shared))
+	// Reusable client sharing works via WithHTTPClient.
+	cfSharedProv, err := NewProvider(ProviderKindCloudflare, map[string]string{
+		"api_token": "test-token-shared",
+		"zone_id":   "zone-01",
+	}, WithHTTPClient(shared))
 	require.NoError(t, err)
-	hz, ok := hzProv.(*HetznerProvider)
+	cfShared, ok := cfSharedProv.(*CloudflareProvider)
 	require.True(t, ok)
-	hz.CloseIdleConnections()
+	cfShared.CloseIdleConnections()
 
-	sbProv, err := NewProvider(ProviderKindSprintbox, map[string]string{"auth_login": "a123456", "auth_key": "test-key-sb", "server_id": "box-1"}, WithHTTPClient(shared))
-	require.NoError(t, err)
-	sb, ok := sbProv.(*SprintboxProvider)
-	require.True(t, ok)
-	sb.CloseIdleConnections()
-
-	wdProv, err := NewProvider(ProviderKindWebdock, map[string]string{"api_token": "test-token-wd", "server_id": "wd-1"}, WithHTTPClient(shared))
-	require.NoError(t, err)
-	wd, ok := wdProv.(*WebdockProvider)
-	require.True(t, ok)
-	wd.CloseIdleConnections()
-
-	manProv, err := NewProvider(ProviderKindManual, nil)
-	require.NoError(t, err)
-	man, ok := manProv.(*ManualProvider)
-	require.True(t, ok)
-	man.CloseIdleConnections()
+	// Unsupported legacy kinds fail closed.
+	for _, legacyKind := range []string{"manual", "hetzner", "sprintbox", "webdock"} {
+		_, lerr := NewProvider(legacyKind, nil)
+		require.ErrorIs(t, lerr, ErrInvalidConfig)
+	}
 
 	// 2. Dial-time DNS rebinding protection: ANY resolved non-public IP MUST fail closed before dialing!
 	rebindCases := []struct {
@@ -343,69 +333,4 @@ func TestProviderTransportSSRFProxyAndCleanup(t *testing.T) {
 	require.Error(t, callErr)
 	assert.NotContains(t, callErr.Error(), secretToken)
 	assert.Equal(t, 0, hitCount, "rebound request must not hit local server")
-}
-
-func TestNormalizeProviderIP(t *testing.T) {
-	t.Parallel()
-
-	routedHost1Cases := []struct {
-		name   string
-		raw    string
-		family string
-		want   string
-	}{
-		{"hetzner_v6_64_picks_host1", "2001:db8:a:1ffd::/64", FamilyIPv6, "2001:db8:a:1ffd::1"},
-		{"hetzner_v6_64_explicit_host", "2001:db8:a:1ffd::42/64", FamilyIPv6, "2001:db8:a:1ffd::42"},
-		{"v6_128_unchanged", "2001:db8::4:30/128", FamilyIPv6, "2001:db8::4:30"},
-		{"v6_bare_unchanged", "2001:db8:a:1ffd::", FamilyIPv6, "2001:db8:a:1ffd::"},
-		{"v4_cidr", "198.51.100.10/24", FamilyIPv4, "198.51.100.10"},
-	}
-	for _, tc := range routedHost1Cases {
-		t.Run("default_"+tc.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := normalizeProviderIP(tc.raw, tc.family)
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, got)
-		})
-	}
-
-	preserveCases := []struct {
-		name   string
-		raw    string
-		family string
-		want   string
-	}{
-		{"sprintbox_v6_64_preserves_double_colon", "2001:db8:a:1ffd::/64", FamilyIPv6, "2001:db8:a:1ffd::"},
-		{"sprintbox_v6_64_explicit_host", "2001:db8::4:30/64", FamilyIPv6, "2001:db8::4:30"},
-		{"sprintbox_v6_64_zero_last_byte_host", "2001:db8:a:1ffd::100/64", FamilyIPv6, "2001:db8:a:1ffd::100"},
-		{"sprintbox_v6_128", "2001:db8::4:30/128", FamilyIPv6, "2001:db8::4:30"},
-		{"sprintbox_v6_bare", "2001:db8::4:30", FamilyIPv6, "2001:db8::4:30"},
-		{"sprintbox_v4_cidr", "198.51.100.10/24", FamilyIPv4, "198.51.100.10"},
-	}
-	for _, tc := range preserveCases {
-		t.Run("preserve_"+tc.name, func(t *testing.T) {
-			t.Parallel()
-			got, err := normalizeProviderIPPreserveAddr(tc.raw, tc.family)
-			require.NoError(t, err)
-			assert.Equal(t, tc.want, got)
-		})
-	}
-
-	for _, bad := range []struct {
-		raw    string
-		family string
-	}{
-		{"", FamilyIPv6},
-		{"not-an-ip", FamilyIPv6},
-		{"2001:db8::/bad", FamilyIPv6},
-		{"fd00:db8::/64", FamilyIPv6},
-		{"::/64", FamilyIPv6},
-		{"10.250.0.1/24", FamilyIPv4},
-		{"198.51.100.10", FamilyIPv6},
-	} {
-		_, err := normalizeProviderIP(bad.raw, bad.family)
-		require.ErrorIs(t, err, ErrInvalidIP, "normalizeProviderIP(%q, %q)", bad.raw, bad.family)
-		_, err = normalizeProviderIPPreserveAddr(bad.raw, bad.family)
-		require.ErrorIs(t, err, ErrInvalidIP, "normalizeProviderIPPreserveAddr(%q, %q)", bad.raw, bad.family)
-	}
 }

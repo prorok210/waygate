@@ -19,14 +19,6 @@ const PROVIDER_CREDENTIAL_NOTES = {
     testId: 'cloudflare-token-scopes-note',
     i18nKey: 'providers.cloudflareTokenScopesNote',
   },
-  'sprintbox:auth_key': {
-    testId: 'sprintbox-credentials-note',
-    i18nKey: 'providers.sprintboxCredentialsNote',
-  },
-  'webdock:api_token': {
-    testId: 'webdock-credentials-note',
-    i18nKey: 'providers.webdockCredentialsNote',
-  },
 } as const;
 
 type CredentialNoteLookupKey = keyof typeof PROVIDER_CREDENTIAL_NOTES;

@@ -2,11 +2,10 @@ import { useMemo, useRef, useState } from 'react';
 import { useForm, useStore } from '@tanstack/react-form';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { CloudServerDTO, NodeDTO } from '@/api/types';
+import type { NodeDTO } from '@/api/types';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { clusterKeys } from '@/modules/cluster';
-import { providersKeys } from '@/modules/providers';
 import { nodesApi, nodesKeys } from '../api/nodes.queries';
 import {
   ADD_NODE_DEFAULT_VALUES,
@@ -18,7 +17,6 @@ import {
 } from '../model/addNode.schema';
 import type { AddNodeFormValues } from '../model/addNode.schema';
 import { findMatchingZoneForDomain, normalizeDnsName } from '../model/dnsConfig';
-import { applyCloudServerToMeta, clearCloudServerFromMeta } from '../model/serverDiscovery';
 import { resolveDnsSyncPreviewForForm, runPostSaveDnsSync } from './dnsSyncMessages';
 import { type ProbeAutoFilledField, useAddNodeProbe } from './useAddNodeProbe';
 import { useNodeProviderBindings } from './useNodeProviderBindings';
@@ -63,7 +61,6 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     onSuccess: ({ node, dnsSyncDesc, dnsSyncErr }) => {
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
       void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
-      void queryClient.invalidateQueries({ queryKey: providersKeys.serversAll() });
       if (dnsSyncErr) {
         toast({
           severity: 'warning',
@@ -147,12 +144,10 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
 
   const bindings = useNodeProviderBindings({
     enabled: open,
-    ipProviderId: values.ipProviderId,
     dnsProviderId: values.dnsProviderId,
   });
 
-  const isIpLockedByProvider = Boolean(bindings.canDiscoverServers);
-  const probe = useAddNodeProbe({ form, isIpLockedByProvider });
+  const probe = useAddNodeProbe({ form });
 
   const resetForm = () => {
     form.reset();
@@ -189,23 +184,11 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     values.publicIpv6 ||
     values.publicDomain ||
     values.enabled !== ADD_NODE_DEFAULT_VALUES.enabled ||
-    values.ipProviderId ||
     values.dnsProviderId ||
-    Object.keys(values.ipProviderMeta).length > 0 ||
     Object.keys(values.dnsProviderMeta).length > 0,
   );
 
   const isDnsLockedByProvider = Boolean(bindings.canManageDns);
-  const selectedServerId = (values.ipProviderMeta.server_id ?? '').trim();
-  const selectedCloudServer = selectedServerId
-    ? (bindings.providerServers.servers.find((s) => s.id === selectedServerId) ?? null)
-    : null;
-  const effectivePublicIpv4 = isIpLockedByProvider
-    ? (selectedCloudServer?.public_ipv4 ?? '').trim()
-    : values.publicIpv4;
-  const effectivePublicIpv6 = isIpLockedByProvider
-    ? (selectedCloudServer?.public_ipv6 ?? '').trim()
-    : values.publicIpv6;
 
   const matchedZoneForManualDomain =
     isDnsLockedByProvider &&
@@ -221,8 +204,6 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
   const effectiveValues = useMemo<AddNodeFormValues>(
     () => ({
       ...values,
-      publicIpv4: effectivePublicIpv4,
-      publicIpv6: effectivePublicIpv6,
       publicDomain: effectivePublicDomain,
       dnsProviderMeta:
         isDnsLockedByProvider &&
@@ -235,45 +216,23 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
             }
           : values.dnsProviderMeta,
     }),
-    [
-      effectivePublicDomain,
-      effectivePublicIpv4,
-      effectivePublicIpv6,
-      isDnsLockedByProvider,
-      matchedZoneForManualDomain,
-      values,
-    ],
+    [effectivePublicDomain, isDnsLockedByProvider, matchedZoneForManualDomain, values],
   );
 
   const presetSummaryTags = useMemo(() => {
     const entries = buildNodePresetSummaryEntries(effectiveValues, {
-      ipProviderName: bindings.selectedIpProvider?.name,
-      matchedServerName: selectedCloudServer?.name,
       dnsProviderName: bindings.selectedDnsProvider?.name,
     });
     return entries.map((entry) => formatNodePresetSummaryEntry(entry, t));
-  }, [
-    bindings.selectedDnsProvider?.name,
-    bindings.selectedIpProvider?.name,
-    effectiveValues,
-    selectedCloudServer?.name,
-    t,
-  ]);
+  }, [bindings.selectedDnsProvider?.name, effectiveValues, t]);
 
   const manualReverseCount =
     (values.hostLabelBase.trim() ? 1 : 0) +
     (!isDnsLockedByProvider && effectivePublicDomain.trim() ? 1 : 0) +
-    (!isIpLockedByProvider && effectivePublicIpv4.trim() ? 1 : 0) +
-    (!isIpLockedByProvider && effectivePublicIpv6.trim() ? 1 : 0);
+    (values.publicIpv4.trim() ? 1 : 0) +
+    (values.publicIpv6.trim() ? 1 : 0);
 
   const manualDirectCount = manualReverseCount + (values.wgIp.trim() ? 1 : 0);
-
-  const handleSelectServer = (srv: CloudServerDTO) => {
-    form.setFieldValue('ipProviderMeta', applyCloudServerToMeta(values.ipProviderMeta, srv));
-    form.setFieldValue('publicIpv4', (srv.public_ipv4 ?? '').trim());
-    form.setFieldValue('publicIpv6', (srv.public_ipv6 ?? '').trim());
-    afterFieldChange('ipProviderMeta');
-  };
 
   const handleDnsMetaChange = (val: Record<string, string>, opts?: { fqdn?: string }) => {
     form.setFieldValue('dnsProviderMeta', val);
@@ -313,28 +272,8 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     manualDirectCount,
     allProviders: bindings.allProviders,
     descriptorByKind: bindings.descriptorByKind,
-    selectedIpProvider: bindings.selectedIpProvider,
     selectedDnsProvider: bindings.selectedDnsProvider,
-    selectedIpDescriptor: bindings.selectedIpDescriptor,
     selectedDnsDescriptor: bindings.selectedDnsDescriptor,
-    serverDiscovery: {
-      supported: bindings.canDiscoverServers,
-      servers: bindings.providerServers.servers,
-      boundServers: bindings.boundServers,
-      isLoading: bindings.providerServers.isLoading,
-      isFetching: bindings.providerServers.isFetching,
-      error: bindings.providerServers.error,
-      refresh: bindings.providerServers.refresh,
-      onSelectServer: handleSelectServer,
-      onClearServer: () => {
-        form.setFieldValue('ipProviderMeta', clearCloudServerFromMeta(values.ipProviderMeta));
-        afterFieldChange('ipProviderMeta');
-        if (isIpLockedByProvider) {
-          form.setFieldValue('publicIpv4', '');
-          form.setFieldValue('publicIpv6', '');
-        }
-      },
-    },
     dnsZones: bindings.dnsZones,
     syncDns: {
       onSave: syncDnsOnSave,
@@ -351,29 +290,16 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
     },
     fields: {
       ...values,
-      publicIpv4: effectivePublicIpv4,
-      publicIpv6: effectivePublicIpv6,
       publicDomain: effectivePublicDomain,
-      isIpLockedByProvider,
-      hasSelectedVmServer: Boolean(selectedCloudServer),
       isDnsLockedByProvider,
       setName: makeFieldSetter('name'),
       setHostLabelBase: makeFieldSetter('hostLabelBase'),
       setAgentAddr: makeFieldSetter('agentAddr'),
       setWgIp: makeFieldSetter('wgIp'),
-      setPublicIpv4: makeFieldSetter('publicIpv4', isIpLockedByProvider),
-      setPublicIpv6: makeFieldSetter('publicIpv6', isIpLockedByProvider),
+      setPublicIpv4: makeFieldSetter('publicIpv4'),
+      setPublicIpv6: makeFieldSetter('publicIpv6'),
       setPublicDomain: makeFieldSetter('publicDomain', isDnsLockedByProvider),
       setEnabled: makeFieldSetter('enabled'),
-      setIpProviderId: (val: string) => {
-        if (!val && isIpLockedByProvider) {
-          form.setFieldValue('publicIpv4', effectivePublicIpv4);
-          form.setFieldValue('publicIpv6', effectivePublicIpv6);
-        }
-        form.setFieldValue('ipProviderId', val);
-        form.setFieldValue('ipProviderMeta', {});
-        afterFieldChange('ipProviderId');
-      },
       setDnsProviderId: (val: string) => {
         if (!val && isDnsLockedByProvider) {
           form.setFieldValue('publicDomain', effectivePublicDomain);
@@ -382,7 +308,6 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
         form.setFieldValue('dnsProviderMeta', {});
         afterFieldChange('dnsProviderId');
       },
-      setIpProviderMeta: makeFieldSetter('ipProviderMeta'),
       setDnsProviderMeta: handleDnsMetaChange,
     },
     errors: {
@@ -401,10 +326,6 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
         Boolean(effectiveValues.dnsProviderId) &&
         isDnsLockedByProvider &&
         syncDnsPreview.preview.ready;
-      if (isIpLockedByProvider) {
-        form.setFieldValue('publicIpv4', effectiveValues.publicIpv4);
-        form.setFieldValue('publicIpv6', effectiveValues.publicIpv6);
-      }
       if (isDnsLockedByProvider) {
         form.setFieldValue('publicDomain', effectiveValues.publicDomain);
         if (effectiveValues.dnsProviderMeta !== values.dnsProviderMeta) {

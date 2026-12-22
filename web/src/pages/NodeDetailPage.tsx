@@ -131,11 +131,10 @@ export function NodeDetailPage() {
   const detail = state.detailQuery.data;
   if (!detail) return null;
 
-  const { node, chains, ip_provider } = detail;
+  const { node, chains } = detail;
   const isNodePendingApply =
     Array.isArray(pendingQuery.data?.nodes) &&
     pendingQuery.data.nodes.some((entry) => entry.node_id === node.id);
-  const canRebootVm = Boolean(ip_provider?.capabilities.can_reboot_server);
   const xrayInfo = resolveInstalledCoreInfo(node, 'xray');
   const singboxInfo = resolveInstalledCoreInfo(node, 'singbox');
   const activeCoreLabel = state.formatCoreDriverLabel(node.core_type || 'none');
@@ -245,15 +244,7 @@ export function NodeDetailPage() {
       panelId: 'node-tabpanel-ip',
       value: 'ip',
       label: t('nodes.tabs.ipProviders'),
-      content: (
-        <NodeIPAndProvidersTab
-          key={node.id}
-          detail={detail}
-          initialRotationId={state.initialRotationId}
-          initialChangeIpOpen={state.initialChangeIpOpen}
-          onClearChangeIpAction={state.clearChangeIpAction}
-        />
-      ),
+      content: <NodeIPAndProvidersTab key={node.id} detail={detail} onEditNode={() => setEditOpen(true)} />,
     },
   ];
 
@@ -288,7 +279,6 @@ export function NodeDetailPage() {
         })}
         actions={
           <NodeDetailActions
-            canRebootVm={canRebootVm}
             refreshing={state.detailQuery.isFetching || hostInfo.isFetching || timeseriesQuery.isFetching}
             onRefresh={() => {
               void state.detailQuery.refetch();
@@ -298,7 +288,6 @@ export function NodeDetailPage() {
               }
             }}
             onEdit={() => setEditOpen(true)}
-            onReboot={() => state.setRebootOpen(true)}
             onDelete={() => state.setDeleteOpen(true)}
           />
         }
@@ -344,17 +333,6 @@ export function NodeDetailPage() {
         confirmLabel={t('nodes.restartCore')}
         loading={state.restartMutation.isPending}
         onConfirm={() => state.restartMutation.mutate()}
-      />
-
-      <ConfirmDialog
-        open={state.rebootOpen}
-        onOpenChange={state.setRebootOpen}
-        variant="destructive"
-        title={t('nodes.dialogs.rebootTitle', { name: node.name })}
-        description={t('nodes.dialogs.rebootDescription')}
-        confirmLabel={t('nodes.rebootVm')}
-        loading={state.rebootMutation.isPending}
-        onConfirm={() => state.rebootMutation.mutate()}
       />
 
       <ConfirmDialog

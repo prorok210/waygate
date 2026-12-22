@@ -14,9 +14,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -47,55 +44,7 @@ var (
 	cachedTestAdminPwd  string
 	cachedTestAdminHash string
 	cachedTestAdminErr  error
-
-	serverPluginOnce sync.Once
-	serverPluginDir  string
-	serverPluginErr  error
 )
-
-func TestMain(m *testing.M) {
-	code := m.Run()
-	if serverPluginDir != "" {
-		_ = os.RemoveAll(serverPluginDir)
-	}
-	os.Exit(code)
-}
-
-func sharedServerPluginsDir(t *testing.T) string {
-	t.Helper()
-	serverPluginOnce.Do(func() {
-		dir, err := os.MkdirTemp("", "waygate-server-plugins-*")
-		if err != nil {
-			serverPluginErr = err
-			return
-		}
-		if err := os.Chmod(dir, 0o750); err != nil {
-			serverPluginErr = err
-			return
-		}
-		for _, name := range []string{"example-vm", "example-dns"} {
-			binPath := filepath.Join(dir, name)
-			cmd := exec.Command("go", "build", "-o", binPath, "../../cmd/waygate-provider-example")
-			if out, bErr := cmd.CombinedOutput(); bErr != nil {
-				serverPluginErr = fmt.Errorf("build %s: %w: %s", name, bErr, string(out))
-				return
-			}
-			if err := os.Chmod(binPath, 0o750); err != nil {
-				serverPluginErr = err
-				return
-			}
-			warm := exec.Command(binPath)
-			warm.Stdin = strings.NewReader(`{"protocol_version":1,"action":"manifest"}`)
-			if out, wErr := warm.CombinedOutput(); wErr != nil {
-				serverPluginErr = fmt.Errorf("warm %s: %w: %s", name, wErr, string(out))
-				return
-			}
-		}
-		serverPluginDir = dir
-	})
-	require.NoError(t, serverPluginErr)
-	return serverPluginDir
-}
 
 // getCachedTestAdminCreds computes a genuine 64 MiB Argon2id password hash once per
 // go test process so newTestEnv can seed PostgreSQL without repeating Argon2id on every test.
@@ -846,7 +795,7 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 	assertNoSecretLeak(t, "cluster audit", auditRec.Body.String(), privKey, sub1.VLESSUUID, sub1.SubToken, rotated.SubToken)
 }
 
-func setupStoreBackedMockIP(t *testing.T, st *store.Store, capturePlan *PlanRotationRequest) *MockIPService {
+func setupStoreBackedMockIP(t *testing.T, st *store.Store) *MockIPService {
 	t.Helper()
 	m := NewMockIPService(t)
 	m.EXPECT().RunChecks(mock.Anything, mock.Anything).
@@ -865,42 +814,6 @@ func setupStoreBackedMockIP(t *testing.T, st *store.Store, capturePlan *PlanRota
 			}
 			return []store.IPCheck{*c}, nil
 		}).Maybe()
-	m.EXPECT().PlanRotation(mock.Anything, mock.Anything, mock.Anything).
-		RunAndReturn(func(ctx context.Context, _ string, req PlanRotationRequest) (*store.IPRotation, error) {
-			if capturePlan != nil {
-				*capturePlan = req
-			}
-			rot := &store.IPRotation{
-				NodeID:       req.NodeID,
-				ProviderID:   req.ProviderID,
-				State:        "planned",
-				OldIPv4:      "198.51.100.10",
-				NewIPv4:      req.NewIPv4,
-				PlanJSON:     `{"steps":["gate","cutover","verify"]}`,
-				RollbackJSON: `{"restore_ipv4":"198.51.100.10"}`,
-			}
-			if err := st.CreateIPRotation(ctx, rot); err != nil {
-				return nil, err
-			}
-			return rot, nil
-		}).Maybe()
-	transition := func(nextState string) func(context.Context, string, int64) (*store.IPRotation, error) {
-		return func(ctx context.Context, _ string, id int64) (*store.IPRotation, error) {
-			rot, err := st.GetIPRotationByID(ctx, id)
-			if err != nil {
-				return nil, err
-			}
-			rot.State = nextState
-			if err := st.UpdateIPRotation(ctx, rot); err != nil {
-				return nil, err
-			}
-			return rot, nil
-		}
-	}
-	m.EXPECT().GateRotation(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(transition("gated")).Maybe()
-	m.EXPECT().CutoverRotation(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(transition("verifying")).Maybe()
-	m.EXPECT().VerifyRotation(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(transition("completed")).Maybe()
-	m.EXPECT().RollbackRotation(mock.Anything, mock.Anything, mock.Anything).RunAndReturn(transition("rolled_back")).Maybe()
 	return m
 }
 
@@ -1014,7 +927,7 @@ func TestMetricsAlertsGatewaysAndIPManagementAPI(t *testing.T) {
 		{"name": "cf-crlf", "kind": "cloudflare", "config": map[string]string{"api_token": badTokenSecret, "zone_id": "zone001"}},
 		{"name": "cf-unknown", "kind": "cloudflare", "config": map[string]string{"api_token": "validtok123", "zone_id": "zone001", "rogue_key": "x"}},
 		{"name": "cf-trav", "kind": "cloudflare", "config": map[string]string{"api_token": "validtok123", "zone_id": "../other"}},
-		{"name": "man-unknown", "kind": "manual", "config": map[string]string{"rogue_key": "127.0.0.1"}},
+		{"name": "removed-vm", "kind": "hetzner", "config": map[string]string{"api_token": "validtok123"}},
 	} {
 		r := env.doReq(http.MethodPost, "/api/v1/providers", badProv, sess)
 		require.Equal(t, http.StatusBadRequest, r.Code, "expected 400 for invalid provider %v: %s", badProv["name"], r.Body.String())
@@ -1042,55 +955,16 @@ func TestMetricsAlertsGatewaysAndIPManagementAPI(t *testing.T) {
 	require.Equal(t, http.StatusOK, provListRec.Code)
 	assertNoSecretLeak(t, "GET /providers", provListRec.Body.String(), providerSecret)
 
-	// 5. IP checks & rotations: 503 when IPService is nil, full flow when wired.
+	// 5. IP checks: 503 when IPService is nil, full check flow when wired.
 	require.Equal(t, http.StatusServiceUnavailable, env.doReq(http.MethodPost, "/api/v1/ip/checks/run", map[string]any{"node_id": node.ID}, sess).Code)
-	require.Equal(t, http.StatusServiceUnavailable, env.doReq(http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{"node_id": node.ID, "new_ipv4": "203.0.113.99"}, sess).Code)
 
-	env.srv.ip = setupStoreBackedMockIP(t, env.st, nil)
+	env.srv.ip = setupStoreBackedMockIP(t, env.st)
 	runCheckRec := env.doReq(http.MethodPost, "/api/v1/ip/checks/run", map[string]any{"node_id": node.ID}, sess)
 	require.Equal(t, http.StatusOK, runCheckRec.Code, "ip/checks/run failed: %s", runCheckRec.Body.String())
 	assert.Contains(t, runCheckRec.Body.String(), "198.51.100.10")
 	checksListRec := env.doReq(http.MethodGet, "/api/v1/ip/checks?limit=10", nil, sess)
 	require.Equal(t, http.StatusOK, checksListRec.Code)
 	assert.Contains(t, checksListRec.Body.String(), `"exit-main"`)
-
-	// Reject reserved IPs (fec0::1, 192.88.99.1) and invalid domains on rotation plan.
-	for _, badPlan := range []map[string]any{
-		{"node_id": node.ID, "new_ipv4": "192.88.99.1"},
-		{"node_id": node.ID, "new_ipv6": "fec0::1"},
-		{"node_id": node.ID, "new_ipv4": "203.0.113.99", "domain": "localhost"},
-		{"node_id": node.ID, "new_ipv4": "203.0.113.99", "domain": "198.51.100.10"},
-		{"node_id": node.ID, "new_ipv4": "203.0.113.99", "domain": "node.internal"},
-		{"node_id": node.ID, "new_ipv4": "203.0.113.99", "domain": "bad host"},
-	} {
-		r := env.doReq(http.MethodPost, "/api/v1/ip/rotations/plan", badPlan, sess)
-		require.Equal(t, http.StatusBadRequest, r.Code, "expected 400 for invalid rotation plan %v: %s", badPlan, r.Body.String())
-	}
-
-	planRec := env.doReq(http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{
-		"node_id":     node.ID,
-		"provider_id": prov.ID,
-		"new_ipv4":    "203.0.113.99",
-		"domain":      "exit.example.com",
-	}, sess)
-	require.Equal(t, http.StatusCreated, planRec.Code, "rotations/plan failed: %s", planRec.Body.String())
-	var rot IPRotationDTO
-	require.NoError(t, json.Unmarshal(planRec.Body.Bytes(), &rot))
-	rotIDStr := strconv.FormatInt(rot.ID, 10)
-	for _, step := range []struct {
-		action string
-		state  string
-	}{
-		{"gate", "gated"},
-		{"cutover", "verifying"},
-		{"verify", "completed"},
-		{"rollback", "rolled_back"},
-	} {
-		r := env.doReq(http.MethodPost, "/api/v1/ip/rotations/"+rotIDStr+"/"+step.action, nil, sess)
-		require.Equal(t, http.StatusOK, r.Code, "rotation %s failed: %s", step.action, r.Body.String())
-		assert.Contains(t, r.Body.String(), `"`+step.state+`"`)
-	}
-	require.Equal(t, http.StatusOK, env.doReq(http.MethodGet, "/api/v1/ip/rotations?node_id="+strconv.FormatInt(node.ID, 10), nil, sess).Code)
 	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(prov.ID, 10), nil, sess).Code)
 
 	// Audit log filtering + strict secret check.
@@ -1106,9 +980,7 @@ func TestIPServiceErrorStatusMapping(t *testing.T) {
 
 	node := &store.Node{Name: "exit-err", AgentAddr: "10.250.0.5:9223", PublicIPv4: "198.51.100.15", Enabled: true}
 	require.NoError(t, env.st.CreateNode(ctx, node))
-	rot := &store.IPRotation{NodeID: node.ID, State: "planned", OldIPv4: "198.51.100.15", NewIPv4: "203.0.113.15"}
-	require.NoError(t, env.st.CreateIPRotation(ctx, rot))
-	rotPath := "/api/v1/ip/rotations/" + strconv.FormatInt(rot.ID, 10) + "/gate"
+	syncPath := "/api/v1/nodes/" + strconv.FormatInt(node.ID, 10) + "/dns/sync"
 
 	cases := []struct {
 		name       string
@@ -1119,17 +991,16 @@ func TestIPServiceErrorStatusMapping(t *testing.T) {
 		{"not_found", ipmgmt.ErrNotFound, http.StatusNotFound, "not_found"},
 		{"invalid_ip", ipmgmt.ErrInvalidIP, http.StatusBadRequest, "bad_request"},
 		{"invalid_config", ipmgmt.ErrInvalidConfig, http.StatusBadRequest, "bad_request"},
-		{"invalid_transition", ipmgmt.ErrInvalidTransition, http.StatusConflict, "conflict"},
-		{"rotation_busy", ipmgmt.ErrRotationBusy, http.StatusConflict, "conflict"},
-		{"gate_failed", ipmgmt.ErrGateFailed, http.StatusConflict, "conflict"},
-		{"verify_failed", ipmgmt.ErrVerifyFailed, http.StatusBadGateway, "ip_rotation_failed"},
+		{"unsupported", ipmgmt.ErrUnsupported, http.StatusBadRequest, "bad_request"},
+		{"conflict", store.ErrConflict, http.StatusConflict, "conflict"},
+		{"dns_sync_failed", errors.New("upstream timeout"), http.StatusBadGateway, "dns_sync_failed"},
 	}
 
 	for _, tc := range cases {
 		mockIP := NewMockIPService(t)
-		mockIP.EXPECT().GateRotation(mock.Anything, "admin", rot.ID).Return(nil, tc.err).Once()
+		mockIP.EXPECT().SyncNodeDNS(mock.Anything, "admin", node.ID).Return(nil, tc.err).Once()
 		env.srv.ip = mockIP
-		rec := env.doReq(http.MethodPost, rotPath, nil, sess)
+		rec := env.doReq(http.MethodPost, syncPath, nil, sess)
 		require.Equal(t, tc.wantStatus, rec.Code, "%s: body=%s", tc.name, rec.Body.String())
 		var errEnv ErrorEnvelope
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &errEnv))
@@ -1634,80 +1505,6 @@ func TestValidateAgentAddrStrictLiteralIP(t *testing.T) {
 			"agent_addr": bad,
 		}, sess)
 		require.Equal(t, http.StatusBadRequest, rec.Code, "expected 400 for invalid agent_addr %q: %s", bad, rec.Body.String())
-	}
-}
-
-func TestIPRotationPlanExtendedFieldsAndNoDuplicateAudit(t *testing.T) {
-	env := newTestEnv(t)
-	sess := env.fastLogin(t)
-	ctx := context.Background()
-
-	node := &store.Node{Name: "exit-rot", AgentAddr: "10.250.0.10:9223", PublicIPv4: "198.51.100.10", Enabled: true}
-	require.NoError(t, env.st.CreateNode(ctx, node))
-
-	// Seed cloudflare, hetzner, and manual providers.
-	cfProv := &store.Provider{Name: "cf-dns", Kind: ipmgmt.ProviderKindCloudflare}
-	require.NoError(t, env.st.CreateProvider(ctx, cfProv))
-	hzProv := &store.Provider{Name: "hz-ip", Kind: ipmgmt.ProviderKindHetzner}
-	require.NoError(t, env.st.CreateProvider(ctx, hzProv))
-	manProv := &store.Provider{Name: "man-ip", Kind: ipmgmt.ProviderKindManual}
-	require.NoError(t, env.st.CreateProvider(ctx, manProv))
-
-	var captured PlanRotationRequest
-	env.srv.ip = setupStoreBackedMockIP(t, env.st, &captured)
-
-	// Invalid plans fail closed.
-	badCases := []struct {
-		name       string
-		payload    map[string]any
-		wantStatus int
-	}{
-		{"dns_provider_zero", map[string]any{"node_id": node.ID, "new_ipv4": "203.0.113.50", "dns_provider_id": 0}, http.StatusBadRequest},
-		{"dns_provider_neg", map[string]any{"node_id": node.ID, "new_ipv4": "203.0.113.50", "dns_provider_id": -3}, http.StatusBadRequest},
-		{"dns_provider_missing", map[string]any{"node_id": node.ID, "new_ipv4": "203.0.113.50", "dns_provider_id": 9999}, http.StatusNotFound},
-		{"dns_provider_not_cloudflare", map[string]any{"node_id": node.ID, "new_ipv4": "203.0.113.50", "dns_provider_id": hzProv.ID}, http.StatusBadRequest},
-		{"dns_provider_manual", map[string]any{"node_id": node.ID, "new_ipv4": "203.0.113.50", "dns_provider_id": manProv.ID}, http.StatusBadRequest},
-		{"conflict_v4_manual_and_alloc", map[string]any{"node_id": node.ID, "provider_id": hzProv.ID, "new_ipv4": "203.0.113.50", "allocate_ipv4": true}, http.StatusBadRequest},
-		{"conflict_v6_manual_and_alloc", map[string]any{"node_id": node.ID, "provider_id": hzProv.ID, "new_ipv6": "2001:db8::50", "allocate_ipv6": true}, http.StatusBadRequest},
-		{"no_ip_or_allocate", map[string]any{"node_id": node.ID, "provider_id": hzProv.ID}, http.StatusBadRequest},
-		{"alloc_without_provider", map[string]any{"node_id": node.ID, "allocate_ipv4": true}, http.StatusBadRequest},
-		{"alloc_with_manual_provider", map[string]any{"node_id": node.ID, "provider_id": manProv.ID, "allocate_ipv4": true}, http.StatusBadRequest},
-		{"alloc_with_cloudflare_provider", map[string]any{"node_id": node.ID, "provider_id": cfProv.ID, "allocate_ipv6": true}, http.StatusBadRequest},
-		{"provider_not_found", map[string]any{"node_id": node.ID, "provider_id": 8888, "allocate_ipv4": true}, http.StatusNotFound},
-	}
-	for _, tc := range badCases {
-		r := env.doReq(http.MethodPost, "/api/v1/ip/rotations/plan", tc.payload, sess)
-		require.Equal(t, tc.wantStatus, r.Code, "%s: body=%s", tc.name, r.Body.String())
-	}
-
-	// Valid plan with hetzner provider + cloudflare DNS provider + allocate_ipv4 & allocate_ipv6.
-	rec := env.doReq(http.MethodPost, "/api/v1/ip/rotations/plan", map[string]any{
-		"node_id":         node.ID,
-		"provider_id":     hzProv.ID,
-		"dns_provider_id": cfProv.ID,
-		"allocate_ipv4":   true,
-		"allocate_ipv6":   true,
-		"domain":          "exit.example.com",
-	}, sess)
-	require.Equal(t, http.StatusCreated, rec.Code, "valid extended rotation plan failed: %s", rec.Body.String())
-	require.NotNil(t, captured.DNSProviderID)
-	assert.Equal(t, cfProv.ID, *captured.DNSProviderID)
-	assert.True(t, captured.AllocateIPv4)
-	assert.True(t, captured.AllocateIPv6)
-	assert.Equal(t, "exit.example.com", captured.Domain)
-
-	// Run gate -> cutover -> verify -> rollback and verify handlers_ops.go did NOT double-record ip.rotation.* audit rows.
-	var rot IPRotationDTO
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &rot))
-	rotIDStr := strconv.FormatInt(rot.ID, 10)
-	for _, act := range []string{"gate", "cutover", "verify", "rollback"} {
-		r := env.doReq(http.MethodPost, "/api/v1/ip/rotations/"+rotIDStr+"/"+act, nil, sess)
-		require.Equal(t, http.StatusOK, r.Code, "rotation %s failed: %s", act, r.Body.String())
-	}
-	logs, err := env.st.ListAuditLogs(ctx, store.AuditLogFilter{Limit: 100})
-	require.NoError(t, err)
-	for _, l := range logs {
-		assert.False(t, strings.HasPrefix(l.Action, "ip.rotation."), "handlers_ops.go must delegate rotation audit to IPService, found duplicate entry %+v", l)
 	}
 }
 
@@ -3562,45 +3359,27 @@ func TestWaveEThreeEntityAdminsGatewaysProvidersAndSettings(t *testing.T) {
 	// 2. PATCH /api/v1/gateways/{id} rejects missing gateway with 404.
 	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodPatch, "/api/v1/gateways/99999", map[string]any{"name": "Missing"}, sess).Code)
 
-	// 3. ProviderDTO.category, public_config, manual removal, and GET /api/v1/providers?category=vm|dns.
-	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
-		"name": "vm-manual",
-		"kind": "manual",
-	}, sess).Code)
-	require.Equal(t, http.StatusCreated, env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
-		"name":   "vm-sprintbox",
-		"kind":   "sprintbox",
-		"config": map[string]string{"auth_login": "a123456", "auth_key": "key-sprintbox-secret"},
-	}, sess).Code)
+	// 3. ProviderDTO.category, public_config, removed VM kinds rejection, and GET /api/v1/providers?category=dns.
+	for _, removedKind := range []string{"manual", "hetzner", "sprintbox", "webdock"} {
+		require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+			"name": "vm-" + removedKind,
+			"kind": removedKind,
+		}, sess).Code)
+	}
 	require.Equal(t, http.StatusCreated, env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name":   "dns-cf",
 		"kind":   "cloudflare",
 		"config": map[string]string{"api_token": "tok-example", "zone_id": "zone-1"},
 	}, sess).Code)
-	vmListRec := env.doReq(http.MethodGet, "/api/v1/providers?category=vm", nil, sess)
-	require.Equal(t, http.StatusOK, vmListRec.Code)
-	var vmList ListEnvelope[ProviderDTO]
-	require.NoError(t, json.Unmarshal(vmListRec.Body.Bytes(), &vmList))
-	require.Len(t, vmList.Items, 1)
-	assert.Equal(t, "vm", vmList.Items[0].Category)
-	assert.Equal(t, map[string]string{"auth_login": "a123456"}, vmList.Items[0].PublicConfig)
-	assertNoSecretLeak(t, "GET /providers vm", vmListRec.Body.String(), "key-sprintbox-secret")
-
-	// Legacy manual DB row remains readable and deletable for soft migration.
-	legacyManual := &store.Provider{Name: "legacy-manual", Kind: "manual", Category: "vm"}
-	require.NoError(t, env.st.CreateProvider(t.Context(), legacyManual))
-	allRec := env.doReq(http.MethodGet, "/api/v1/providers", nil, sess)
-	require.Equal(t, http.StatusOK, allRec.Code)
-	var allList ListEnvelope[ProviderDTO]
-	require.NoError(t, json.Unmarshal(allRec.Body.Bytes(), &allList))
-	require.Len(t, allList.Items, 3)
-	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/providers/"+strconv.FormatInt(legacyManual.ID, 10), nil, sess).Code)
 	dnsListRec := env.doReq(http.MethodGet, "/api/v1/providers?category=dns", nil, sess)
 	require.Equal(t, http.StatusOK, dnsListRec.Code)
 	var dnsList ListEnvelope[ProviderDTO]
 	require.NoError(t, json.Unmarshal(dnsListRec.Body.Bytes(), &dnsList))
 	require.Len(t, dnsList.Items, 1)
 	assert.Equal(t, "dns", dnsList.Items[0].Category)
+	assert.Equal(t, map[string]string{"zone_id": "zone-1"}, dnsList.Items[0].PublicConfig)
+	assertNoSecretLeak(t, "GET /providers dns", dnsListRec.Body.String(), "tok-example")
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodGet, "/api/v1/providers?category=vm", nil, sess).Code)
 	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodGet, "/api/v1/providers?category=invalid", nil, sess).Code)
 
 	// 4. Admins CRUD + self-delete 409 + reset-password step-up (with TOTP enforced when acting admin enables TOTP).
@@ -3856,11 +3635,8 @@ func TestWaveEThreeEntityAdminsGatewaysProvidersAndSettings(t *testing.T) {
 	require.NoError(t, subBaseErr)
 }
 
-func TestProvidersCatalogAndPluginProviderFlow(t *testing.T) {
-	pluginDir := sharedServerPluginsDir(t)
-
+func TestProvidersCatalogFlow(t *testing.T) {
 	reg := ipmgmt.NewRegistry()
-	require.NoError(t, reg.LoadPluginsDir(context.Background(), pluginDir))
 
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.ProviderCatalog = reg
@@ -3870,65 +3646,34 @@ func TestProvidersCatalogAndPluginProviderFlow(t *testing.T) {
 	// Unauthenticated catalog access fails closed.
 	require.Equal(t, http.StatusUnauthorized, env.doReq(http.MethodGet, "/api/v1/providers/catalog", nil, nil).Code)
 	require.Equal(t, http.StatusMethodNotAllowed, env.doReq(http.MethodPost, "/api/v1/providers/catalog", map[string]any{}, sess).Code)
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodGet, "/api/v1/providers/catalog?category=vm", nil, sess).Code)
 	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodGet, "/api/v1/providers/catalog?category=bad", nil, sess).Code)
 
 	catRec := env.doReq(http.MethodGet, "/api/v1/providers/catalog", nil, sess)
 	require.Equal(t, http.StatusOK, catRec.Code)
 	var cat ListEnvelope[ProviderDescriptorDTO]
 	require.NoError(t, json.Unmarshal(catRec.Body.Bytes(), &cat))
-	require.Len(t, cat.Items, 6)
-	for _, item := range cat.Items {
-		assert.NotEqual(t, "manual", item.Kind)
-	}
+	require.Len(t, cat.Items, 1)
+	assert.Equal(t, "cloudflare", cat.Items[0].Kind)
+	assert.Equal(t, "dns", cat.Items[0].Category)
+	assert.True(t, cat.Items[0].Capabilities.CanManageDNS)
+	assert.True(t, cat.Items[0].Capabilities.CanManageTXT)
 
 	dnsCatRec := env.doReq(http.MethodGet, "/api/v1/providers/catalog?category=dns", nil, sess)
 	require.Equal(t, http.StatusOK, dnsCatRec.Code)
 	var dnsCat ListEnvelope[ProviderDescriptorDTO]
 	require.NoError(t, json.Unmarshal(dnsCatRec.Body.Bytes(), &dnsCat))
-	require.Len(t, dnsCat.Items, 2)
+	require.Len(t, dnsCat.Items, 1)
+	assert.Equal(t, "cloudflare", dnsCat.Items[0].Kind)
 
-	// Create VM and DNS plugin providers and verify secret values are never leaked while public_config exposes non-secret keys.
-	vmSecret := "super-secret-plugin-vm-token"
-	vmRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
-		"name":   "my-example-vm",
-		"kind":   "example-vm",
-		"config": map[string]string{"api_token": vmSecret, "region": "eu-central"},
-	}, sess)
-	require.Equal(t, http.StatusCreated, vmRec.Code)
-	assertNoSecretLeak(t, "POST plugin vm provider", vmRec.Body.String(), vmSecret)
-
-	var vmDTO ProviderDTO
-	require.NoError(t, json.Unmarshal(vmRec.Body.Bytes(), &vmDTO))
-	assert.Equal(t, "example-vm", vmDTO.Kind)
-	assert.Equal(t, "vm", vmDTO.Category)
-	assert.Equal(t, []string{"api_token", "region"}, vmDTO.ConfiguredKeys)
-	assert.Equal(t, map[string]string{"region": "eu-central"}, vmDTO.PublicConfig)
-
-	dnsRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
-		"name":   "my-example-dns",
-		"kind":   "example-dns",
-		"config": map[string]string{"api_token": "dns-tok", "zone_id": "zone-1"},
-	}, sess)
-	require.Equal(t, http.StatusCreated, dnsRec.Code)
-	var dnsDTO ProviderDTO
-	require.NoError(t, json.Unmarshal(dnsRec.Body.Bytes(), &dnsDTO))
-	assert.Equal(t, "dns", dnsDTO.Category)
-	assert.Equal(t, map[string]string{"zone_id": "zone-1"}, dnsDTO.PublicConfig)
-
-	// Invalid config rejected by plugin validate action fails closed with 400.
-	badRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
-		"name":   "bad-example-vm",
-		"kind":   "example-vm",
-		"config": map[string]string{"api_token": "invalid-token"},
-	}, sess)
-	require.Equal(t, http.StatusBadRequest, badRec.Code)
-
-	// Unknown kind fails closed with 400.
-	unknownRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
-		"name": "unknown-prov",
-		"kind": "no-such-plugin",
-	}, sess)
-	require.Equal(t, http.StatusBadRequest, unknownRec.Code)
+	// Unknown or removed kinds fail closed with 400.
+	for _, kind := range []string{"hetzner", "sprintbox", "webdock", "manual", "no-such-plugin"} {
+		unknownRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
+			"name": "unknown-prov-" + kind,
+			"kind": kind,
+		}, sess)
+		require.Equal(t, http.StatusBadRequest, unknownRec.Code)
+	}
 }
 
 func TestUTF8RuneCountValidationBoundaries(t *testing.T) {
@@ -5272,11 +5017,7 @@ func (r testHTTPProviderResolver) ResolveProvider(ctx context.Context, p store.P
 }
 
 func (r testHTTPProviderResolver) ResolveProviderConfig(ctx context.Context, kind string, cfgMap map[string]string) (ipmgmt.Provider, error) {
-	desc, ok := r.catalog.GetDescriptor(kind)
-	var opts []ipmgmt.ProviderOption
-	if !ok || desc.Source != ipmgmt.SourcePlugin {
-		opts = append(opts, ipmgmt.WithBaseURL(r.baseURL), ipmgmt.WithHTTPClient(r.client))
-	}
+	opts := []ipmgmt.ProviderOption{ipmgmt.WithBaseURL(r.baseURL), ipmgmt.WithHTTPClient(r.client)}
 	return r.catalog.NewProviderContext(ctx, kind, cfgMap, opts...)
 }
 
@@ -5290,7 +5031,7 @@ func testProviderPatchValidationAndErrors(t *testing.T) {
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 
-	// Seed a Cloudflare provider, a second provider for conflict tests, and a legacy manual provider.
+	// Seed a Cloudflare provider and a second Cloudflare provider for conflict tests.
 	cfRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name":   "patch-cf-primary",
 		"kind":   "cloudflare",
@@ -5302,14 +5043,11 @@ func testProviderPatchValidationAndErrors(t *testing.T) {
 	cfPath := "/api/v1/providers/" + strconv.FormatInt(cfDTO.ID, 10)
 
 	otherRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
-		"name":   "patch-hetzner-other",
-		"kind":   "hetzner",
-		"config": map[string]string{"api_token": "example-hz-tok-01", "server_id": "42"},
+		"name":   "patch-cf-other",
+		"kind":   "cloudflare",
+		"config": map[string]string{"api_token": "example-cf-tok-02", "zone_id": "zone-02"},
 	}, sess)
 	require.Equal(t, http.StatusCreated, otherRec.Code)
-
-	manualRec := &store.Provider{Name: "legacy-manual", Kind: "manual", Category: "vm"}
-	require.NoError(t, env.st.CreateProvider(context.Background(), manualRec))
 
 	// Auth & CSRF & method checks.
 	require.Equal(t, http.StatusUnauthorized, env.doReq(http.MethodPatch, cfPath, map[string]any{"name": "unauth"}, nil).Code)
@@ -5319,10 +5057,10 @@ func testProviderPatchValidationAndErrors(t *testing.T) {
 
 	badPayloads := []any{
 		map[string]any{},
-		map[string]any{"name": "bad", "kind": "hetzner"},
-		map[string]any{"name": "bad", "category": "vm"},
+		map[string]any{"name": "bad", "kind": "cloudflare"},
+		map[string]any{"name": "bad", "category": "dns"},
 		map[string]any{"name": "../bad"},
-		map[string]any{"name": "patch-hetzner-other", "extra": true},
+		map[string]any{"name": "patch-cf-other", "extra": true},
 		`{"config":null}`,
 		`{"config":{"zone_id":null}}`,
 		`{"config":{"zone_id":"a"," zone_id":"b"}}`,
@@ -5335,10 +5073,7 @@ func testProviderPatchValidationAndErrors(t *testing.T) {
 
 	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPatch, "/api/v1/providers/not-an-id", map[string]any{"name": "x"}, sess).Code)
 	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodPatch, "/api/v1/providers/999999", map[string]any{"name": "x"}, sess).Code)
-	require.Equal(t, http.StatusConflict, env.doReq(http.MethodPatch, cfPath, map[string]any{"name": "patch-hetzner-other"}, sess).Code)
-	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPatch, "/api/v1/providers/"+strconv.FormatInt(manualRec.ID, 10), map[string]any{
-		"config": map[string]string{"note": "x"},
-	}, sess).Code)
+	require.Equal(t, http.StatusConflict, env.doReq(http.MethodPatch, cfPath, map[string]any{"name": "patch-cf-other"}, sess).Code)
 
 	origCipher := env.srv.cipher
 	env.srv.cipher = nil
@@ -5447,8 +5182,6 @@ func newAllProvidersMockServer(t *testing.T) (*httptest.Server, *string) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/servers":
-			_, _ = io.WriteString(w, `{"servers":[{"id":1,"name":"n1"}],"meta":{"pagination":{"total_entries":3}}}`)
 		case r.Method == http.MethodGet && r.URL.Path == "/user/tokens/verify":
 			if strings.Contains(r.Header.Get("Authorization"), "inactive") {
 				_, _ = io.WriteString(w, `{"success":true,"errors":[],"result":{"id":"tok","status":"disabled"}}`)
@@ -5460,13 +5193,6 @@ func newAllProvidersMockServer(t *testing.T) (*httptest.Server, *string) {
 		case r.Method == http.MethodGet && r.URL.Path == "/zones/zone-fail-leak":
 			w.WriteHeader(http.StatusUnauthorized)
 			_, _ = io.WriteString(w, `{"success":false,"errors":[{"code":1000,"message":"bad token `+echoFailSecret+`"}]}`)
-		case r.Method == http.MethodPost && r.URL.Path == "/boxes/list":
-			if r.Header.Get("AUTH-LOGIN") == "" || strings.Contains(r.Header.Get("AUTH-KEY"), "bad") {
-				w.WriteHeader(http.StatusBadRequest)
-				_, _ = io.WriteString(w, `{"data":{"vnc_password":"sb-vnc-secret-leak"},"error":{"code":40003,"description":"Access denies for `+r.Header.Get("AUTH-KEY")+` and sb-vnc-secret-leak"}}`)
-				return
-			}
-			_, _ = io.WriteString(w, `{"data":{"box-4869":{"name":"box-4869","description":"sb-node","state_description":"running","ipv4":["198.51.100.10"],"ipv6":[],"vnc_password":"sb-vnc-secret-leak","services":[{"name":"box32_2gb_1core","count":1}]}},"error":null}`)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -5481,7 +5207,6 @@ func testProviderTestEndpointsAndScrubbing(t *testing.T) {
 	*echoFailSecretPtr = leakedSecret
 
 	reg := ipmgmt.NewRegistry()
-	require.NoError(t, reg.LoadPluginsDir(context.Background(), sharedServerPluginsDir(t)))
 
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.ProviderCatalog = reg
@@ -5494,7 +5219,7 @@ func testProviderTestEndpointsAndScrubbing(t *testing.T) {
 	})
 	sess := env.fastLogin(t)
 
-	// Candidate tests for Hetzner, Cloudflare, Sprintbox, and plugin.
+	// Candidate tests for Cloudflare DNS.
 	assertCandidateTest := func(body map[string]any, wantOK bool, hintSubstr string, secrets ...string) {
 		rec := env.doReq(http.MethodPost, "/api/v1/providers/test", body, sess)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -5509,57 +5234,10 @@ func testProviderTestEndpointsAndScrubbing(t *testing.T) {
 		assertNoSecretLeak(t, "POST /providers/test", rec.Body.String(), secrets...)
 	}
 
-	assertCandidateTest(map[string]any{"kind": "hetzner", "config": map[string]string{"api_token": "hz-test-tok"}}, true, "3 servers", "hz-test-tok")
 	assertCandidateTest(map[string]any{"kind": "cloudflare", "config": map[string]string{"api_token": "cf-active-tok"}}, true, "token active", "cf-active-tok")
 	assertCandidateTest(map[string]any{"kind": "cloudflare", "config": map[string]string{"api_token": "cf-inactive-tok"}}, false, "", "cf-inactive-tok")
 	assertCandidateTest(map[string]any{"kind": "cloudflare", "config": map[string]string{"api_token": "cf-zone-tok", "zone_id": "zone-ok"}}, true, "edge.example.com", "cf-zone-tok")
 	assertCandidateTest(map[string]any{"kind": "cloudflare", "config": map[string]string{"api_token": leakedSecret, "zone_id": "zone-fail-leak"}}, false, "", leakedSecret)
-	assertCandidateTest(map[string]any{"kind": "sprintbox", "config": map[string]string{"auth_login": "a123456", "auth_key": "sb-good-key"}}, true, "1 server", "sb-good-key", "sb-vnc-secret-leak")
-	assertCandidateTest(map[string]any{"kind": "sprintbox", "config": map[string]string{"auth_login": "a123456", "auth_key": "sb-bad-secret-key"}}, false, "", "sb-bad-secret-key", "sb-vnc-secret-leak")
-	assertCandidateTest(map[string]any{"kind": "example-vm", "config": map[string]string{"api_token": "ex-tok", "region": "eu-central"}}, true, "eu-central", "ex-tok")
-
-	// Legacy Sprintbox database row (api_token without auth_login/auth_key) stays readable in GET /providers,
-	// guides migration in /{id}/test without leaking api_token, and migrates cleanly via PATCH.
-	const legacySBToken = "legacy-sprintbox-api-token-secret"
-	legacySBEnc, err := env.srv.cipher.EncryptString(`{"api_token":"` + legacySBToken + `","auth_scheme":"Bearer"}`)
-	require.NoError(t, err)
-	legacySB := &store.Provider{Name: "sb-legacy-row", Kind: "sprintbox", Category: "vm", ConfigEnc: legacySBEnc}
-	require.NoError(t, env.st.CreateProvider(context.Background(), legacySB))
-
-	listWithLegacy := env.doReq(http.MethodGet, "/api/v1/providers", nil, sess)
-	require.Equal(t, http.StatusOK, listWithLegacy.Code)
-	assertNoSecretLeak(t, "GET /providers legacy sprintbox", listWithLegacy.Body.String(), legacySBToken)
-
-	legacySBPath := "/api/v1/providers/" + strconv.FormatInt(legacySB.ID, 10)
-	legacyTestRec := env.doReq(http.MethodPost, legacySBPath+"/test", nil, sess)
-	require.Equal(t, http.StatusOK, legacyTestRec.Code)
-	var legacyTestResp ProviderTestResponse
-	require.NoError(t, json.Unmarshal(legacyTestRec.Body.Bytes(), &legacyTestResp))
-	assert.False(t, legacyTestResp.OK)
-	assert.Contains(t, legacyTestResp.Detail, "auth_login")
-	assert.Contains(t, legacyTestResp.Detail, "auth_key")
-	assertNoSecretLeak(t, "POST /providers/{id}/test legacy sprintbox", legacyTestRec.Body.String(), legacySBToken)
-
-	renameLegacyRec := env.doReq(http.MethodPatch, legacySBPath, map[string]any{"name": "sb-legacy-renamed"}, sess)
-	require.Equal(t, http.StatusOK, renameLegacyRec.Code)
-
-	migratedSBKey := "test-sb-key-00000"
-	migrateLegacyRec := env.doReq(http.MethodPatch, legacySBPath, map[string]any{
-		"config": map[string]string{"auth_login": "a987654", "auth_key": migratedSBKey},
-	}, sess)
-	require.Equal(t, http.StatusOK, migrateLegacyRec.Code, migrateLegacyRec.Body.String())
-	var migratedSB ProviderDTO
-	require.NoError(t, json.Unmarshal(migrateLegacyRec.Body.Bytes(), &migratedSB))
-	assert.Equal(t, []string{"auth_key", "auth_login"}, migratedSB.ConfiguredKeys)
-	assert.Equal(t, map[string]string{"auth_login": "a987654"}, migratedSB.PublicConfig)
-	assertNoSecretLeak(t, "PATCH migrate legacy sprintbox", migrateLegacyRec.Body.String(), legacySBToken, migratedSBKey)
-
-	migratedTestRec := env.doReq(http.MethodPost, legacySBPath+"/test", nil, sess)
-	require.Equal(t, http.StatusOK, migratedTestRec.Code)
-	var migratedTestResp ProviderTestResponse
-	require.NoError(t, json.Unmarshal(migratedTestRec.Body.Bytes(), &migratedTestResp))
-	assert.True(t, migratedTestResp.OK)
-	assert.Equal(t, "1 server", migratedTestResp.AccountHint)
 
 	// Saved provider + provider_id merge tests + saved /{id}/test + failure scrubbing & audit.
 	savedCFRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
@@ -5579,14 +5257,10 @@ func testProviderTestEndpointsAndScrubbing(t *testing.T) {
 	}, true, "edge.example.com", leakedSecret)
 
 	// Validation / lookup error cases on /test and /{id}/test.
-	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{"kind": "hetzner", "provider_id": savedCF.ID}, sess).Code)
+	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{"kind": "unknown-kind", "provider_id": savedCF.ID}, sess).Code)
 	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{"kind": "cloudflare", "provider_id": 999999}, sess).Code)
 	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{"kind": "cloudflare", "config": map[string]string{"api_token": "x", "base_url": "http://127.0.0.1:8080"}}, sess).Code)
 	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodPost, "/api/v1/providers/999999/test", nil, sess).Code)
-
-	manualProv := &store.Provider{Name: "manual-untestable", Kind: "manual", Category: "vm"}
-	require.NoError(t, env.st.CreateProvider(context.Background(), manualProv))
-	require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/providers/"+strconv.FormatInt(manualProv.ID, 10)+"/test", nil, sess).Code)
 
 	// Failing /{id}/test returns 200 ok:false with secret redacted in both HTTP response and provider.test audit log.
 	savedTestRec := env.doReq(http.MethodPost, "/api/v1/providers/"+strconv.FormatInt(savedCF.ID, 10)+"/test", nil, sess)
@@ -5743,34 +5417,7 @@ func TestProviderPartialMergeValidationAndPublicConfig(t *testing.T) {
 	assert.Equal(t, []string{"api_token", "base_url"}, cleared.ConfiguredKeys)
 	assert.Equal(t, map[string]string{"base_url": "https://cf.example.com/client/v4"}, cleared.PublicConfig)
 
-	// 5. Legacy Hetzner account keys (ip_type, server_id, datacenter, home_location) survive partial PATCH.
-	hzToken := "hz-test-tok"
-	hzCreateRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
-		"name": "hz-legacy-acct",
-		"kind": "hetzner",
-		"config": map[string]string{
-			"api_token":     hzToken,
-			"ip_type":       "primary",
-			"server_id":     "123456",
-			"datacenter":    "fsn1-dc14",
-			"home_location": "fsn1",
-		},
-	}, sess)
-	require.Equal(t, http.StatusCreated, hzCreateRec.Code, hzCreateRec.Body.String())
-	var hzCreated ProviderDTO
-	require.NoError(t, json.Unmarshal(hzCreateRec.Body.Bytes(), &hzCreated))
-	hzPath := "/api/v1/providers/" + strconv.FormatInt(hzCreated.ID, 10)
-
-	hzPatchRec := env.doReq(http.MethodPatch, hzPath, map[string]any{
-		"config": map[string]string{"base_url": "https://api.hetzner.example.com/v1"},
-	}, sess)
-	require.Equal(t, http.StatusOK, hzPatchRec.Code, hzPatchRec.Body.String())
-	var hzPatched ProviderDTO
-	require.NoError(t, json.Unmarshal(hzPatchRec.Body.Bytes(), &hzPatched))
-	assert.ElementsMatch(t, []string{"api_token", "base_url", "datacenter", "home_location", "ip_type", "server_id"}, hzPatched.ConfiguredKeys)
-	assert.Equal(t, map[string]string{"base_url": "https://api.hetzner.example.com/v1"}, hzPatched.PublicConfig)
-
-	// 6. Sanitized 400 validation errors expose actionable reason without leaking secret tokens.
+	// 5. Sanitized 400 validation errors expose actionable reason without leaking secret tokens.
 	badZonePatch := env.doReq(http.MethodPatch, provPath, map[string]any{
 		"config": map[string]string{"zone_id": "example.com"},
 	}, sess)
@@ -5797,14 +5444,14 @@ func TestProviderPartialMergeValidationAndPublicConfig(t *testing.T) {
 	assert.Contains(t, sanitized, "[REDACTED]")
 	assert.NotContains(t, sanitized, cfToken)
 
-	// 7. extractProviderPublicConfig preserves descriptor-declared non-secret fields even if key contains a meta fragment,
+	// 6. extractProviderPublicConfig preserves descriptor-declared non-secret fields even if key contains a meta fragment,
 	// while still filtering credential-like values and secret fields.
 	customCatalog := staticDescriptorCatalog{
 		descs: map[string]ipmgmt.ProviderDescriptor{
-			"custom-plugin": {
-				Kind:     "custom-plugin",
-				Category: ipmgmt.CategoryVM,
-				Source:   ipmgmt.SourcePlugin,
+			"custom-dns": {
+				Kind:     "custom-dns",
+				Category: ipmgmt.CategoryDNS,
+				Source:   ipmgmt.SourceBuiltin,
 				Fields: []ipmgmt.FieldDescriptor{
 					{Key: "api_token", Label: "API Token", Type: ipmgmt.FieldTypePassword, Secret: true, Required: true},
 					{Key: "token_header", Label: "Token Header", Type: ipmgmt.FieldTypeText, Secret: false},
@@ -5818,7 +5465,7 @@ func TestProviderPartialMergeValidationAndPublicConfig(t *testing.T) {
 		"token_header": "X-Custom-Auth",
 		"endpoint":     "Bearer leaked-in-public-field",
 		"legacy_extra": "hidden",
-	}, customCatalog, "custom-plugin")
+	}, customCatalog, "custom-dns")
 	assert.Equal(t, map[string]string{"token_header": "X-Custom-Auth"}, pub)
 
 	// 8. Combined PATCH with whitespace secret, clearing zone_id, and unknown empty key fails closed without mutating DB.
@@ -5857,31 +5504,7 @@ func TestProviderPartialMergeValidationAndPublicConfig(t *testing.T) {
 	}, intactCF.PublicConfig)
 	assert.Equal(t, []string{"api_token", "base_url", "zone_id"}, intactCF.ConfiguredKeys)
 
-	// 9. Descriptor-declared non-secret fields (Sprintbox auth_login, plugin token_header) are NOT treated as secrets,
-	// short secrets do not mangle unrelated error words, and overlapping secrets redact longest-first deterministically.
-	sbKey := "sb-test-key"
-	badSprintboxURL := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
-		"name": "sb-bad-url",
-		"kind": "sprintbox",
-		"config": map[string]string{
-			"auth_login": "e",
-			"auth_key":   sbKey,
-			"base_url":   "http://api.from.sh/sprintbox",
-		},
-	}, sess)
-	require.Equal(t, http.StatusBadRequest, badSprintboxURL.Code)
-	assert.Contains(t, badSprintboxURL.Body.String(), "base_url must use https")
-	assert.NotContains(t, badSprintboxURL.Body.String(), "[REDACTED]")
-
-	sbDesc, ok := reg.GetDescriptor("sprintbox")
-	require.True(t, ok)
-	sbSecrets := collectProviderTestSecrets(&sbDesc, map[string]string{
-		"auth_login": "a123456",
-		"auth_key":   sbKey,
-	})
-	assert.Equal(t, []string{sbKey}, sbSecrets)
-	assert.Equal(t, "API Key expired", sanitizeProviderTestText("API Key expired", 256, sbSecrets...))
-
+	// 8. Short secrets do not mangle unrelated error words, and overlapping secrets redact longest-first deterministically.
 	shortTokBadZone := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name": "cf-short-tok",
 		"kind": "cloudflare",
@@ -5904,19 +5527,6 @@ func TestProviderPartialMergeValidationAndPublicConfig(t *testing.T) {
 		)
 		assert.Equal(t, "upstream rejected [REDACTED] and [REDACTED]", out)
 	}
-
-	// 10. Legacy manual provider allows rename-only PATCH without config, while rejecting config updates.
-	legacyManual := &store.Provider{Name: "legacy-manual-srv", Kind: ipmgmt.ProviderKindManual, Category: string(ipmgmt.CategoryVM)}
-	require.NoError(t, env.st.CreateProvider(context.Background(), legacyManual))
-	manualPath := "/api/v1/providers/" + strconv.FormatInt(legacyManual.ID, 10)
-	renameManualRec := env.doReq(http.MethodPatch, manualPath, map[string]any{"name": "legacy-manual-renamed"}, sess)
-	require.Equal(t, http.StatusOK, renameManualRec.Code, renameManualRec.Body.String())
-	var renamedManual ProviderDTO
-	require.NoError(t, json.Unmarshal(renameManualRec.Body.Bytes(), &renamedManual))
-	assert.Equal(t, "legacy-manual-renamed", renamedManual.Name)
-
-	patchManualCfgRec := env.doReq(http.MethodPatch, manualPath, map[string]any{"config": map[string]string{}}, sess)
-	require.Equal(t, http.StatusBadRequest, patchManualCfgRec.Code)
 }
 
 type failingPathTestProvider struct {
@@ -6008,7 +5618,7 @@ func TestProviderTestLegacyTrimmedSecretAndPathScrubbing(t *testing.T) {
 	pathResp, supported := executeProviderConnectionTest(
 		context.Background(),
 		failingPathTestProvider{
-			err: errors.New("fork/exec /var/lib/waygate/plugins/example-vm: permission denied"),
+			err: errors.New("dial unix /var/lib/waygate/internal.sock: permission denied"),
 		},
 		nil,
 	)

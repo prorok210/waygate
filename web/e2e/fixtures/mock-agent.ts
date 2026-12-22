@@ -48,6 +48,8 @@ export interface MockAgentFaultOptions {
   unreachable: boolean;
   rttMs: number;
   egressIp: string;
+  detectedIpv4: string;
+  detectedIpv6: string;
   coreVersion: string;
   coreType: 'none' | 'xray' | 'haproxy' | 'singbox';
   installedCores: MockInstalledCore[];
@@ -132,6 +134,8 @@ const DEFAULT_OPTIONS: MockAgentFaultOptions = {
   unreachable: false,
   rttMs: 18,
   egressIp: '203.0.113.77',
+  detectedIpv4: '',
+  detectedIpv6: '',
   coreVersion: '25.1.1',
   coreType: 'xray',
   installedCores: [
@@ -506,6 +510,8 @@ export class MockAgentServer implements MockAgentHandle {
         active_inbounds: this.activeInbounds,
         role: this.options.role,
         cert_expiry_days: 1095,
+        ...(this.options.detectedIpv4 ? { detected_ipv4: this.options.detectedIpv4 } : {}),
+        ...(this.options.detectedIpv6 ? { detected_ipv6: this.options.detectedIpv6 } : {}),
       });
       return;
     }

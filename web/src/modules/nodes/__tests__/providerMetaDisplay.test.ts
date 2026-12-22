@@ -4,12 +4,8 @@ import { type TranslateFn, translate } from '@/i18n';
 import { humanizeMetaKey, resolveMetaFieldLabel, resolveProviderMetaDisplayItems } from '../index';
 
 const DNS_CAPABILITIES: ProviderCapabilitiesDTO = {
-  can_allocate_ip: false,
-  can_discover_servers: false,
   can_manage_dns: true,
-  can_reboot_server: false,
-  can_rotate_ip: false,
-  requires_manual_ip: false,
+  can_manage_txt: true,
 };
 
 const CLOUDFLARE_DESCRIPTOR: ProviderDescriptorDTO = {
@@ -27,12 +23,12 @@ const CLOUDFLARE_DESCRIPTOR: ProviderDescriptorDTO = {
   ],
 };
 
-const CUSTOM_PLUGIN_DESCRIPTOR: ProviderDescriptorDTO = {
+const CUSTOM_DNS_DESCRIPTOR: ProviderDescriptorDTO = {
   kind: 'custom_dns',
   display_name: 'Custom DNS',
-  description: 'Plugin DNS',
+  description: 'Custom DNS descriptor',
   category: 'dns',
-  source: 'plugin',
+  source: 'builtin',
   capabilities: DNS_CAPABILITIES,
   fields: [{ key: 'account_region', label: 'Account Region', type: 'text', required: false, secret: false }],
   node_fields: [
@@ -62,13 +58,11 @@ describe('providerMetaDisplay', () => {
     expect(resolveMetaFieldLabel('zone_id', CLOUDFLARE_DESCRIPTOR, tRu, 'ru')).toBe('ID зоны');
     expect(resolveMetaFieldLabel('ttl', CLOUDFLARE_DESCRIPTOR, tRu, 'ru')).toBe('TTL (сек)');
 
-    // Custom plugin field label takes precedence over fallback even in Russian
-    expect(resolveMetaFieldLabel('dns_pool_id', CUSTOM_PLUGIN_DESCRIPTOR, tRu, 'ru')).toBe(
+    // Custom descriptor field label takes precedence over fallback even in Russian
+    expect(resolveMetaFieldLabel('dns_pool_id', CUSTOM_DNS_DESCRIPTOR, tRu, 'ru')).toBe(
       'DNS Pool Identifier',
     );
-    expect(resolveMetaFieldLabel('account_region', CUSTOM_PLUGIN_DESCRIPTOR, tEn, 'en')).toBe(
-      'Account Region',
-    );
+    expect(resolveMetaFieldLabel('account_region', CUSTOM_DNS_DESCRIPTOR, tEn, 'en')).toBe('Account Region');
 
     // Known key without descriptor uses i18n directly
     expect(resolveMetaFieldLabel('record_name', undefined, tEn, 'en')).toBe('Record Name');

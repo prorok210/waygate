@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { IPCheckDTO, IPRotationDTO } from '@/api/types';
-import { buildRotationStepStates, findActiveRotation, summarizeClusterIPStatus } from './ipUtils';
+import type { IPCheckDTO } from '@/api/types';
+import { summarizeClusterIPStatus } from './ipUtils';
 
 function makeCheck(overrides: Partial<IPCheckDTO>): IPCheckDTO {
   return {
@@ -18,28 +18,8 @@ function makeCheck(overrides: Partial<IPCheckDTO>): IPCheckDTO {
   };
 }
 
-function makeRotation(overrides: Partial<IPRotationDTO>): IPRotationDTO {
-  return {
-    id: 10,
-    node_id: 3,
-    node_name: 'exit-us-03',
-    provider_id: null,
-    state: 'planned',
-    old_ipv4: '203.0.113.77',
-    new_ipv4: '203.0.113.88',
-    old_ipv6: '',
-    new_ipv6: '',
-    error: '',
-    plan: null,
-    rollback: null,
-    created_at: '2026-12-02T14:00:00Z',
-    updated_at: '2026-12-02T14:30:00Z',
-    ...overrides,
-  };
-}
-
 describe('ipUtils', () => {
-  it('summarizes latest checks deduplicated per node + family and highlights failing nodes and active rotations', () => {
+  it('summarizes latest checks deduplicated per node + family and highlights failing nodes', () => {
     const checks: IPCheckDTO[] = [
       // Stale failing check on node 1 ipv4 — superseded by newer passing check id=2
       makeCheck({
@@ -89,12 +69,7 @@ describe('ipUtils', () => {
       }),
     ];
 
-    const rotations: IPRotationDTO[] = [
-      makeRotation({ id: 11, node_id: 1, node_name: 'core-de-02', state: 'completed' }),
-      makeRotation({ id: 14, node_id: 3, node_name: 'exit-us-03', state: 'verifying' }),
-    ];
-
-    const summary = summarizeClusterIPStatus(checks, rotations);
+    const summary = summarizeClusterIPStatus(checks);
     expect(summary.totalLatestChecks).toBe(4);
     expect(summary.passingLatestChecks).toBe(2);
     expect(summary.failingLatestChecks).toBe(2);
@@ -109,23 +84,7 @@ describe('ipUtils', () => {
       },
     ]);
 
-    expect(summary.activeRotations.map((r) => r.id)).toEqual([14]);
     expect(summary.nodeSummaryById.get(1)?.hasFailure).toBe(false);
-    expect(summary.nodeSummaryById.get(1)?.activeRotation).toBeNull();
     expect(summary.nodeSummaryById.get(3)?.hasFailure).toBe(true);
-    expect(summary.nodeSummaryById.get(3)?.activeRotation?.id).toBe(14);
-  });
-
-  it('finds newest active non-terminal rotation and computes step states', () => {
-    const rotations: IPRotationDTO[] = [
-      makeRotation({ id: 1, state: 'completed', updated_at: '2026-12-02T16:00:00Z' }),
-      makeRotation({ id: 2, state: 'planned', updated_at: '2026-12-02T14:00:00Z' }),
-      makeRotation({ id: 3, state: 'verifying', updated_at: '2026-12-02T15:00:00Z' }),
-    ];
-    expect(findActiveRotation(rotations)?.id).toBe(3);
-    expect(findActiveRotation([rotations[0]!])).toBeNull();
-
-    expect(buildRotationStepStates('verifying').find((s) => s.number === 4)?.status).toBe('current');
-    expect(buildRotationStepStates('failed').find((s) => s.number === 4)?.status).toBe('failed');
   });
 });

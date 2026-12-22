@@ -436,7 +436,7 @@ func (b *agentMirrorDialBridge) dial(ctx context.Context) (net.Conn, error) {
 	return c.DialSubProxy(ctx)
 }
 
-func TestManagedMirrorsStage2ACMEAutoDNSIPRotationAndTelegram(t *testing.T) {
+func TestManagedMirrorsStage2ACMEAutoDNSAndTelegram(t *testing.T) {
 	// 1. Mock Cloudflare API tracking A and TXT records.
 	type cfRec struct {
 		ID      string `json:"id,omitempty"`
@@ -884,44 +884,6 @@ func TestManagedMirrorsStage2ACMEAutoDNSIPRotationAndTelegram(t *testing.T) {
 	require.NoError(t, json.NewDecoder(renResp.Body).Decode(&renDTO))
 	assert.True(t, renDTO.HasCert)
 	assert.Empty(t, renDTO.ACMELastError)
-
-	// IP Rotation plan -> gate -> cutover -> rollback must update and restore auto_dns mirror A record!
-	planResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/ip/rotations/plan", map[string]any{
-		"node_id":  enrolled.NodeID,
-		"new_ipv4": "198.51.100.50",
-	})
-	defer func() { _ = planResp.Body.Close() }()
-	require.Equal(t, http.StatusCreated, planResp.StatusCode)
-	var rotDTO server.IPRotationDTO
-	require.NoError(t, json.NewDecoder(planResp.Body).Decode(&rotDTO))
-	rotID := strconv.FormatInt(rotDTO.ID, 10)
-
-	gResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/ip/rotations/"+rotID+"/gate", map[string]any{})
-	defer func() { _ = gResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, gResp.StatusCode)
-	cutResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/ip/rotations/"+rotID+"/cutover", map[string]any{})
-	defer func() { _ = cutResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, cutResp.StatusCode)
-
-	cfMu.Lock()
-	for _, r := range cfRecords {
-		if r.Type == "A" && r.Name == "p2.example.com" {
-			assert.Equal(t, "198.51.100.50", r.Content)
-		}
-	}
-	cfMu.Unlock()
-
-	rbResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/ip/rotations/"+rotID+"/rollback", map[string]any{})
-	defer func() { _ = rbResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, rbResp.StatusCode)
-
-	cfMu.Lock()
-	for _, r := range cfRecords {
-		if r.Type == "A" && r.Name == "p2.example.com" {
-			assert.Equal(t, "192.0.2.50", r.Content)
-		}
-	}
-	cfMu.Unlock()
 
 	// Telegram ClusterStatus reports mirror summary without leaking domain URLs.
 	tgProv := &telegramStatusProvider{store: app.store, now: app.clock}

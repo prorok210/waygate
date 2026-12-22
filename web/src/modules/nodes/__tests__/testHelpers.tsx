@@ -77,9 +77,9 @@ export function makeNode(overrides: Partial<NodeDTO> = {}): NodeDTO {
     last_config_hash: 'e4b2c109abcdef12',
     last_core_version: '25.1.1',
     last_xray_version: '25.1.1',
-    ip_provider_id: null,
+    ipv4_drift: false,
+    ipv6_drift: false,
     dns_provider_id: null,
-    ip_provider_meta: {},
     dns_provider_meta: {},
     created_at: '2026-12-01T00:00:00Z',
     updated_at: '2026-12-01T00:10:00Z',
@@ -120,7 +120,6 @@ export function makeChain(overrides: Partial<ChainDTO> = {}): ChainDTO {
 export function makeNodeDetail(overrides: Partial<NodeDetailDTO> = {}): NodeDetailDTO {
   return {
     node: makeNode(),
-    ip_provider: null,
     dns_provider: null,
     chains: [makeChain()],
     mtls_cert: {

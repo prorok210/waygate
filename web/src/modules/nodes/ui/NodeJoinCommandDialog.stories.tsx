@@ -26,7 +26,7 @@ const meta = {
     open: true,
     onOpenChange: () => {},
     generated: SAMPLE_GENERATED,
-    appliedPresetTags: ['Label: FI Edge', 'VM: hetzner-de (edge-fi-05-vm)', 'DNS: edge-fi-05.example.com'],
+    appliedPresetTags: ['Label: FI Edge', 'IPv4: 198.51.100.51', 'DNS: edge-fi-05.example.com'],
     remainingSec: 874,
     isExpired: false,
     copied: false,
@@ -47,7 +47,7 @@ export const WithPresets: Story = {
       'install-agent.sh',
     );
     await expect(within(dialog).getByTestId('reverse-join-preset-summary')).toHaveTextContent(
-      'VM: hetzner-de (edge-fi-05-vm)',
+      'DNS: edge-fi-05.example.com',
     );
     const manualToggle = within(dialog).getByTestId('toggle-manual-join-command-btn');
     await expect(manualToggle).toHaveAttribute('aria-expanded', 'false');

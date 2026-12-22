@@ -22,10 +22,9 @@ describe('NodesPage (S04)', () => {
     vi.spyOn(nodesApi, 'listCores').mockResolvedValue({ items: SAMPLE_CORES });
     vi.spyOn(providersApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: [] });
-    vi.spyOn(providersApi, 'servers').mockResolvedValue({ items: [] });
+    vi.spyOn(providersApi, 'listZones').mockResolvedValue({ items: [] });
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [makeChain()] });
     vi.spyOn(ipApi, 'listChecks').mockResolvedValue({ items: [] });
-    vi.spyOn(ipApi, 'listRotations').mockResolvedValue({ items: [] });
   });
 
   it('renders clean SubHeaderStrip, Pending First Poll, Core badges, Transport badges without managed noise, and filters', async () => {
@@ -191,43 +190,25 @@ describe('NodesPage (S04)', () => {
     expect(chainLink).toHaveAttribute('href', '/chains?chain=10');
   });
 
-  it('validates agent_addr, probes agent with non-destructive IP auto-fill, validates provider meta, and creates core_type="none" node', async () => {
+  it('validates agent_addr, probes agent with non-destructive IP auto-fill, binds DNS provider, and creates core_type="none" node', async () => {
     const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({
       items: [
         {
-          kind: 'hetzner',
-          display_name: 'Hetzner Cloud',
-          category: 'vm',
+          kind: 'cloudflare',
+          display_name: 'Cloudflare DNS',
+          category: 'dns',
           source: 'builtin',
-          description: 'Hetzner',
+          description: 'Cloudflare DNS',
           capabilities: {
-            can_allocate_ip: true,
-            can_manage_dns: false,
-            can_reboot_server: true,
-            can_rotate_ip: true,
-            can_discover_servers: true,
-            requires_manual_ip: false,
+            can_manage_dns: true,
+            can_manage_txt: true,
           },
           fields: [{ key: 'api_token', label: 'API Token', type: 'password', required: true, secret: true }],
           node_fields: [
-            {
-              key: 'server_id',
-              label: 'Server ID',
-              type: 'text',
-              required: true,
-              secret: false,
-              placeholder: '123456',
-            },
-            {
-              key: 'ip_type',
-              label: 'IP Type',
-              type: 'select',
-              required: false,
-              secret: false,
-              options: ['primary', 'floating'],
-            },
+            { key: 'zone_id', label: 'Zone ID', type: 'text', required: false, secret: false },
+            { key: 'record_name', label: 'Record Name', type: 'text', required: false, secret: false },
           ],
         },
       ],
@@ -235,29 +216,24 @@ describe('NodesPage (S04)', () => {
     vi.spyOn(providersApi, 'list').mockResolvedValue({
       items: [
         {
-          id: 5,
-          name: 'hetzner-main',
-          kind: 'hetzner',
-          category: 'vm',
-          configured_keys: ['api_token'],
-          public_config: {},
+          id: 12,
+          name: 'cf-main',
+          kind: 'cloudflare',
+          category: 'dns',
+          configured_keys: ['api_token', 'zone_id'],
+          public_config: { zone_id: 'zone-example-001' },
           created_at: '2026-12-01T00:00:00Z',
           updated_at: '2026-12-01T00:00:00Z',
         },
       ],
     });
-
-    vi.spyOn(providersApi, 'servers').mockResolvedValue({
+    vi.spyOn(providersApi, 'listZones').mockResolvedValue({
       items: [
-        {
-          id: '123456',
-          name: 'eu-agent-11-vm',
-          status: 'running',
-          public_ipv4: '203.0.113.99',
-          public_ipv6: '2001:db8::11',
-        },
+        { id: 'zone-example-001', name: 'example.com', status: 'active' },
+        { id: 'zone-example-002', name: 'vpn.example.com', status: 'active' },
       ],
     });
+
     const probeSpy = vi.spyOn(nodesApi, 'probeAgent').mockResolvedValue({
       agent_addr: '10.250.0.11:9223',
       reachable: true,
@@ -340,13 +316,12 @@ describe('NodesPage (S04)', () => {
     expect(screen.getByLabelText(/Public IPv6/i)).toHaveValue('2001:db8::11');
     expect(screen.getByLabelText(/Private \/ Overlay IP/i)).toHaveValue('10.250.0.11');
 
+    // Bind Cloudflare DNS provider
     await user.click(screen.getByTestId('add-node-bind-provider-btn'));
-    await user.click(await screen.findByRole('menuitem', { name: /hetzner-main/i }));
-    // Discovery-backed built-in providers never show Custom metadata or Manual server parameters
-    expect(screen.queryByRole('button', { name: /Custom metadata/i })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Manual server parameters/i })).not.toBeInTheDocument();
-    const serverCombo = await screen.findByLabelText(/^Server$/i);
-    await selectRadixOption(user, serverCombo, '123456');
+    await user.click(await screen.findByRole('menuitem', { name: /cf-main/i }));
+    const dnsEditor = await within(addDialog).findByTestId('add-node-dns-dns-editor');
+    await selectRadixOption(user, await within(dnsEditor).findByLabelText(/DNS Zone/i), 'zone-example-002');
+    await user.type(within(dnsEditor).getByLabelText(/Subdomain/i), 'agent-11');
 
     await user.click(screen.getByRole('button', { name: 'Create Node' }));
 
@@ -359,8 +334,12 @@ describe('NodesPage (S04)', () => {
         public_ipv4: '203.0.113.99',
         public_ipv6: '2001:db8::11',
         wg_ip: '10.250.0.11',
-        ip_provider_id: 5,
-        ip_provider_meta: { server_id: '123456' },
+        public_domain: 'agent-11.vpn.example.com',
+        dns_provider_id: 12,
+        dns_provider_meta: expect.objectContaining({
+          zone_id: 'zone-example-002',
+          record_name: 'agent-11.vpn.example.com',
+        }),
       }),
     );
   });
@@ -562,11 +541,18 @@ describe('NodesPage (S04)', () => {
     expect(within(mobileCard22).queryByTestId('mobile-node-endpoint-domain-22')).not.toBeInTheDocument();
   });
 
-  it('omits IP Health banner, Run IP Checks button, and Change IP row action while keeping row IP status chips linking to ?tab=ip and direct row actions', async () => {
+  it('surfaces clickable IP Drift badge linking to ?tab=ip alongside failing probe badge and direct row actions', async () => {
     vi.spyOn(nodesApi, 'list').mockResolvedValue({
       items: [
         makeNode({ id: 1, name: 'core-de-02' }),
-        makeNode({ id: 3, name: 'exit-us-03', public_ipv4: '203.0.113.77' }),
+        makeNode({
+          id: 3,
+          name: 'exit-us-03',
+          public_ipv4: '203.0.113.77',
+          detected_ipv4: '203.0.113.88',
+          detected_ip_source: 'host_interface',
+          ipv4_drift: true,
+        }),
       ],
     });
     vi.spyOn(ipApi, 'listChecks').mockResolvedValue({
@@ -597,26 +583,6 @@ describe('NodesPage (S04)', () => {
         },
       ],
     });
-    vi.spyOn(ipApi, 'listRotations').mockResolvedValue({
-      items: [
-        {
-          id: 801,
-          node_id: 3,
-          node_name: 'exit-us-03',
-          provider_id: null,
-          state: 'verifying',
-          old_ipv4: '203.0.113.77',
-          new_ipv4: '203.0.113.88',
-          old_ipv6: '',
-          new_ipv6: '',
-          error: '',
-          plan: null,
-          rollback: null,
-          created_at: '2026-12-02T14:35:00Z',
-          updated_at: '2026-12-02T14:56:00Z',
-        },
-      ],
-    });
 
     const user = userEvent.setup({ delay: null });
     const { wrapper } = renderWithProviders(
@@ -634,9 +600,9 @@ describe('NodesPage (S04)', () => {
     expect(screen.queryByRole('button', { name: 'Change IP' })).not.toBeInTheDocument();
 
     const row3 = within(table).getByText('exit-us-03').closest('tr') as HTMLElement;
-    expect(await within(row3).findByRole('link', { name: /IP Rotation #801/i })).toHaveAttribute(
+    expect(await within(row3).findByRole('link', { name: /IP Drift/i })).toHaveAttribute(
       'href',
-      '/nodes/3?tab=ip&rotation=801',
+      '/nodes/3?tab=ip',
     );
     expect(within(row3).getByTestId('node-error-trigger-3')).toHaveAttribute(
       'aria-label',
@@ -653,197 +619,11 @@ describe('NodesPage (S04)', () => {
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
   });
 
-  it('supports provider server discovery, IP auto-match, metadata prefill, and empty-IP offer inside AddNodeDrawer', async () => {
+  it('configures DNS zone, subdomain, synced Public Hostname, and Proxied switch inside AddNodeDrawer', async () => {
     const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(providersApi, 'list').mockResolvedValue({
       items: [
-        {
-          id: 11,
-          name: 'hetzner-prod',
-          kind: 'hetzner',
-          category: 'vm',
-          configured_keys: ['api_token'],
-          public_config: {},
-          created_at: '2026-12-01T00:00:00Z',
-          updated_at: '2026-12-01T00:00:00Z',
-        },
-      ],
-    });
-    vi.spyOn(providersApi, 'catalog').mockResolvedValue({
-      items: [
-        {
-          kind: 'hetzner',
-          display_name: 'Hetzner Cloud',
-          category: 'vm',
-          source: 'builtin',
-          description: 'Hetzner',
-          capabilities: {
-            can_allocate_ip: true,
-            can_manage_dns: false,
-            can_reboot_server: true,
-            can_rotate_ip: true,
-            can_discover_servers: true,
-            requires_manual_ip: false,
-          },
-          fields: [],
-          node_fields: [
-            { key: 'server_id', label: 'Server ID', type: 'text', required: true, secret: false },
-            {
-              key: 'datacenter',
-              label: 'Datacenter',
-              type: 'text',
-              required: false,
-              secret: false,
-              advanced: true,
-            },
-            {
-              key: 'home_location',
-              label: 'Home Location',
-              type: 'text',
-              required: false,
-              secret: false,
-              advanced: true,
-            },
-            {
-              key: 'primary_ip_id_ipv4',
-              label: 'Primary IPv4 ID',
-              type: 'text',
-              required: false,
-              secret: false,
-              advanced: true,
-            },
-            {
-              key: 'primary_ip_id_ipv6',
-              label: 'Primary IPv6 ID',
-              type: 'text',
-              required: false,
-              secret: false,
-              advanced: true,
-            },
-          ],
-        },
-      ],
-    });
-    vi.spyOn(providersApi, 'servers').mockResolvedValue({
-      items: [
-        {
-          id: 'srv-101',
-          name: 'de-edge-101',
-          status: 'running',
-          datacenter: 'fsn1-dc14',
-          location: 'fsn1',
-          server_type: 'cpx11',
-          public_ipv4: '198.51.100.77',
-          public_ipv6: '2001:db8::77',
-          primary_ipv4_id: 'pid4-101',
-          primary_ipv6_id: 'pid6-101',
-        },
-        {
-          id: 'srv-102',
-          name: 'fi-nat-102',
-          status: 'running',
-          datacenter: 'hel1-dc2',
-          location: 'hel1',
-          server_type: 'cpx21',
-          public_ipv4: '203.0.113.88',
-          public_ipv6: '2001:db8:2::88',
-          primary_ipv4_id: 'pid4-102',
-          primary_ipv6_id: 'pid6-102',
-        },
-      ],
-    });
-
-    const createSpy = vi
-      .spyOn(nodesApi, 'create')
-      .mockResolvedValue(
-        makeNode({ id: 88, name: 'discovered-node', core_type: 'none', core_configured: false }),
-      );
-
-    const { wrapper } = renderWithProviders(<NodesPage />);
-    render(wrapper);
-
-    await user.click(screen.getByRole('button', { name: 'Add Node' }));
-    const dialog = await screen.findByRole('dialog');
-
-    await user.type(within(dialog).getByLabelText(/Node Name/i), 'discovered-node');
-    await user.type(within(dialog).getByLabelText(/Agent Address/i), '10.250.0.77:9223');
-    await user.click(within(dialog).getByTestId('node-settings-toggle'));
-
-    await user.click(within(dialog).getByTestId('add-node-bind-provider-btn'));
-    await user.click(await screen.findByRole('menuitem', { name: /hetzner-prod/i }));
-    const pickerSection = await within(dialog).findByTestId('add-node-server-discovery');
-
-    // No noisy Find by IP / Matches node IP / Manual server parameters for discovery-enabled VM providers
-    expect(within(pickerSection).queryByRole('button', { name: 'Find by IP' })).not.toBeInTheDocument();
-    expect(
-      within(pickerSection).queryByRole('button', { name: /Manual server parameters/i }),
-    ).not.toBeInTheDocument();
-    // Public IPv4 & IPv6 lock to VM provider so they can never diverge from the selected cloud server
-    expect(within(dialog).getByLabelText(/Public IPv4/i)).toBeDisabled();
-    expect(within(dialog).getByLabelText(/Public IPv6/i)).toBeDisabled();
-    expect(within(dialog).queryByLabelText(/Advertise IPv6/i)).not.toBeInTheDocument();
-
-    // Server picker opens immediately; selecting srv-102 populates locked IPv4 & IPv6 and displays both cleanly.
-    const pickerCombo = await within(pickerSection).findByLabelText(/^Server$/i);
-    await selectRadixOption(user, pickerCombo, 'srv-102');
-    const summary = within(pickerSection).getByTestId('add-node-selected-server-summary');
-    expect(summary).toHaveTextContent('fi-nat-102');
-    expect(summary).toHaveTextContent('203.0.113.88');
-    expect(summary).toHaveTextContent('2001:db8:2::88');
-    expect(within(dialog).getByLabelText(/Public IPv4/i)).toHaveValue('203.0.113.88');
-    expect(within(dialog).getByLabelText(/Public IPv6/i)).toHaveValue('2001:db8:2::88');
-
-    // Switching to srv-101 immediately updates locked Public IPv4 & IPv6 and derived metadata unconditionally.
-    await selectRadixOption(user, pickerCombo, 'srv-101');
-    expect(within(pickerSection).getByTestId('add-node-selected-server-summary')).toHaveTextContent(
-      'de-edge-101',
-    );
-    expect(within(dialog).getByLabelText(/Public IPv4/i)).toHaveValue('198.51.100.77');
-    expect(within(dialog).getByLabelText(/Public IPv6/i)).toHaveValue('2001:db8::77');
-
-    await user.click(within(dialog).getByRole('button', { name: 'Create Node' }));
-    await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(1));
-    expect(createSpy).toHaveBeenCalledWith(
-      expect.objectContaining({
-        public_ipv4: '198.51.100.77',
-        public_ipv6: '2001:db8::77',
-        ip_provider_id: 11,
-        ip_provider_meta: expect.objectContaining({
-          server_id: 'srv-101',
-          datacenter: 'fsn1-dc14',
-          home_location: 'fsn1',
-          primary_ip_id_ipv4: 'pid4-101',
-          primary_ip_id_ipv6: 'pid6-101',
-        }),
-      }),
-    );
-  });
-
-  it('disables already-bound provider servers and configures DNS zone, subdomain, synced Public Hostname, and Proxied switch', async () => {
-    const user = userEvent.setup({ delay: null });
-    vi.spyOn(nodesApi, 'list').mockResolvedValue({
-      items: [
-        makeNode({
-          id: 1,
-          name: 'existing-edge-01',
-          ip_provider_id: 11,
-          ip_provider_meta: { server_id: 'srv-busy' },
-        }),
-      ],
-    });
-    vi.spyOn(providersApi, 'list').mockResolvedValue({
-      items: [
-        {
-          id: 11,
-          name: 'hetzner-eu',
-          kind: 'hetzner',
-          category: 'vm',
-          configured_keys: ['api_token'],
-          public_config: {},
-          created_at: '2026-12-01T00:00:00Z',
-          updated_at: '2026-12-01T00:00:00Z',
-        },
         {
           id: 12,
           name: 'cf-main',
@@ -859,61 +639,20 @@ describe('NodesPage (S04)', () => {
     vi.spyOn(providersApi, 'catalog').mockResolvedValue({
       items: [
         {
-          kind: 'hetzner',
-          display_name: 'Hetzner Cloud',
-          category: 'vm',
-          source: 'builtin',
-          description: 'Hetzner',
-          capabilities: {
-            can_allocate_ip: true,
-            can_manage_dns: false,
-            can_reboot_server: true,
-            can_rotate_ip: true,
-            can_discover_servers: true,
-            requires_manual_ip: false,
-          },
-          fields: [],
-          node_fields: [
-            { key: 'server_id', label: 'Server ID', type: 'text', required: true, secret: false },
-          ],
-        },
-        {
           kind: 'cloudflare',
           display_name: 'Cloudflare DNS',
           category: 'dns',
           source: 'builtin',
           description: 'Cloudflare',
           capabilities: {
-            can_allocate_ip: false,
             can_manage_dns: true,
-            can_reboot_server: false,
-            can_rotate_ip: false,
-            can_discover_servers: false,
-            requires_manual_ip: false,
+            can_manage_txt: true,
           },
           fields: [],
           node_fields: [
             { key: 'record_name', label: 'Record Name', type: 'text', required: false, secret: false },
             { key: 'zone_id', label: 'Zone ID', type: 'text', required: false, secret: false },
           ],
-        },
-      ],
-    });
-    vi.spyOn(providersApi, 'servers').mockResolvedValue({
-      items: [
-        {
-          id: 'srv-busy',
-          name: 'busy-vm-01',
-          status: 'running',
-          location: 'fsn1',
-          public_ipv4: '192.0.2.10',
-        },
-        {
-          id: 'srv-free',
-          name: 'free-vm-02',
-          status: 'running',
-          location: 'hel1',
-          public_ipv4: '198.51.100.55',
         },
       ],
     });
@@ -941,32 +680,19 @@ describe('NodesPage (S04)', () => {
     expect(within(dialog).getByLabelText(/^Host Label/i)).toBeInTheDocument();
     expect(within(dialog).queryByLabelText(/Host Label Base/i)).not.toBeInTheDocument();
     await user.type(within(dialog).getByLabelText(/^Host Label/i), 'FI Edge');
-
-    // VM provider: bind via menu, searchable combobox opens on click/type; busy server is disabled and labeled with owning node; free server is selectable.
-    await user.click(within(dialog).getByTestId('add-node-bind-provider-btn'));
-    await user.click(await screen.findByRole('menuitem', { name: /hetzner-eu/i }));
-    const pickerCombo = await within(dialog).findByLabelText(/^Server$/i);
-    await user.click(pickerCombo);
-    const busyOption = await screen.findByRole('option', { name: /busy-vm-01/i });
-    expect(busyOption).toHaveAttribute('aria-disabled', 'true');
-    expect(busyOption).toHaveTextContent(/Bound to existing-edge-01/i);
-    // Type directly into the combobox selector to filter down to the free server
-    await user.type(pickerCombo, 'hel1');
-    const freeOption = await screen.findByRole('option', { name: /free-vm-02/i });
-    expect(freeOption).not.toHaveAttribute('aria-disabled', 'true');
-    await user.click(freeOption);
+    await user.type(within(dialog).getByLabelText(/Public IPv4/i), '198.51.100.55');
 
     // Typing a hostname outside Cloudflare zones BEFORE binding DNS must not diverge after binding DNS
     const publicHostnameInput = within(dialog).getByLabelText(/Public Hostname/i);
     await user.type(publicHostnameInput, 'stale.example.org');
 
-    // DNS provider: bind via menu, Public Hostname locks to DNS provider so it can never diverge
+    // DNS provider: bind via menu, Public Hostname locks to DNS provider while Public IPv4/IPv6 remain editable
     await user.click(within(dialog).getByTestId('add-node-bind-provider-btn'));
     await user.click(await screen.findByRole('menuitem', { name: /cf-main/i }));
     const dnsEditor = await within(dialog).findByTestId('add-node-dns-dns-editor');
     expect(within(dialog).getByLabelText(/Public Hostname/i)).toBeDisabled();
     expect(within(dialog).getByLabelText(/Public Hostname/i)).toHaveValue('');
-    // Bind provider button stays visible but disabled once all available provider categories are bound
+    expect(within(dialog).getByLabelText(/Public IPv4/i)).toBeEnabled();
     expect(within(dialog).getByTestId('add-node-bind-provider-btn')).toBeDisabled();
 
     await selectRadixOption(user, await within(dnsEditor).findByLabelText(/DNS Zone/i), 'zone-example-002');
@@ -988,8 +714,6 @@ describe('NodesPage (S04)', () => {
         host_label_base: 'FI Edge',
         public_domain: 'fi-02.vpn.example.com',
         public_ipv4: '198.51.100.55',
-        ip_provider_id: 11,
-        ip_provider_meta: expect.objectContaining({ server_id: 'srv-free', home_location: 'hel1' }),
         dns_provider_id: 12,
         dns_provider_meta: expect.objectContaining({
           zone_id: 'zone-example-002',

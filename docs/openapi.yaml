@@ -56,9 +56,9 @@ tags:
   - name: Chains
     description: Multi-hop proxy routing chains (1..16 polymorphic node and external gateway hops over IPv4, IPv6, dual-stack prefer, Private/Overlay `wg0`, or `auto`) with cluster reconciliation and stepwise probing.
   - name: IP Management
-    description: Public IPv4/IPv6 health probes and legacy IP rotations.
+    description: Public IPv4/IPv6 health probes and host-detected IP drift monitoring.
   - name: Providers
-    description: DNS and legacy cloud VM provider configurations (secret-free metadata only).
+    description: Built-in DNS provider configurations (Cloudflare DNS, secret-free metadata only).
   - name: Admins
     description: Multi-admin operator accounts and privileged password resets.
   - name: Settings
@@ -639,10 +639,10 @@ paths:
         ready-to-run `join_command` (`install-agent.sh` one-liner) plus an optional `manual_join_command`
         (`waygate-agent join`), both including the control-plane CA SHA-256 fingerprint.
         Optional onboarding presets (`host_label_base`, `public_domain`, `public_ipv4`, `public_ipv6`,
-        `enabled`, `ip_provider_id`/`ip_provider_meta`, `dns_provider_id`/`dns_provider_meta`) are
-        validated and applied atomically when the agent enrolls. Returns `409 Conflict`
-        (`server_already_bound`) if `(ip_provider_id, ip_provider_meta.server_id)` is already bound
-        to an existing node. The plaintext token is returned once and cannot be retrieved again.
+        `enabled`, `dns_provider_id`/`dns_provider_meta`) are validated and applied atomically when
+        the agent enrolls. If `public_ipv4` or `public_ipv6` is omitted, `waygated` auto-fills it
+        from the host's detected public interface IP (or reverse-tunnel peer IP fallback). The
+        plaintext token is returned once and cannot be retrieved again.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1320,92 +1320,6 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
-  /api/v1/nodes/{id}/rotate-ip:
-    post:
-      tags: [Nodes]
-      operationId: rotateNodeIP
-      summary: Rotate a node's public IP via its bound IP provider
-      description: |
-        Executes a fail-closed IP rotation on the node's bound `ip_provider_id` (`can_rotate_ip: true`),
-        updates `public_ipv4`/`public_ipv6`, optionally updates DNS records via `dns_provider_id`,
-        triggers cluster reconciliation, and records an audit log entry.
-      security:
-        - sessionCookie: []
-          csrfHeader: []
-      parameters:
-        - $ref: "#/components/parameters/NodeId"
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/NodeRotateIPRequest"
-      responses:
-        "200":
-          description: Node IP rotated.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/NodeRotateIPResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "413":
-          $ref: "#/components/responses/PayloadTooLarge"
-        "500":
-          $ref: "#/components/responses/InternalError"
-        "502":
-          $ref: "#/components/responses/BadGateway"
-        "503":
-          $ref: "#/components/responses/ServiceUnavailable"
-
-  /api/v1/nodes/{id}/reboot:
-    post:
-      tags: [Nodes]
-      operationId: rebootNode
-      summary: Reboot the VPS backing a node via its bound IP provider
-      security:
-        - sessionCookie: []
-          csrfHeader: []
-      parameters:
-        - $ref: "#/components/parameters/NodeId"
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/EmptyObject"
-      responses:
-        "200":
-          description: Node reboot triggered.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/NodeRebootResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "413":
-          $ref: "#/components/responses/PayloadTooLarge"
-        "500":
-          $ref: "#/components/responses/InternalError"
-        "502":
-          $ref: "#/components/responses/BadGateway"
-        "503":
-          $ref: "#/components/responses/ServiceUnavailable"
-
   /api/v1/nodes/{id}/dns/sync:
     post:
       tags: [Nodes]
@@ -1447,35 +1361,6 @@ paths:
           $ref: "#/components/responses/Conflict"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
-        "500":
-          $ref: "#/components/responses/InternalError"
-        "502":
-          $ref: "#/components/responses/BadGateway"
-        "503":
-          $ref: "#/components/responses/ServiceUnavailable"
-
-  /api/v1/nodes/{id}/provider-info:
-    get:
-      tags: [Nodes]
-      operationId: getNodeProviderInfo
-      summary: Fetch live cloud VM status and IP drift for a node on demand
-      security:
-        - sessionCookie: []
-      parameters:
-        - $ref: "#/components/parameters/NodeId"
-      responses:
-        "200":
-          description: Live provider info for the node (or supported=false when unbound or discovery-incapable).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/NodeProviderInfoDTO"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
         "502":
@@ -3018,15 +2903,15 @@ paths:
     get:
       tags: [Providers]
       operationId: listProviderCatalog
-      summary: List available built-in and plugin provider descriptors
-      description: Returns schema metadata, capabilities, and field descriptors for all registered built-in and external plugin providers.
+      summary: List available built-in DNS provider descriptors
+      description: Returns schema metadata, capabilities, and field descriptors for all registered built-in DNS providers.
       security:
         - sessionCookie: []
       parameters:
         - name: category
           in: query
           required: false
-          description: Filter catalog descriptors by category (`vm` or `dns`).
+          description: Optional category filter (`dns`).
           schema:
             $ref: "#/components/schemas/ProviderCategory"
       responses:
@@ -3045,15 +2930,15 @@ paths:
     get:
       tags: [Providers]
       operationId: listProviders
-      summary: List configured cloud/DNS providers
-      description: Returns provider metadata exposing `category` (`vm` | `dns`), sorted `configured_keys`, and strictly non-secret `public_config`, never secret values.
+      summary: List configured DNS providers
+      description: Returns DNS provider metadata exposing `category` (`dns`), sorted `configured_keys`, and strictly non-secret `public_config`, never secret values.
       security:
         - sessionCookie: []
       parameters:
         - name: category
           in: query
           required: false
-          description: Filter providers by category (`vm` or `dns`).
+          description: Optional category filter (`dns`).
           schema:
             $ref: "#/components/schemas/ProviderCategory"
       responses:
@@ -3072,7 +2957,7 @@ paths:
     post:
       tags: [Providers]
       operationId: createProvider
-      summary: Create a cloud IP or DNS provider
+      summary: Create a DNS provider
       description: Validates provider credentials fail-closed and stores `config` encrypted at rest.
       security:
         - sessionCookie: []
@@ -3185,7 +3070,7 @@ paths:
     patch:
       tags: [Providers]
       operationId: updateProvider
-      summary: Update a cloud/DNS provider
+      summary: Update a DNS provider
       description: |
         Updates provider `name` and/or `config` (`kind` and `category` are immutable).
         `config` uses partial-merge semantics: omitted keys stay unchanged, blank non-secret values
@@ -3228,7 +3113,7 @@ paths:
     delete:
       tags: [Providers]
       operationId: deleteProvider
-      summary: Delete a cloud/DNS provider
+      summary: Delete a DNS provider
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3251,41 +3136,6 @@ paths:
           $ref: "#/components/responses/NotFound"
         "500":
           $ref: "#/components/responses/InternalError"
-
-  /api/v1/providers/{id}/servers:
-    get:
-      tags: [Providers]
-      operationId: listProviderServers
-      summary: List cloud servers available under a discovery-capable VM provider
-      security:
-        - sessionCookie: []
-      parameters:
-        - $ref: "#/components/parameters/ProviderId"
-        - name: refresh
-          in: query
-          required: false
-          description: Bypass the short in-memory discovery cache and query the upstream provider.
-          schema:
-            type: boolean
-      responses:
-        "200":
-          description: Discovered cloud VMs.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ProviderServersResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "500":
-          $ref: "#/components/responses/InternalError"
-        "502":
-          $ref: "#/components/responses/BadGateway"
-        "503":
-          $ref: "#/components/responses/ServiceUnavailable"
 
   /api/v1/providers/{id}/test:
     post:
@@ -3317,257 +3167,6 @@ paths:
           $ref: "#/components/responses/PayloadTooLarge"
         "500":
           $ref: "#/components/responses/InternalError"
-        "503":
-          $ref: "#/components/responses/ServiceUnavailable"
-
-  /api/v1/ip/rotations:
-    get:
-      tags: [IP Management]
-      operationId: listIPRotations
-      summary: List IP rotation records
-      security:
-        - sessionCookie: []
-      parameters:
-        - name: node_id
-          in: query
-          required: false
-          description: Optional positive node ID to filter IP rotations.
-          schema:
-            type: integer
-            format: int64
-            minimum: 1
-        - name: limit
-          in: query
-          required: false
-          description: Maximum number of records to return (default 50, clamped to 200).
-          schema:
-            type: integer
-            minimum: 1
-      responses:
-        "200":
-          description: IP rotations list.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/IPRotationListResponse"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "500":
-          $ref: "#/components/responses/InternalError"
-
-  /api/v1/ip/rotations/plan:
-    post:
-      tags: [IP Management]
-      operationId: planIPRotation
-      summary: Create a resumable IP rotation plan
-      description: |
-        Creates a planned IP rotation in state `planned`. Requires at least one of `new_ipv4`,
-        `new_ipv6`, `allocate_ipv4`, or `allocate_ipv6`. Explicit IP and allocate flag for the same
-        family are mutually exclusive. Allocation requires a configured built-in or plugin provider
-        whose catalog capabilities include `can_allocate_ip`, and `dns_provider_id` must reference a
-        built-in or plugin provider whose catalog capabilities include `can_manage_dns`.
-      security:
-        - sessionCookie: []
-          csrfHeader: []
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/PlanRotationRequest"
-      responses:
-        "201":
-          description: IP rotation planned.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/IPRotationDTO"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "413":
-          $ref: "#/components/responses/PayloadTooLarge"
-        "500":
-          $ref: "#/components/responses/InternalError"
-        "502":
-          $ref: "#/components/responses/BadGateway"
-        "503":
-          $ref: "#/components/responses/ServiceUnavailable"
-
-  /api/v1/ip/rotations/{id}/gate:
-    post:
-      tags: [IP Management]
-      operationId: gateIPRotation
-      summary: Run pre-cutover gate checks for an IP rotation
-      security:
-        - sessionCookie: []
-          csrfHeader: []
-      parameters:
-        - $ref: "#/components/parameters/RotationId"
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/EmptyObject"
-      responses:
-        "200":
-          description: Gate checks passed; rotation transitioned to `gated`.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/IPRotationDTO"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "413":
-          $ref: "#/components/responses/PayloadTooLarge"
-        "500":
-          $ref: "#/components/responses/InternalError"
-        "502":
-          $ref: "#/components/responses/BadGateway"
-        "503":
-          $ref: "#/components/responses/ServiceUnavailable"
-
-  /api/v1/ip/rotations/{id}/cutover:
-    post:
-      tags: [IP Management]
-      operationId: cutoverIPRotation
-      summary: Execute IP rotation cutover
-      security:
-        - sessionCookie: []
-          csrfHeader: []
-      parameters:
-        - $ref: "#/components/parameters/RotationId"
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/EmptyObject"
-      responses:
-        "200":
-          description: Cutover completed; rotation transitioned to `verifying`.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/IPRotationDTO"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "413":
-          $ref: "#/components/responses/PayloadTooLarge"
-        "500":
-          $ref: "#/components/responses/InternalError"
-        "502":
-          $ref: "#/components/responses/BadGateway"
-        "503":
-          $ref: "#/components/responses/ServiceUnavailable"
-
-  /api/v1/ip/rotations/{id}/verify:
-    post:
-      tags: [IP Management]
-      operationId: verifyIPRotation
-      summary: Verify new IP reachability after cutover
-      security:
-        - sessionCookie: []
-          csrfHeader: []
-      parameters:
-        - $ref: "#/components/parameters/RotationId"
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/EmptyObject"
-      responses:
-        "200":
-          description: Verification succeeded; rotation transitioned to `completed`.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/IPRotationDTO"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "413":
-          $ref: "#/components/responses/PayloadTooLarge"
-        "500":
-          $ref: "#/components/responses/InternalError"
-        "502":
-          $ref: "#/components/responses/BadGateway"
-        "503":
-          $ref: "#/components/responses/ServiceUnavailable"
-
-  /api/v1/ip/rotations/{id}/rollback:
-    post:
-      tags: [IP Management]
-      operationId: rollbackIPRotation
-      summary: Roll back an IP rotation to previous IPs and DNS state
-      security:
-        - sessionCookie: []
-          csrfHeader: []
-      parameters:
-        - $ref: "#/components/parameters/RotationId"
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/EmptyObject"
-      responses:
-        "200":
-          description: Rollback completed; rotation transitioned to `rolled_back`.
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/IPRotationDTO"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "401":
-          $ref: "#/components/responses/Unauthorized"
-        "403":
-          $ref: "#/components/responses/Forbidden"
-        "404":
-          $ref: "#/components/responses/NotFound"
-        "409":
-          $ref: "#/components/responses/Conflict"
-        "413":
-          $ref: "#/components/responses/PayloadTooLarge"
-        "500":
-          $ref: "#/components/responses/InternalError"
-        "502":
-          $ref: "#/components/responses/BadGateway"
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
@@ -4548,16 +4147,7 @@ components:
       name: id
       in: path
       required: true
-      description: Positive numeric cloud/DNS provider ID.
-      schema:
-        type: integer
-        format: int64
-        minimum: 1
-    RotationId:
-      name: id
-      in: path
-      required: true
-      description: Positive numeric IP rotation ID.
+      description: Positive numeric DNS provider ID.
       schema:
         type: integer
         format: int64
@@ -4669,7 +4259,7 @@ components:
             code: internal_error
             error: internal server error
     BadGateway:
-      description: Upstream agent, cluster reconcile, notification, or cloud provider operation failed. Authenticated `reconcile_failed` responses include sanitized diagnostics (`node_id`, `node_name`, `stage`, `reason`).
+      description: Upstream agent, cluster reconcile, notification, or DNS provider operation failed. Authenticated `reconcile_failed` responses include sanitized diagnostics (`node_id`, `node_name`, `stage`, `reason`).
       content:
         application/json:
           schema:
@@ -4811,15 +4401,15 @@ components:
       minLength: 2
       maxLength: 32
       pattern: "^[a-z][a-z0-9_-]{1,31}$"
-      description: Built-in (`hetzner`, `cloudflare`, `sprintbox`, `webdock`) or external plugin provider kind identifier (`manual` is no longer accepted for new providers; legacy rows remain readable/deletable).
+      description: Built-in DNS provider kind identifier (`cloudflare`).
 
     ProviderCategory:
       type: string
-      enum: ["vm", "dns"]
+      enum: ["dns"]
 
     ProviderSource:
       type: string
-      enum: ["builtin", "plugin"]
+      enum: ["builtin"]
 
     ProviderFieldType:
       type: string
@@ -4829,17 +4419,10 @@ components:
       type: string
       enum: ["ipv4", "ipv6"]
 
-    IPRotationState:
+    DetectedIPSource:
       type: string
-      enum:
-        - planned
-        - gated
-        - cutting_over
-        - verifying
-        - completed
-        - rolling_back
-        - rolled_back
-        - failed
+      enum: ["host_interface", "tunnel_peer"]
+      description: Source of the host-detected public IP observation (`host_interface` from agent NICs or `tunnel_peer` from the reverse-tunnel socket peer address).
 
     ReconcileStage:
       type: string
@@ -5253,11 +4836,6 @@ components:
           type: boolean
           description: Initial enabled state applied to the enrolled node (defaults to true).
           example: true
-        ip_provider_id:
-          type: integer
-          format: int64
-          nullable: true
-          description: Optional VM/IP provider ID bound when the agent enrolls.
         dns_provider_id:
           type: integer
           format: int64
@@ -5325,18 +4903,6 @@ components:
           type: boolean
           default: true
           description: Initial enabled state of the enrolled node (defaults to true).
-        ip_provider_id:
-          type: integer
-          format: int64
-          nullable: true
-          description: Optional VM/IP provider ID to bind on enrollment.
-        ip_provider_meta:
-          type: object
-          maxProperties: 32
-          description: Non-secret per-node IP/VM provider metadata (e.g. `server_id`, `datacenter`).
-          additionalProperties:
-            type: string
-            maxLength: 512
         dns_provider_id:
           type: integer
           format: int64
@@ -5408,6 +4974,8 @@ components:
         - agent_addr
         - public_ipv4
         - public_ipv6
+        - ipv4_drift
+        - ipv6_drift
         - public_domain
         - publish_ipv6
         - wg_ip
@@ -5424,8 +4992,6 @@ components:
         - host_label_base
         - client_transport
         - transit_transport
-        - ip_provider_id
-        - ip_provider_meta
         - dns_provider_id
         - dns_provider_meta
         - enabled
@@ -5503,12 +5069,36 @@ components:
           $ref: "#/components/schemas/NodeConfigMode"
         public_ipv4:
           type: string
-          description: Public IPv4 address or empty string when unset.
+          description: Configured public IPv4 address or empty string when unset.
           example: 198.51.100.10
         public_ipv6:
           type: string
-          description: Public IPv6 address or empty string when unset.
+          description: Configured public IPv6 address or empty string when unset.
           example: "2001:db8::10"
+        detected_ipv4:
+          type: string
+          description: Public IPv4 address last observed on the node host interface or reverse-tunnel peer (omitted when none detected).
+          example: 198.51.100.10
+        detected_ipv6:
+          type: string
+          description: Public IPv6 address last observed on the node host interface or reverse-tunnel peer (omitted when none detected).
+          example: "2001:db8::10"
+        detected_ip_source:
+          $ref: "#/components/schemas/DetectedIPSource"
+        detected_ip_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: UTC timestamp when the host public IP was last observed.
+          example: "2026-01-01T00:00:00Z"
+        ipv4_drift:
+          type: boolean
+          description: True when `detected_ipv4` is non-empty and differs from the canonical `public_ipv4`.
+          example: false
+        ipv6_drift:
+          type: boolean
+          description: True when `detected_ipv6` is non-empty and differs from the canonical `public_ipv6`.
+          example: false
         public_domain:
           type: string
           description: Optional public DNS hostname used as the subscription endpoint host instead of raw IP addresses when set.
@@ -5564,19 +5154,6 @@ components:
           $ref: "#/components/schemas/ClientTransport"
         transit_transport:
           $ref: "#/components/schemas/TransitTransport"
-        ip_provider_id:
-          type: integer
-          format: int64
-          nullable: true
-          example: null
-        ip_provider_meta:
-          type: object
-          maxProperties: 32
-          description: Non-secret per-node IP provider metadata (e.g. `server_id`, `location`, `primary_ip_id`).
-          additionalProperties:
-            type: string
-            maxLength: 512
-          example: {}
         dns_provider_id:
           type: integer
           format: int64
@@ -5728,19 +5305,6 @@ components:
           $ref: "#/components/schemas/ClientTransport"
         transit_transport:
           $ref: "#/components/schemas/TransitTransport"
-        ip_provider_id:
-          type: integer
-          format: int64
-          nullable: true
-          example: null
-        ip_provider_meta:
-          type: object
-          maxProperties: 32
-          description: Non-secret per-node IP provider metadata (e.g. `server_id`, `location`, `primary_ip_id`).
-          additionalProperties:
-            type: string
-            maxLength: 512
-          example: {}
         dns_provider_id:
           type: integer
           format: int64
@@ -5834,19 +5398,6 @@ components:
           $ref: "#/components/schemas/ClientTransport"
         transit_transport:
           $ref: "#/components/schemas/TransitTransport"
-        ip_provider_id:
-          type: integer
-          format: int64
-          nullable: true
-          example: null
-        ip_provider_meta:
-          type: object
-          maxProperties: 32
-          description: Non-secret per-node IP provider metadata (e.g. `server_id`, `location`, `primary_ip_id`).
-          additionalProperties:
-            type: string
-            maxLength: 512
-          example: {}
         dns_provider_id:
           type: integer
           format: int64
@@ -6517,6 +6068,14 @@ components:
           type: string
         connections:
           $ref: "#/components/schemas/HostConnectionsInfoDTO"
+        detected_ipv4:
+          type: string
+          description: Public IPv4 detected from the host network interfaces (omitted when none detected).
+          example: 198.51.100.10
+        detected_ipv6:
+          type: string
+          description: Public IPv6 detected from the host network interfaces (omitted when none detected).
+          example: "2001:db8::10"
 
     NodeBoundProviderDTO:
       type: object
@@ -6632,7 +6191,6 @@ components:
       type: object
       required:
         - node
-        - ip_provider
         - dns_provider
         - xray_status
         - mtls_cert
@@ -6642,10 +6200,6 @@ components:
       properties:
         node:
           $ref: "#/components/schemas/NodeDTO"
-        ip_provider:
-          allOf:
-            - $ref: "#/components/schemas/NodeBoundProviderDTO"
-          nullable: true
         dns_provider:
           allOf:
             - $ref: "#/components/schemas/NodeBoundProviderDTO"
@@ -6666,72 +6220,6 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/IPCheckDTO"
-
-    NodeRotateIPRequest:
-      type: object
-      additionalProperties: false
-      properties:
-        family:
-          $ref: "#/components/schemas/IPFamily"
-
-    NodeRotateIPResponse:
-      type: object
-      required:
-        - ok
-        - node_id
-        - family
-        - old_ip
-        - new_ip
-        - steps_completed
-        - dns_updated
-        - reconciled
-        - node
-      properties:
-        ok:
-          type: boolean
-        node_id:
-          type: integer
-          format: int64
-        family:
-          $ref: "#/components/schemas/IPFamily"
-        old_ip:
-          type: string
-        new_ip:
-          type: string
-        steps_completed:
-          type: array
-          items:
-            type: string
-        dns_updated:
-          type: boolean
-        dns_domain:
-          type: string
-        dns_error:
-          type: string
-        reconciled:
-          type: boolean
-        reconcile_error:
-          type: string
-        node:
-          $ref: "#/components/schemas/NodeDTO"
-
-    NodeRebootResponse:
-      type: object
-      required: [ok, node_id, server_id, rebooted]
-      properties:
-        ok:
-          type: boolean
-        node_id:
-          type: integer
-          format: int64
-        server_id:
-          type: string
-        action_id:
-          type: string
-        status:
-          type: string
-        rebooted:
-          type: boolean
 
     NodeDNSRecordChangeAction:
       type: string
@@ -8019,7 +7507,7 @@ components:
           example: "2026-01-01T00:05:00Z"
 
     # -------------------------------------------------------------------------
-    # IP Health, Providers & Rotations
+    # IP Health & DNS Providers
     # -------------------------------------------------------------------------
     IPCheckDTO:
       type: object
@@ -8091,7 +7579,7 @@ components:
           example: 1
         name:
           type: string
-          example: hetzner-main
+          example: cloudflare-main
         kind:
           $ref: "#/components/schemas/ProviderKind"
         category:
@@ -8123,7 +7611,7 @@ components:
         last_test_detail:
           type: string
           description: Sanitized, secret-scrubbed detail message from the last connectivity test.
-          example: Hetzner Cloud API reachable
+          example: Cloudflare API token active
         created_at:
           type: string
           format: date-time
@@ -8176,149 +7664,14 @@ components:
     ProviderCapabilitiesDTO:
       type: object
       required:
-        - can_allocate_ip
         - can_manage_dns
-        - requires_manual_ip
-        - can_rotate_ip
-        - can_reboot_server
-        - can_discover_servers
       properties:
-        can_allocate_ip:
-          type: boolean
-          example: true
         can_manage_dns:
           type: boolean
-          example: false
+          example: true
         can_manage_txt:
           type: boolean
-          example: false
-        requires_manual_ip:
-          type: boolean
-          example: false
-        can_rotate_ip:
-          type: boolean
           example: true
-        can_reboot_server:
-          type: boolean
-          example: true
-        can_discover_servers:
-          type: boolean
-          example: true
-        rotation_flow:
-          type: array
-          items:
-            type: string
-          example: [poweroff, unassign_primary_ip, delete_primary_ip, create_primary_ip, assign_primary_ip, poweron]
-
-    CloudServerDTO:
-      type: object
-      required:
-        - id
-        - name
-        - status
-      properties:
-        id:
-          type: string
-          example: ex-srv-1
-        name:
-          type: string
-          example: example-eu-edge-1
-        status:
-          type: string
-          example: running
-        datacenter:
-          type: string
-          example: eu-central-dc1
-        location:
-          type: string
-          example: eu-central
-        server_type:
-          type: string
-          example: ex-vcpu-2
-        public_ipv4:
-          type: string
-          example: 198.51.100.10
-        public_ipv6:
-          type: string
-          example: 2001:db8::10
-        primary_ipv4_id:
-          type: string
-          example: ex-ipv4-100
-        primary_ipv6_id:
-          type: string
-          example: ex-ipv6-100
-        bound_node_id:
-          type: integer
-          format: int64
-          description: ID of the cluster node currently bound to this cloud server (omitted when unbound).
-          example: 1
-        bound_node_name:
-          type: string
-          description: Name of the cluster node currently bound to this cloud server (omitted when unbound).
-          example: edge-eu-01
-
-    ProviderServersResponse:
-      type: object
-      required:
-        - items
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/CloudServerDTO"
-
-    NodeProviderInfoDTO:
-      type: object
-      required:
-        - node_id
-        - supported
-        - server
-        - ipv4_drift
-        - ipv6_drift
-      properties:
-        node_id:
-          type: integer
-          format: int64
-          example: 1
-        supported:
-          type: boolean
-          example: true
-        provider_id:
-          type: integer
-          format: int64
-          nullable: true
-          example: 10
-        provider_name:
-          type: string
-          example: Hetzner Prod
-        provider_kind:
-          type: string
-          example: hetzner
-        server_id:
-          type: string
-          example: "123456"
-        server:
-          allOf:
-            - $ref: "#/components/schemas/CloudServerDTO"
-          nullable: true
-        ipv4_drift:
-          type: boolean
-          example: false
-        ipv6_drift:
-          type: boolean
-          example: false
-        node_public_ipv4:
-          type: string
-          example: 198.51.100.10
-        node_public_ipv6:
-          type: string
-          example: 2001:db8::10
-        error_code:
-          type: string
-          example: provider_error
-        error:
-          type: string
-          example: failed to fetch cloud server status from provider
 
     ProviderDescriptorDTO:
       type: object
@@ -8330,10 +7683,10 @@ components:
           $ref: "#/components/schemas/ProviderCategory"
         display_name:
           type: string
-          example: Hetzner Cloud
+          example: Cloudflare DNS
         description:
           type: string
-          example: Hetzner Cloud REST API v1 Primary and Floating IP allocation.
+          example: Cloudflare DNS API v4 for automated A/AAAA and ACME DNS-01 TXT records.
         source:
           $ref: "#/components/schemas/ProviderSource"
         capabilities:
@@ -8344,7 +7697,7 @@ components:
             $ref: "#/components/schemas/ProviderFieldDTO"
         node_fields:
           type: array
-          description: Per-node provider metadata schema fields (`ip_provider_meta` / `dns_provider_meta`). Secret/password fields are forbidden.
+          description: Per-node DNS provider metadata schema fields (`dns_provider_meta`). Secret/password fields are forbidden.
           items:
             $ref: "#/components/schemas/ProviderFieldDTO"
 
@@ -8367,7 +7720,7 @@ components:
           minLength: 0
           maxLength: 64
           description: Optional provider instance name. When omitted or blank, the server generates the next sequential name for the kind (e.g. cloudflare-1, cloudflare-2).
-          example: hetzner-1
+          example: cloudflare-1
         kind:
           $ref: "#/components/schemas/ProviderKind"
         config:
@@ -8379,7 +7732,7 @@ components:
             maxLength: 4096
           example:
             api_token: example-provider-token
-            server_id: "12345"
+            zone_id: zone-example-001
 
     PatchProviderRequest:
       type: object
@@ -8389,7 +7742,7 @@ components:
           type: string
           minLength: 1
           maxLength: 64
-          example: hetzner-main
+          example: cloudflare-main
         config:
           type: object
           maxProperties: 32
@@ -8436,10 +7789,10 @@ components:
           example: 42
         detail:
           type: string
-          example: Hetzner Cloud API reachable
+          example: Cloudflare API reachable
         account_hint:
           type: string
-          example: 3 servers
+          example: example.com (active)
 
     ListProviderZonesRequest:
       type: object
@@ -8486,130 +7839,6 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ProviderZoneDTO"
-
-    IPRotationDTO:
-      type: object
-      required:
-        - id
-        - node_id
-        - node_name
-        - provider_id
-        - state
-        - old_ipv4
-        - new_ipv4
-        - old_ipv6
-        - new_ipv6
-        - plan
-        - rollback
-        - error
-        - created_at
-        - updated_at
-      properties:
-        id:
-          type: integer
-          format: int64
-          example: 1
-        node_id:
-          type: integer
-          format: int64
-          example: 1
-        node_name:
-          type: string
-          example: exit-1
-        provider_id:
-          type: integer
-          format: int64
-          nullable: true
-          example: 1
-        state:
-          $ref: "#/components/schemas/IPRotationState"
-        old_ipv4:
-          type: string
-          example: 198.51.100.10
-        new_ipv4:
-          type: string
-          example: 203.0.113.20
-        old_ipv6:
-          type: string
-          example: "2001:db8::10"
-        new_ipv6:
-          type: string
-          example: "2001:db8::20"
-        plan:
-          type: object
-          nullable: true
-          description: Crash-resumable rotation plan and checkpoint state.
-          additionalProperties: true
-        rollback:
-          type: object
-          nullable: true
-          description: Saved prior node/DNS state and rollback checkpoint state.
-          additionalProperties: true
-        error:
-          type: string
-          example: ""
-        created_at:
-          type: string
-          format: date-time
-          example: "2026-01-01T00:00:00Z"
-        updated_at:
-          type: string
-          format: date-time
-          example: "2026-01-01T00:00:00Z"
-
-    IPRotationListResponse:
-      type: object
-      required: [items]
-      properties:
-        items:
-          type: array
-          items:
-            $ref: "#/components/schemas/IPRotationDTO"
-
-    PlanRotationRequest:
-      type: object
-      additionalProperties: false
-      required: [node_id]
-      properties:
-        node_id:
-          type: integer
-          format: int64
-          minimum: 1
-          example: 1
-        provider_id:
-          type: integer
-          format: int64
-          minimum: 1
-          nullable: true
-          description: Optional IP provider ID (required when `allocate_ipv4` or `allocate_ipv6` is `true`, and must reference a built-in or plugin provider whose catalog capabilities include `can_allocate_ip`).
-          example: 1
-        dns_provider_id:
-          type: integer
-          format: int64
-          minimum: 1
-          nullable: true
-          description: Optional DNS provider ID (must reference a built-in or plugin provider whose catalog capabilities include `can_manage_dns`).
-          example: 2
-        new_ipv4:
-          type: string
-          description: Explicit replacement public IPv4 (mutually exclusive with `allocate_ipv4`).
-          example: 203.0.113.20
-        new_ipv6:
-          type: string
-          description: Explicit replacement public IPv6 (mutually exclusive with `allocate_ipv6`).
-          example: "2001:db8::20"
-        allocate_ipv4:
-          type: boolean
-          description: Allocate a new IPv4 via `provider_id` during cutover (mutually exclusive with `new_ipv4`).
-          example: false
-        allocate_ipv6:
-          type: boolean
-          description: Allocate a new IPv6 via `provider_id` during cutover (mutually exclusive with `new_ipv6`).
-          example: false
-        domain:
-          type: string
-          description: Optional FQDN whose A/AAAA records will be updated via `dns_provider_id`.
-          example: exit.example.com
 
     # -------------------------------------------------------------------------
     # Audit & Operations
@@ -8860,7 +8089,7 @@ components:
 
     TelegramSettingsDTO:
       type: object
-      required: [enabled, bot_token_configured, allowed_chat_ids, allowed_user_ids, allow_mutations, api_base_url]
+      required: [enabled, bot_token_configured, allowed_chat_ids, allowed_user_ids, api_base_url]
       properties:
         enabled:
           type: boolean
@@ -8875,14 +8104,10 @@ components:
             format: int64
         allowed_user_ids:
           type: array
-          description: Optional sender user ID allowlist restricting Telegram commands and inline callbacks in shared chats.
+          description: Sender user ID allowlist authorizing alert mute/unmute inline buttons (required for shared group chats).
           items:
             type: integer
             format: int64
-        allow_mutations:
-          type: boolean
-          description: Whether state-changing inline callbacks (toggle subscription/chain, reset traffic, rotate token, mute/unmute alerts) are enabled (default false).
-          example: false
         api_base_url:
           type: string
           example: https://telegram.example.com
@@ -8908,14 +8133,10 @@ components:
             format: int64
         allowed_user_ids:
           type: array
-          description: Optional sender user ID allowlist; omitted preserves the current list.
+          description: Optional sender user ID allowlist authorizing alert mute/unmute callbacks; omitted preserves the current list.
           items:
             type: integer
             format: int64
-        allow_mutations:
-          type: boolean
-          description: Optional flag enabling state-changing inline callbacks; omitted preserves the current setting.
-          example: false
         api_base_url:
           type: string
           maxLength: 2048

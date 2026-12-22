@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useLocation } from '@tanstack/react-router';
 import type { SSEConnectionState } from '@/api/sseClient';
-import type { AlertEventDTO, AlertMuteDTO, IPRotationDTO } from '@/api/types';
+import type { AlertEventDTO, AlertMuteDTO } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatRelativeTime } from '@/common/format';
 import {
@@ -18,12 +18,11 @@ import {
   TabsRoot,
   TabsTrigger,
 } from '@/common/ui';
-import type { StatusVariant } from '@/common/ui';
 import { useI18n, useStatusLabel } from '@/i18n';
 import { countUnmutedFiringAlerts, findMatchingMute, formatMuteUntilShort } from '@/modules/alerts';
 import { useDrawerFocusRestore } from '../hooks/useDrawerFocusRestore';
 
-export type NotificationsTab = 'all' | 'firing' | 'system';
+export type NotificationsTab = 'all' | 'firing';
 
 export interface NotificationsDrawerProps {
   open: boolean;
@@ -33,7 +32,6 @@ export interface NotificationsDrawerProps {
   ssePaused?: boolean;
   firingAlerts: AlertEventDTO[];
   activeMutes?: AlertMuteDTO[];
-  rotations: IPRotationDTO[];
   onMuteAlert1h?: (alertEvent: AlertEventDTO) => void;
   onInspectAlert?: (alertEvent: AlertEventDTO) => void;
   mutingAlertIds?: ReadonlySet<number>;
@@ -44,18 +42,6 @@ export interface NotificationsDrawerProps {
 
 export type NotificationsCenterProps = NotificationsDrawerProps;
 
-const NON_TERMINAL_ROTATION_STATES = new Set<IPRotationDTO['state']>([
-  'planned',
-  'gated',
-  'cutting_over',
-  'verifying',
-  'rolling_back',
-]);
-
-function rotationStatusVariant(state: IPRotationDTO['state']): StatusVariant {
-  return state;
-}
-
 export function NotificationsDrawer({
   open,
   onClose,
@@ -64,7 +50,6 @@ export function NotificationsDrawer({
   ssePaused,
   firingAlerts,
   activeMutes = [],
-  rotations,
   onMuteAlert1h,
   onInspectAlert,
   mutingAlertIds,
@@ -82,12 +67,6 @@ export function NotificationsDrawer({
   const isPaused = ssePaused ?? sseState === 'paused';
   const effectiveState: SSEConnectionState = isPaused ? 'paused' : sseState;
   const activeCount = countUnmutedFiringAlerts(firingAlerts, activeMutes, mutedAlertIds);
-
-  const sortedRotations = [...rotations].sort((a, b) => {
-    const aActive = NON_TERMINAL_ROTATION_STATES.has(a.state) ? 1 : 0;
-    const bActive = NON_TERMINAL_ROTATION_STATES.has(b.state) ? 1 : 0;
-    return bActive - aActive;
-  });
 
   const sseLabel =
     effectiveState === 'live'
@@ -108,9 +87,13 @@ export function NotificationsDrawer({
           : t('nav.notificationsEmptyReconnecting');
 
   const renderFeed = (currentTab: NotificationsTab) => {
-    const visibleAlerts = currentTab === 'system' ? [] : firingAlerts;
-    const visibleRotations = currentTab === 'firing' ? [] : sortedRotations;
-    const isEmpty = visibleAlerts.length === 0 && visibleRotations.length === 0;
+    const visibleAlerts =
+      currentTab === 'firing'
+        ? firingAlerts.filter(
+            (alert) => !findMatchingMute(alert, activeMutes) && !(mutedAlertIds?.has(alert.id) ?? false),
+          )
+        : firingAlerts;
+    const isEmpty = visibleAlerts.length === 0;
 
     if (isEmpty) {
       return (
@@ -210,46 +193,6 @@ export function NotificationsDrawer({
             </article>
           );
         })}
-
-        {visibleRotations.map((rot) => (
-          <article
-            key={`rot-${rot.id}`}
-            className="flex flex-col gap-2 rounded-lg border border-line-hairline bg-surface p-3"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex min-w-0 items-center gap-2">
-                <StatusBadge
-                  variant={rotationStatusVariant(rot.state)}
-                  label={statusLabel(rot.state)}
-                  size="sm"
-                />
-                <span translate="no" className="type-table truncate text-fg">
-                  ip_rotations · #{rot.id}
-                </span>
-              </div>
-              <span className="type-mono-sm shrink-0 text-fg-muted">
-                {formatRelativeTime(rot.updated_at, undefined, lang)}
-              </span>
-            </div>
-
-            <p translate="no" className="type-mono-sm truncate text-fg-secondary">
-              {rot.node_name ? `${rot.node_name} · ` : ''}
-              {rot.old_ipv4 || rot.old_ipv6} →{' '}
-              {rot.new_ipv4 || rot.new_ipv6 || t('nav.notificationsPendingIp')}
-            </p>
-
-            <div>
-              <Link
-                to={`/nodes/${rot.node_id}`}
-                search={{ tab: 'ip', rotation: String(rot.id) }}
-                onClick={onClose}
-                className="waygate-touch-target waygate-pill inline-flex h-8 items-center rounded-md border border-btn-secondary-border bg-btn-secondary-bg px-3 text-[0.75rem] leading-none font-medium text-btn-secondary-text transition-[background-color,border-color] duration-150 ease-out hover:border-line-control-hover hover:bg-elevated-hover"
-              >
-                <PillLabel>{t('nav.notificationsOpenRotation')}</PillLabel>
-              </Link>
-            </div>
-          </article>
-        ))}
       </div>
     );
   };
@@ -326,7 +269,7 @@ export function NotificationsDrawer({
         ) : null}
 
         <TabsRoot value={tab} onValueChange={(next) => setTab(next as NotificationsTab)}>
-          <TabsList aria-label={t('nav.notificationsFilterLabel')} className="grid w-full grid-cols-3">
+          <TabsList aria-label={t('nav.notificationsFilterLabel')} className="grid w-full grid-cols-2">
             <TabsTrigger value="all" id="notif-tab-all" aria-controls="notif-panel-all" className="w-full">
               {t('nav.notificationsTabAll')}
             </TabsTrigger>
@@ -337,14 +280,6 @@ export function NotificationsDrawer({
               className="w-full"
             >
               {t('nav.notificationsTabFiring')}
-            </TabsTrigger>
-            <TabsTrigger
-              value="system"
-              id="notif-tab-system"
-              aria-controls="notif-panel-system"
-              className="w-full"
-            >
-              {t('nav.notificationsTabSystem')}
             </TabsTrigger>
           </TabsList>
 
@@ -358,14 +293,6 @@ export function NotificationsDrawer({
             className="mt-3"
           >
             {renderFeed('firing')}
-          </TabsContent>
-          <TabsContent
-            value="system"
-            id="notif-panel-system"
-            aria-labelledby="notif-tab-system"
-            className="mt-3"
-          >
-            {renderFeed('system')}
           </TabsContent>
         </TabsRoot>
       </div>

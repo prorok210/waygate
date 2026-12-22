@@ -194,7 +194,7 @@ export const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'add-node-server-picker',
+    name: 'add-node-dns-provider',
     path: '/nodes?action=new',
     viewports: ['desktop', 'mobile'],
     steps: async (page) => {
@@ -204,27 +204,17 @@ export const scenarios: Scenario[] = [
       if (await directMode.isVisible().catch(() => false)) {
         await directMode.click();
       }
+      const settingsToggle = dialog.getByTestId('node-settings-toggle');
+      if ((await settingsToggle.getAttribute('aria-expanded').catch(() => 'false')) !== 'true') {
+        await settingsToggle.click();
+      }
       const bindProviderBtn = dialog.getByTestId('add-node-bind-provider-btn');
-      const legacyProviderSelect = dialog.locator('#add-node-ip-provider');
-      await bindProviderBtn.or(legacyProviderSelect).first().waitFor({ state: 'visible' });
-      if (await bindProviderBtn.isVisible().catch(() => false)) {
-        await bindProviderBtn.scrollIntoViewIfNeeded();
-        await bindProviderBtn.click();
-        await page.locator('[data-provider-id="1"]').click();
-      } else {
-        await legacyProviderSelect.scrollIntoViewIfNeeded();
-        await legacyProviderSelect.click();
-        await page.locator('[data-option-value="1"]').click();
-      }
-      const serverPicker = dialog.getByTestId('add-node-server-discovery');
-      await serverPicker.waitFor({ state: 'visible' });
-      await serverPicker.scrollIntoViewIfNeeded();
-      const legacyLoadBtn = serverPicker.getByRole('button', { name: /Select server from provider/i });
-      if (await legacyLoadBtn.isVisible().catch(() => false)) {
-        await legacyLoadBtn.click();
-      }
-      await dialog.locator('#add-node-server-picker').waitFor({ state: 'visible' });
-      await serverPicker.scrollIntoViewIfNeeded();
+      await bindProviderBtn.scrollIntoViewIfNeeded();
+      await bindProviderBtn.click();
+      await page.locator('[data-provider-id="2"]').click();
+      const dnsEditor = dialog.getByTestId('add-node-dns-dns-editor');
+      await dnsEditor.waitFor({ state: 'visible' });
+      await dnsEditor.scrollIntoViewIfNeeded();
     },
   },
   { name: 'chains', path: '/chains', viewports: ['desktop'] },
@@ -309,14 +299,14 @@ export const scenarios: Scenario[] = [
     path: '/providers',
     viewports: ['desktop'],
     steps: async (page) => {
-      const addBtn = page.getByRole('button', { name: /Add Provider/i }).first();
+      const addBtn = page.getByRole('button', { name: /Add (DNS )?Provider/i }).first();
       await addBtn.waitFor({ state: 'visible' });
       await addBtn.click();
       await page
-        .locator('[role="dialog"], [data-testid="provider-catalog-card-sprintbox"]')
+        .locator('[role="dialog"], [data-testid="provider-catalog-card-cloudflare"]')
         .first()
         .waitFor({ state: 'visible' });
-      const card = page.getByTestId('provider-catalog-card-sprintbox');
+      const card = page.getByTestId('provider-catalog-card-cloudflare');
       if (await card.isVisible().catch(() => false)) {
         await card.getByRole('button', { name: /^Create$/i }).click();
       }
@@ -335,16 +325,16 @@ export const scenarios: Scenario[] = [
     },
   },
   {
-    name: 'node-detail-ip-rotation',
+    name: 'node-detail-ip-drift',
     path: '/nodes/3?tab=ip',
     viewports: ['desktop', 'mobile'],
   },
   {
-    name: 'change-node-ip-dialog',
+    name: 'node-detail-sync-dns-dialog',
     path: '/nodes/1?tab=ip',
     viewports: ['desktop'],
     steps: async (page) => {
-      const btn = page.getByRole('button', { name: /Change IP/i });
+      const btn = page.getByTestId('node-sync-dns-btn');
       await btn.waitFor({ state: 'visible' });
       await btn.click();
       await page.getByRole('dialog').waitFor({ state: 'visible' });

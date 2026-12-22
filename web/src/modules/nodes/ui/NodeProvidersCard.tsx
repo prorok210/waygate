@@ -2,24 +2,17 @@ import type {
   NodeBoundProviderDTO,
   NodeDNSSyncResponse,
   NodeDTO,
-  ProviderCapabilitiesDTO,
   ProviderDTO,
   ProviderDescriptorDTO,
 } from '@/api/types';
 import { Button, EditIcon, Plus, Refresh } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { ProviderCapabilityBadges, ProviderLogo } from '@/modules/providers';
-import type { UseNodeCloudProviderInfoResult } from '../hooks/useNodeCloudProviderInfo';
 import type { NodeDnsSyncPreview } from '../model/dnsSync';
-import { DERIVED_VM_META_KEY_SET } from '../model/serverDiscovery';
-import {
-  AddNodeProvidersSection,
-  type NodeDnsZonesState,
-  type NodeServerDiscoveryState,
-} from './AddNodeProvidersSection';
+import { AddNodeProvidersSection, type NodeDnsZonesState } from './AddNodeProvidersSection';
 import { NodeDnsSyncDialog } from './NodeDnsSyncDialog';
 import { NodeDnsSyncResultBanner } from './NodeDnsSyncResultBanner';
-import { InlineCloudVmStrip, ProviderMetaStrip } from './NodeProviderSummaryStrips';
+import { ProviderMetaStrip } from './NodeProviderSummaryStrips';
 
 export interface NodeProvidersDnsSyncState {
   preview: NodeDnsSyncPreview;
@@ -38,55 +31,22 @@ export interface NodeProvidersDnsSyncState {
 
 export interface NodeProvidersCardProps {
   node: NodeDTO;
-  boundIpProvider: NodeBoundProviderDTO | null;
   boundDnsProvider: NodeBoundProviderDTO | null;
-  cloudInfo?: UseNodeCloudProviderInfoResult;
   editing: boolean;
   saving: boolean;
   allProviders: ProviderDTO[];
   descriptorByKind: ReadonlyMap<string, ProviderDescriptorDTO>;
-  ipProviderId: string;
   dnsProviderId: string;
-  ipMeta: Record<string, string>;
   dnsMeta: Record<string, string>;
-  selectedIpProvider?: ProviderDTO;
   selectedDnsProvider?: ProviderDTO;
-  selectedIpDescriptor?: ProviderDescriptorDTO;
   selectedDnsDescriptor?: ProviderDescriptorDTO;
-  serverDiscovery: NodeServerDiscoveryState;
   dnsZones: NodeDnsZonesState;
   onStartEdit: () => void;
   onCancelEdit: () => void;
   onSave: () => void;
-  onIpProviderChange: (id: string) => void;
   onDnsProviderChange: (id: string) => void;
-  onIpMetaChange: (meta: Record<string, string>) => void;
   onDnsMetaChange: (meta: Record<string, string>) => void;
   dnsSync?: NodeProvidersDnsSyncState;
-}
-
-interface UnifiedBoundProvider {
-  provider: NodeBoundProviderDTO;
-  descriptor?: ProviderDescriptorDTO;
-  capabilities: ProviderCapabilitiesDTO;
-  metaPairs: Array<{ key: string; value: string }>;
-  isCloudVmRow: boolean;
-}
-
-function mergeCapabilities(
-  primary: ProviderCapabilitiesDTO,
-  secondary?: ProviderCapabilitiesDTO,
-): ProviderCapabilitiesDTO {
-  if (!secondary) return primary;
-  return {
-    can_allocate_ip: Boolean(primary.can_allocate_ip || secondary.can_allocate_ip),
-    can_rotate_ip: Boolean(primary.can_rotate_ip || secondary.can_rotate_ip),
-    can_reboot_server: Boolean(primary.can_reboot_server || secondary.can_reboot_server),
-    can_discover_servers: Boolean(primary.can_discover_servers || secondary.can_discover_servers),
-    can_manage_dns: Boolean(primary.can_manage_dns || secondary.can_manage_dns),
-    can_manage_txt: Boolean(primary.can_manage_txt || secondary.can_manage_txt),
-    requires_manual_ip: Boolean(primary.requires_manual_ip && secondary.requires_manual_ip),
-  };
 }
 
 function collectMetaPairs(meta?: Record<string, string>): Array<{ key: string; value: string }> {
@@ -98,65 +58,24 @@ function collectMetaPairs(meta?: Record<string, string>): Array<{ key: string; v
 
 export function NodeProvidersCard({
   node,
-  boundIpProvider,
   boundDnsProvider,
-  cloudInfo,
   editing,
   saving,
   allProviders,
   descriptorByKind,
-  ipProviderId,
   dnsProviderId,
-  ipMeta,
   dnsMeta,
-  selectedIpProvider,
   selectedDnsProvider,
-  selectedIpDescriptor,
   selectedDnsDescriptor,
-  serverDiscovery,
   dnsZones,
   onStartEdit,
   onCancelEdit,
   onSave,
-  onIpProviderChange,
   onDnsProviderChange,
-  onIpMetaChange,
   onDnsMetaChange,
   dnsSync,
 }: NodeProvidersCardProps) {
   const { t } = useI18n();
-
-  const unifiedProviders: UnifiedBoundProvider[] = [];
-  if (boundIpProvider) {
-    const sameAsDns = Boolean(boundDnsProvider && boundDnsProvider.id === boundIpProvider.id);
-    const metaPairs = collectMetaPairs(node.ip_provider_meta);
-    if (sameAsDns) {
-      for (const pair of collectMetaPairs(node.dns_provider_meta)) {
-        if (!metaPairs.some((existing) => existing.key === pair.key)) {
-          metaPairs.push(pair);
-        }
-      }
-    }
-    unifiedProviders.push({
-      provider: boundIpProvider,
-      descriptor: descriptorByKind.get(boundIpProvider.kind),
-      capabilities: mergeCapabilities(
-        boundIpProvider.capabilities,
-        sameAsDns ? boundDnsProvider?.capabilities : undefined,
-      ),
-      metaPairs,
-      isCloudVmRow: Boolean(cloudInfo?.enabled),
-    });
-  }
-  if (boundDnsProvider && boundDnsProvider.id !== boundIpProvider?.id) {
-    unifiedProviders.push({
-      provider: boundDnsProvider,
-      descriptor: descriptorByKind.get(boundDnsProvider.kind),
-      capabilities: boundDnsProvider.capabilities,
-      metaPairs: collectMetaPairs(node.dns_provider_meta),
-      isCloudVmRow: false,
-    });
-  }
 
   if (editing) {
     return (
@@ -171,8 +90,6 @@ export function NodeProvidersCard({
         <AddNodeProvidersSection
           idPrefix="node-detail-providers"
           embedded
-          showIpMatchActions
-          showManualOverride
           disabled={saving}
           headerActions={
             <>
@@ -199,23 +116,14 @@ export function NodeProvidersCard({
           }
           allProviders={allProviders}
           descriptorByKind={descriptorByKind}
-          ipProviderId={ipProviderId}
           dnsProviderId={dnsProviderId}
-          ipProviderMeta={ipMeta}
           dnsProviderMeta={dnsMeta}
-          selectedIpProvider={selectedIpProvider}
           selectedDnsProvider={selectedDnsProvider}
-          selectedIpDescriptor={selectedIpDescriptor}
           selectedDnsDescriptor={selectedDnsDescriptor}
           nodeNameHint={node.name}
           nodePublicDomain={node.public_domain}
-          nodePublicIpv4={node.public_ipv4}
-          nodePublicIpv6={node.public_ipv6}
-          serverDiscovery={serverDiscovery}
           dnsZones={dnsZones}
-          onIpProviderChange={onIpProviderChange}
           onDnsProviderChange={onDnsProviderChange}
-          onIpMetaChange={onIpMetaChange}
           onDnsMetaChange={(next) => onDnsMetaChange(next)}
           syncDnsOnSave={dnsSync?.syncOnSave}
           onSyncDnsOnSaveChange={dnsSync?.onSyncOnSaveChange}
@@ -225,105 +133,95 @@ export function NodeProvidersCard({
     );
   }
 
+  const descriptor = boundDnsProvider ? descriptorByKind.get(boundDnsProvider.kind) : undefined;
+  const metaPairs = boundDnsProvider ? collectMetaPairs(node.dns_provider_meta) : [];
+
   return (
     <section
       data-testid="node-providers-card"
-      aria-label={t('nodes.tabs.ipProviders')}
+      aria-label={t('nodes.ipTab.dnsProviderTitle')}
       className="waygate-card flex flex-col gap-3 rounded-lg border border-line-hairline bg-surface p-5"
     >
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="type-heading text-fg">{t('nodes.tabs.ipProviders')}</h3>
+        <h3 className="type-heading text-fg">{t('nodes.ipTab.dnsProviderTitle')}</h3>
 
         <Button
           type="button"
-          variant={unifiedProviders.length === 0 ? 'primary' : 'secondary'}
+          variant={!boundDnsProvider ? 'primary' : 'secondary'}
           size="sm"
-          leftIcon={unifiedProviders.length === 0 ? <Plus size={14} /> : <EditIcon size={14} />}
+          leftIcon={!boundDnsProvider ? <Plus size={14} /> : <EditIcon size={14} />}
           data-testid="node-providers-edit-btn"
           onClick={onStartEdit}
         >
-          {unifiedProviders.length === 0 ? t('nodes.addDrawer.bindProviderButton') : t('common.edit')}
+          {!boundDnsProvider ? t('nodes.addDrawer.bindProviderButton') : t('common.edit')}
         </Button>
       </div>
 
-      {unifiedProviders.length === 0 ? (
+      {!boundDnsProvider ? (
         <p className="type-meta text-fg-muted">{t('nodes.ipTab.noProvidersBound')}</p>
       ) : (
         <div className="divide-y divide-line-divider rounded-md border border-line-hairline bg-canvas/35">
-          {unifiedProviders.map(({ provider, descriptor, capabilities, metaPairs, isCloudVmRow }) => {
-            const hasCloudStrip = Boolean(
-              isCloudVmRow &&
-              cloudInfo &&
-              (cloudInfo.isLoading || Boolean(cloudInfo.error) || Boolean(cloudInfo.data?.server)),
-            );
-            const visibleMetaPairs = hasCloudStrip
-              ? metaPairs.filter((pair) => !DERIVED_VM_META_KEY_SET.has(pair.key))
-              : metaPairs;
-            return (
-              <div
-                key={provider.id}
-                data-testid={`bound-provider-summary-${provider.id}`}
-                className="flex flex-col gap-2.5 px-4 py-3.5"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-                    <ProviderLogo
-                      kind={provider.kind}
-                      category={provider.category}
-                      source={descriptor?.source}
-                      size="sm"
-                      className="shrink-0"
-                    />
-                    <span translate="no" className="type-table wrap-anywhere font-semibold text-fg">
-                      {provider.name}
-                    </span>
-                    <span translate="no" className="type-mono-sm wrap-anywhere text-fg-muted">
-                      {descriptor?.display_name ?? provider.kind}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <ProviderCapabilityBadges capabilities={capabilities} />
-                    {dnsSync && capabilities.can_manage_dns ? (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        leftIcon={<Refresh size={13} />}
-                        loading={dnsSync.isPending}
-                        disabled={Boolean(dnsSync.disabledReason)}
-                        title={dnsSync.disabledReason}
-                        data-testid="node-sync-dns-btn"
-                        onClick={dnsSync.onOpenDialog}
-                      >
-                        {t('nodes.dnsSync.buttonLabel')}
-                      </Button>
-                    ) : null}
-                  </div>
-                </div>
-
-                {isCloudVmRow && cloudInfo ? <InlineCloudVmStrip cloudInfo={cloudInfo} /> : null}
-
-                <ProviderMetaStrip
-                  providerId={provider.id}
-                  pairs={visibleMetaPairs}
-                  descriptor={descriptor}
-                  dnsZones={dnsZones.zones}
-                  showEmpty={!hasCloudStrip}
+          <div
+            data-testid={`bound-provider-summary-${boundDnsProvider.id}`}
+            className="flex flex-col gap-2.5 px-4 py-3.5"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                <ProviderLogo
+                  kind={boundDnsProvider.kind}
+                  category={boundDnsProvider.category}
+                  source={descriptor?.source}
+                  size="sm"
+                  className="shrink-0"
                 />
+                <span translate="no" className="type-table wrap-anywhere font-semibold text-fg">
+                  {boundDnsProvider.name}
+                </span>
+                <span translate="no" className="type-mono-sm wrap-anywhere text-fg-muted">
+                  {descriptor?.display_name ?? boundDnsProvider.kind}
+                </span>
+              </div>
 
-                {dnsSync && capabilities.can_manage_dns && (dnsSync.lastResult || dnsSync.lastError) ? (
-                  <NodeDnsSyncResultBanner
-                    result={dnsSync.lastResult}
-                    error={dnsSync.lastError}
-                    retrying={dnsSync.isPending}
-                    onRetry={dnsSync.onConfirmSync}
-                    onDismiss={dnsSync.onDismissResult}
-                  />
+              <div className="flex flex-wrap items-center gap-2">
+                <ProviderCapabilityBadges capabilities={boundDnsProvider.capabilities} />
+                {dnsSync && boundDnsProvider.capabilities.can_manage_dns ? (
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<Refresh size={13} />}
+                    loading={dnsSync.isPending}
+                    disabled={Boolean(dnsSync.disabledReason)}
+                    title={dnsSync.disabledReason}
+                    data-testid="node-sync-dns-btn"
+                    onClick={dnsSync.onOpenDialog}
+                  >
+                    {t('nodes.dnsSync.buttonLabel')}
+                  </Button>
                 ) : null}
               </div>
-            );
-          })}
+            </div>
+
+            <ProviderMetaStrip
+              providerId={boundDnsProvider.id}
+              pairs={metaPairs}
+              descriptor={descriptor}
+              dnsZones={dnsZones.zones}
+              showEmpty
+            />
+
+            {dnsSync &&
+            boundDnsProvider.capabilities.can_manage_dns &&
+            (dnsSync.lastResult || dnsSync.lastError) ? (
+              <NodeDnsSyncResultBanner
+                result={dnsSync.lastResult}
+                error={dnsSync.lastError}
+                retrying={dnsSync.isPending}
+                onRetry={dnsSync.onConfirmSync}
+                onDismiss={dnsSync.onDismissResult}
+              />
+            ) : null}
+          </div>
         </div>
       )}
 

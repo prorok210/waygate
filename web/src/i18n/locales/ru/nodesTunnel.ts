@@ -56,8 +56,6 @@ export const nodesAddDrawerReverseRu = {
   reversePresetAppliedNote: 'Будет применено автоматически при подключении узла:',
   reversePresetHostLabel: 'Метка: {{label}}',
   reversePresetDomain: 'Домен: {{domain}}',
-  reversePresetVm: 'VM: {{provider}}',
-  reversePresetVmWithServer: 'VM: {{provider}} ({{server}})',
   reversePresetDns: 'DNS: {{provider}}',
   reversePresetDnsWithRecord: 'DNS: {{record}}',
   reversePresetDisabled: 'Выключен после создания',

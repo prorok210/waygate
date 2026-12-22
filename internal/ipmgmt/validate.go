@@ -1,5 +1,4 @@
-// Package ipmgmt provides IPv4/IPv6 health monitoring, cloud/DNS provider
-// adapters, and a resumable fail-closed IP rotation state machine.
+// Package ipmgmt provides IPv4/IPv6 health monitoring and DNS provider adapters.
 package ipmgmt
 
 import (
@@ -416,30 +415,6 @@ func validateSafePathID(raw, field string) (string, error) {
 	return trimmed, nil
 }
 
-// validateNumericID checks that an API resource ID is a positive base-10 integer.
-func validateNumericID(raw, field string) (int64, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" || len(trimmed) > 19 {
-		return 0, fmt.Errorf("%w: invalid numeric %s", ErrInvalidConfig, field)
-	}
-	var val int64
-	for i := 0; i < len(trimmed); i++ {
-		c := trimmed[i]
-		if c < '0' || c > '9' {
-			return 0, fmt.Errorf("%w: %s must be a positive integer", ErrInvalidConfig, field)
-		}
-		digit := int64(c - '0')
-		if val > (1<<63-1-digit)/10 {
-			return 0, fmt.Errorf("%w: %s overflows int64", ErrInvalidConfig, field)
-		}
-		val = val*10 + digit
-	}
-	if val <= 0 {
-		return 0, fmt.Errorf("%w: %s must be > 0", ErrInvalidConfig, field)
-	}
-	return val, nil
-}
-
 // validateAllowedConfigKeys fails closed if cfg contains unexpected keys.
 func validateAllowedConfigKeys(cfg map[string]string, allowed map[string]struct{}) error {
 	for k := range cfg {
@@ -527,18 +502,6 @@ func sanitizeErrorPreservingSentinels(err error, secrets ...string) error {
 
 // decodeStrictJSON decodes a single JSON object into dst with DisallowUnknownFields
 // and rejects trailing tokens. Used for internal persisted state (plan_json, rollback_json).
-func decodeStrictJSON(data []byte, dst any) error {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
-		return fmt.Errorf("strict JSON decode: %w", err)
-	}
-	if err := dec.Decode(&struct{}{}); err != io.EOF {
-		return errors.New("strict JSON decode: unexpected trailing data")
-	}
-	return nil
-}
-
 // decodeExternalJSON decodes a bounded third-party API JSON payload into dst,
 // rejecting trailing garbage while tolerating additive fields from upstream APIs.
 func decodeExternalJSON(data []byte, dst any) error {
@@ -548,121 +511,6 @@ func decodeExternalJSON(data []byte, dst any) error {
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
 		return errors.New("JSON decode: unexpected trailing data")
-	}
-	return nil
-}
-
-// normalizeProviderIP parses a provider-returned IP or CIDR (such as Hetzner's
-// IPv6 /64 allocation string) and validates it as a public IP of expectedFamily.
-// Routed IPv6 allocations with prefix length <= 64 ending in :: are normalized
-// to the ::1 host address.
-func normalizeProviderIP(raw, expectedFamily string) (string, error) {
-	return normalizeProviderIPWithHostPolicy(raw, expectedFamily, true)
-}
-
-// normalizeProviderIPPreserveAddr parses a provider-returned IP or CIDR and
-// validates it as a public IP of expectedFamily without rewriting :: to ::1.
-func normalizeProviderIPPreserveAddr(raw, expectedFamily string) (string, error) {
-	return normalizeProviderIPWithHostPolicy(raw, expectedFamily, false)
-}
-
-func normalizeProviderIPWithHostPolicy(raw, expectedFamily string, pickFirstHostInRoutedV6 bool) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "", fmt.Errorf("%w: empty IP from provider", ErrInvalidIP)
-	}
-	if strings.Contains(trimmed, "/") {
-		prefix, err := netip.ParsePrefix(trimmed)
-		if err != nil {
-			return "", fmt.Errorf("%w: invalid CIDR from provider", ErrInvalidIP)
-		}
-		addr := prefix.Addr()
-		if pickFirstHostInRoutedV6 && addr.Is6() && prefix.Bits() <= 64 {
-			// For routed IPv6 /64 allocations (e.g. "2001:db8::/64"), pick ::1 host address.
-			b := addr.As16()
-			if b[15] == 0 {
-				b[15] = 1
-				addr = netip.AddrFrom16(b)
-			}
-		}
-		trimmed = addr.String()
-	}
-	addr, err := ValidatePublicIPFamily(trimmed, expectedFamily)
-	if err != nil {
-		return "", err
-	}
-	return addr.String(), nil
-}
-
-const maxCloudServerFieldLen = 256
-
-func sanitizeCloudField(field, raw string, maxLen int, secrets ...string) (string, error) {
-	cleaned := strings.TrimSpace(sanitizeString(raw, secrets...))
-	if hasControlChars(cleaned) {
-		return "", fmt.Errorf("%w: cloud server %s contains control characters", ErrInvalidConfig, field)
-	}
-	if maxLen > 0 && len(cleaned) > maxLen {
-		return "", fmt.Errorf("%w: cloud server %s exceeds max length %d", ErrInvalidConfig, field, maxLen)
-	}
-	return cleaned, nil
-}
-
-// validateCloudServer sanitizes discovered VM fields and fail-closed validates
-// any non-empty public IPv4/IPv6 addresses returned by an external provider.
-func validateCloudServer(srv *CloudServer, secrets ...string) error {
-	if srv == nil {
-		return fmt.Errorf("%w: cloud server is nil", ErrInvalidConfig)
-	}
-	fields := []struct {
-		name   string
-		ptr    *string
-		maxLen int
-	}{
-		{"id", &srv.ID, 128},
-		{"name", &srv.Name, maxCloudServerFieldLen},
-		{"status", &srv.Status, 64},
-		{"datacenter", &srv.Datacenter, maxCloudServerFieldLen},
-		{"location", &srv.Location, maxCloudServerFieldLen},
-		{"server_type", &srv.ServerType, maxCloudServerFieldLen},
-		{"primary_ipv4_id", &srv.PrimaryIPv4ID, 128},
-		{"primary_ipv6_id", &srv.PrimaryIPv6ID, 128},
-	}
-	for _, f := range fields {
-		cleaned, err := sanitizeCloudField(f.name, *f.ptr, f.maxLen, secrets...)
-		if err != nil {
-			return err
-		}
-		*f.ptr = cleaned
-	}
-	if srv.ID == "" {
-		return fmt.Errorf("%w: cloud server id is required", ErrInvalidConfig)
-	}
-	if srv.Name == "" {
-		srv.Name = srv.ID
-	}
-	srv.Status = strings.ToLower(srv.Status)
-	if srv.Status == "" {
-		srv.Status = "unknown"
-	}
-
-	ipChecks := []struct {
-		ptr    *string
-		family string
-	}{
-		{&srv.PublicIPv4, FamilyIPv4},
-		{&srv.PublicIPv6, FamilyIPv6},
-	}
-	for _, chk := range ipChecks {
-		raw := strings.TrimSpace(*chk.ptr)
-		if raw == "" {
-			*chk.ptr = ""
-			continue
-		}
-		norm, err := normalizeProviderIP(raw, chk.family)
-		if err != nil {
-			return fmt.Errorf("cloud server %q invalid public_%s: %w", srv.ID, chk.family, err)
-		}
-		*chk.ptr = norm
 	}
 	return nil
 }

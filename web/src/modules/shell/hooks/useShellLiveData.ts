@@ -1,35 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
-import type { AlertEventDTO, AlertMuteDTO, IPRotationDTO, IPRotationState } from '@/api/types';
+import type { AlertEventDTO, AlertMuteDTO } from '@/api/types';
 import { formatHostPort } from '@/common/format';
 import type { ToastInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { alertsApi, alertsKeys, alertsQueries } from '@/modules/alerts';
 import { chainsQueries, formatChainEntryPortSummary, resolveChainEntryPort } from '@/modules/chains';
 import { gatewaysQueries } from '@/modules/gateways';
-import { ipQueries } from '@/modules/ip';
 import { nodesQueries } from '@/modules/nodes';
 import { metricsKeys, metricsQueries } from '@/modules/overview';
 import { subscriptionsQueries } from '@/modules/subscriptions';
 import { usersQueries } from '@/modules/users';
 import type { CommandPaletteEntity } from '../model/shellTypes';
 
-const NON_TERMINAL_ROTATION_STATES = new Set<IPRotationState>([
-  'planned',
-  'gated',
-  'cutting_over',
-  'verifying',
-  'rolling_back',
-]);
-
 export interface UseShellLiveDataOptions {
-  notificationsOpen: boolean;
   commandOpen: boolean;
   hasFiringAlertsOverride: boolean;
   hasActiveMutesOverride?: boolean;
-  hasRotationsOverride: boolean;
-  hasActiveRotationOverride: boolean;
   hasCommandEntitiesOverride: boolean;
   firingAlertsOverride?: AlertEventDTO[];
   activeMutesOverride?: AlertMuteDTO[];
@@ -39,8 +27,6 @@ export interface UseShellLiveDataOptions {
 export interface ShellLiveDataResult {
   firingAlerts: AlertEventDTO[];
   activeMutes: AlertMuteDTO[];
-  rotations: IPRotationDTO[];
-  activeRotation: IPRotationDTO | null;
   commandEntities: CommandPaletteEntity[];
   commandPaletteLoading: boolean;
   mutingAlertIds: ReadonlySet<number>;
@@ -51,12 +37,9 @@ export interface ShellLiveDataResult {
 }
 
 export function useShellLiveData({
-  notificationsOpen,
   commandOpen,
   hasFiringAlertsOverride,
   hasActiveMutesOverride = false,
-  hasRotationsOverride,
-  hasActiveRotationOverride,
   hasCommandEntitiesOverride,
   firingAlertsOverride,
   activeMutesOverride,
@@ -129,17 +112,6 @@ export function useShellLiveData({
     staleTime: 15_000,
   });
 
-  const rotationsQuery = useQuery({
-    ...ipQueries.rotations({ limit: 20 }),
-    enabled: !hasRotationsOverride || !hasActiveRotationOverride,
-    staleTime: 15_000,
-    refetchInterval: (query) => {
-      const items = query.state.data?.items ?? [];
-      const hasActive = items.some((rot) => NON_TERMINAL_ROTATION_STATES.has(rot.state));
-      return hasActive || notificationsOpen ? 15_000 : false;
-    },
-  });
-
   useEffect(() => {
     if (hasFiringAlertsOverride || !summaryQuery.data || !firingAlertsQuery.data) return;
     if (summaryQuery.dataUpdatedAt === lastSyncedSummaryAtRef.current) return;
@@ -168,11 +140,6 @@ export function useShellLiveData({
   const activeMutes = useMemo(
     () => activeMutesOverride ?? mutesQuery.data?.items ?? [],
     [activeMutesOverride, mutesQuery.data],
-  );
-  const rotations = useMemo(() => rotationsQuery.data?.items ?? [], [rotationsQuery.data]);
-  const activeRotation = useMemo(
-    () => rotations.find((rot) => NON_TERMINAL_ROTATION_STATES.has(rot.state)) ?? null,
-    [rotations],
   );
 
   // Lazy CommandPalette entity queries: fetched only when palette opens and no override is passed
@@ -384,8 +351,6 @@ export function useShellLiveData({
   return {
     firingAlerts,
     activeMutes,
-    rotations,
-    activeRotation,
     commandEntities,
     commandPaletteLoading,
     mutingAlertIds,

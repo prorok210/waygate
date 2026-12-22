@@ -1,4 +1,4 @@
-import type { IPCheckDTO, IPRotationDTO } from '@/api/types';
+import type { IPCheckDTO } from '@/api/types';
 
 function makeIpCheck(
   id: number,
@@ -81,23 +81,4 @@ export const MOCK_IP_CHECKS: IPCheckDTO[] = [
     'TCP dial timeout after 3000ms',
     '2026-12-02T14:58:10Z',
   ),
-];
-
-export const MOCK_IP_ROTATIONS: IPRotationDTO[] = [
-  {
-    id: 801,
-    node_id: 3,
-    node_name: 'exit-us-03',
-    provider_id: 1,
-    state: 'verifying',
-    old_ipv4: '203.0.113.77',
-    new_ipv4: '203.0.113.88',
-    old_ipv6: '2001:db8::77',
-    new_ipv6: '2001:db8::88',
-    error: '',
-    plan: { allocate_ipv4: false, domain: 'exit-us-03.example.com', checkpoint: 'cutover_done' },
-    rollback: { prior_ipv4: '203.0.113.77', prior_ipv6: '2001:db8::77' },
-    created_at: '2026-12-02T14:35:00Z',
-    updated_at: '2026-12-02T14:56:00Z',
-  },
 ];

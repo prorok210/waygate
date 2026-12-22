@@ -760,11 +760,4 @@ func (s *StoreSuite) TestChainClientInboundTagPersistenceRestoreAndConstraints()
 	restored, err := s.store.GetChainByID(s.ctx, c.ID)
 	s.Require().NoError(err)
 	s.Equal("cdn-ws", restored.ClientInboundTag)
-
-	// UpdateNodeIPProviderMeta narrowly updates ip_provider_meta_json without touching core_config_json.
-	s.Require().NoError(s.store.UpdateNodeIPProviderMeta(s.ctx, n.ID, `{"server_id":"srv-41"}`))
-	reloadedNode, err := s.store.GetNodeByID(s.ctx, n.ID)
-	s.Require().NoError(err)
-	s.JSONEq(`{"server_id":"srv-41"}`, reloadedNode.IPProviderMetaJSON)
-	s.JSONEq(`{"client_transport":"xhttp"}`, reloadedNode.CoreConfigJSON)
 }

@@ -11,7 +11,6 @@ import {
   buildMockNodeConfig,
   buildMockNodeDetail,
   buildMockNodeHostInfo,
-  buildMockNodeProviderInfo,
   renderMockCoreConfig,
 } from './fixturesNodeDetail';
 import { buildMockNodeSubscriptionPreviews } from './fixturesSubPreview';
@@ -41,23 +40,6 @@ const STRUCTURAL_NODE_PATCH_FIELDS = new Set(
   ),
 );
 let mockJoinTokenNextId = 100;
-
-function findMockBoundServerConflict(
-  ipProviderId: number | null | undefined,
-  ipProviderMeta: Record<string, string> | null | undefined,
-  excludeNodeId?: number,
-): NodeDTO | undefined {
-  if (typeof ipProviderId !== 'number' || ipProviderId <= 0) return undefined;
-  const serverId = (ipProviderMeta?.server_id ?? '').trim();
-  if (!serverId) return undefined;
-  return listMockNodes().find(
-    (n) =>
-      n.id !== excludeNodeId &&
-      n.ip_provider_id === ipProviderId &&
-      (n.ip_provider_meta?.server_id ?? '').trim() === serverId,
-  );
-}
-
 let mockKeygenSeq = 0;
 
 export const nodeHandlers = [
@@ -73,16 +55,6 @@ export const nodeHandlers = [
   ),
   http.post('/api/v1/node-join-tokens', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<CreateNodeJoinTokenRequest>;
-    const conflict = findMockBoundServerConflict(body.ip_provider_id, body.ip_provider_meta);
-    if (conflict) {
-      return HttpResponse.json(
-        {
-          code: 'server_already_bound',
-          error: `cloud server ${body.ip_provider_meta?.server_id} is already bound to node "${conflict.name}"`,
-        },
-        { status: 409 },
-      );
-    }
     const id = mockJoinTokenNextId++;
     const ttlMin = typeof body.ttl_minutes === 'number' && body.ttl_minutes > 0 ? body.ttl_minutes : 15;
     const nodeName = (body.node_name ?? '').trim();
@@ -123,16 +95,6 @@ export const nodeHandlers = [
   }),
   http.post('/api/v1/nodes', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as Partial<CreateNodeRequest>;
-    const conflict = findMockBoundServerConflict(body.ip_provider_id, body.ip_provider_meta);
-    if (conflict) {
-      return HttpResponse.json(
-        {
-          code: 'server_already_bound',
-          error: `cloud server ${body.ip_provider_meta?.server_id} is already bound to node "${conflict.name}"`,
-        },
-        { status: 409 },
-      );
-    }
     return HttpResponse.json(createMockNode(body), { status: 201 });
   }),
   http.patch('/api/v1/nodes/:id', async ({ params, request }) => {
@@ -140,18 +102,6 @@ export const nodeHandlers = [
     const existing = getMockNode(id);
     if (!existing) return notFound('node');
     const patch = (await request.json().catch(() => ({}))) as Partial<NodeDTO>;
-    const nextProviderId = 'ip_provider_id' in patch ? patch.ip_provider_id : existing.ip_provider_id;
-    const nextMeta = 'ip_provider_meta' in patch ? patch.ip_provider_meta : existing.ip_provider_meta;
-    const conflict = findMockBoundServerConflict(nextProviderId, nextMeta, id);
-    if (conflict) {
-      return HttpResponse.json(
-        {
-          code: 'server_already_bound',
-          error: `cloud server ${nextMeta?.server_id} is already bound to node "${conflict.name}"`,
-        },
-        { status: 409 },
-      );
-    }
     const updated = patchMockNode(id, patch);
     if (updated && Object.keys(patch).some((key) => STRUCTURAL_NODE_PATCH_FIELDS.has(key))) {
       markMockNodesPending([id], 'config_changed');
@@ -173,10 +123,6 @@ export const nodeHandlers = [
   }),
   http.get('/api/v1/nodes/:id/hostinfo', ({ params }) => {
     const info = buildMockNodeHostInfo(parseId(params.id));
-    return info ? HttpResponse.json(info) : notFound('node');
-  }),
-  http.get('/api/v1/nodes/:id/provider-info', ({ params }) => {
-    const info = buildMockNodeProviderInfo(parseId(params.id));
     return info ? HttpResponse.json(info) : notFound('node');
   }),
   http.get('/api/v1/nodes/:id/config', ({ params }) => {
@@ -337,17 +283,6 @@ export const nodeHandlers = [
     if (!updated) return notFound('certificate');
     return HttpResponse.json(updated);
   }),
-  http.post('/api/v1/nodes/:id/reboot', ({ params }) => {
-    const node = getMockNode(parseId(params.id));
-    if (!node) return notFound('node');
-    return HttpResponse.json({
-      ok: true,
-      node_id: node.id,
-      rebooted: true,
-      server_id: node.ip_provider_meta?.server_id || '100201',
-      status: 'finished',
-    });
-  }),
   http.post('/api/v1/nodes/:id/dns/sync', ({ params }) => {
     const node = getMockNode(parseId(params.id));
     if (!node) return notFound('node');
@@ -412,31 +347,6 @@ export const nodeHandlers = [
       domain,
       zone_id: zoneId,
       changes,
-    });
-  }),
-  http.post('/api/v1/nodes/:id/rotate-ip', async ({ params, request }) => {
-    const nodeId = parseId(params.id);
-    const existing = getMockNode(nodeId);
-    if (!existing) return notFound('node');
-    const body = (await request.json().catch(() => ({}))) as { family?: 'ipv4' | 'ipv6' };
-    const family = body.family === 'ipv6' ? 'ipv6' : 'ipv4';
-    const oldIp = family === 'ipv6' ? existing.public_ipv6 : existing.public_ipv4;
-    const newIp = family === 'ipv6' ? '2001:db8::99' : '203.0.113.99';
-    const updated = patchMockNode(
-      existing.id,
-      family === 'ipv6' ? { public_ipv6: newIp } : { public_ipv4: newIp },
-    )!;
-    return HttpResponse.json({
-      ok: true,
-      node_id: updated.id,
-      family,
-      old_ip: oldIp,
-      new_ip: newIp,
-      dns_updated: Boolean(updated.dns_provider_id),
-      dns_domain: updated.public_domain || updated.dns_provider_meta?.record_name || '',
-      reconciled: true,
-      steps_completed: ['allocate', 'assign', 'dns', 'reconcile'],
-      node: updated,
     });
   }),
 ];

@@ -6,7 +6,6 @@ import { useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { clusterKeys } from '@/modules/cluster';
-import { providersKeys } from '@/modules/providers';
 import { nodesMutations } from '../api/nodes.mutations';
 import { nodesApi, nodesKeys, nodesQueries } from '../api/nodes.queries';
 import { findBlockingChainsForNode, getNodeHealthDisplay, nodeNeedsAttention } from '../model/nodeValidation';
@@ -131,7 +130,6 @@ export function useNodesInventory(chains: readonly ChainDTO[]) {
     onSuccess: (_, node) => {
       void queryClient.invalidateQueries({ queryKey: nodesKeys.all() });
       void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
-      void queryClient.invalidateQueries({ queryKey: providersKeys.serversAll() });
       setDeleteTarget(null);
       toast({
         severity: 'success',

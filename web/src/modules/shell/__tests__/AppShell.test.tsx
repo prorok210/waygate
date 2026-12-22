@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AlertEventDTO, AlertMuteDTO, IPRotationDTO } from '@/api/types';
+import type { AlertEventDTO, AlertMuteDTO } from '@/api/types';
 import { I18nProvider } from '@/i18n';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
@@ -50,23 +50,6 @@ const MOCK_ACTIVE_MUTE: AlertMuteDTO = {
   reason: 'Planned maintenance',
   created_by: 'ops-admin',
   created_at: new Date().toISOString(),
-};
-
-const MOCK_ROTATION: IPRotationDTO = {
-  id: 14,
-  node_id: 9,
-  node_name: 'exit-us-03',
-  provider_id: null,
-  old_ipv4: '203.0.113.77',
-  new_ipv4: '203.0.113.105',
-  old_ipv6: '',
-  new_ipv6: '',
-  state: 'verifying',
-  plan: null,
-  rollback: null,
-  error: '',
-  created_at: new Date().toISOString(),
-  updated_at: new Date().toISOString(),
 };
 
 describe('AppShell, NotificationsDrawer & CommandPalette', () => {
@@ -167,8 +150,6 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
             onTogglePauseSSE={vi.fn()}
             onReconnectSSE={vi.fn()}
             firingAlerts={[MOCK_ALERT]}
-            rotations={[MOCK_ROTATION]}
-            activeRotation={MOCK_ROTATION}
             onSignOut={vi.fn()}
           >
             <div>Overview Content</div>
@@ -197,9 +178,8 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(within(mobileQuickNav).getByRole('link', { name: 'Alerts' })).toBeInTheDocument();
     expect(within(mobileQuickNav).getByRole('button', { name: 'More' })).toBeInTheDocument();
 
-    // TopPillNavBar omits the duplicate active-section pill while keeping Logo, Search, Rotation chip, SSE, Lang, Bell, Admin
+    // TopPillNavBar omits the duplicate active-section pill while keeping Logo, Search, SSE, Lang, Bell, Admin
     expect(screen.queryByText('Overview · Cluster Overview')).not.toBeInTheDocument();
-    expect(screen.getByText('IP Rotation #14 · Verifying')).toBeInTheDocument();
     expect(screen.getByText('Live')).toBeInTheDocument();
     const bellBtn = screen.getByRole('button', { name: 'Notifications: 1 active' });
     expect(bellBtn).toBeInTheDocument();
@@ -264,8 +244,8 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
             admin={{ id: 1, username: 'ops-admin', totp_enabled: true }}
             sseState="live"
             onReconnectSSE={vi.fn()}
-            firingAlerts={[MOCK_ALERT]}
-            rotations={[MOCK_ROTATION]}
+            firingAlerts={[MOCK_ALERT, MOCK_MUTED_ALERT]}
+            activeMutes={[MOCK_ACTIVE_MUTE]}
             onSignOut={vi.fn()}
           >
             <div>Body</div>
@@ -283,11 +263,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(dialog).toBeInTheDocument();
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     expect(within(dialog).getByText('node_unreachable')).toBeInTheDocument();
-    expect(within(dialog).getByText('ip_rotations · #14')).toBeInTheDocument();
-    expect(within(dialog).getByRole('link', { name: 'Open Rotation' })).toHaveAttribute(
-      'href',
-      '/nodes/9?tab=ip&rotation=14',
-    );
+    expect(within(dialog).getByText('cpu_high')).toBeInTheDocument();
 
     // Focus remains trapped inside Drawer on Tab
     for (let i = 0; i < 12; i += 1) {
@@ -295,27 +271,22 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
       expect(dialog.contains(document.activeElement)).toBe(true);
     }
 
-    // Keyboard navigation across Radix Tabs (ArrowRight / ArrowLeft / Home / End)
+    // Keyboard navigation across Radix Tabs (ArrowRight / Home / End)
     const allTab = within(dialog).getByRole('tab', { name: 'All' });
     const firingTab = within(dialog).getByRole('tab', { name: 'Firing' });
-    const systemTab = within(dialog).getByRole('tab', { name: 'System' });
 
     allTab.focus();
     await user.keyboard('{ArrowRight}');
     expect(firingTab).toHaveAttribute('aria-selected', 'true');
     expect(document.activeElement).toBe(firingTab);
-
-    await user.keyboard('{ArrowRight}');
-    expect(systemTab).toHaveAttribute('aria-selected', 'true');
-    expect(document.activeElement).toBe(systemTab);
-    expect(within(dialog).queryByText('node_unreachable')).not.toBeInTheDocument();
-    expect(within(dialog).getByText('ip_rotations · #14')).toBeInTheDocument();
+    expect(within(dialog).getByText('node_unreachable')).toBeInTheDocument();
+    expect(within(dialog).queryByText('cpu_high')).not.toBeInTheDocument();
 
     await user.keyboard('{Home}');
     expect(allTab).toHaveAttribute('aria-selected', 'true');
 
     await user.keyboard('{End}');
-    expect(systemTab).toHaveAttribute('aria-selected', 'true');
+    expect(firingTab).toHaveAttribute('aria-selected', 'true');
 
     // Escape closes and restores focus to Bell button
     await user.keyboard('{Escape}');
@@ -332,7 +303,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     });
     expect(document.activeElement).toBe(bellBtn);
 
-    // Verify empty state when no alerts/rotations
+    // Verify empty state when no alerts
     rerender(
       <I18nProvider initialLang="en">
         <TestMemoryRouter>
@@ -341,7 +312,6 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
             sseState="live"
             onReconnectSSE={vi.fn()}
             firingAlerts={[]}
-            rotations={[]}
             onSignOut={vi.fn()}
           >
             <div>Body</div>

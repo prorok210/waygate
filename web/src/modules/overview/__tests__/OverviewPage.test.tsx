@@ -102,8 +102,8 @@ function makeNode(overrides: Partial<NodeDTO>): NodeDTO {
     agent_addr: '10.250.0.10:9223',
     dns_provider_id: null,
     dns_provider_meta: {},
-    ip_provider_id: null,
-    ip_provider_meta: {},
+    ipv4_drift: false,
+    ipv6_drift: false,
     host_label_base: 'Edge',
     last_config_hash: '8f3a9c12',
     last_xray_version: '25.1.1',
@@ -456,7 +456,6 @@ describe('OverviewPage (S03)', () => {
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
       if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
       if (url.startsWith('/api/v1/ip/checks')) return jsonResponse({ items: [] });
-      if (url.startsWith('/api/v1/ip/rotations')) return jsonResponse({ items: [] });
       return jsonResponse({}, 404);
     });
 
@@ -524,28 +523,6 @@ describe('OverviewPage (S03)', () => {
               rtt_ms: 0,
               detail: 'timeout',
               checked_at: '2026-12-01T17:51:00Z',
-            },
-          ],
-        });
-      }
-      if (url.startsWith('/api/v1/ip/rotations')) {
-        return jsonResponse({
-          items: [
-            {
-              id: 801,
-              node_id: 3,
-              node_name: 'exit-us-03',
-              provider_id: null,
-              state: 'verifying',
-              old_ipv4: '203.0.113.77',
-              new_ipv4: '203.0.113.88',
-              old_ipv6: '',
-              new_ipv6: '',
-              error: '',
-              plan: null,
-              rollback: null,
-              created_at: '2026-12-01T17:35:00Z',
-              updated_at: '2026-12-01T17:52:00Z',
             },
           ],
         });
@@ -745,28 +722,6 @@ describe('OverviewPage (S03)', () => {
           ],
         });
       }
-      if (url.startsWith('/api/v1/ip/rotations')) {
-        return jsonResponse({
-          items: [
-            {
-              id: 801,
-              node_id: 3,
-              node_name: 'exit-us-03',
-              provider_id: null,
-              state: 'verifying',
-              old_ipv4: '203.0.113.77',
-              new_ipv4: '203.0.113.88',
-              old_ipv6: '',
-              new_ipv6: '',
-              error: '',
-              plan: null,
-              rollback: null,
-              created_at: '2026-12-01T17:35:00Z',
-              updated_at: '2026-12-01T17:52:00Z',
-            },
-          ],
-        });
-      }
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
       return jsonResponse({}, 404);
     });
@@ -842,28 +797,6 @@ describe('OverviewPage (S03)', () => {
           ],
         });
       }
-      if (url.startsWith('/api/v1/ip/rotations')) {
-        return jsonResponse({
-          items: [
-            {
-              id: 801,
-              node_id: 3,
-              node_name: 'exit-us-03',
-              provider_id: null,
-              state: 'verifying',
-              old_ipv4: '203.0.113.77',
-              new_ipv4: '203.0.113.88',
-              old_ipv6: '',
-              new_ipv6: '',
-              error: '',
-              plan: null,
-              rollback: null,
-              created_at: '2026-12-01T17:35:00Z',
-              updated_at: '2026-12-01T17:52:00Z',
-            },
-          ],
-        });
-      }
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
       return jsonResponse({}, 404);
     });
@@ -927,28 +860,6 @@ describe('OverviewPage (S03)', () => {
               rtt_ms: 0,
               detail: 'timeout',
               checked_at: '2026-12-01T17:51:00Z',
-            },
-          ],
-        });
-      }
-      if (url.startsWith('/api/v1/ip/rotations')) {
-        return jsonResponse({
-          items: [
-            {
-              id: 801,
-              node_id: 3,
-              node_name: 'exit-us-03',
-              provider_id: null,
-              state: 'verifying',
-              old_ipv4: '203.0.113.77',
-              new_ipv4: '203.0.113.88',
-              old_ipv6: '',
-              new_ipv6: '',
-              error: '',
-              plan: null,
-              rollback: null,
-              created_at: '2026-12-01T17:35:00Z',
-              updated_at: '2026-12-01T17:52:00Z',
             },
           ],
         });
@@ -1068,28 +979,6 @@ describe('OverviewPage (S03)', () => {
           ],
         });
       }
-      if (url.startsWith('/api/v1/ip/rotations')) {
-        return jsonResponse({
-          items: [
-            {
-              id: 801,
-              node_id: 3,
-              node_name: 'exit-us-03',
-              provider_id: null,
-              state: 'verifying',
-              old_ipv4: '203.0.113.77',
-              new_ipv4: '203.0.113.88',
-              old_ipv6: '',
-              new_ipv6: '',
-              error: '',
-              plan: null,
-              rollback: null,
-              created_at: '2026-12-01T17:35:00Z',
-              updated_at: '2026-12-01T17:52:00Z',
-            },
-          ],
-        });
-      }
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
       return jsonResponse({}, 404);
     });
@@ -1196,28 +1085,6 @@ describe('OverviewPage (S03)', () => {
           ],
         });
       }
-      if (url.startsWith('/api/v1/ip/rotations')) {
-        return jsonResponse({
-          items: [
-            {
-              id: 801,
-              node_id: 3,
-              node_name: 'exit-us-03',
-              provider_id: null,
-              state: 'verifying',
-              old_ipv4: '203.0.113.77',
-              new_ipv4: '203.0.113.88',
-              old_ipv6: '',
-              new_ipv6: '',
-              error: '',
-              plan: null,
-              rollback: null,
-              created_at: '2026-12-01T17:35:00Z',
-              updated_at: '2026-12-01T17:52:00Z',
-            },
-          ],
-        });
-      }
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
       if (url === '/api/v1/nodes/2/sync') {
         return jsonResponse({ ok: true, node_id: 2, config_hash: 'abcdef123456' });
@@ -1307,7 +1174,6 @@ describe('OverviewPage (S03)', () => {
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
       if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
       if (url.startsWith('/api/v1/ip/checks')) return jsonResponse({ items: [] });
-      if (url.startsWith('/api/v1/ip/rotations')) return jsonResponse({ items: [] });
       if (url === '/api/v1/metrics/timeseries?node_id=1&range=1h') {
         return jsonResponse({
           node_id: 1,
@@ -1383,7 +1249,6 @@ describe('OverviewPage (S03)', () => {
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
       if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
       if (url.startsWith('/api/v1/ip/checks')) return jsonResponse({ items: [] });
-      if (url.startsWith('/api/v1/ip/rotations')) return jsonResponse({ items: [] });
       if (url.startsWith('/api/v1/metrics/timeseries')) {
         return jsonResponse({ code: 'timeseries_down', error: 'metrics store unavailable' }, 503);
       }
@@ -1447,7 +1312,6 @@ describe('OverviewPage (S03)', () => {
         return jsonResponse({ items: [] } satisfies SubscriptionListResponse);
       if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] } satisfies AuditListResponse);
       if (url.startsWith('/api/v1/ip/checks')) return jsonResponse({ items: [] });
-      if (url.startsWith('/api/v1/ip/rotations')) return jsonResponse({ items: [] });
       if (url.startsWith('/api/v1/metrics/timeseries')) {
         return jsonResponse({ node_id: 1, range: '1h', points: [] } satisfies MetricsTimeseriesResponse);
       }

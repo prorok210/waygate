@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -61,6 +62,31 @@ var pseudoFilesystems = map[string]struct{}{
 	"sysfs":       {},
 	"tmpfs":       {},
 	"tracefs":     {},
+}
+
+// HostPublicIPs holds public IPv4/IPv6 addresses detected directly from host network interfaces.
+type HostPublicIPs struct {
+	IPv4 string
+	IPv6 string
+}
+
+type publicIPDetector interface {
+	DetectPublicIPs() HostPublicIPs
+}
+
+// DetectHostPublicIPs inspects the local host's UP, non-virtual network interfaces
+// and returns the primary detected public IPv4 and IPv6 addresses (empty string when absent).
+// Loopback, RFC 1918, ULA, CGNAT, link-local, multicast, unspecified, zoned, and
+// IPv4-mapped IPv6 addresses are strictly excluded.
+func DetectHostPublicIPs() HostPublicIPs {
+	return detectPublicIPsFromInterfaces(defaultNetInterfaces)
+}
+
+func (c *procHostInfoCollector) DetectPublicIPs() HostPublicIPs {
+	if c == nil {
+		return HostPublicIPs{}
+	}
+	return detectPublicIPsFromInterfaces(c.interfacesFn)
 }
 
 // HostInfoCollector collects static and semi-static host telemetry for GET /agent/v1/hostinfo.
@@ -217,6 +243,7 @@ func (c *procHostInfoCollector) collectFromRoots(ctx context.Context) (proto.Hos
 	if err != nil {
 		return proto.HostInfoResponse{}, err
 	}
+	detectedIPs := c.DetectPublicIPs()
 
 	return proto.HostInfoResponse{
 		Timestamp:     c.clock().UTC().Unix(),
@@ -233,6 +260,8 @@ func (c *procHostInfoCollector) collectFromRoots(ctx context.Context) (proto.Hos
 		Interfaces:    ifaces,
 		TCPCongestion: tcpCC,
 		Connections:   conns,
+		DetectedIPv4:  detectedIPs.IPv4,
+		DetectedIPv6:  detectedIPs.IPv6,
 	}, nil
 }
 
@@ -905,4 +934,148 @@ func firstNonEmpty(vals ...string) string {
 		}
 	}
 	return ""
+}
+
+type rankedHostIface struct {
+	rank  int
+	name  string
+	addrs []net.Addr
+}
+
+func rankPublicInterfaces(rawIfaces []NetInterfaceRaw) []rankedHostIface {
+	candidates := make([]rankedHostIface, 0, len(rawIfaces))
+	for _, raw := range rawIfaces {
+		name := strings.TrimSpace(raw.Name)
+		if !isValidIfaceName(name) || raw.Flags&net.FlagLoopback != 0 || raw.Flags&net.FlagUp == 0 || isVirtualOrTunnelInterface(name) {
+			continue
+		}
+		candidates = append(candidates, rankedHostIface{
+			rank:  hostInterfacePriority(name),
+			name:  name,
+			addrs: raw.Addrs,
+		})
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		if candidates[i].rank != candidates[j].rank {
+			return candidates[i].rank < candidates[j].rank
+		}
+		return candidates[i].name < candidates[j].name
+	})
+	return candidates
+}
+
+func detectPublicIPsFromInterfaces(fn func() ([]NetInterfaceRaw, error)) HostPublicIPs {
+	if fn == nil {
+		return HostPublicIPs{}
+	}
+	rawIfaces, err := fn()
+	if err != nil || len(rawIfaces) == 0 {
+		return HostPublicIPs{}
+	}
+
+	var res HostPublicIPs
+	for _, cand := range rankPublicInterfaces(rawIfaces) {
+		collectPublicIPsFromAddrs(cand.addrs, &res)
+		if res.IPv4 != "" && res.IPv6 != "" {
+			return res
+		}
+	}
+	return res
+}
+
+func collectPublicIPsFromAddrs(addrs []net.Addr, res *HostPublicIPs) {
+	for _, addr := range addrs {
+		ip, ok := extractPublicHostIP(addr)
+		if !ok {
+			continue
+		}
+		if ip.Is4() && res.IPv4 == "" {
+			res.IPv4 = ip.String()
+		} else if ip.Is6() && res.IPv6 == "" {
+			res.IPv6 = ip.String()
+		}
+		if res.IPv4 != "" && res.IPv6 != "" {
+			return
+		}
+	}
+}
+
+func isVirtualOrTunnelInterface(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	if lower == "" || lower == "lo" {
+		return true
+	}
+	for _, prefix := range []string{
+		"lo", "docker", "br-", "veth", "virbr", "cni", "flannel", "cali",
+		"kube", "podman", "wg", "awg", "tailscale", "utun", "tun", "tap",
+		"dummy", "sit", "gre", "ip6tnl", "lxcbr", "lxdbr", "incusbr",
+	} {
+		if strings.HasPrefix(lower, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func hostInterfacePriority(name string) int {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	for _, prefix := range []string{"eth", "ens", "enp", "eno", "enx", "em", "bond", "venet", "en"} {
+		if strings.HasPrefix(lower, prefix) {
+			return 0
+		}
+	}
+	return 1
+}
+
+func netIPToAddr(raw net.IP) (netip.Addr, bool) {
+	if ip4 := raw.To4(); ip4 != nil {
+		return netip.AddrFrom4([4]byte(ip4)), true
+	}
+	if len(raw) == net.IPv6len {
+		return netip.AddrFrom16([16]byte(raw)), true
+	}
+	return netip.Addr{}, false
+}
+
+func extractPublicHostIP(addr net.Addr) (netip.Addr, bool) {
+	var rawIP net.IP
+	switch v := addr.(type) {
+	case *net.IPNet:
+		if v == nil || len(v.IP) == 0 || (len(v.Mask) == net.IPv6len && v.IP.To4() != nil) {
+			return netip.Addr{}, false
+		}
+		rawIP = v.IP
+	case *net.IPAddr:
+		if v == nil || len(v.IP) == 0 || v.Zone != "" {
+			return netip.Addr{}, false
+		}
+		rawIP = v.IP
+	default:
+		return netip.Addr{}, false
+	}
+	ip, ok := netIPToAddr(rawIP)
+	if !ok || !isPublicHostIP(ip) {
+		return netip.Addr{}, false
+	}
+	return ip, true
+}
+
+var ipv4MappedPrefix = netip.MustParsePrefix("::ffff:0:0/96")
+
+func isPublicHostIP(ip netip.Addr) bool {
+	if !ip.IsValid() || ip.Zone() != "" || ip.Is4In6() {
+		return false
+	}
+	if ipv4MappedPrefix.Contains(ip) {
+		return false
+	}
+	if isSpecialNonPublicIP(ip) {
+		return false
+	}
+	for _, prefix := range blockedProbePrefixes {
+		if prefix.Contains(ip) {
+			return false
+		}
+	}
+	return true
 }

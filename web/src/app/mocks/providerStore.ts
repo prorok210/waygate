@@ -41,7 +41,6 @@ function cloneProvider(p: ProviderDTO): ProviderDTO {
 export function resetMockProviderStore(): void {
   mockProviders = MOCK_PROVIDERS.map(cloneProvider);
   mockProviderSecrets = new Map<number, Record<string, string>>([
-    [1, { api_token: 'mock-hetzner-token' }],
     [2, { api_token: 'mock-cloudflare-token', zone_id: 'zone-example-001' }],
   ]);
   nextProviderId = 100;
@@ -103,35 +102,8 @@ function normalizeNewProviderConfig(
   return out;
 }
 
-const LEGACY_ALLOWED_KEYS: Readonly<Record<string, readonly string[]>> = {
-  hetzner: ['ip_type', 'server_id', 'datacenter', 'home_location'],
-  sprintbox: ['server_id'],
-  webdock: ['server_id'],
-};
-
-const SPRINTBOX_RETIRED_LEGACY_KEYS = [
-  'api_token',
-  'vds_id',
-  'auth_scheme',
-  'endpoint_list_ips',
-  'endpoint_allocate_ip',
-  'endpoint_attach_ip',
-  'endpoint_detach_ip',
-  'endpoint_release_ip',
-] as const;
-
 function validateCandidateConfig(desc: ProviderDescriptorDTO, cfg: Record<string, string>): string | null {
-  if (
-    desc.kind === 'sprintbox' &&
-    (!(cfg.auth_login ?? '').trim() || !(cfg.auth_key ?? '').trim()) &&
-    SPRINTBOX_RETIRED_LEGACY_KEYS.some((k) => (cfg[k] ?? '').trim() !== '')
-  ) {
-    return 'invalid provider configuration: sprintbox now uses the official API and requires auth_login and auth_key; update credentials in provider settings';
-  }
   const allowed = getKnownFieldKeys(desc);
-  for (const legacyKey of LEGACY_ALLOWED_KEYS[desc.kind] ?? []) {
-    allowed.add(legacyKey);
-  }
   for (const key of Object.keys(cfg)) {
     if (!allowed.has(key)) {
       return `invalid provider configuration: unknown config key "${key}"`;
@@ -240,13 +212,6 @@ function mergeProviderConfig(
     }
     merged[k] = trimmed;
   }
-  if (desc.kind === 'sprintbox' && (merged.auth_login ?? '').trim() && (merged.auth_key ?? '').trim()) {
-    for (const legacyKey of SPRINTBOX_RETIRED_LEGACY_KEYS) {
-      if (!(legacyKey in incoming)) {
-        delete merged[legacyKey];
-      }
-    }
-  }
   return merged;
 }
 
@@ -306,9 +271,6 @@ export function deleteMockProvider(id: number): boolean {
 }
 
 function buildTestSuccess(kind: string, cfg: Record<string, string>): ProviderTestResponse {
-  if (kind === 'hetzner') {
-    return { ok: true, latency_ms: 42, detail: 'Hetzner Cloud API reachable', account_hint: '3 servers' };
-  }
   if (kind === 'cloudflare') {
     const zone = (cfg.zone_id ?? '').trim();
     return {
@@ -316,22 +278,6 @@ function buildTestSuccess(kind: string, cfg: Record<string, string>): ProviderTe
       latency_ms: 31,
       detail: zone ? `Cloudflare zone ${zone} accessible` : 'Cloudflare API token verified',
       account_hint: zone ? `example.com (${zone})` : 'token active',
-    };
-  }
-  if (kind === 'sprintbox') {
-    return {
-      ok: true,
-      latency_ms: 54,
-      detail: 'Sprintbox API reachable',
-      account_hint: '2 servers',
-    };
-  }
-  if (kind === 'webdock') {
-    return {
-      ok: true,
-      latency_ms: 39,
-      detail: 'Webdock API reachable',
-      account_hint: '2 servers',
     };
   }
   return {
@@ -379,18 +325,13 @@ export function testMockProviderConfig(
   if (!resolved.ok) return resolved;
 
   const { candidateCfg, matchesStored, existingIndex } = resolved;
-  const secret = (
-    desc.kind === 'sprintbox' ? (candidateCfg.auth_key ?? '') : (candidateCfg.api_token ?? '')
-  ).toLowerCase();
+  const secret = (candidateCfg.api_token ?? '').toLowerCase();
   const isBadCred = secret.includes('invalid') || secret.includes('bad') || secret.includes('fail');
   const response: ProviderTestResponse = isBadCred
     ? {
         ok: false,
         latency_ms: 63,
-        detail:
-          desc.kind === 'sprintbox'
-            ? 'sprintbox API error HTTP 400 (40003): Access denies'
-            : 'Authentication failed (HTTP 401): invalid credentials',
+        detail: 'Authentication failed (HTTP 401): invalid credentials',
       }
     : buildTestSuccess(desc.kind, candidateCfg);
 

@@ -11,13 +11,13 @@ export function classifyAuditActionTone(action: string): AuditActionTone {
   if (/(security|webhook|totp|2fa|password)/.test(lower)) {
     return 'violet';
   }
-  if (/(rotate|restart|mute|reset|reboot|unmute)/.test(lower)) {
+  if (/(restart|mute|reset|unmute)/.test(lower)) {
     return 'warn';
   }
   if (/(create|enable|login|verify|complete|activate|add)/.test(lower)) {
     return 'ok';
   }
-  if (/(update|sync|probe|plan|gate|cutover|patch)/.test(lower)) {
+  if (/(update|sync|probe|patch)/.test(lower)) {
     return 'info';
   }
   return 'muted';
