@@ -1184,7 +1184,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.locator('#node-tab-ip').click();
       await expect(page.getByTestId('node-providers-card')).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'IP Health & Rotations' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Public IP & Host Detection' })).toBeVisible();
       await expect(page.getByText(RFC_NODES.alpha.public_ipv4).first()).toBeVisible();
       await expect(page.getByRole('button', { name: 'Reboot', exact: true })).toHaveCount(0);
       assertNoErrors();

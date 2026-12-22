@@ -212,13 +212,13 @@ export function NodeIPStatusCard({
           role="status"
           className="flex flex-col gap-3 rounded-md border border-warn/40 bg-warn-tint/30 p-3.5"
         >
-          <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex min-w-0 flex-1 flex-col gap-1">
               <span className="type-table font-semibold text-fg">{t('nodes.ipTab.driftBannerTitle')}</span>
               <p className="type-meta text-fg-secondary">{t('nodes.ipTab.driftBannerDescription')}</p>
               <div className="mt-1 flex flex-col gap-0.5">
                 {driftDiffs.map((line) => (
-                  <span key={line} translate="no" className="type-mono-sm text-warn">
+                  <span key={line} translate="no" className="type-mono-sm break-all text-warn">
                     {line}
                   </span>
                 ))}
@@ -229,6 +229,7 @@ export function NodeIPStatusCard({
               type="button"
               variant="primary"
               size="sm"
+              className="shrink-0 self-start"
               leftIcon={<Refresh size={14} />}
               loading={applyDetectedPending}
               data-testid="apply-detected-ip-btn"
