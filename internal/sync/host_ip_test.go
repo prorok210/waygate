@@ -99,6 +99,25 @@ func TestClusterSyncerHostIPDetectionAutoFillDriftAndTunnelFallback(t *testing.T
 	assert.Equal(t, "2001:db8::44", got.DetectedIPv6)
 	assert.Equal(t, store.NodeDetectedIPSourceHostInterface, got.DetectedIPSource)
 
+	// 2b. Subsequent health without interface IPs falling back to tunnel_peer MUST NOT overwrite host_interface IPs.
+	now = now.Add(time.Minute)
+	client.EXPECT().Health(mock.Anything).Return(&proto.HealthResponse{
+		AgentVersion: "1.0.0",
+		CoreType:     "none",
+	}, nil).Once()
+	client.EXPECT().Metrics(mock.Anything).Return(&proto.MetricsResponse{
+		Timestamp: now.Unix(),
+	}, nil).Once()
+
+	_, err = syncer.FetchSnapshot(ctx, metrics.NodeTarget{ID: node.ID, Name: node.Name})
+	require.NoError(t, err)
+
+	got, err = st.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "203.0.113.44", got.DetectedIPv4)
+	assert.Equal(t, "2001:db8::44", got.DetectedIPv6)
+	assert.Equal(t, store.NodeDetectedIPSourceHostInterface, got.DetectedIPSource)
+
 	// 3. NAT-ed node where agent reports only RFC1918/empty -> falls back to public reverse-tunnel peer IP.
 	natNode := &store.Node{
 		Name:           "detect-nat-node",

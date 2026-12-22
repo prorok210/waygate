@@ -170,7 +170,6 @@ function installApiMock(options: { authenticated?: boolean } = {}) {
         },
         latest_metrics: null,
         latest_ip_checks: [],
-        ip_provider: null,
         dns_provider: null,
         chains: [],
       });

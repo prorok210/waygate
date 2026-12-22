@@ -2172,14 +2172,33 @@ func (s *StoreSuite) TestNodeDetectedIPAutoFillAndDriftPreservation() {
 	s.Require().NotNil(got.DetectedIPAt)
 	s.True(got.DetectedIPAt.Equal(t2))
 
-	// 3. Tunnel peer reconnect reporting only IPv4 preserves previously detected IPv6.
+	// 3. Tunnel peer reconnect MUST NOT clobber authoritative host_interface IPs, source, or timestamp.
 	t3 := t2.Add(time.Minute)
 	s.Require().NoError(s.store.RecordNodeDetectedIPs(s.ctx, n.ID, "192.0.2.77", "", NodeDetectedIPSourceTunnelPeer, t3))
 	got, err = s.store.GetNodeByID(s.ctx, n.ID)
 	s.Require().NoError(err)
-	s.Equal("192.0.2.77", got.DetectedIPv4)
+	s.Equal("203.0.113.55", got.DetectedIPv4)
 	s.Equal("2001:db8::55", got.DetectedIPv6)
-	s.Equal(NodeDetectedIPSourceTunnelPeer, got.DetectedIPSource)
+	s.Equal(NodeDetectedIPSourceHostInterface, got.DetectedIPSource)
+	s.Require().NotNil(got.DetectedIPAt)
+	s.True(got.DetectedIPAt.Equal(t2))
+
+	// Same non-overwriting guarantee via UpdateNodeAgentRuntimeStatus.
+	t3b := t3.Add(15 * time.Second)
+	s.Require().NoError(s.store.UpdateNodeAgentRuntimeStatus(s.ctx, n.ID, NodeRuntimeStatus{
+		LastSeenAt:       t3b,
+		AgentVersion:     "1.0.0",
+		DetectedIPv4:     "192.0.2.88",
+		DetectedIPSource: NodeDetectedIPSourceTunnelPeer,
+		HasDetectedIPs:   true,
+	}))
+	got, err = s.store.GetNodeByID(s.ctx, n.ID)
+	s.Require().NoError(err)
+	s.Equal("203.0.113.55", got.DetectedIPv4)
+	s.Equal("2001:db8::55", got.DetectedIPv6)
+	s.Equal(NodeDetectedIPSourceHostInterface, got.DetectedIPSource)
+	s.Require().NotNil(got.DetectedIPAt)
+	s.True(got.DetectedIPAt.Equal(t2))
 
 	// 4. Health update with HasDetectedIPs=false preserves detected_* columns.
 	t4 := t3.Add(time.Minute)
@@ -2190,7 +2209,7 @@ func (s *StoreSuite) TestNodeDetectedIPAutoFillAndDriftPreservation() {
 	}))
 	got, err = s.store.GetNodeByID(s.ctx, n.ID)
 	s.Require().NoError(err)
-	s.Equal("192.0.2.77", got.DetectedIPv4)
+	s.Equal("203.0.113.55", got.DetectedIPv4)
 	s.Equal("2001:db8::55", got.DetectedIPv6)
 
 	// 5. Host interface report dropping IPv6 clears detected_ipv6 cleanly.
@@ -2206,6 +2225,35 @@ func (s *StoreSuite) TestNodeDetectedIPAutoFillAndDriftPreservation() {
 	s.Require().NoError(err)
 	s.Equal("203.0.113.55", got.DetectedIPv4)
 	s.Empty(got.DetectedIPv6)
+
+	// 5b. When host_interface left IPv6 empty, tunnel_peer may fill the missing IPv6
+	// without overwriting detected_ipv4 or downgrading detected_ip_source.
+	t5b := t5.Add(15 * time.Second)
+	s.Require().NoError(s.store.RecordNodeDetectedIPs(s.ctx, n.ID, "192.0.2.99", "2001:db8::99", NodeDetectedIPSourceTunnelPeer, t5b))
+	got, err = s.store.GetNodeByID(s.ctx, n.ID)
+	s.Require().NoError(err)
+	s.Equal("203.0.113.55", got.DetectedIPv4)
+	s.Equal("2001:db8::99", got.DetectedIPv6)
+	s.Equal(NodeDetectedIPSourceHostInterface, got.DetectedIPSource)
+	s.Require().NotNil(got.DetectedIPAt)
+	s.True(got.DetectedIPAt.Equal(t5b))
+
+	// 5c. On a node whose source is strictly tunnel_peer, subsequent tunnel_peer updates that family while preserving the other family.
+	peerOnly := &Node{
+		Name:           "detect-peer-only",
+		ConnectionMode: NodeConnectionModeReverse,
+		AgentID:        "agent-detect-peer-only",
+		CoreType:       "none",
+		Enabled:        true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, peerOnly))
+	s.Require().NoError(s.store.RecordNodeDetectedIPs(s.ctx, peerOnly.ID, "198.51.100.21", "2001:db8::21", NodeDetectedIPSourceTunnelPeer, t1))
+	s.Require().NoError(s.store.RecordNodeDetectedIPs(s.ctx, peerOnly.ID, "198.51.100.22", "", NodeDetectedIPSourceTunnelPeer, t2))
+	gotPeer, err := s.store.GetNodeByID(s.ctx, peerOnly.ID)
+	s.Require().NoError(err)
+	s.Equal("198.51.100.22", gotPeer.DetectedIPv4)
+	s.Equal("2001:db8::21", gotPeer.DetectedIPv6)
+	s.Equal(NodeDetectedIPSourceTunnelPeer, gotPeer.DetectedIPSource)
 
 	// 6. UpdateNode does not clobber detected_* columns when updating configured IPs.
 	got.PublicIPv4 = "203.0.113.55"

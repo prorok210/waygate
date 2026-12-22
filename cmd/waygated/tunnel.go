@@ -212,11 +212,14 @@ func (a *App) handleTunnelSessionChange(nodeID int64, connected bool, info tunne
 		}
 		if peerIP := remoteAddrHost(info.RemoteAddr); peerIP != "" {
 			if addr, fam, vErr := ipmgmt.ValidatePublicIP(peerIP); vErr == nil {
-				status.HasDetectedIPs = true
-				status.DetectedIPSource = store.NodeDetectedIPSourceTunnelPeer
-				if fam == ipmgmt.FamilyIPv4 {
+				hostAuthoritative := node.DetectedIPSource == store.NodeDetectedIPSourceHostInterface
+				if fam == ipmgmt.FamilyIPv4 && (!hostAuthoritative || node.DetectedIPv4 == "") {
+					status.HasDetectedIPs = true
+					status.DetectedIPSource = store.NodeDetectedIPSourceTunnelPeer
 					status.DetectedIPv4 = addr.String()
-				} else {
+				} else if fam == ipmgmt.FamilyIPv6 && (!hostAuthoritative || node.DetectedIPv6 == "") {
+					status.HasDetectedIPs = true
+					status.DetectedIPSource = store.NodeDetectedIPSourceTunnelPeer
 					status.DetectedIPv6 = addr.String()
 				}
 			}

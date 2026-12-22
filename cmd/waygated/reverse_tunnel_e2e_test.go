@@ -631,3 +631,56 @@ func TestReverseTunnelDisabledNodeRejectedAndAgentVersionValidated(t *testing.T)
 	time.Sleep(250 * time.Millisecond)
 	assert.False(t, isConnected(), "disabled node must not be able to re-establish reverse tunnel")
 }
+
+func TestOnTunnelChangePreservesHostInterfaceDetectedIPs(t *testing.T) {
+	app, _, _, _ := setupE2EAppWithTunnel(t)
+	ctx := context.Background()
+
+	node := &store.Node{
+		Name:           "rev-host-ip-guard",
+		ConnectionMode: store.NodeConnectionModeReverse,
+		AgentID:        "agent-host-ip-guard",
+		CoreType:       "none",
+		PublicIPv4:     "198.51.100.40",
+		Enabled:        true,
+	}
+	require.NoError(t, app.store.CreateNode(ctx, node))
+
+	detectedAt := time.Date(2026, 12, 22, 11, 0, 0, 0, time.UTC)
+	require.NoError(t, app.store.RecordNodeDetectedIPs(
+		ctx,
+		node.ID,
+		"198.51.100.40",
+		"",
+		store.NodeDetectedIPSourceHostInterface,
+		detectedAt,
+	))
+
+	// Tunnel reconnect from a different public IPv4 peer must NOT overwrite host_interface IPv4 or source.
+	app.handleTunnelSessionChange(node.ID, true, tunnel.SessionInfo{
+		NodeID:     node.ID,
+		Connected:  true,
+		RemoteAddr: "203.0.113.99:54321",
+	})
+
+	got, err := app.store.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "198.51.100.40", got.DetectedIPv4)
+	assert.Equal(t, store.NodeDetectedIPSourceHostInterface, got.DetectedIPSource)
+	require.NotNil(t, got.DetectedIPAt)
+	assert.True(t, got.DetectedIPAt.Equal(detectedAt))
+
+	// Tunnel reconnect over IPv6 fills the empty detected_ipv6 while keeping host_interface source & IPv4.
+	app.handleTunnelSessionChange(node.ID, true, tunnel.SessionInfo{
+		NodeID:     node.ID,
+		Connected:  true,
+		RemoteAddr: "[2001:db8::99]:54321",
+	})
+
+	got, err = app.store.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, "198.51.100.40", got.DetectedIPv4)
+	assert.Equal(t, "2001:db8::99", got.DetectedIPv6)
+	assert.Equal(t, "2001:db8::99", got.PublicIPv6)
+	assert.Equal(t, store.NodeDetectedIPSourceHostInterface, got.DetectedIPSource)
+}

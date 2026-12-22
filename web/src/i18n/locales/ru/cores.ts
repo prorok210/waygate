@@ -125,7 +125,7 @@ export const coresRu = {
     tlsAcmeZonesLoadWarn:
       'Не удалось загрузить DNS-зоны провайдера ({{error}}); принадлежность домена будет проверена по привязанной зоне узла.',
     tlsAcmeMissingDnsProviderWarn:
-      'К узлу не привязан DNS-провайдер. Привяжите DNS-провайдер во вкладке IP / DNS или переключите проверку на TLS-ALPN-01.',
+      'К узлу не привязан DNS-провайдер. Привяжите DNS-провайдер во вкладке IP & DNS или переключите проверку на TLS-ALPN-01.',
     tlsSni: 'TLS SNI',
     tlsSniPlaceholder: 'origin.example.com',
     tlsAlpn: 'TLS ALPN',
@@ -181,7 +181,7 @@ export const coresRu = {
     validationTlsAcmeDomainRequired:
       'Укажите корректный домен в TLS SNI или в публичном домене узла для управляемого ACME TLS.',
     validationTlsAcmeDnsProviderRequired:
-      'Привяжите DNS-провайдер во вкладке IP / DNS узла для использования DNS-01 ACME.',
+      'Привяжите DNS-провайдер во вкладке IP & DNS узла для использования DNS-01 ACME.',
     validationTlsAcmeDomainOutsideZones:
       'Указанный домен не принадлежит ни одной DNS-зоне привязанного провайдера узла.',
     validationTlsAlpnPort443Required:

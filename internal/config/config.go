@@ -703,6 +703,10 @@ type rawTelegramConfig struct {
 	AllowedChatIDs *[]int64 `json:"allowed_chat_ids"`
 	AllowedUserIDs *[]int64 `json:"allowed_user_ids"`
 	APIBaseURL     *string  `json:"api_base_url"`
+
+	// LegacyAllowMutations is accepted and ignored on decode so existing
+	// waygated.json files upgrade cleanly without failing strict JSON decoding.
+	LegacyAllowMutations *bool `json:"allow_mutations"`
 }
 
 type rawSecurityWebhookConfig struct {
@@ -742,6 +746,10 @@ type rawConfig struct {
 	AllowUnsafeRawConfig           *bool                     `json:"allow_unsafe_raw_config"`
 	Telegram                       *rawTelegramConfig        `json:"telegram"`
 	SecurityWebhook                *rawSecurityWebhookConfig `json:"security_webhook"`
+
+	// LegacyProvidersDir is accepted and ignored on decode so existing
+	// waygated.json files upgrade cleanly without failing strict JSON decoding.
+	LegacyProvidersDir *string `json:"providers_dir"`
 }
 
 func decodeStrictJSON(data []byte, dst *rawConfig) error {

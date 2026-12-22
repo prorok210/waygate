@@ -1097,3 +1097,42 @@ func TestAgentTunnelConfigValidationAndEnv(t *testing.T) {
 		require.ErrorIsf(t, c.Validate(), ErrInvalidConfig, "bad AgentTunnelPublicURL=%q", badURL)
 	}
 }
+
+func TestLegacyRemovedConfigFieldsIgnoredOnDecode(t *testing.T) {
+	dir := t.TempDir()
+	noEnv := func(string) (string, bool) { return "", false }
+
+	// Existing waygated.json files containing removed providers_dir and telegram.allow_mutations
+	// must continue booting cleanly after upgrade without enabling removed features.
+	legacyCfgPath := filepath.Join(dir, "waygated-legacy.json")
+	legacyJSON := `{
+		"data_dir": "/var/lib/waygate",
+		"database": {
+			"url": "postgres://waygate:waygate@127.0.0.1:5432/waygate?sslmode=disable"
+		},
+		"providers_dir": "/var/lib/waygate/providers",
+		"telegram": {
+			"enabled": false,
+			"allow_mutations": true
+		}
+	}`
+	require.NoError(t, os.WriteFile(legacyCfgPath, []byte(legacyJSON), 0o600))
+
+	cfg, err := LoadWithEnv(legacyCfgPath, noEnv)
+	require.NoError(t, err)
+	assert.Equal(t, "/var/lib/waygate", cfg.DataDir)
+	assert.False(t, cfg.Telegram.Enabled)
+
+	// DisallowUnknownFields remains enforced for genuinely unknown keys.
+	unknownCfgPath := filepath.Join(dir, "waygated-unknown.json")
+	unknownJSON := `{
+		"database": {
+			"url": "postgres://waygate:waygate@127.0.0.1:5432/waygate?sslmode=disable"
+		},
+		"providers_dir": "/var/lib/waygate/providers",
+		"unknown_key": true
+	}`
+	require.NoError(t, os.WriteFile(unknownCfgPath, []byte(unknownJSON), 0o600))
+	_, err = LoadWithEnv(unknownCfgPath, noEnv)
+	require.ErrorIs(t, err, ErrInvalidConfig)
+}

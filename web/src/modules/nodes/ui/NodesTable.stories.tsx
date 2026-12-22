@@ -386,7 +386,7 @@ export const WithIpShowcaseBadges = meta.story({
     renderIpBadges: (node) =>
       node.id === 3 ? (
         <div className="flex flex-wrap items-center gap-1">
-          <StatusBadge variant="verifying" label="IP Rotation #801 · Verifying" size="sm" />
+          <StatusBadge variant="drifted" label="IP Drift" size="sm" />
         </div>
       ) : null,
     getExtraErrors: (node) =>
@@ -408,7 +408,7 @@ export const WithIpShowcaseBadges = meta.story({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     const table = canvas.getByRole('table');
-    await expect(within(table).getByText('IP Rotation #801 · Verifying')).toBeVisible();
+    await expect(within(table).getByText('IP Drift')).toBeVisible();
     await assertTableAlignmentAndCleanColumns(canvasElement);
 
     const errorTrigger = within(table).getByTestId('node-error-trigger-3');

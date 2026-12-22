@@ -758,7 +758,7 @@ type IPCheckDTO struct {
 	CheckedAt time.Time `json:"checked_at"`
 }
 
-// ProviderDTO represents a cloud/DNS provider exposing configured_keys and non-secret public_config.
+// ProviderDTO represents a DNS provider exposing configured_keys and non-secret public_config.
 type ProviderDTO struct {
 	ID             int64             `json:"id"`
 	Name           string            `json:"name"`

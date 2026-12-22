@@ -649,19 +649,41 @@ func (s *Store) UpdateNodeAgentRuntimeStatus(ctx context.Context, id int64, st N
 		    detected_ipv4 = CASE
 		        WHEN NOT $9 THEN detected_ipv4
 		        WHEN $12 = 'host_interface' THEN $10
+		        WHEN detected_ip_source = 'host_interface' THEN CASE WHEN detected_ipv4 = '' AND $10 <> '' THEN $10 ELSE detected_ipv4 END
 		        WHEN $10 <> '' THEN $10
 		        ELSE detected_ipv4
 		    END,
 		    detected_ipv6 = CASE
 		        WHEN NOT $9 THEN detected_ipv6
 		        WHEN $12 = 'host_interface' THEN $11
+		        WHEN detected_ip_source = 'host_interface' THEN CASE WHEN detected_ipv6 = '' AND $11 <> '' THEN $11 ELSE detected_ipv6 END
 		        WHEN $11 <> '' THEN $11
 		        ELSE detected_ipv6
 		    END,
-		    detected_ip_source = CASE WHEN $9 THEN $12 ELSE detected_ip_source END,
-		    detected_ip_at = CASE WHEN $9 THEN $1 ELSE detected_ip_at END,
-		    public_ipv4 = CASE WHEN $9 AND public_ipv4 = '' AND $10 <> '' THEN $10 ELSE public_ipv4 END,
-		    public_ipv6 = CASE WHEN $9 AND public_ipv6 = '' AND $11 <> '' THEN $11 ELSE public_ipv6 END,
+		    detected_ip_source = CASE
+		        WHEN NOT $9 THEN detected_ip_source
+		        WHEN $12 = 'tunnel_peer' AND detected_ip_source = 'host_interface' THEN detected_ip_source
+		        ELSE $12
+		    END,
+		    detected_ip_at = CASE
+		        WHEN NOT $9 THEN detected_ip_at
+		        WHEN $12 = 'tunnel_peer' AND detected_ip_source = 'host_interface'
+		             AND NOT ((detected_ipv4 = '' AND $10 <> '') OR (detected_ipv6 = '' AND $11 <> ''))
+		        THEN detected_ip_at
+		        ELSE $1
+		    END,
+		    public_ipv4 = CASE
+		        WHEN $9 AND public_ipv4 = '' AND $10 <> ''
+		             AND NOT ($12 = 'tunnel_peer' AND detected_ip_source = 'host_interface' AND detected_ipv4 <> '')
+		        THEN $10
+		        ELSE public_ipv4
+		    END,
+		    public_ipv6 = CASE
+		        WHEN $9 AND public_ipv6 = '' AND $11 <> ''
+		             AND NOT ($12 = 'tunnel_peer' AND detected_ip_source = 'host_interface' AND detected_ipv6 <> '')
+		        THEN $11
+		        ELSE public_ipv6
+		    END,
 		    updated_at = $13
 		WHERE id = $14`,
 		p.seenAt,
@@ -712,18 +734,38 @@ func (s *Store) RecordNodeDetectedIPs(ctx context.Context, id int64, ipv4, ipv6,
 		UPDATE nodes
 		SET detected_ipv4 = CASE
 		        WHEN $3 = 'host_interface' THEN $1
+		        WHEN detected_ip_source = 'host_interface' THEN CASE WHEN detected_ipv4 = '' AND $1 <> '' THEN $1 ELSE detected_ipv4 END
 		        WHEN $1 <> '' THEN $1
 		        ELSE detected_ipv4
 		    END,
 		    detected_ipv6 = CASE
 		        WHEN $3 = 'host_interface' THEN $2
+		        WHEN detected_ip_source = 'host_interface' THEN CASE WHEN detected_ipv6 = '' AND $2 <> '' THEN $2 ELSE detected_ipv6 END
 		        WHEN $2 <> '' THEN $2
 		        ELSE detected_ipv6
 		    END,
-		    detected_ip_source = $3,
-		    detected_ip_at = $4,
-		    public_ipv4 = CASE WHEN public_ipv4 = '' AND $1 <> '' THEN $1 ELSE public_ipv4 END,
-		    public_ipv6 = CASE WHEN public_ipv6 = '' AND $2 <> '' THEN $2 ELSE public_ipv6 END,
+		    detected_ip_source = CASE
+		        WHEN $3 = 'tunnel_peer' AND detected_ip_source = 'host_interface' THEN detected_ip_source
+		        ELSE $3
+		    END,
+		    detected_ip_at = CASE
+		        WHEN $3 = 'tunnel_peer' AND detected_ip_source = 'host_interface'
+		             AND NOT ((detected_ipv4 = '' AND $1 <> '') OR (detected_ipv6 = '' AND $2 <> ''))
+		        THEN detected_ip_at
+		        ELSE $4
+		    END,
+		    public_ipv4 = CASE
+		        WHEN public_ipv4 = '' AND $1 <> ''
+		             AND NOT ($3 = 'tunnel_peer' AND detected_ip_source = 'host_interface' AND detected_ipv4 <> '')
+		        THEN $1
+		        ELSE public_ipv4
+		    END,
+		    public_ipv6 = CASE
+		        WHEN public_ipv6 = '' AND $2 <> ''
+		             AND NOT ($3 = 'tunnel_peer' AND detected_ip_source = 'host_interface' AND detected_ipv6 <> '')
+		        THEN $2
+		        ELSE public_ipv6
+		    END,
 		    updated_at = $5
 		WHERE id = $6`,
 		detIPv4, detIPv6, normSource, detectedAt, nowUTC(), id,

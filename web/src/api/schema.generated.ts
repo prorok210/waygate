@@ -5461,7 +5461,7 @@ export type components = {
         XrayXHTTPDownloadTargetMode: "explicit" | "node";
     };
     responses: {
-        /** @description Upstream agent, cluster reconcile, notification, or cloud provider operation failed. Authenticated `reconcile_failed` responses include sanitized diagnostics (`node_id`, `node_name`, `stage`, `reason`). */
+        /** @description Upstream agent, cluster reconcile, notification, or DNS provider operation failed. Authenticated `reconcile_failed` responses include sanitized diagnostics (`node_id`, `node_name`, `stage`, `reason`). */
         BadGateway: {
             headers: {
                 [name: string]: unknown;

@@ -6,7 +6,7 @@ export const coresTransitEn = {
   validationTransitTlsAcmeDomainRequired:
     'Set a valid domain name in Transit TLS SNI or Node Public Domain for Managed ACME transit TLS.',
   validationTransitTlsAcmeDnsProviderRequired:
-    'Bind a DNS provider on the node IP / DNS tab to use DNS-01 Managed ACME for transit.',
+    'Bind a DNS provider on the node IP & DNS tab to use DNS-01 Managed ACME for transit.',
   validationTransitTlsAcmeDomainOutsideZones:
     'Transit TLS domain does not belong to any DNS zone owned by this node’s DNS provider.',
   validationTransitTlsAlpnPort443Required:

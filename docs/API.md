@@ -48,9 +48,9 @@ curl -fsS --max-time 3 -X POST "https://waygate.example.com/api/v1/alerts/webhoo
 
 | Method & Path | Purpose |
 | --- | --- |
-| `GET /agent/v1/health` | Agent/core version, `core_type` (`none`\|`xray`\|`singbox`\|`haproxy`), `capabilities`, `installed_cores` (optional `build_tags` via `X-Waygate-Include-Build-Tags: 1`), `config_hash`, `detected_ipv4`, `detected_ipv6`, cert expiry, mirror status |
+| `GET /agent/v1/health` | Agent/core version, `core_type` (`none`\|`xray`\|`singbox`\|`haproxy`), `capabilities`, `installed_cores` (optional `build_tags` via `X-Waygate-Include-Build-Tags: 1`), `config_hash`, (optional `detected_ipv4`/`detected_ipv6` via `X-Waygate-Include-Host-IPs: 1`), cert expiry, mirror status |
 | `GET /agent/v1/metrics` | `/proc` & `/sys` host metrics plus per-user traffic & online IPs (`X-Waygate-Traffic-Mode: cumulative` returns stateless `core_instance_id` + `user_traffic_totals`) |
-| `GET /agent/v1/hostinfo` | OS, kernel, arch, CPU, RAM/swap, disks, interfaces, `detected_ipv4`, `detected_ipv6`, TCP congestion, socket counts |
+| `GET /agent/v1/hostinfo` | OS, kernel, arch, CPU, RAM/swap, disks, interfaces, (optional `detected_ipv4`/`detected_ipv6` via `X-Waygate-Include-Host-IPs: 1`), TCP congestion, socket counts |
 | `GET /agent/v1/core/config` | Safe read of active core config (refusing symlinks), SHA-256 `config_hash`, `last_good_hash`, `active_inbounds` |
 | `PUT /agent/v1/core/config` | Atomic apply (`xray`/`singbox`/`haproxy`) with `expected_hash`, pre-apply dry-run check, reload/restart, and rollback to `last-good` on failure |
 | `POST /agent/v1/core/validate` | Dry-run validate candidate config in a `0600` temp file without mutating state |
