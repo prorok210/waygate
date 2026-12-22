@@ -823,6 +823,16 @@
         "$ref": "../services/core/story-docs/subscriptions-subscriptionchainsbadge.json#/components/subscriptions-subscriptionchainsbadge"
       }
     },
+    "subscriptions-subscriptiondeliverydrawer": {
+      "id": "subscriptions-subscriptiondeliverydrawer",
+      "name": "SubscriptionDeliveryDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/subscriptions-subscriptiondeliverydrawer.json#/components/subscriptions-subscriptiondeliverydrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/subscriptions-subscriptiondeliverydrawer.json#/components/subscriptions-subscriptiondeliverydrawer"
+      }
+    },
     "subscriptions-subscriptiondeliveryhero": {
       "id": "subscriptions-subscriptiondeliveryhero",
       "name": "SubscriptionDeliveryHero",
