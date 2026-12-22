@@ -641,7 +641,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
         '  default_backend bk_raw_test',
         '',
         'backend bk_raw_test',
-        '  server s1 127.0.0.1:18443',
+        '  server s1 198.51.100.20:18443',
       ].join('\n');
       await api.put(`/api/v1/nodes/${haproxyNode.id}/config`, {
         config_mode: 'raw',
