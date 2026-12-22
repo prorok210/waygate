@@ -213,6 +213,16 @@
         "$ref": "../services/core/story-docs/ui-telemetrychart.json#/components/ui-telemetrychart"
       }
     },
+    "auth-stepupdialog": {
+      "id": "auth-stepupdialog",
+      "name": "StepUpDialog",
+      "docgen": {
+        "$ref": "../services/core/docgen/auth-stepupdialog.json#/components/auth-stepupdialog"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/auth-stepupdialog.json#/components/auth-stepupdialog"
+      }
+    },
     "chains-chaincanvastransitinbound": {
       "id": "chains-chaincanvastransitinbound",
       "name": "ChainCanvas",
