@@ -528,3 +528,54 @@ func TestSaveKeyAtomicPermissionsAndSymlinkRefusal(t *testing.T) {
 	err = SaveKeyAtomic(symPath, k2)
 	require.ErrorIs(t, err, ErrSymlink)
 }
+
+func TestBoxStrictV2RejectsLegacyCiphertexts(t *testing.T) {
+	t.Parallel()
+
+	key, err := GenerateKey()
+	require.NoError(t, err)
+	box, err := NewBox(key)
+	require.NoError(t, err)
+	assert.False(t, box.StrictV2())
+
+	v1Str, err := box.EncryptString("legacy-secret")
+	require.NoError(t, err)
+	v2Str, err := box.EncryptStringV2("modern-secret", "admins:totp_secret_enc:1")
+	require.NoError(t, err)
+	rawLegacyBytes, err := box.EncryptWithAAD([]byte("legacy-bytes"), []byte("legacy-aad"))
+	require.NoError(t, err)
+	v2Bytes, err := box.EncryptBytesV2([]byte("modern-bytes"), "node_tls_certs:key_pem_enc:1")
+	require.NoError(t, err)
+
+	// Default mode allows both v1 and v2.
+	pt, err := box.DecryptStringV2(v1Str, "admins:totp_secret_enc:1")
+	require.NoError(t, err)
+	assert.Equal(t, "legacy-secret", pt)
+
+	bpt, err := box.DecryptBytesV2(rawLegacyBytes, "node_tls_certs:key_pem_enc:1", "legacy-aad")
+	require.NoError(t, err)
+	assert.Equal(t, []byte("legacy-bytes"), bpt)
+
+	// Enable strict_v2: v2 succeeds, legacy v1/raw is rejected fail-closed.
+	box.SetStrictV2(true)
+	assert.True(t, box.StrictV2())
+
+	pt, err = box.DecryptStringV2(v2Str, "admins:totp_secret_enc:1")
+	require.NoError(t, err)
+	assert.Equal(t, "modern-secret", pt)
+
+	bpt, err = box.DecryptBytesV2(v2Bytes, "node_tls_certs:key_pem_enc:1", "legacy-aad")
+	require.NoError(t, err)
+	assert.Equal(t, []byte("modern-bytes"), bpt)
+
+	_, err = box.DecryptStringV2(v1Str, "admins:totp_secret_enc:1")
+	require.ErrorIs(t, err, ErrLegacyV1Rejected)
+	require.ErrorIs(t, err, ErrInvalidCiphertext)
+
+	_, err = box.DecryptString(v1Str)
+	require.ErrorIs(t, err, ErrLegacyV1Rejected)
+
+	_, err = box.DecryptBytesV2(rawLegacyBytes, "node_tls_certs:key_pem_enc:1", "legacy-aad")
+	require.ErrorIs(t, err, ErrLegacyV1Rejected)
+	require.ErrorIs(t, err, ErrInvalidCiphertext)
+}

@@ -596,6 +596,15 @@ func TestCreateNodeJoinTokenPresetsValidation(t *testing.T) {
 		badRec := env.doReq(http.MethodPost, "/api/v1/node-join-tokens", body, sess)
 		assert.Equal(t, http.StatusBadRequest, badRec.Code, "expected 400 for body %+v", body)
 	}
+
+	// Omitting ttl_minutes defaults to 15 minutes.
+	defaultRec := env.doReq(http.MethodPost, "/api/v1/node-join-tokens", map[string]any{
+		"node_name": "edge-default-ttl",
+	}, sess)
+	require.Equal(t, http.StatusCreated, defaultRec.Code)
+	var defaultResp CreateNodeJoinTokenResponse
+	require.NoError(t, json.Unmarshal(defaultRec.Body.Bytes(), &defaultResp))
+	assert.Equal(t, 15*time.Minute, defaultResp.ExpiresAt.Sub(env.now.UTC()))
 }
 
 func TestNodeDNSSyncEndpointValidationAndErrors(t *testing.T) {

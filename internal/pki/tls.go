@@ -36,11 +36,12 @@ func ServerTLSConfig(caCertPEM, serverCertPEM, serverKeyPEM []byte, allowedClien
 	}
 
 	return &tls.Config{
-		MinVersion:       tls.VersionTLS13,
-		Certificates:     []tls.Certificate{serverCert},
-		ClientCAs:        caPool,
-		ClientAuth:       tls.RequireAndVerifyClientCert,
-		VerifyConnection: makeServerVerifyConnection(allowedClientCN),
+		MinVersion:             tls.VersionTLS13,
+		Certificates:           []tls.Certificate{serverCert},
+		ClientCAs:              caPool,
+		ClientAuth:             tls.RequireAndVerifyClientCert,
+		SessionTicketsDisabled: true,
+		VerifyConnection:       makeServerVerifyConnection(allowedClientCN),
 	}, nil
 }
 

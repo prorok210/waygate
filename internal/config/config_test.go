@@ -1136,3 +1136,37 @@ func TestLegacyRemovedConfigFieldsIgnoredOnDecode(t *testing.T) {
 	_, err = LoadWithEnv(unknownCfgPath, noEnv)
 	require.ErrorIs(t, err, ErrInvalidConfig)
 }
+
+func TestCryptoStrictV2ConfigAndEnv(t *testing.T) {
+	dir := t.TempDir()
+	noEnv := func(string) (string, bool) { return "", false }
+
+	cfg := Default()
+	assert.False(t, cfg.Crypto.StrictV2)
+
+	cfgPath := filepath.Join(dir, "crypto-strict.json")
+	require.NoError(t, os.WriteFile(cfgPath, []byte(`{
+		"database": {
+			"url": "postgres://waygate:waygate@127.0.0.1:5432/waygate?sslmode=disable"
+		},
+		"crypto": {
+			"strict_v2": true
+		}
+	}`), 0o600))
+
+	loaded, err := LoadWithEnv(cfgPath, noEnv)
+	require.NoError(t, err)
+	assert.True(t, loaded.Crypto.StrictV2)
+	assert.Contains(t, loaded.String(), "Crypto:CryptoConfig{StrictV2:true}")
+
+	overridden, err := LoadWithEnv(cfgPath, envWithTestDB(map[string]string{
+		"WAYGATE_CRYPTO_STRICT_V2": "false",
+	}))
+	require.NoError(t, err)
+	assert.False(t, overridden.Crypto.StrictV2)
+
+	_, err = LoadWithEnv(cfgPath, envWithTestDB(map[string]string{
+		"WAYGATE_CRYPTO_STRICT_V2": "not-a-bool",
+	}))
+	require.ErrorIs(t, err, ErrInvalidConfig)
+}

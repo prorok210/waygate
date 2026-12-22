@@ -22,6 +22,34 @@ func (s *ClusterSyncer) ApplyTrafficDeltas(ctx context.Context, _ int64, ts int6
 	return s.ApplyTrafficAndQuotas(ctx, deltas, now)
 }
 
+// SetOnTokenDeactivated registers an optional callback invoked whenever background
+// traffic quota or expiration processing deactivates a subscription token.
+func (s *ClusterSyncer) SetOnTokenDeactivated(fn func(token string)) {
+	if s == nil {
+		return
+	}
+	s.onTokenDeactivatedMu.Lock()
+	s.onTokenDeactivated = fn
+	s.onTokenDeactivatedMu.Unlock()
+}
+
+func (s *ClusterSyncer) notifyDeactivatedTokens(tokens []string) {
+	if s == nil || len(tokens) == 0 {
+		return
+	}
+	s.onTokenDeactivatedMu.RLock()
+	fn := s.onTokenDeactivated
+	s.onTokenDeactivatedMu.RUnlock()
+	if fn == nil {
+		return
+	}
+	for _, tok := range tokens {
+		if tok != "" {
+			fn(tok)
+		}
+	}
+}
+
 // ApplyNodeTraffic implements metrics.NodeTrafficHandler by atomically reconciling
 // per-node cumulative baselines (and any legacy deltas), scheduled UTC quota resets,
 // subscription traffic increments, and status transitions in one PostgreSQL transaction,
@@ -41,6 +69,7 @@ func (s *ClusterSyncer) ApplyNodeTraffic(ctx context.Context, ts int64, nodes []
 	if err != nil {
 		return fmt.Errorf("sync: apply node traffic batch: %w", err)
 	}
+	s.notifyDeactivatedTokens(res.DeactivatedTokens)
 	if res.ActiveStatusChanged {
 		return s.SyncUsersLive(ctx)
 	}
@@ -155,56 +184,61 @@ func (s *ClusterSyncer) ApplyTrafficAndQuotas(ctx context.Context, deltas []metr
 		}
 	}
 
-	activeStatusChanged, err := s.applyTrafficAndQuotasLocked(ctx, deltaByEmail, now)
+	activeStatusChanged, deactivatedTokens, err := s.applyTrafficAndQuotasLocked(ctx, deltaByEmail, now)
 	if err != nil {
 		return err
 	}
+	s.notifyDeactivatedTokens(deactivatedTokens)
 	if activeStatusChanged {
 		return s.SyncUsersLive(ctx)
 	}
 	return nil
 }
 
-func (s *ClusterSyncer) applyTrafficAndQuotasLocked(ctx context.Context, deltaByEmail map[string]int64, now time.Time) (bool, error) {
+func (s *ClusterSyncer) applyTrafficAndQuotasLocked(ctx context.Context, deltaByEmail map[string]int64, now time.Time) (bool, []string, error) {
 	s.quotaMu.Lock()
 	defer s.quotaMu.Unlock()
 
 	subs, err := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{})
 	if err != nil {
-		return false, fmt.Errorf("sync: list subscriptions for traffic and quotas: %w", err)
+		return false, nil, fmt.Errorf("sync: list subscriptions for traffic and quotas: %w", err)
 	}
 
 	activeStatusChanged := false
+	var deactivatedTokens []string
 	for _, sub := range subs {
-		changed, err := s.processSubscriptionQuotaLocked(ctx, sub, deltaByEmail[sub.XrayEmail], now)
+		changed, deactivated, err := s.processSubscriptionQuotaLocked(ctx, sub, deltaByEmail[sub.XrayEmail], now)
 		if err != nil {
-			return false, err
+			return false, nil, err
 		}
 		if changed {
 			activeStatusChanged = true
 		}
+		if deactivated && sub.SubToken != "" {
+			deactivatedTokens = append(deactivatedTokens, sub.SubToken)
+		}
 	}
-	return activeStatusChanged, nil
+	return activeStatusChanged, deactivatedTokens, nil
 }
 
-func (s *ClusterSyncer) processSubscriptionQuotaLocked(ctx context.Context, sub store.Subscription, delta int64, now time.Time) (bool, error) {
+func (s *ClusterSyncer) processSubscriptionQuotaLocked(ctx context.Context, sub store.Subscription, delta int64, now time.Time) (bool, bool, error) {
 	prevStatus := sub.Status
 
 	// 1. Process scheduled quota resets before applying new traffic deltas.
 	resetApplied, exists, err := s.applyScheduledResetLocked(ctx, &sub, now)
 	if err != nil || !exists {
-		return false, err
+		return false, false, err
 	}
 
 	// 2. Apply incremental uplink + downlink bytes for this subscription.
 	exists, err = s.applySubscriptionTrafficDeltaLocked(ctx, &sub, delta)
 	if err != nil || !exists {
-		return false, err
+		return false, false, err
 	}
 
 	// 3. Evaluate automatic status transitions (never auto-enable manually disabled subscriptions).
 	if store.EvaluateSubscriptionQuotaStatus(sub, now, resetApplied) == prevStatus {
-		return false, nil
+		return false, false, nil
 	}
 	return s.reconcileSubscriptionStatusLocked(ctx, sub, now, resetApplied)
 }
@@ -246,37 +280,37 @@ func (s *ClusterSyncer) applySubscriptionTrafficDeltaLocked(ctx context.Context,
 	return true, nil
 }
 
-func (s *ClusterSyncer) reconcileSubscriptionStatusLocked(ctx context.Context, sub store.Subscription, now time.Time, resetApplied bool) (bool, error) {
+func (s *ClusterSyncer) reconcileSubscriptionStatusLocked(ctx context.Context, sub store.Subscription, now time.Time, resetApplied bool) (bool, bool, error) {
 	if s.beforeStatusReloadHook != nil {
 		s.beforeStatusReloadHook(sub.ID)
 	}
 	fresh, err := s.store.GetSubscriptionByID(ctx, sub.ID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return false, nil
+			return false, false, nil
 		}
-		return false, fmt.Errorf("sync: reload subscription %q for status update: %w", sub.XrayEmail, err)
+		return false, false, fmt.Errorf("sync: reload subscription %q for status update: %w", sub.XrayEmail, err)
 	}
 	// Never overwrite a concurrent administrative "disabled" status transition.
 	if fresh.Status == xray.UserStatusDisabled {
-		return false, nil
+		return false, false, nil
 	}
 	// Re-evaluate against the freshly reloaded record in case limits/expiry/status changed concurrently.
 	freshTarget := store.EvaluateSubscriptionQuotaStatus(*fresh, now, resetApplied)
 	if freshTarget == fresh.Status {
-		return false, nil
+		return false, false, nil
 	}
 	prevFreshStatus := fresh.Status
 	fresh.Status = freshTarget
 	if err := s.store.UpdateSubscription(ctx, fresh); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return false, nil
+			return false, false, nil
 		}
-		return false, fmt.Errorf("sync: update status for subscription %q: %w", sub.XrayEmail, err)
+		return false, false, fmt.Errorf("sync: update status for subscription %q: %w", sub.XrayEmail, err)
 	}
 	prevEffectiveActive := fresh.UserStatus == xray.UserStatusActive && prevFreshStatus == xray.UserStatusActive
 	newEffectiveActive := fresh.UserStatus == xray.UserStatusActive && freshTarget == xray.UserStatusActive
-	return prevEffectiveActive != newEffectiveActive, nil
+	return prevEffectiveActive != newEffectiveActive, prevEffectiveActive && !newEffectiveActive, nil
 }
 
 func saturatingAddInt64(a, b int64) int64 {

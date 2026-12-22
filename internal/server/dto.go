@@ -836,6 +836,15 @@ type AuditDTO struct {
 	CreatedAt  time.Time       `json:"created_at"`
 }
 
+// RevokeNodePKIResponse is returned by POST /api/v1/nodes/{id}/pki/revoke.
+type RevokeNodePKIResponse struct {
+	OK             bool      `json:"ok"`
+	NodeID         int64     `json:"node_id"`
+	SerialHex      string    `json:"serial_hex"`
+	RevokedAt      time.Time `json:"revoked_at"`
+	SessionsClosed int       `json:"sessions_closed"`
+}
+
 func parseProviderMetaOrEmpty(raw string) map[string]string {
 	m, err := ipmgmt.ParseProviderMetaJSON(raw)
 	if err != nil || m == nil {

@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ChainDTO, NodeDTO, SubscriptionDTO, SubscriptionPreviewDTO } from '@/api/types';
@@ -228,12 +228,13 @@ describe('SubscriptionDeliveryDrawer', () => {
     expect(screen.queryByRole('progressbar')).not.toBeInTheDocument();
   });
 
-  it('prompts destructive ConfirmDialog on Rotate Token and calls rotateToken', async () => {
+  it('prompts two-mode ConfirmDialog on Rotate Token defaulting to full revoke/reissue and supporting link-only mode', async () => {
     const user = userEvent.setup({ delay: null });
     const sub = makeSub();
     const rotated = makeSub({
       sub_token: 'tok_example_02',
       sub_url: 'https://sub.example.com/sub/tok_example_02',
+      vless_uuid: '00000000-0000-4000-8000-000000009999',
     });
     vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(sub);
     vi.spyOn(subscriptionsApi, 'links').mockResolvedValue(makePreview());
@@ -244,12 +245,37 @@ describe('SubscriptionDeliveryDrawer', () => {
     await screen.findByText('https://sub.example.com/sub/tok_example_01');
     await user.click(screen.getByRole('button', { name: 'Rotate Token' }));
 
-    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
-    expect(screen.getByText(/invalidates the old sub_url immediately/i)).toBeInTheDocument();
+    const alertDialog = screen.getByRole('alertdialog');
+    const fullRadio = within(alertDialog).getByRole('radio', {
+      name: /Revoke & reissue credentials \+ subscription link/i,
+    });
+    const linkOnlyRadio = within(alertDialog).getByRole('radio', {
+      name: /Rotate subscription link only/i,
+    });
+    expect(fullRadio).toBeChecked();
+    expect(linkOnlyRadio).not.toBeChecked();
 
-    await user.click(screen.getByRole('button', { name: 'Rotate Token' }));
+    await user.click(within(alertDialog).getByRole('button', { name: 'Rotate Token' }));
     await waitFor(() => {
-      expect(rotateSpy).toHaveBeenCalledWith(10);
+      expect(rotateSpy).toHaveBeenCalledWith(10, { rotate_credentials: true });
+    });
+
+    // Re-open dialog: defaults back to full mode, then selecting link-only sends rotate_credentials: false.
+    await user.click(screen.getByRole('button', { name: 'Rotate Token' }));
+    const alertDialog2 = screen.getByRole('alertdialog');
+    expect(
+      within(alertDialog2).getByRole('radio', {
+        name: /Revoke & reissue credentials \+ subscription link/i,
+      }),
+    ).toBeChecked();
+    await user.click(
+      within(alertDialog2).getByRole('radio', {
+        name: /Rotate subscription link only/i,
+      }),
+    );
+    await user.click(within(alertDialog2).getByRole('button', { name: 'Rotate Token' }));
+    await waitFor(() => {
+      expect(rotateSpy).toHaveBeenLastCalledWith(10, { rotate_credentials: false });
     });
   });
 

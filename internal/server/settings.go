@@ -708,6 +708,16 @@ func (m *RuntimeSettingsManager) prepareTelegramUpdate(cur TelegramRuntimeConfig
 	if err != nil {
 		return TelegramRuntimeConfig{}, "", fmt.Errorf("%w: %w", errSettingsValidation, err)
 	}
+	curBase := canonicalComparableBaseURL(cur.APIBaseURL, config.DefaultTelegramAPIBaseURL)
+	nextBase := canonicalComparableBaseURL(baseURL, config.DefaultTelegramAPIBaseURL)
+	defaultBase := canonicalComparableBaseURL(config.DefaultTelegramAPIBaseURL, config.DefaultTelegramAPIBaseURL)
+	if curBase != nextBase {
+		resupplyingToken := !req.ClearToken && strings.TrimSpace(req.BotToken) != ""
+		clearingToDefault := req.ClearToken && nextBase == defaultBase
+		if !resupplyingToken && !clearingToDefault {
+			return TelegramRuntimeConfig{}, "", fmt.Errorf("%w: changing api_base_url requires resupplying bot_token", errSettingsValidation)
+		}
+	}
 	chats, err := normalizeAllowedChatIDs(req.AllowedChatIDs, req.Enabled)
 	if err != nil {
 		return TelegramRuntimeConfig{}, "", fmt.Errorf("%w: %w", errSettingsValidation, err)

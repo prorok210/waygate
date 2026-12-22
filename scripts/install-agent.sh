@@ -297,7 +297,7 @@ install_binary() {
     fail "refusing symlink target: $INSTALL_BIN"
   fi
 
-  TMP_BIN="${INSTALL_BIN_DIR}/.waygate-agent.tmp.$$"
+  TMP_BIN="$(mktemp "${INSTALL_BIN_DIR}/.waygate-agent.tmp.XXXXXX")"
   if [ -L "$TMP_BIN" ]; then
     fail "refusing symlink temp file: $TMP_BIN"
   fi
@@ -328,7 +328,7 @@ write_systemd_unit() {
     fail "refusing symlink target: $SYSTEMD_UNIT"
   fi
 
-  TMP_UNIT="${SYSTEMD_DIR}/.waygate-agent.service.tmp.$$"
+  TMP_UNIT="$(mktemp "${SYSTEMD_DIR}/.waygate-agent.service.tmp.XXXXXX")"
   if [ -L "$TMP_UNIT" ]; then
     fail "refusing symlink temp file: $TMP_UNIT"
   fi
@@ -555,6 +555,7 @@ main() {
   validate_release_url "$release_base_url"
 
   command -v curl >/dev/null 2>&1 || fail "curl is required"
+  command -v mktemp >/dev/null 2>&1 || fail "mktemp is required"
   if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
     fail "sha256sum or shasum is required"
   fi

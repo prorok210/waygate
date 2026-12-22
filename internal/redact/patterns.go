@@ -19,6 +19,9 @@ var (
 	// Waygate join token.
 	reJoinToken = regexp.MustCompile(`\bwgj_[A-Za-z0-9_-]{8,}`)
 
+	// Waygate subscription bearer token embedded in /sub/<token> path.
+	reSubTokenPath = regexp.MustCompile(`(/sub/)[A-Za-z0-9_-]{16,128}`)
+
 	// Versioned encrypted envelopes (v2:<kid>:<b64> and v1:<b64>).
 	// Requires >= 8 base64/base64url characters immediately after colon so prose like "v1: ready" is never redacted.
 	reEncryptedV2 = regexp.MustCompile(`(^|[\s="'(,;\[])v2:[A-Za-z0-9._-]{1,32}:[A-Za-z0-9+/=_-]{8,}`)
@@ -33,14 +36,17 @@ var (
 	// Cookie / Set-Cookie HTTP headers.
 	reCookieHeader = regexp.MustCompile(`(?im)((?:^|[\r\n,;])[ \t]*(?:Set-Cookie|Cookie):[ \t]*)([^\r\n]+)`)
 
-	// URL-encoded Authorization header (e.g. Authorization%3A%20my-secret).
-	reEncodedAuthHeader = regexp.MustCompile(`(?i)(?:(?:proxy-|x-)?authorization)%3a(?:%20|\+|[ \t])*([^\s"'&,;}\]]+)`)
+	// Waygate secret HTTP headers (webhook bearer token and CSRF token).
+	reWaygateSecretHeader = regexp.MustCompile(`(?im)((?:^|[\r\n,;\[{\s"'(])(?:X-Waygate-Webhook-Token|X-Waygate-CSRF)[ \t]*:[ \t]*)(\[redacted\]|\[REDACTED\]|\[[^\r\n\]]*\]|[^\s,;}\]"']+)`)
+
+	// URL-encoded Authorization or Waygate secret headers (e.g. Authorization%3A%20my-secret).
+	reEncodedAuthHeader = regexp.MustCompile(`(?i)(?:(?:proxy-|x-)?authorization|x-waygate-webhook-token|x-waygate-csrf)%3a(?:%20|\+|[ \t])*([^\s"'&,;}\]]+)`)
 
 	// JSON secret key/value fields.
-	reJSONSecretField = regexp.MustCompile(`(?i)("(?:privateKey|private_key|secretKey|secret_key|presharedKey|preshared_key|password|passwd|pass|token|secret|authorization|api_key|apikey|access_key|accesskey|seed|totp)"\s*:\s*)(?:"(?:\\.|[^"\\])*"|[^,\s}\]]+)`)
+	reJSONSecretField = regexp.MustCompile(`(?i)("(?:privateKey|private_key|secretKey|secret_key|presharedKey|preshared_key|password|passwd|pass|token|secret|authorization|api_key|apikey|access_key|accesskey|seed|totp|waygate_session|waygate_csrf|x-waygate-webhook-token|x-waygate-csrf)"\s*:\s*)(?:"(?:\\.|[^"\\])*"|[^,\s}\]]+)`)
 
 	// Key=value secret query parameters and assignments (including URL-encoded '=' as %3D).
-	reKVSecret = regexp.MustCompile(`(?i)\b(api_key|apikey|access_key|accesskey|secret_key|secretkey|private_key|privatekey|preshared_key|presharedkey|password|passwd|secret|token|auth|totp|seed)(?:[ \t]*=[ \t]*|%3d)(\[redacted\]|\[REDACTED\]|[^\s&"',;}\]\r\n]+)`)
+	reKVSecret = regexp.MustCompile(`(?i)\b(api_key|apikey|access_key|accesskey|secret_key|secretkey|private_key|privatekey|preshared_key|presharedkey|password|passwd|secret|token|auth|totp|seed|waygate_session|waygate_csrf)(?:[ \t]*=[ \t]*|%3d)(\[redacted\]|\[REDACTED\]|[^\s&"',;}\]\r\n]+)`)
 
 	// Explicit "private key <material>" phrase.
 	rePrivateKeyPhrase = regexp.MustCompile(`(?i)\b(private[ _-]?key|preshared[ _-]?key)\b([ \t]*[:=]?[ \t]*)([^\r\n,;"'\}]*)`)
@@ -71,11 +77,13 @@ func applySurgicalMasks(raw, marker string) string {
 	out = maskAllURLUserinfo(out, marker)
 	out = reTelegramBotToken.ReplaceAllString(out, "/bot"+marker)
 	out = reJoinToken.ReplaceAllString(out, marker)
+	out = reSubTokenPath.ReplaceAllString(out, "${1}"+marker)
 	out = reEncryptedV2.ReplaceAllString(out, "${1}"+marker)
 	out = reEncryptedV1.ReplaceAllString(out, "${1}"+marker)
 	out = reArgon2Hash.ReplaceAllString(out, marker)
 	out = reEncodedAuthHeader.ReplaceAllString(out, "Authorization: "+marker)
 	out = maskAuthorizationHeaders(out, marker)
+	out = reWaygateSecretHeader.ReplaceAllString(out, "${1}"+marker)
 	out = reCookieHeader.ReplaceAllString(out, "${1}"+marker)
 	out = reAuthScheme.ReplaceAllString(out, "${1}${2}"+marker)
 	out = reKVSecret.ReplaceAllString(out, "${1}="+marker)
@@ -299,6 +307,10 @@ func collapseStandaloneMasked(s, marker string) string {
 		"password=" + lowerMarker,
 		"secret=" + lowerMarker,
 		"token=" + lowerMarker,
+		"waygate_session=" + lowerMarker,
+		"waygate_csrf=" + lowerMarker,
+		"x-waygate-webhook-token: " + lowerMarker,
+		"x-waygate-csrf: " + lowerMarker,
 	}
 	for _, pat := range standalonePatterns {
 		if lower == pat {
@@ -313,10 +325,12 @@ var secretRawRegexps = []*regexp.Regexp{
 	reProxyURI,
 	reTelegramBotToken,
 	reJoinToken,
+	reSubTokenPath,
 	reEncryptedV2,
 	reEncryptedV1,
 	reArgon2Hash,
 	reAuthScheme,
+	reWaygateSecretHeader,
 	reKVSecret,
 	reJSONSecretField,
 	reEncodedAuthHeader,

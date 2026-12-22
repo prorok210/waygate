@@ -2,8 +2,10 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -29,6 +31,7 @@ const (
 	defaultMirrorRateRPS        = 60.0
 	defaultMirrorRateBurst      = 120.0
 	defaultProxyTimeout         = 30 * time.Second
+	defaultUpstreamSemWait      = 2 * time.Second
 	defaultMaxUpstreamInFlight  = 24
 	defaultMaxSubProxyIdleConns = 4
 	defaultSubProxyIdleTimeout  = 10 * time.Second
@@ -62,6 +65,7 @@ type MirrorServerConfig struct {
 	RateLimitRPS      float64
 	RateLimitBurst    float64
 	ProxyTimeout      time.Duration
+	UpstreamSemWait   time.Duration
 	MaxUpstreamConns  int
 	StaleCache        *MirrorStaleCacheConfig
 }
@@ -101,6 +105,7 @@ type MirrorServer struct {
 	clock              func() time.Time
 	errorLog           *log.Logger
 	proxyTimeout       time.Duration
+	upstreamSemWait    time.Duration
 
 	transport   *http.Transport
 	httpClient  *http.Client
@@ -163,6 +168,10 @@ func NewMirrorServer(cfg MirrorServerConfig) *MirrorServer {
 	if proxyTimeout <= 0 {
 		proxyTimeout = defaultProxyTimeout
 	}
+	upstreamSemWait := cfg.UpstreamSemWait
+	if upstreamSemWait <= 0 {
+		upstreamSemWait = defaultUpstreamSemWait
+	}
 	maxUpstream := cfg.MaxUpstreamConns
 	if maxUpstream <= 0 {
 		maxUpstream = defaultMaxUpstreamInFlight
@@ -193,6 +202,7 @@ func NewMirrorServer(cfg MirrorServerConfig) *MirrorServer {
 		clock:              clock,
 		errorLog:           errLog,
 		proxyTimeout:       proxyTimeout,
+		upstreamSemWait:    upstreamSemWait,
 		transport:          tr,
 		httpClient:         &http.Client{Transport: tr},
 		upstreamSem:        make(chan struct{}, maxUpstream),
@@ -908,11 +918,17 @@ func (m *MirrorServer) forwardOverTunnel(w http.ResponseWriter, r *http.Request,
 	op := m.beginCacheOp(r, cm)
 	defer op.release()
 
+	semTimer := time.NewTimer(m.upstreamSemWait)
 	select {
 	case m.upstreamSem <- struct{}{}:
+		semTimer.Stop()
 		defer func() { <-m.upstreamSem }()
-	default:
-		m.handleUpstreamError(w, r, op)
+	case <-upCtx.Done():
+		semTimer.Stop()
+		http.Error(w, "mirror upstream busy", http.StatusServiceUnavailable)
+		return
+	case <-semTimer.C:
+		http.Error(w, "mirror upstream busy", http.StatusServiceUnavailable)
 		return
 	}
 
@@ -963,8 +979,9 @@ func (m *MirrorServer) handleUpstreamResponse(
 	resp *http.Response,
 	op *mirrorCacheOp,
 ) {
+	tokenInactive := strings.TrimSpace(resp.Header.Get(subutil.HeaderTokenInactive)) == "1"
 	if m.cache != nil && op != nil && op.lookup.hasToken {
-		if isMirrorCacheInvalidatingStatus(resp.StatusCode) {
+		if tokenInactive || isMirrorCacheInvalidatingStatus(resp.StatusCode) {
 			m.cache.InvalidateToken(op.lookup.tokenHash)
 			writeLiveMirrorResponse(w, r, resp)
 			return
@@ -979,6 +996,26 @@ func (m *MirrorServer) handleUpstreamResponse(
 		}
 	}
 	writeLiveMirrorResponse(w, r, resp)
+}
+
+// InvalidateTokenHash immediately evicts all cached stale responses across all mirrors
+// for the given 64-character hex SHA-256 subscription token digest.
+func (m *MirrorServer) InvalidateTokenHash(tokenHashHex string) error {
+	clean := strings.ToLower(strings.TrimSpace(tokenHashHex))
+	if len(clean) != sha256.Size*2 {
+		return fmt.Errorf("%w: token_hash must be a 64-character hex sha256 digest", ErrMirrorValidation)
+	}
+	raw, err := hex.DecodeString(clean)
+	if err != nil || len(raw) != sha256.Size {
+		return fmt.Errorf("%w: token_hash must be valid hex", ErrMirrorValidation)
+	}
+	if m == nil || m.cache == nil {
+		return nil
+	}
+	var hash [sha256.Size]byte
+	copy(hash[:], raw)
+	m.cache.InvalidateToken(hash)
+	return nil
 }
 
 func (m *MirrorServer) handleCacheableOKResponse(
@@ -1274,7 +1311,7 @@ func copyMirrorRequestHeaders(dst, src http.Header) {
 
 func copyMirrorResponseHeaders(dst, src http.Header) {
 	for k, vals := range src {
-		if isHopByHopHeader(k) {
+		if isHopByHopHeader(k) || strings.EqualFold(k, subutil.HeaderTokenInactive) {
 			continue
 		}
 		for _, v := range vals {

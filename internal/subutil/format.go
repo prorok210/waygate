@@ -21,6 +21,12 @@ const (
 	FormatHTML    Format = "html"
 	FormatJSON    Format = "json"
 	FormatXray    Format = "xray"
+
+	// HeaderTokenInactive is an internal control-plane -> mirror response header
+	// emitted on inactive 200 OK (html/json) subscription responses so MirrorServer
+	// immediately evicts cached snapshots for the token and strips the header before
+	// replying to external clients.
+	HeaderTokenInactive = "X-Waygate-Token-Inactive"
 )
 
 // ErrInvalidFormat indicates an unsupported, malformed, or repeated ?format= query value.

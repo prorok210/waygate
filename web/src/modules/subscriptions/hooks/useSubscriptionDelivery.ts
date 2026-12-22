@@ -93,6 +93,7 @@ export function useSubscriptionDelivery({
 
   const [activeTab, setActiveTab] = useState<DeliveryFormatTab>('vless');
   const [rotateConfirmOpen, setRotateConfirmOpen] = useState(false);
+  const [rotateCredentials, setRotateCredentials] = useState(true);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [defaultSourceId, setDefaultSourceId] = useState<string>(() => readSavedDefaultOrigin());
   const [sourceSelection, setSourceSelection] = useState<{ scopeKey: string; sourceId: string } | null>(null);
@@ -238,7 +239,8 @@ export function useSubscriptionDelivery({
   };
 
   const rotateMutation = useMutation({
-    mutationFn: (id: number) => subscriptionsApi.rotateToken(id),
+    mutationFn: ({ id, rotate_credentials }: { id: number; rotate_credentials: boolean }) =>
+      subscriptionsApi.rotateToken(id, { rotate_credentials }),
     onSuccess: async (updated) => {
       setRotateConfirmOpen(false);
       queryClient.setQueryData(subscriptionsKeys.detail(updated.id), updated);
@@ -322,6 +324,12 @@ export function useSubscriptionDelivery({
     setActiveTab,
     rotateConfirmOpen,
     setRotateConfirmOpen,
+    openRotateConfirm: () => {
+      setRotateCredentials(true);
+      setRotateConfirmOpen(true);
+    },
+    rotateCredentials,
+    setRotateCredentials,
     copiedKey,
     handleCopy,
     canViewLinks: canMutate,
@@ -336,7 +344,7 @@ export function useSubscriptionDelivery({
     rotating: rotateMutation.isPending,
     confirmRotate: async () => {
       if (sub) {
-        await rotateMutation.mutateAsync(sub.id);
+        await rotateMutation.mutateAsync({ id: sub.id, rotate_credentials: rotateCredentials });
       }
     },
   };

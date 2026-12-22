@@ -2,8 +2,10 @@ package sync
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -1878,4 +1880,98 @@ func (m *MirrorManager) notifyAll(ctx context.Context) {
 	if m.onUpdated != nil {
 		m.onUpdated()
 	}
+}
+
+const (
+	mirrorCacheInvalidateTimeout     = 5 * time.Second
+	mirrorCacheInvalidateConcurrency = 8
+)
+
+// InvalidateTokenCache hashes the raw subscription token with SHA-256 and asynchronously
+// pushes POST /agent/v1/mirrors/cache/invalidate to every active reverse-tunnel mirror node.
+func (m *MirrorManager) InvalidateTokenCache(token string) {
+	if m == nil || token == "" {
+		return
+	}
+	sum := sha256.Sum256([]byte(token))
+	tokenHashHex := hex.EncodeToString(sum[:])
+
+	m.bgMu.Lock()
+	if m.closed {
+		m.bgMu.Unlock()
+		return
+	}
+	baseCtx := m.bgCtx
+	m.wg.Add(1)
+	m.bgMu.Unlock()
+
+	go func() {
+		defer m.wg.Done()
+		ctx, cancel := context.WithTimeout(baseCtx, mirrorCacheInvalidateTimeout)
+		defer cancel()
+		m.InvalidateTokenHashNow(ctx, tokenHashHex)
+	}()
+}
+
+// InvalidateTokenHashNow synchronously fans out cache invalidation for a 64-char hex
+// SHA-256 subscription token hash to all enabled reverse-tunnel nodes hosting enabled mirrors.
+func (m *MirrorManager) InvalidateTokenHashNow(ctx context.Context, tokenHashHex string) {
+	if m == nil || len(tokenHashHex) != sha256.Size*2 {
+		return
+	}
+	enabled := true
+	mirrors, err := m.store.ListMirrors(ctx, store.MirrorFilter{Enabled: &enabled})
+	if err != nil || len(mirrors) == 0 {
+		return
+	}
+	nodeIDs := make([]int64, 0, len(mirrors))
+	seen := make(map[int64]struct{}, len(mirrors))
+	for _, mir := range mirrors {
+		if !mir.NodeEnabled || mir.NodeConnectionMode != store.NodeConnectionModeReverse {
+			continue
+		}
+		if _, dup := seen[mir.NodeID]; dup {
+			continue
+		}
+		if m.hasTunnelSession != nil && !m.hasTunnelSession(mir.NodeID) {
+			continue
+		}
+		seen[mir.NodeID] = struct{}{}
+		nodeIDs = append(nodeIDs, mir.NodeID)
+	}
+	if len(nodeIDs) == 0 {
+		return
+	}
+
+	sem := make(chan struct{}, mirrorCacheInvalidateConcurrency)
+	var wg sync.WaitGroup
+	req := &proto.InvalidateMirrorCacheRequest{TokenHash: tokenHashHex}
+	for _, nodeID := range nodeIDs {
+		wg.Add(1)
+		go func(nid int64) {
+			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				return
+			}
+			node, nerr := m.store.GetNodeByID(ctx, nid)
+			if nerr != nil || node == nil || !node.Enabled || node.ConnectionMode != store.NodeConnectionModeReverse {
+				return
+			}
+			cli, cerr := m.clients.ClientForNode(*node)
+			if cerr != nil {
+				return
+			}
+			inv, ok := cli.(MirrorCacheInvalidatorClient)
+			if !ok {
+				return
+			}
+			if _, ierr := inv.InvalidateMirrorCache(ctx, req); ierr != nil && m.logger != nil {
+				m.logger.Debug("mirror cache invalidate RPC failed", "node_id", nid, "error", ierr)
+			}
+		}(nodeID)
+	}
+	wg.Wait()
 }

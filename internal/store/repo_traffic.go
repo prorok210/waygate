@@ -91,6 +91,7 @@ type ApplyNodeTrafficBatchOptions struct {
 // ApplyNodeTrafficBatchResult summarizes what ApplyNodeTrafficBatch committed.
 type ApplyNodeTrafficBatchResult struct {
 	ActiveStatusChanged bool
+	DeactivatedTokens   []string
 	AppliedNodes        int
 	SkippedMissingNodes int
 }
@@ -420,11 +421,12 @@ func (s *Store) ApplyNodeTrafficBatch(
 	}
 	accumulateResolvedDeltas(opts.LegacyDeltas, resolveEmail, deltaByEmail)
 
-	statusChanged, err := applySubscriptionQuotasTx(ctx, tx, deltaByEmail, now)
+	statusChanged, deactivatedTokens, err := applySubscriptionQuotasTx(ctx, tx, deltaByEmail, now)
 	if err != nil {
 		return ApplyNodeTrafficBatchResult{}, err
 	}
 	res.ActiveStatusChanged = statusChanged
+	res.DeactivatedTokens = deactivatedTokens
 
 	if err := tx.Commit(ctx); err != nil {
 		return ApplyNodeTrafficBatchResult{}, mapDBError("store: commit apply node traffic batch", err)
@@ -578,31 +580,35 @@ func applySubscriptionQuotasTx(
 	tx pgx.Tx,
 	deltaByEmail map[string]int64,
 	now time.Time,
-) (bool, error) {
+) (bool, []string, error) {
 	changedEmails := collectPositiveDeltaEmails(deltaByEmail)
 	changedIDs, err := listCandidateQuotaSubscriptionIDsTx(ctx, tx, changedEmails, now)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	if len(changedIDs) == 0 {
-		return false, nil
+		return false, nil, nil
 	}
 	subs, err := listSubscriptionsByIDsForUpdateTx(ctx, tx, changedIDs)
 	if err != nil {
-		return false, err
+		return false, nil, err
 	}
 	activeStatusChanged := false
+	var deactivatedTokens []string
 	for i := range subs {
 		sub := subs[i]
-		changed, err := updateOneSubscriptionQuotaTx(ctx, tx, sub, deltaByEmail[sub.XrayEmail], now)
+		changed, deactivated, err := updateOneSubscriptionQuotaTx(ctx, tx, sub, deltaByEmail[sub.XrayEmail], now)
 		if err != nil {
-			return false, err
+			return false, nil, err
 		}
 		if changed {
 			activeStatusChanged = true
 		}
+		if deactivated && sub.SubToken != "" {
+			deactivatedTokens = append(deactivatedTokens, sub.SubToken)
+		}
 	}
-	return activeStatusChanged, nil
+	return activeStatusChanged, deactivatedTokens, nil
 }
 
 func collectPositiveDeltaEmails(deltaByEmail map[string]int64) []string {
@@ -625,7 +631,7 @@ func updateOneSubscriptionQuotaTx(
 	sub Subscription,
 	delta int64,
 	now time.Time,
-) (bool, error) {
+) (bool, bool, error) {
 	prevStatus := sub.Status
 	resetApplied := ShouldResetSubscriptionTraffic(sub, now)
 	if resetApplied {
@@ -643,7 +649,7 @@ func updateOneSubscriptionQuotaTx(
 	targetStatus := EvaluateSubscriptionQuotaStatus(sub, now, resetApplied)
 	statusChanged := targetStatus != prevStatus
 	if !resetApplied && safeDelta == 0 && !statusChanged {
-		return false, nil
+		return false, false, nil
 	}
 
 	if _, err := tx.Exec(ctx, `
@@ -652,15 +658,15 @@ func updateOneSubscriptionQuotaTx(
 		WHERE id = $5`,
 		sub.TrafficUsedBytes, utcPtrTime(sub.LastResetAt), targetStatus, now, sub.ID,
 	); err != nil {
-		return false, mapDBError("store: update subscription traffic and quota", err)
+		return false, false, mapDBError("store: update subscription traffic and quota", err)
 	}
 
 	if !statusChanged {
-		return false, nil
+		return false, false, nil
 	}
 	prevEffectiveActive := sub.UserStatus == subStatusActive && prevStatus == subStatusActive
 	newEffectiveActive := sub.UserStatus == subStatusActive && targetStatus == subStatusActive
-	return prevEffectiveActive != newEffectiveActive, nil
+	return prevEffectiveActive != newEffectiveActive, prevEffectiveActive && !newEffectiveActive, nil
 }
 
 // EvaluateSubscriptionQuotaStatus computes the automatic subscription status

@@ -207,6 +207,8 @@ export const settingsEn = {
     clearStoredToken: 'Clear Stored Token',
     apiBaseUrlLabel: 'Telegram API Base URL',
     apiBaseUrlHelper: 'Leave blank to restore https://api.telegram.org.',
+    apiBaseUrlReadOnlyHelper:
+      'Custom Telegram API endpoint is read-only in the UI to protect the stored bot token. Reconfigure via the Admin API with a fresh bot token if needed.',
     apiBaseUrlPlaceholder: 'https://api.telegram.org…',
     allowedChatIdsLabel: 'Allowed Chat IDs',
     allowedChatIdsHelper:

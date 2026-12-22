@@ -60,6 +60,8 @@ export const providersEn = {
   defaultSelectOption: 'Default ({{value}})',
   noCredentialsRequired: 'This provider type requires no credentials at the provider level.',
   keepSecretHint: 'Leave empty to keep the current secret',
+  customEndpointReadOnlyHint:
+    'Custom API endpoint is read-only in the UI to prevent redirecting stored credentials. Reconfigure via the Admin API with a fresh credential if needed.',
   secretConfiguredBadge: 'Configured',
   capManageDns: 'Manage DNS',
   capManageDnsHelp: 'Automatically updates A/AAAA DNS records when a node’s public IP address changes.',

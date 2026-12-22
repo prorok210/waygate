@@ -2034,6 +2034,11 @@ func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request, ac *aut
 	if prevStatus != user.Status && hasStatusActiveSubscription(detail.Subscriptions) {
 		s.maybeSyncUsersLive(w, r, "user.update", user.ID, auditMeta)
 	}
+	if prevStatus == xray.UserStatusActive && user.Status != xray.UserStatusActive {
+		for _, subDTO := range detail.Subscriptions {
+			s.invalidateMirrorTokenCache(subDTO.SubToken)
+		}
+	}
 	auditCtx, cancelAudit := detachedTimeoutContext(ctx, postCommitAuditTimeout)
 	defer cancelAudit()
 	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "user.update", "user", strconv.FormatInt(user.ID, 10), auditMeta)
@@ -2057,9 +2062,13 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, ac *au
 		return
 	}
 	hadActiveSubs := false
-	if existing.Status == xray.UserStatusActive {
-		if activeSubs, listErr := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{UserID: &id, Status: xray.UserStatusActive}); listErr == nil && len(activeSubs) > 0 {
-			hadActiveSubs = true
+	userSubs, listErr := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{UserID: &id})
+	if listErr == nil && existing.Status == xray.UserStatusActive {
+		for _, subRec := range userSubs {
+			if subRec.Status == xray.UserStatusActive {
+				hadActiveSubs = true
+				break
+			}
 		}
 	}
 	if err := s.store.DeleteUser(ctx, id); err != nil {
@@ -2071,6 +2080,9 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, ac *au
 	}
 	if hadActiveSubs {
 		s.maybeSyncUsersLive(w, r, "user.delete", id, auditMeta)
+	}
+	for _, subRec := range userSubs {
+		s.invalidateMirrorTokenCache(subRec.SubToken)
 	}
 	auditCtx, cancelAudit := detachedTimeoutContext(ctx, postCommitAuditTimeout)
 	defer cancelAudit()

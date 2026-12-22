@@ -71,6 +71,12 @@ type MirrorAgentClient interface {
 	SetMirrorACMEChallenge(ctx context.Context, req *proto.MirrorACMEChallengeRequest) (*proto.MirrorACMEChallengeResponse, error)
 }
 
+// MirrorCacheInvalidatorClient is an optional AgentClient extension satisfied by *proto.AgentClient
+// for pushing immediate subscription token stale-cache evictions to mirror agents.
+type MirrorCacheInvalidatorClient interface {
+	InvalidateMirrorCache(ctx context.Context, req *proto.InvalidateMirrorCacheRequest) (*proto.InvalidateMirrorCacheResponse, error)
+}
+
 // TLSCertAgentClient is an optional AgentClient extension satisfied by *proto.AgentClient
 // for syncing control-plane-managed node TLS certificates onto waygate-agent.
 type TLSCertAgentClient interface {
@@ -88,9 +94,13 @@ var (
 	_ TransitProbeClient       = (*proto.AgentClient)(nil)
 	_ CoreAgentClient          = (*proto.AgentClient)(nil)
 	_ CoreLifecycleClient      = (*proto.AgentClient)(nil)
-	_ CoreInstallerAgentClient = (*proto.AgentClient)(nil)
-	_ AgentClientFactory       = (*MTLSClientFactory)(nil)
+	_ CoreInstallerAgentClient     = (*proto.AgentClient)(nil)
+	_ MirrorCacheInvalidatorClient = (*proto.AgentClient)(nil)
+	_ AgentClientFactory           = (*MTLSClientFactory)(nil)
 )
+
+// ErrPeerCertRevoked indicates a direct-mode agent presented a revoked mTLS certificate.
+var ErrPeerCertRevoked = errors.New("sync: peer mTLS certificate is revoked")
 
 // MTLSClientFactory builds and caches strict TLS 1.3 mTLS proto.AgentClient instances
 // backed by pre-parsed internal/pki client credentials (or a hot-reloadable
@@ -98,13 +108,62 @@ var (
 type MTLSClientFactory struct {
 	timeout time.Duration
 
-	mu         sync.Mutex
-	caPool     *x509.CertPool
-	caCerts    []*x509.Certificate
-	clientCert tls.Certificate
-	reloader   *pki.ClientTLSReloader
-	loadedGen  uint64
-	clients    map[string]*proto.AgentClient
+	mu            sync.Mutex
+	caPool        *x509.CertPool
+	caCerts       []*x509.Certificate
+	clientCert    tls.Certificate
+	reloader      *pki.ClientTLSReloader
+	loadedGen     uint64
+	isCertRevoked func(ctx context.Context, serialHex string) (bool, error)
+	clients       map[string]*proto.AgentClient
+}
+
+// SetRevocationChecker configures a live peer certificate revocation check enforced inside
+// tls.Config.VerifyConnection on every direct-mode mTLS handshake, and resets cached clients.
+func (f *MTLSClientFactory) SetRevocationChecker(fn func(ctx context.Context, serialHex string) (bool, error)) {
+	if f == nil {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.isCertRevoked = fn
+	f.resetClientsLocked()
+}
+
+func attachRevocationVerifyConnection(tlsCfg *tls.Config, checker func(ctx context.Context, serialHex string) (bool, error), timeout time.Duration) {
+	if tlsCfg == nil || checker == nil {
+		return
+	}
+	checkTimeout := timeout
+	if checkTimeout <= 0 || checkTimeout > 5*time.Second {
+		checkTimeout = 5 * time.Second
+	}
+	prevVerify := tlsCfg.VerifyConnection
+	tlsCfg.SessionTicketsDisabled = true
+	tlsCfg.VerifyConnection = func(cs tls.ConnectionState) error {
+		if prevVerify != nil {
+			if err := prevVerify(cs); err != nil {
+				return err
+			}
+		}
+		if len(cs.PeerCertificates) == 0 || cs.PeerCertificates[0].SerialNumber == nil {
+			return fmt.Errorf("%w: missing peer certificate serial", ErrPeerCertRevoked)
+		}
+		serialHex := strings.TrimLeft(strings.ToLower(cs.PeerCertificates[0].SerialNumber.Text(16)), "0")
+		if serialHex == "" {
+			return fmt.Errorf("%w: empty peer certificate serial", ErrPeerCertRevoked)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), checkTimeout)
+		defer cancel()
+		revoked, err := checker(ctx, serialHex)
+		if err != nil {
+			return fmt.Errorf("sync: certificate revocation check failed: %w", err)
+		}
+		if revoked {
+			return fmt.Errorf("%w: serial %s", ErrPeerCertRevoked, serialHex)
+		}
+		return nil
+	}
 }
 
 // NewMTLSClientFactory validates and parses PEM material via pki.ParseClientCertificate
@@ -199,6 +258,7 @@ func (f *MTLSClientFactory) ClientForNode(node store.Node) (AgentClient, error) 
 			f.resetClientsLocked()
 			f.loadedGen = cfgGen
 		}
+		attachRevocationVerifyConnection(tlsCfg, f.isCertRevoked, f.timeout)
 		client, err := proto.NewAgentClient(baseURL, tlsCfg, f.timeout)
 		if err != nil {
 			return nil, fmt.Errorf("sync: create agent client for node %q: %w", node.Name, err)
@@ -215,6 +275,7 @@ func (f *MTLSClientFactory) ClientForNode(node store.Node) (AgentClient, error) 
 	}
 
 	tlsCfg := pki.ClientTLSConfigFromParsed(f.caPool, f.clientCert, serverName)
+	attachRevocationVerifyConnection(tlsCfg, f.isCertRevoked, f.timeout)
 	client, err := proto.NewAgentClient(baseURL, tlsCfg, f.timeout)
 	if err != nil {
 		return nil, fmt.Errorf("sync: create agent client for node %q: %w", node.Name, err)

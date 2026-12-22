@@ -2,7 +2,11 @@ import { queryOptions } from '@tanstack/react-query';
 import { openapiClient, triStatePatch, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
 import { subscriptionsKeys, type SubscriptionsListParams } from '@/api/queryKeys';
-import type { CreateSubscriptionRequest, PatchSubscriptionRequest } from '@/api/types';
+import type {
+  CreateSubscriptionRequest,
+  PatchSubscriptionRequest,
+  RotateSubscriptionTokenRequest,
+} from '@/api/types';
 
 export { subscriptionsKeys, type SubscriptionsListParams };
 
@@ -34,9 +38,12 @@ export const subscriptionsApi = {
     ),
   remove: (id: number) =>
     unwrapOpenApi(openapiClient.DELETE('/api/v1/subscriptions/{id}', { params: { path: { id } } })),
-  rotateToken: (id: number) =>
+  rotateToken: (id: number, body?: RotateSubscriptionTokenRequest) =>
     unwrapOpenApi(
-      openapiClient.POST('/api/v1/subscriptions/{id}/rotate-token', { params: { path: { id } } }),
+      openapiClient.POST('/api/v1/subscriptions/{id}/rotate-token', {
+        params: { path: { id } },
+        body,
+      }),
     ),
   links: (id: number, options?: RequestOptions) =>
     unwrapOpenApi(

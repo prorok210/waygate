@@ -2,7 +2,10 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"math"
 	"mime"
 	"net/http"
@@ -11,6 +14,8 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/metrics"
+	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/version"
 )
 
@@ -96,7 +101,7 @@ func (s *Server) routeLogin(w http.ResponseWriter, r *http.Request) {
 		handleDecodeError(w, err)
 		return
 	}
-	if !s.checkLoginBackoff(w, req.Username) {
+	if !s.checkLoginBackoff(w, ip, req.Username) {
 		return
 	}
 
@@ -106,16 +111,16 @@ func (s *Server) routeLogin(w http.ResponseWriter, r *http.Request) {
 		case errors.Is(err, auth.ErrAuthBusy):
 			writeAuthBusy(w)
 		case errors.Is(err, auth.ErrInvalidCredentials):
-			s.loginBackoff.RecordFailure(req.Username)
+			s.recordLoginBackoffFailure(ip, req.Username)
 			writeError(w, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
 		default:
 			writeError(w, http.StatusInternalServerError, "internal_error", "login failed")
 		}
 		return
 	}
-	s.loginBackoff.Reset(req.Username)
 
 	if res.TOTPRequired {
+		// Do not reset loginBackoff until the second factor succeeds (HIGH-03).
 		writeJSON(w, http.StatusOK, LoginResponse{
 			Authenticated:  false,
 			TOTPRequired:   true,
@@ -123,6 +128,7 @@ func (s *Server) routeLogin(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+	s.resetLoginBackoff(ip, res.Admin.Username)
 
 	auth.SetSessionCookies(w, r, res.SessionToken, res.CSRFToken, res.ExpiresAt, s.now(), s.cookieOptions())
 	admin := res.Admin
@@ -160,7 +166,10 @@ func (s *Server) routeTOTPVerify(w http.ResponseWriter, r *http.Request) {
 
 	res, err := s.auth.CompleteTOTPWithUserAgent(r.Context(), req.ChallengeToken, req.Code, ip, r.UserAgent())
 	if err != nil {
+		var backoffErr *auth.TOTPBackoffError
 		switch {
+		case errors.As(err, &backoffErr):
+			writeRateLimitError(w, backoffErr.RetryAfter, "too many verification attempts")
 		case errors.Is(err, auth.ErrAuthBusy):
 			writeAuthBusy(w)
 		case errors.Is(err, auth.ErrInvalidChallenge):
@@ -176,6 +185,7 @@ func (s *Server) routeTOTPVerify(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	s.resetLoginBackoff(ip, res.Admin.Username)
 
 	auth.SetSessionCookies(w, r, res.SessionToken, res.CSRFToken, res.ExpiresAt, s.now(), s.cookieOptions())
 	admin := res.Admin
@@ -251,6 +261,12 @@ func (s *Server) routeAuthStepUp(w http.ResponseWriter, r *http.Request) {
 	}
 	expiresAt, err := s.auth.VerifyStepUp(r.Context(), ac.Session.ID, ac.Admin.ID, req.Password, req.TOTPCode, "session.step_up")
 	if err != nil {
+		if errors.Is(err, auth.ErrStepUpSessionRevoked) {
+			s.sseHub.DisconnectSession(ac.Session.ID, "step_up_failed")
+			auth.ClearSessionCookies(w, r, s.cookieOptions())
+			writeError(w, http.StatusUnauthorized, "session_revoked", "session revoked after repeated failed step-up attempts")
+			return
+		}
 		writeStepUpError(w, err)
 		return
 	}
@@ -569,15 +585,113 @@ func (s *Server) checkAuthRateLimit(w http.ResponseWriter, r *http.Request) (str
 	return ip, true
 }
 
-func (s *Server) checkLoginBackoff(w http.ResponseWriter, username string) bool {
-	if s.loginBackoff == nil {
+func loginBackoffPairKey(ipBucket, username string) string {
+	normUser := strings.ToLower(strings.TrimSpace(username))
+	if normUser == "" {
+		return ""
+	}
+	return strings.TrimSpace(ipBucket) + "\x00" + normUser
+}
+
+func (s *Server) checkLoginBackoff(w http.ResponseWriter, ipBucket, username string) bool {
+	normUser := strings.ToLower(strings.TrimSpace(username))
+	if normUser == "" {
 		return true
 	}
-	if allowed, retryAfter := s.loginBackoff.Check(username); !allowed {
-		writeRateLimitError(w, retryAfter, "too many authentication attempts")
+	pairKey := loginBackoffPairKey(ipBucket, normUser)
+	var maxWait time.Duration
+	blocked := false
+	if s.loginBackoff != nil {
+		if allowed, retryAfter := s.loginBackoff.Check(pairKey); !allowed {
+			blocked = true
+			if retryAfter > maxWait {
+				maxWait = retryAfter
+			}
+		}
+	}
+	if s.loginGlobalBackoff != nil {
+		if allowed, retryAfter := s.loginGlobalBackoff.Check(normUser); !allowed {
+			blocked = true
+			if retryAfter > maxWait {
+				maxWait = retryAfter
+			}
+		}
+	}
+	if blocked {
+		writeRateLimitError(w, maxWait, "too many authentication attempts")
 		return false
 	}
 	return true
+}
+
+func (s *Server) recordLoginBackoffFailure(ipBucket, username string) {
+	normUser := strings.ToLower(strings.TrimSpace(username))
+	if normUser == "" {
+		return
+	}
+	if s.loginBackoff != nil {
+		s.loginBackoff.RecordFailure(loginBackoffPairKey(ipBucket, normUser))
+	}
+	if s.loginGlobalBackoff != nil {
+		s.loginGlobalBackoff.RecordFailure(normUser)
+	}
+}
+
+func (s *Server) resetLoginBackoff(ipBucket, username string) {
+	normUser := strings.ToLower(strings.TrimSpace(username))
+	if normUser == "" {
+		return
+	}
+	if s.loginBackoff != nil {
+		s.loginBackoff.Reset(loginBackoffPairKey(ipBucket, normUser))
+	}
+	if s.loginGlobalBackoff != nil {
+		s.loginGlobalBackoff.Reset(normUser)
+	}
+}
+
+func (s *Server) handleTOTPBackoffAlert(ctx context.Context, admin auth.AdminIdentity, clientIP string, retryAfter time.Duration) {
+	retrySec := int(math.Ceil(retryAfter.Seconds()))
+	if retrySec < 1 {
+		retrySec = 1
+	}
+	if s.logger != nil {
+		s.logger.Warn("repeated TOTP verification failures triggered account backoff",
+			slog.Int64("admin_id", admin.ID),
+			slog.String("username", admin.Username),
+			slog.String("client_ip", clientIP),
+			slog.Int("retry_after_sec", retrySec),
+		)
+	}
+	if s.store == nil {
+		return
+	}
+	now := s.now().UTC()
+	metaBytes, err := json.Marshal(map[string]any{
+		"admin_id":        admin.ID,
+		"username":        admin.Username,
+		"client_ip":       clientIP,
+		"retry_after_sec": retrySec,
+	})
+	if err != nil {
+		return
+	}
+	resolvedAt := now
+	ev := &store.AlertEvent{
+		RuleID:     0,
+		Source:     store.AlertSourceWebhook,
+		RuleName:   "security:totp_backoff",
+		Severity:   "warning",
+		State:      metrics.AlertStateResolved,
+		Value:      1,
+		Message:    fmt.Sprintf("Repeated failed TOTP attempts for admin %s triggered %ds backoff", admin.Username, retrySec),
+		MetaJSON:   string(metaBytes),
+		FiredAt:    now,
+		ResolvedAt: &resolvedAt,
+	}
+	alertCtx, cancel := detachedTimeoutContext(ctx, postCommitAuditTimeout)
+	defer cancel()
+	_ = s.store.CreateAlertEvent(alertCtx, ev)
 }
 
 func (s *Server) checkStepUpRateLimit(w http.ResponseWriter, adminID int64) bool {

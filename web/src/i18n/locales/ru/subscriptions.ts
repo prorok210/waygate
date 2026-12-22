@@ -164,7 +164,7 @@ export const subscriptionsRu = {
     copyXrayAria: 'Копировать ссылку Xray',
     copyXrayJsonAria: 'Копировать ссылку Xray JSON',
     directCoreNote: 'Прямой формат ядра: ?format=xray (или ?format=xray-json)',
-    rotateHint: 'Обновление токена сразу отключает старый sub_url (UUID сохраняются)',
+    rotateHint: 'Можно сменить только ссылку подписки или полностью отозвать и перевыпустить UUID',
     formatsHeading: 'Клиентские форматы',
     formatTabsAria: 'Вкладки форматов подписки',
     formatEndpoint: 'Формат {{label}}',
@@ -181,6 +181,16 @@ export const subscriptionsRu = {
       'Цепочки с общей входной точкой (entry_node, entry_port) автоматически используют один client_uuid.',
     rotateDialogTitle: 'Обновить токен подписки?',
     rotateDialogDesc:
-      'Обновление токена немедленно делает старый sub_url недействительным. Существующие vless_uuid и client_uuid цепочек сохраняются, поэтому активные туннели продолжат работу до обновления у клиента.',
+      'Выберите, нужно ли полностью отозвать активные учётные данные VPN или сменить только ссылку подписки.',
+    rotateModeLegend: 'Область обновления',
+    rotateModeFullLabel: 'Отозвать и перевыпустить учётные данные + ссылку',
+    rotateModeFullBadge: 'Рекомендуется',
+    rotateModeFullDesc:
+      'Обновляет sub_token, vless_uuid и все client_uuid цепочек, синхронизирует узлы и очищает кэш зеркал. Сессии со скомпрометированными профилями будут отключены.',
+    rotateModeLinkOnlyLabel: 'Обновить только ссылку подписки',
+    rotateModeLinkOnlyDesc:
+      'Обновляет только sub_token и очищает кэш зеркал. Текущие vless_uuid и client_uuid цепочек сохраняются до обновления конфигурации у клиентов.',
+    rotateConfirmFull: 'Отозвать и перевыпустить',
+    rotateConfirmLinkOnly: 'Сменить только ссылку',
   },
 } as const satisfies DeepStringify<typeof subscriptionsEn>;

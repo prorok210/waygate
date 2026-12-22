@@ -9,9 +9,13 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// CreateAdmin inserts a new admin record.
+// CreateAdmin inserts a new admin record with a canonically lowercased username.
 func (s *Store) CreateAdmin(ctx context.Context, a *Admin) error {
-	if a == nil || a.Username == "" || a.PasswordHash == "" {
+	if a == nil {
+		return fmt.Errorf("%w: admin username and password_hash are required", ErrInvalidInput)
+	}
+	a.Username = strings.ToLower(strings.TrimSpace(a.Username))
+	if a.Username == "" || a.PasswordHash == "" {
 		return fmt.Errorf("%w: admin username and password_hash are required", ErrInvalidInput)
 	}
 	role := strings.ToLower(strings.TrimSpace(a.Role))
@@ -88,12 +92,13 @@ func (s *Store) GetAdminByID(ctx context.Context, id int64) (*Admin, error) {
 	return a, nil
 }
 
-// GetAdminByUsername fetches an admin by unique username.
+// GetAdminByUsername fetches an admin by unique username (case-insensitive).
 func (s *Store) GetAdminByUsername(ctx context.Context, username string) (*Admin, error) {
+	clean := strings.TrimSpace(username)
 	row := s.pool.QueryRow(ctx, `
 		SELECT id, username, role, password_hash, totp_secret_enc, totp_enabled,
 		       totp_last_step, recovery_hashes_json, created_at, updated_at
-		FROM admins WHERE username = $1`, username)
+		FROM admins WHERE LOWER(username) = LOWER($1)`, clean)
 	a, err := scanAdmin(row)
 	if err != nil {
 		return nil, mapDBError("store: get admin by username", err)
@@ -266,6 +271,90 @@ func (s *Store) UpdateAdminTOTP(ctx context.Context, id int64, secretEnc string,
 		return mapDBError("store: update admin totp", err)
 	}
 	return requireAffected(tag)
+}
+
+// UpdateAdminTOTPAndRotateSession atomically updates an admin's encrypted TOTP secret,
+// enabled flag, recovery code hashes, and optional TOTP replay watermark, revokes all
+// existing sessions for that admin, and optionally inserts a fresh session inside a
+// single PostgreSQL transaction. Returns the number of revoked prior sessions.
+func (s *Store) UpdateAdminTOTPAndRotateSession(
+	ctx context.Context,
+	adminID int64,
+	secretEnc string,
+	enabled bool,
+	recoveryHashesJSON string,
+	totpLastStep *int64,
+	newSess *Session,
+) (int64, error) {
+	if adminID <= 0 {
+		return 0, fmt.Errorf("%w: admin id must be > 0", ErrInvalidInput)
+	}
+	if totpLastStep != nil && *totpLastStep < 0 {
+		return 0, fmt.Errorf("%w: totp_last_step must be >= 0", ErrInvalidInput)
+	}
+	if recoveryHashesJSON == "" {
+		recoveryHashesJSON = "[]"
+	}
+	createdAt, lastSeenAt, err := prepareRotatedSession(adminID, newSess)
+	if err != nil {
+		return 0, err
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("store: begin update admin totp tx: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(ctx)
+		}
+	}()
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE admins
+		SET totp_secret_enc = $1,
+		    totp_enabled = $2,
+		    recovery_hashes_json = $3,
+		    totp_last_step = CASE
+		        WHEN NOT $2 THEN -1
+		        WHEN $4::bigint IS NOT NULL THEN GREATEST(totp_last_step, $4::bigint)
+		        ELSE totp_last_step
+		    END,
+		    updated_at = $5
+		WHERE id = $6`,
+		secretEnc, enabled, recoveryHashesJSON, totpLastStep, nowUTC(), adminID)
+	if err != nil {
+		return 0, mapDBError("store: update admin totp in rotate tx", err)
+	}
+	if err := requireAffected(tag); err != nil {
+		return 0, err
+	}
+	delTag, err := tx.Exec(ctx, `DELETE FROM sessions WHERE admin_id = $1`, adminID)
+	if err != nil {
+		return 0, mapDBError("store: delete admin sessions in totp rotate tx", err)
+	}
+	revoked := delTag.RowsAffected()
+
+	var newSessID int64
+	if newSess != nil {
+		newSessID, err = insertSessionTx(ctx, tx, newSess, createdAt, lastSeenAt)
+		if err != nil {
+			return 0, err
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return 0, fmt.Errorf("store: commit update admin totp tx: %w", err)
+	}
+	committed = true
+	if newSess != nil {
+		newSess.ID = newSessID
+		newSess.CreatedAt = createdAt
+		newSess.LastSeenAt = lastSeenAt
+		newSess.ExpiresAt = utcTime(newSess.ExpiresAt)
+	}
+	return revoked, nil
 }
 
 // AdvanceAdminTOTPLastStep atomically advances an admin's last accepted TOTP time step

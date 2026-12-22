@@ -493,14 +493,11 @@ jobs:
       - name: Audit production Web UI dependencies (npm audit)
         run: npm --prefix web audit --omit=dev --audit-level=high
 
-      - name: Scan reachable Go vulnerabilities (govulncheck, advisory)
-        # Keep advisory on PRs so newly published Go stdlib CVEs between toolchain bumps
-        # surface prominently in job summaries without flapping unrelated PRs.
-        continue-on-error: true
+      - name: Scan reachable Go vulnerabilities (govulncheck)
         run: |
-          set -uo pipefail
-          out="$(go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./... 2>&1)"
-          rc=$?
+          set -euo pipefail
+          rc=0
+          out="$(go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... 2>&1)" || rc=$?
           echo "${out}"
           {
             echo "## Go Vulnerability Scan (govulncheck)"

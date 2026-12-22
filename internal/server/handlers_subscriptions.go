@@ -37,6 +37,19 @@ type patchSubscriptionRequest struct {
 	ResetTraffic         bool         `json:"reset_traffic"`
 }
 
+type rotateSubscriptionTokenRequest struct {
+	RotateCredentials *bool `json:"rotate_credentials"`
+}
+
+func (s *Server) invalidateMirrorTokenCache(token string) {
+	if token == "" || s == nil || s.mirrors == nil {
+		return
+	}
+	if inv, ok := s.mirrors.(MirrorCacheInvalidator); ok {
+		inv.InvalidateTokenCache(token)
+	}
+}
+
 func (s *Server) routeSubscriptions(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requireAuth(w, r)
 	if !ok {
@@ -276,6 +289,9 @@ func (s *Server) handlePatchSubscription(w http.ResponseWriter, r *http.Request,
 	if subscriptionPatchAffectsLiveSync(prev, updated) || (bindingsChanged && isEffectiveActiveSubscription(updated)) {
 		s.maybeSyncUsersLive(w, r, "subscription.update", updated.ID, auditMeta)
 	}
+	if !isEffectiveActiveSubscription(updated) || (isEffectiveActiveSubscription(&prev) && !isEffectiveActiveSubscription(updated)) {
+		s.invalidateMirrorTokenCache(updated.SubToken)
+	}
 	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "subscription.update", "subscription", strconv.FormatInt(updated.ID, 10), auditMeta)
 	writeJSON(w, http.StatusOK, dto)
 }
@@ -389,6 +405,7 @@ func (s *Server) handleDeleteSubscription(w http.ResponseWriter, r *http.Request
 	if isEffectiveActiveSubscription(existing) {
 		s.maybeSyncUsersLive(w, r, "subscription.delete", id, auditMeta)
 	}
+	s.invalidateMirrorTokenCache(existing.SubToken)
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "subscription.delete", "subscription", strconv.FormatInt(id, 10), auditMeta)
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
@@ -407,35 +424,70 @@ func (s *Server) routeSubscriptionRotateToken(w http.ResponseWriter, r *http.Req
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid subscription id")
 		return
 	}
-	var empty struct{}
-	if err := decodeStrictJSON(w, r, &empty, true); err != nil {
+	var req rotateSubscriptionTokenRequest
+	if err := decodeStrictJSON(w, r, &req, true); err != nil {
 		handleDecodeError(w, err)
 		return
 	}
+	rotateCredentials := true
+	if req.RotateCredentials != nil {
+		rotateCredentials = *req.RotateCredentials
+	}
 
+	ctx := r.Context()
 	newToken, err := crypto.RandomToken(16)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to generate subscription token")
 		return
 	}
-	if err := s.store.RotateSubscriptionToken(r.Context(), id, newToken); err != nil {
-		writeStoreError(w, err, "subscription not found", "")
-		return
+
+	var oldToken string
+	if rotateCredentials {
+		newVLESSUUID, uuidErr := generateUUIDv4()
+		if uuidErr != nil {
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to generate vless_uuid")
+			return
+		}
+		unlock := s.lockReconcile()
+		oldToken, err = s.store.RotateSubscriptionCredentials(ctx, id, newToken, newVLESSUUID, generateUUIDv4)
+		unlock()
+		if err != nil {
+			writeStoreError(w, err, "subscription not found", "")
+			return
+		}
+	} else {
+		existing, getErr := s.store.GetSubscriptionByID(ctx, id)
+		if getErr != nil {
+			writeStoreError(w, getErr, "subscription not found", "")
+			return
+		}
+		oldToken = existing.SubToken
+		if err := s.store.RotateSubscriptionToken(ctx, id, newToken); err != nil {
+			writeStoreError(w, err, "subscription not found", "")
+			return
+		}
 	}
-	subRec, err := s.store.GetSubscriptionByID(r.Context(), id)
+
+	subRec, err := s.store.GetSubscriptionByID(ctx, id)
 	if err != nil {
 		writeStoreError(w, err, "subscription not found", "")
 		return
 	}
-	dto, err := s.hydrateSubscriptionDTO(r.Context(), *subRec)
+	dto, err := s.hydrateSubscriptionDTO(ctx, *subRec)
 	if err != nil {
 		writeStoreError(w, err, "", "")
 		return
 	}
-	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "subscription.rotate_token", "subscription", strconv.FormatInt(id, 10), map[string]any{
-		"user_id":    subRec.UserID,
-		"xray_email": subRec.XrayEmail,
-	})
+	auditMeta := map[string]any{
+		"user_id":            subRec.UserID,
+		"xray_email":         subRec.XrayEmail,
+		"rotate_credentials": rotateCredentials,
+	}
+	if rotateCredentials && isEffectiveActiveSubscription(subRec) {
+		s.maybeSyncUsersLive(w, r, "subscription.rotate_token", id, auditMeta)
+	}
+	s.invalidateMirrorTokenCache(oldToken)
+	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "subscription.rotate_token", "subscription", strconv.FormatInt(id, 10), auditMeta)
 	writeJSON(w, http.StatusOK, dto)
 }
 

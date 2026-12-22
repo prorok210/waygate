@@ -5,9 +5,11 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
 	"encoding/pem"
 	"errors"
 	"math/big"
@@ -37,6 +39,7 @@ type fakeMirrorAgentClient struct {
 	canBindPrivilegedPort bool
 	syncCalls             []proto.SyncMirrorsRequest
 	challengeCalls        []proto.MirrorACMEChallengeRequest
+	invalidateCalls       []string
 	syncErr               error
 	challengeErr          error
 	healthErr             error
@@ -44,7 +47,10 @@ type fakeMirrorAgentClient struct {
 	lastStatuses          []proto.MirrorRuntimeStatus
 }
 
-var _ MirrorAgentClient = (*fakeMirrorAgentClient)(nil)
+var (
+	_ MirrorAgentClient            = (*fakeMirrorAgentClient)(nil)
+	_ MirrorCacheInvalidatorClient = (*fakeMirrorAgentClient)(nil)
+)
 
 func (f *fakeMirrorAgentClient) Health(ctx context.Context) (*proto.HealthResponse, error) {
 	f.syncMu.Lock()
@@ -113,6 +119,26 @@ func (f *fakeMirrorAgentClient) SetMirrorACMEChallenge(
 		Active: req.Action == proto.ACMEChallengeActionSet,
 		Domain: req.Domain,
 	}, nil
+}
+
+func (f *fakeMirrorAgentClient) InvalidateMirrorCache(
+	_ context.Context,
+	req *proto.InvalidateMirrorCacheRequest,
+) (*proto.InvalidateMirrorCacheResponse, error) {
+	f.syncMu.Lock()
+	defer f.syncMu.Unlock()
+	if req != nil {
+		f.invalidateCalls = append(f.invalidateCalls, req.TokenHash)
+	}
+	return &proto.InvalidateMirrorCacheResponse{OK: true}, nil
+}
+
+func (f *fakeMirrorAgentClient) invalidatedHashes() []string {
+	f.syncMu.Lock()
+	defer f.syncMu.Unlock()
+	out := make([]string, len(f.invalidateCalls))
+	copy(out, f.invalidateCalls)
+	return out
 }
 
 func (f *fakeMirrorAgentClient) lastSyncRequest() (proto.SyncMirrorsRequest, bool) {
@@ -1139,4 +1165,73 @@ func TestMirrorManagerTransientAgentRPCFailurePreservesHysteresisAndRealError(t 
 	assert.Equal(t, 0, recovered.ConsecutiveFailures)
 	assert.Empty(t, recovered.LastError)
 	assert.Greater(t, probeCalls.Load(), probesBefore)
+}
+
+func TestMirrorManagerInvalidateTokenCacheFanout(t *testing.T) {
+	ctx := context.Background()
+	st, box := openAgentFirstTestStoreAndBox(t)
+
+	nodeOnline := createMirrorTestNode(t, st, "rev-inv-online", store.NodeConnectionModeReverse)
+	nodeOffline := createMirrorTestNode(t, st, "rev-inv-offline", store.NodeConnectionModeReverse)
+
+	cliOnline := &fakeMirrorAgentClient{
+		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
+			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray},
+		},
+		mirrorSupported: true,
+	}
+	cliOffline := &fakeMirrorAgentClient{
+		fakeLifecycleAgentClient: &fakeLifecycleAgentClient{
+			fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray},
+		},
+		mirrorSupported: true,
+	}
+	factory := &mirrorTestClientFactory{
+		byNode: map[int64]AgentClient{
+			nodeOnline.ID:  cliOnline,
+			nodeOffline.ID: cliOffline,
+		},
+	}
+
+	now := time.Now().UTC()
+	cert1, key1, _, _ := generateSyncTestCertPEM(t, "inv1.example.com", now.Add(-time.Hour), now.Add(48*time.Hour))
+	cert2, key2, _, _ := generateSyncTestCertPEM(t, "inv2.example.com", now.Add(-time.Hour), now.Add(48*time.Hour))
+
+	encKey1, err := box.EncryptWithAAD([]byte(key1), []byte(mirrorKeyAAD))
+	require.NoError(t, err)
+	encKey2, err := box.EncryptWithAAD([]byte(key2), []byte(mirrorKeyAAD))
+	require.NoError(t, err)
+
+	_, err = st.CreateMirror(ctx, &store.SubscriptionMirror{
+		NodeID: nodeOnline.ID, Domain: "inv1.example.com", ListenMode: store.MirrorListenModeDedicatedPort,
+		ListenPort: 8443, TLSMode: store.MirrorTLSModeCustomPEM, CertPEM: cert1, KeyPEMEnc: encKey1,
+		Enabled: true, Status: store.MirrorStatusActive,
+	})
+	require.NoError(t, err)
+	_, err = st.CreateMirror(ctx, &store.SubscriptionMirror{
+		NodeID: nodeOffline.ID, Domain: "inv2.example.com", ListenMode: store.MirrorListenModeDedicatedPort,
+		ListenPort: 8443, TLSMode: store.MirrorTLSModeCustomPEM, CertPEM: cert2, KeyPEMEnc: encKey2,
+		Enabled: true, Status: store.MirrorStatusActive,
+	})
+	require.NoError(t, err)
+
+	mgr, err := NewMirrorManager(MirrorManagerConfig{
+		Store:            st,
+		Box:              box,
+		Clients:          factory,
+		HasTunnelSession: func(nodeID int64) bool { return nodeID == nodeOnline.ID },
+	})
+	require.NoError(t, err)
+	defer mgr.Close()
+
+	rawToken := "sub-token-to-invalidate-123456"
+	wantSum := sha256.Sum256([]byte(rawToken))
+	wantHash := hex.EncodeToString(wantSum[:])
+
+	mgr.InvalidateTokenCache(rawToken)
+	require.Eventually(t, func() bool {
+		return len(cliOnline.invalidatedHashes()) == 1
+	}, 3*time.Second, 15*time.Millisecond)
+	assert.Equal(t, []string{wantHash}, cliOnline.invalidatedHashes())
+	assert.Empty(t, cliOffline.invalidatedHashes(), "offline mirror node must be skipped")
 }

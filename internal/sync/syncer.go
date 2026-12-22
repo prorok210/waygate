@@ -182,6 +182,8 @@ type ClusterSyncer struct {
 	tunnelPeerIP           func(nodeID int64) string
 	logger                 *slog.Logger
 	tlsCertMgr             *NodeTLSCertManager
+	onTokenDeactivatedMu   sync.RWMutex
+	onTokenDeactivated     func(token string)
 
 	beforeStatusReloadHook func(userID int64) // test-only hook for deterministic TOCTOU tests
 	coreDownload           coreDownloadHooks  // test-only hooks for proxy_via_cp download tests

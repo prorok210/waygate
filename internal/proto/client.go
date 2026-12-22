@@ -529,6 +529,35 @@ func (c *AgentClient) SetMirrorACMEChallenge(
 	return &resp, nil
 }
 
+// InvalidateMirrorCache calls POST /agent/v1/mirrors/cache/invalidate to evict cached
+// stale mirror responses for a single subscription token SHA-256 hex digest.
+func (c *AgentClient) InvalidateMirrorCache(
+	ctx context.Context,
+	req *InvalidateMirrorCacheRequest,
+) (*InvalidateMirrorCacheResponse, error) {
+	if req == nil {
+		return nil, fmt.Errorf("%w: invalidate mirror cache request is required", ErrInvalidRequest)
+	}
+	tokenHash := strings.ToLower(strings.TrimSpace(req.TokenHash))
+	if !isHexSHA256(tokenHash) {
+		return nil, fmt.Errorf("%w: token_hash must be a 64-character hex sha256 digest", ErrInvalidRequest)
+	}
+	payload := InvalidateMirrorCacheRequest{TokenHash: tokenHash}
+	var resp InvalidateMirrorCacheResponse
+	if err := c.doJSON(ctx, http.MethodPost, PathMirrorsCacheInvalidate, &payload, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func isHexSHA256(s string) bool {
+	if len(s) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
+}
+
 // SyncTLSCerts calls POST /agent/v1/tls-certs/sync to persist managed node TLS certificates.
 func (c *AgentClient) SyncTLSCerts(ctx context.Context, req *SyncTLSCertsRequest) (*SyncTLSCertsResponse, error) {
 	if req == nil {

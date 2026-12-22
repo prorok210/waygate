@@ -16,16 +16,27 @@ func isSymlinkOpenErr(err error) bool {
 }
 
 func checkFileOwner(fi os.FileInfo) error {
+	return checkOwner(fi, "key file")
+}
+
+func checkDirOwner(fi os.FileInfo) error {
+	return checkOwner(fi, "directory")
+}
+
+func checkOwner(fi os.FileInfo, kind string) error {
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok || st == nil {
 		return nil
 	}
-	euid := os.Geteuid()
+	return verifyOwnerUID(st.Uid, os.Geteuid(), kind)
+}
+
+func verifyOwnerUID(uid uint32, euid int, kind string) error {
 	if euid < 0 {
 		return nil
 	}
-	if int64(st.Uid) != int64(euid) && st.Uid != 0 {
-		return fmt.Errorf("%w: key file owned by uid %d (expected %d or root)", ErrInsecurePermissions, st.Uid, euid)
+	if int64(uid) != int64(euid) && uid != 0 {
+		return fmt.Errorf("%w: %s owned by uid %d (expected %d or root)", ErrInsecurePermissions, kind, uid, euid)
 	}
 	return nil
 }

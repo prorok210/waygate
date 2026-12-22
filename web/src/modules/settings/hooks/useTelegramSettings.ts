@@ -71,6 +71,10 @@ export function useTelegramSettings(onDirtyChange: (dirty: boolean) => void) {
 
   const activeForm = draft ?? baseline ?? DEFAULT_TELEGRAM_BASELINE;
   const tokenConfigured = Boolean(telegramQuery.data?.bot_token_configured);
+  const hasCustomApiBaseUrl = useMemo(() => {
+    const normalized = (baseline?.api_base_url ?? '').trim().replace(/\/+$/, '').toLowerCase();
+    return normalized.length > 0 && normalized !== 'https://api.telegram.org';
+  }, [baseline?.api_base_url]);
 
   const isDirty = Boolean(
     baseline &&
@@ -239,6 +243,7 @@ export function useTelegramSettings(onDirtyChange: (dirty: boolean) => void) {
     retryLoad: () => void telegramQuery.refetch(),
     activeForm,
     tokenConfigured,
+    hasCustomApiBaseUrl,
     botToken,
     clearToken,
     chatIdDraft,

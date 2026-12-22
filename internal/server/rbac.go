@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"github.com/prorok210/waygate/internal/auth"
 )
@@ -18,14 +19,30 @@ func (s *Server) handleRoute(m *http.ServeMux, pattern string, policy routePolic
 		s.routePolicies = make(map[string]routePolicy)
 	}
 	copied := make(routePolicy, len(policy))
+	allowedMethods := make([]string, 0, len(policy))
+	isPublic := len(policy) > 0
 	for method, role := range policy {
 		copied[method] = role
+		allowedMethods = append(allowedMethods, method)
+		if role != rolePublic {
+			isPublic = false
+		}
 	}
+	slices.Sort(allowedMethods)
 	s.routePolicies[pattern] = copied
 
 	m.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		minRole, listed := copied[r.Method]
-		if !listed || minRole == rolePublic {
+		if !listed {
+			if !isPublic {
+				if _, ok := s.requireAuth(w, r); !ok {
+					return
+				}
+			}
+			writeMethodNotAllowed(w, allowedMethods...)
+			return
+		}
+		if minRole == rolePublic {
 			handler(w, r)
 			return
 		}

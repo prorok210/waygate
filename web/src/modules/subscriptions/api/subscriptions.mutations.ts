@@ -18,6 +18,14 @@ export const subscriptionsMutations = {
     }),
   rotateToken: () =>
     mutationOptions({
-      mutationFn: (id: number) => subscriptionsApi.rotateToken(id),
+      mutationFn: (input: number | { id: number; rotate_credentials?: boolean }) =>
+        typeof input === 'number'
+          ? subscriptionsApi.rotateToken(input)
+          : subscriptionsApi.rotateToken(
+              input.id,
+              input.rotate_credentials !== undefined
+                ? { rotate_credentials: input.rotate_credentials }
+                : undefined,
+            ),
     }),
 };

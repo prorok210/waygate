@@ -20,9 +20,10 @@ const (
 	PathCoreInstall          = "/agent/v1/core/install"
 	PathCoreInstallUpload    = "/agent/v1/core/install/upload"
 	PathCoreInstallStatus    = "/agent/v1/core/install/status"
-	PathMirrorsSync          = "/agent/v1/mirrors/sync"
-	PathMirrorsACMEChallenge = "/agent/v1/mirrors/acme-challenge"
-	PathTLSCertsSync         = "/agent/v1/tls-certs/sync"
+	PathMirrorsSync            = "/agent/v1/mirrors/sync"
+	PathMirrorsACMEChallenge   = "/agent/v1/mirrors/acme-challenge"
+	PathMirrorsCacheInvalidate = "/agent/v1/mirrors/cache/invalidate"
+	PathTLSCertsSync           = "/agent/v1/tls-certs/sync"
 )
 
 // DefaultTLSCertsDir is the default non-symlink directory on waygate-agent where
@@ -247,6 +248,16 @@ type MirrorACMEChallengeResponse struct {
 	Active    bool    `json:"active"`
 	Domain    string  `json:"domain"`
 	ExpiresAt *string `json:"expires_at,omitempty"`
+}
+
+// InvalidateMirrorCacheRequest evicts cached stale mirror responses for a subscription token SHA-256 hash.
+type InvalidateMirrorCacheRequest struct {
+	TokenHash string `json:"token_hash"`
+}
+
+// InvalidateMirrorCacheResponse confirms a mirror cache invalidation request succeeded.
+type InvalidateMirrorCacheResponse struct {
+	OK bool `json:"ok"`
 }
 
 // CoreStatus captures a point-in-time summary of the managed core state.

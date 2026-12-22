@@ -149,6 +149,18 @@ func TestMaskDiagnosticSurgicalPreservesContextAndMasksAllSchemes(t *testing.T) 
 			wantContains: []string{"[redacted]"},
 			wantAbsent:   []string{"goroutine", "/srv/waygate"},
 		},
+		{
+			name:         "masks_waygate_cookies_headers_and_sub_token_path",
+			input:        "req failed waygate_session=sessSecret99 waygate_csrf=csrfSecret88 X-Waygate-Webhook-Token: hookSecret77 X-Waygate-CSRF: hdrCsrf66 GET https://sub.example.com/sub/AbCdEf0123456789xyz?format=clash",
+			wantContains: []string{"req failed", "waygate_session=[redacted]", "waygate_csrf=[redacted]", "X-Waygate-Webhook-Token: [redacted]", "X-Waygate-CSRF: [redacted]", "https://sub.example.com/sub/[redacted]?format=clash"},
+			wantAbsent:   []string{"sessSecret99", "csrfSecret88", "hookSecret77", "hdrCsrf66", "AbCdEf0123456789xyz"},
+		},
+		{
+			name:         "masks_go_map_waygate_headers_and_preserves_short_sub_path",
+			input:        "headers map[X-Waygate-Csrf:[tokA] X-Waygate-Webhook-Token:[tokB]] path /sub/short",
+			wantContains: []string{"map[X-Waygate-Csrf:[redacted] X-Waygate-Webhook-Token:[redacted]]", "path /sub/short"},
+			wantAbsent:   []string{"tokA", "tokB"},
+		},
 	}
 
 	for _, tc := range cases {
@@ -178,6 +190,10 @@ func TestMaskDiagnosticStandaloneSecretsCollapseCleanly(t *testing.T) {
 	assert.Equal(t, "[redacted]", MaskDiagnostic("hysteria2://pass@198.51.100.1:443", 256))
 	assert.Equal(t, "[redacted]", MaskDiagnostic("tuic://uuid:pass@198.51.100.1:443", 256))
 	assert.Equal(t, "[redacted]", MaskDiagnostic("anytls://pass@198.51.100.1:443", 256))
+	assert.Equal(t, "[redacted]", MaskDiagnostic("waygate_session=sessSecret99", 256))
+	assert.Equal(t, "[redacted]", MaskDiagnostic("waygate_csrf=csrfSecret88", 256))
+	assert.Equal(t, "[redacted]", MaskDiagnostic("X-Waygate-Webhook-Token: hookSecret77", 256))
+	assert.Equal(t, "[redacted]", MaskDiagnostic("X-Waygate-CSRF: hdrCsrf66", 256))
 }
 
 func TestContainsSecretDetectsNewProxySchemes(t *testing.T) {
@@ -194,9 +210,15 @@ func TestContainsSecretDetectsNewProxySchemes(t *testing.T) {
 		"trojan://pass@198.51.100.1:443",
 		"ss://YWVzLTI1Ni1nY206cGFzcw@198.51.100.1:8388",
 		"v2:01234567:YWJjZGVmZ2hpamts",
+		"waygate_session=aaaa1111bbbb",
+		"waygate_csrf=cccc2222dddd",
+		"X-Waygate-Webhook-Token: eeee3333ffff",
+		"X-Waygate-CSRF: gggg4444hhhh",
+		"https://sub.example.com/sub/aaaa1111bbbb2222cccc",
 	} {
 		assert.Truef(t, ContainsSecret(uri), "expected ContainsSecret(%q) == true", uri)
 	}
 	assert.False(t, ContainsSecret("v1: ready"))
 	assert.False(t, ContainsSecret("acme wait dns-01 authorization: status 400: NXDOMAIN"))
+	assert.False(t, ContainsSecret("/sub/short"))
 }

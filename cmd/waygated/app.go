@@ -323,6 +323,9 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 	if err := a.initMirrors(context.Background(), &o, defaults.resolveIPs); err != nil {
 		return nil, err
 	}
+	if a.syncer != nil && a.mirrorMgr != nil {
+		a.syncer.SetOnTokenDeactivated(a.mirrorMgr.InvalidateTokenCache)
+	}
 	cleanups = append(cleanups, func() {
 		a.mirrorMgr.Close()
 		if a.acmeHTTPClient != nil {
@@ -479,7 +482,7 @@ func warnInsecureRemotePostgresDSN(logger *slog.Logger, dsn string) {
 }
 
 func (a *App) initCoreStorage() error {
-	box, err := loadAppCryptoBox(a.cfg.MasterKeyPath, os.LookupEnv)
+	box, err := loadAppCryptoBox(a.cfg.MasterKeyPath, a.cfg.Crypto.StrictV2, os.LookupEnv)
 	if err != nil {
 		return err
 	}
@@ -512,6 +515,9 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 		f, err := loadAgentClientFactory(a.cfg.PKIDir, a.cfg.AgentTimeout(), a.logger)
 		if err != nil {
 			return err
+		}
+		if a.store != nil {
+			f.SetRevocationChecker(a.store.IsCertSerialRevoked)
 		}
 		a.pkiFactory = f
 		if a.tunnelRegistry != nil {
@@ -815,6 +821,7 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 		ProviderResolver:     &serverProviderResolverAdapter{inner: a.providerResolver},
 		PKIDir:               a.cfg.PKIDir,
 		TunnelStatus:         tunnelStatusAdapter{reg: a.tunnelRegistry},
+		EvictNodeMTLSClient:  a.evictNodeMTLSClient,
 		AgentTunnelEnabled:   a.tunnelServer != nil,
 		AgentTunnelListen:    a.effectiveTunnelListenAddr(),
 		AgentTunnelPublicURL: a.cfg.AgentTunnelPublicURL,

@@ -1876,3 +1876,47 @@ func TestAgentClientProbeTransitPayloadValidationAndResponse(t *testing.T) {
 		require.ErrorIsf(t, err, ErrInvalidRequest, "ProbeTransit(%+v)", bad)
 	}
 }
+
+func TestAgentClientInvalidateMirrorCache(t *testing.T) {
+	t.Parallel()
+
+	var (
+		mu   sync.Mutex
+		reqs []InvalidateMirrorCacheRequest
+	)
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST "+PathMirrorsCacheInvalidate, func(w http.ResponseWriter, r *http.Request) {
+		var req InvalidateMirrorCacheRequest
+		if err := DecodeStrict(r.Body, &req, DefaultMaxBodyBytes); err != nil {
+			WriteError(w, http.StatusBadRequest, "bad_json", err.Error())
+			return
+		}
+		mu.Lock()
+		reqs = append(reqs, req)
+		mu.Unlock()
+		WriteJSON(w, http.StatusOK, InvalidateMirrorCacheResponse{OK: true})
+	})
+
+	srv, cliTLS, _ := setupMTLSAgentServer(t, mux)
+	client, err := NewAgentClient(srv.URL, cliTLS, 5*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+
+	ctx := context.Background()
+	validUpper := strings.Repeat("AB", 32)
+	resp, err := client.InvalidateMirrorCache(ctx, &InvalidateMirrorCacheRequest{TokenHash: validUpper})
+	require.NoError(t, err)
+	assert.True(t, resp.OK)
+
+	mu.Lock()
+	require.Len(t, reqs, 1)
+	assert.Equal(t, strings.ToLower(validUpper), reqs[0].TokenHash)
+	mu.Unlock()
+
+	_, err = client.InvalidateMirrorCache(ctx, nil)
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.InvalidateMirrorCache(ctx, &InvalidateMirrorCacheRequest{TokenHash: "short"})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+	_, err = client.InvalidateMirrorCache(ctx, &InvalidateMirrorCacheRequest{TokenHash: strings.Repeat("zz", 32)})
+	require.ErrorIs(t, err, ErrInvalidRequest)
+}

@@ -45,7 +45,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: "^1.27"
           cache: true
           cache-dependency-path: |
             go.sum
@@ -69,6 +69,24 @@ jobs:
           make check
           make generate-check
 
+      - name: Audit production Web UI dependencies (npm audit)
+        run: npm --prefix web audit --omit=dev --audit-level=high
+
+      - name: Scan reachable Go vulnerabilities (govulncheck)
+        run: |
+          set -euo pipefail
+          rc=0
+          out="$(go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./... 2>&1)" || rc=$?
+          echo "${out}"
+          {
+            echo "## Go Vulnerability Scan (govulncheck)"
+            echo ""
+            echo '```text'
+            echo "${out}"
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+          exit "${rc}"
+
   release-packages:
     name: Publish GitHub Release & Linux Packages
     needs: verify
@@ -77,6 +95,8 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -87,7 +107,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: "^1.27"
           cache: true
           cache-dependency-path: go.sum
 
@@ -111,6 +131,15 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Attest release artifact build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            dist/*.tar.gz
+            dist/*.deb
+            dist/*.rpm
+            dist/SHA256SUMS
+
   release-containers:
     name: Publish Multi-Arch Container Images (${{ matrix.component }})
     needs: verify
@@ -120,6 +149,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     strategy:
       fail-fast: false
       matrix:
@@ -159,6 +190,7 @@ jobs:
             type=semver,pattern=v{{major}}.{{minor}}
 
       - name: Build and push multi-arch image
+        id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
@@ -171,3 +203,10 @@ jobs:
             VERSION=${{ github.ref_name }}
             COMMIT=${{ github.sha }}
             BUILD_DATE=${{ fromJSON(steps.meta.outputs.json).labels['org.opencontainers.image.created'] }}
+
+      - name: Attest container image build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-name: ghcr.io/${{ github.repository_owner }}/${{ matrix.component }}
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true

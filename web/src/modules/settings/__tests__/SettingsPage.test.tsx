@@ -436,6 +436,7 @@ describe('SettingsPage (S17)', () => {
       expect(screen.getByText('Token Configured')).toBeInTheDocument();
     });
     expect(screen.getByLabelText(/Bot Token/i)).toHaveValue('');
+    expect(screen.queryByLabelText(/Telegram API Base URL/i)).not.toBeInTheDocument();
     expect(screen.getByText('-1001234567890')).toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/Allowed Chat IDs/i), '-100999888777');
@@ -471,6 +472,28 @@ describe('SettingsPage (S17)', () => {
         }),
       );
     });
+  });
+
+  it('displays pre-configured custom Telegram API base URL as read-only', async () => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/v1/settings/telegram')) {
+        return jsonResponse({
+          enabled: true,
+          bot_token_configured: true,
+          allowed_chat_ids: [-1001234567890],
+          allowed_user_ids: [],
+          api_base_url: 'https://tg-proxy.example.com',
+        });
+      }
+      return jsonResponse({});
+    });
+
+    renderSettingsPage('/settings?tab=telegram');
+
+    const baseUrlInput = await screen.findByLabelText(/Telegram API Base URL/i);
+    expect(baseUrlInput).toHaveValue('https://tg-proxy.example.com');
+    expect(baseUrlInput).toHaveAttribute('readonly');
   });
 
   it('displays health build info tiles and PostgreSQL status card with refresh and degraded state', async () => {

@@ -138,6 +138,8 @@ export type NodeConfigValidationDTO = Schemas['NodeConfigValidationDTO'];
 export type NodeConfigUpdateRequest = Schemas['NodeConfigUpdateRequest'];
 export type NodeConfigResetRequest = Schemas['NodeConfigResetRequest'];
 export type NodeConfigUpdateResponse = Schemas['NodeConfigUpdateResponse'];
+export type RevokeNodePKIRequest = Schemas['RevokeNodePKIRequest'];
+export type RevokeNodePKIResponse = Schemas['RevokeNodePKIResponse'];
 
 // Users & Subscriptions (13)
 export type UserDTO = Schemas['UserDTO'];
@@ -151,6 +153,7 @@ export type SubscriptionDTO = Schemas['SubscriptionDTO'];
 export type SubscriptionListResponse = Schemas['SubscriptionListResponse'];
 export type CreateSubscriptionRequest = Schemas['CreateSubscriptionRequest'];
 export type PatchSubscriptionRequest = Schemas['PatchSubscriptionRequest'];
+export type RotateSubscriptionTokenRequest = Schemas['RotateSubscriptionTokenRequest'];
 export type SubscriptionFormatsDTO = Schemas['SubscriptionFormatsDTO'];
 export type SubscriptionMirrorPreviewDTO = Schemas['SubscriptionMirrorPreviewDTO'];
 export type SubscriptionPreviewDTO = Schemas['SubscriptionPreviewDTO'];

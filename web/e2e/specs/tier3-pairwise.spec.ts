@@ -252,9 +252,14 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
       const newFetch = await page.request.get(`${harness.subUrl}${newPath}?format=vless`);
       expect(newFetch.status()).toBe(200);
+      const refreshedSub = await api.get<{ vless_uuid: string }>(
+        `/api/v1/subscriptions/${seed.subscription.id}`,
+      );
+      expect(refreshedSub.vless_uuid).not.toBe(seed.subscription.vless_uuid);
       const newBody = (await newFetch.text()).trim();
       const decodedNewBody = Buffer.from(newBody, 'base64').toString('utf8');
-      expect(decodedNewBody).toContain(seed.subscription.vless_uuid);
+      expect(decodedNewBody).toContain(refreshedSub.vless_uuid);
+      expect(decodedNewBody).not.toContain(seed.subscription.vless_uuid);
 
       await page.goto('/audit');
       await page.locator('#audit-filter-action').fill('subscription.rotate_token');
@@ -1011,7 +1016,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
 
         await page.getByLabel('Enable Telegram Alert Delivery').check();
         await page.locator('#telegram-bot-token').fill(syntheticToken);
-        await page.locator('#telegram-api-base-url').fill('https://203.0.113.250:8443');
+        await expect(page.locator('#telegram-api-base-url')).toHaveCount(0);
         await page.locator('#telegram-chat-id-input').fill('-1001234567890');
         await page.getByRole('button', { name: 'Add Chat ID' }).click();
         await page.getByRole('button', { name: 'Save Telegram Settings' }).click();

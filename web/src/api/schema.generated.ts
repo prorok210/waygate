@@ -1239,6 +1239,30 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/nodes/{id}/pki/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revoke a node mTLS certificate and drop live connections
+         * @description Owner-only endpoint requiring an active step-up window (`POST /api/v1/auth/step-up`).
+         *     Records the certificate serial in `revoked_cert_serials`, immediately terminates
+         *     matching live reverse-tunnel `yamux` sessions, and evicts cached direct-mode mTLS clients.
+         *     When `serial_hex` is omitted, the serial is resolved from the node's active reverse-tunnel
+         *     session or local PKI certificate file.
+         */
+        post: operations["revokeNodePKICert"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes/{id}/restart": {
         parameters: {
             query?: never;
@@ -1412,7 +1436,8 @@ export type paths = {
          * @description Updates provider `name` and/or `config` (`kind` and `category` are immutable).
          *     `config` uses partial-merge semantics: omitted keys stay unchanged, blank non-secret values
          *     clear the field, blank secret values preserve the stored encrypted secret, and non-empty
-         *     secret values replace it.
+         *     secret values replace it. Changing `base_url` (default <-> custom or between custom URLs)
+         *     without resupplying secret credentials fails closed with `400`.
          */
         patch: operations["updateProvider"];
         trace?: never;
@@ -1468,7 +1493,7 @@ export type paths = {
         put?: never;
         /**
          * Test provider API connectivity without saving
-         * @description Validates candidate provider configuration (optionally partial-merging stored credentials and omitted keys from `provider_id`; empty non-secret values clear those keys for the test while omitted/whitespace-only secret fields keep stored secrets) and executes a live `TestConnection` check with a bounded timeout without persisting changes or leaking secrets.
+         * @description Validates candidate provider configuration (optionally partial-merging stored credentials and omitted keys from `provider_id`; empty non-secret values clear those keys for the test while omitted/whitespace-only secret fields keep stored secrets; changing `base_url` without resupplying credentials fails closed with `400`) and executes a live `TestConnection` check with a bounded timeout without persisting changes or leaking secrets.
          */
         post: operations["testProviderConfig"];
         delete?: never;
@@ -1488,7 +1513,7 @@ export type paths = {
         put?: never;
         /**
          * List DNS zones accessible to a DNS provider
-         * @description Validates candidate DNS provider configuration (optionally partial-merging stored credentials from `provider_id`) and returns DNS zones managed by the account (e.g., Cloudflare zones) without persisting changes or leaking secrets.
+         * @description Validates candidate DNS provider configuration (optionally partial-merging stored credentials from `provider_id`; changing `base_url` without resupplying credentials fails closed with `400`) and returns DNS zones managed by the account (e.g., Cloudflare zones) without persisting changes or leaking secrets.
          */
         post: operations["listProviderZones"];
         delete?: never;
@@ -1632,7 +1657,10 @@ export type paths = {
         };
         /** Get Telegram bot settings (token never returned) */
         get: operations["getTelegramSettings"];
-        /** Update Telegram bot settings and hot-reload the live Telegram bot */
+        /**
+         * Update Telegram bot settings and hot-reload the live Telegram bot
+         * @description Updates Telegram runtime settings. Changing `api_base_url` without resupplying `bot_token` fails closed with `400` (except clearing the token with `clear_token: true` back to the default Telegram API endpoint).
+         */
         put: operations["updateTelegramSettings"];
         post?: never;
         delete?: never;
@@ -1704,8 +1732,14 @@ export type paths = {
         get?: never;
         put?: never;
         /**
-         * Rotate a subscription token
-         * @description Regenerates `sub_token` independently of `vless_uuid`.
+         * Rotate a subscription token (and optionally VPN credentials)
+         * @description Rotates a subscription's delivery token (`sub_token`) and asynchronously invalidates
+         *     the previous token hash across active reverse-tunnel mirror caches.
+         *     When `rotate_credentials` is omitted or `true` (default), atomically rotates `sub_token`,
+         *     `vless_uuid`, and all bound `subscription_chains.client_uuid` values and triggers live
+         *     node user synchronization so leaked client profiles are revoked.
+         *     When `rotate_credentials` is `false`, rotates `sub_token` only and preserves active
+         *     VPN credentials.
          */
         post: operations["rotateSubscriptionToken"];
         delete?: never;
@@ -4434,12 +4468,37 @@ export type components = {
             /** @example 123456 */
             totp_code?: string;
         };
+        RevokeNodePKIRequest: {
+            /** @example compromised host */
+            reason?: string;
+            /**
+             * @description Optional hex-encoded X.509 certificate serial number (resolved automatically from active tunnel session or local PKI file when omitted).
+             * @example 1a2b3c4d5e6f
+             */
+            serial_hex?: string;
+        };
+        RevokeNodePKIResponse: {
+            /** Format: int64 */
+            node_id: number;
+            ok: boolean;
+            /** Format: date-time */
+            revoked_at: string;
+            serial_hex: string;
+            sessions_closed: number;
+        };
         RevokeOtherSessionsResponse: {
             /**
              * Format: int64
              * @example 2
              */
             revoked: number;
+        };
+        RotateSubscriptionTokenRequest: {
+            /**
+             * @description When true or omitted, rotates `sub_token`, `vless_uuid`, and all bound `subscription_chains.client_uuid` values and syncs active nodes. When false, rotates `sub_token` only.
+             * @default true
+             */
+            rotate_credentials: boolean;
         };
         RunIPChecksRequest: {
             /**
@@ -8070,6 +8129,39 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    revokeNodePKICert: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric cluster node ID. */
+                id: components["parameters"]["NodeId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["RevokeNodePKIRequest"];
+            };
+        };
+        responses: {
+            /** @description Certificate serial revoked and matching live sessions closed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevokeNodePKIResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     restartNode: {
         parameters: {
             query?: never;
@@ -9043,7 +9135,7 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["EmptyObject"];
+                "application/json": components["schemas"]["RotateSubscriptionTokenRequest"];
             };
         };
         responses: {

@@ -114,6 +114,16 @@ func (f *HybridClientFactory) Evict(addr string) {
 	}
 }
 
+// ResetDirect closes all idle connections and evicts every cached direct-mode mTLS client.
+func (f *HybridClientFactory) ResetDirect() {
+	if f == nil || f.direct == nil {
+		return
+	}
+	if resetter, ok := f.direct.(interface{ Reset() }); ok {
+		resetter.Reset()
+	}
+}
+
 // Close releases idle connections across both direct and reverse-tunnel agent clients.
 func (f *HybridClientFactory) Close() {
 	if f == nil {

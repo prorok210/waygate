@@ -765,13 +765,23 @@ func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
 	assert.Equal(t, int64(0), patchedSub.TrafficUsedBytes)
 	assert.Equal(t, "disabled", patchedSub.Status)
 
-	// Rotate subscription token preserves VLESS UUID and updates sub_token & sub_url.
+	// Rotate subscription token with rotate_credentials=false preserves VLESS UUID and updates sub_token & sub_url.
+	rotLinkRec := env.doReq(http.MethodPost, "/api/v1/subscriptions/"+sidStr+"/rotate-token", map[string]any{
+		"rotate_credentials": false,
+	}, sess)
+	require.Equal(t, http.StatusOK, rotLinkRec.Code, "rotate-token (link only) failed: %s", rotLinkRec.Body.String())
+	var rotatedLinkOnly SubscriptionDTO
+	require.NoError(t, json.Unmarshal(rotLinkRec.Body.Bytes(), &rotatedLinkOnly))
+	assert.NotEqual(t, sub1.SubToken, rotatedLinkOnly.SubToken)
+	assert.Equal(t, sub1.VLESSUUID, rotatedLinkOnly.VLESSUUID)
+
+	// Rotate subscription token with omitted body defaults to rotate_credentials=true (rotates sub_token + vless_uuid).
 	rotRec := env.doReq(http.MethodPost, "/api/v1/subscriptions/"+sidStr+"/rotate-token", nil, sess)
-	require.Equal(t, http.StatusOK, rotRec.Code, "rotate-token failed: %s", rotRec.Body.String())
+	require.Equal(t, http.StatusOK, rotRec.Code, "rotate-token (default full) failed: %s", rotRec.Body.String())
 	var rotated SubscriptionDTO
 	require.NoError(t, json.Unmarshal(rotRec.Body.Bytes(), &rotated))
-	assert.NotEqual(t, sub1.SubToken, rotated.SubToken)
-	assert.Equal(t, sub1.VLESSUUID, rotated.VLESSUUID)
+	assert.NotEqual(t, rotatedLinkOnly.SubToken, rotated.SubToken)
+	assert.NotEqual(t, sub1.VLESSUUID, rotated.VLESSUUID)
 
 	// Subscription preview returns sub_url, all 5 formats (vless, singbox, clash, html, json), and real <svg QR.
 	subRec := env.doReq(http.MethodGet, "/api/v1/subscriptions/"+sidStr+"/subscription", nil, sess)
@@ -5431,10 +5441,19 @@ func TestProviderPartialMergeValidationAndPublicConfig(t *testing.T) {
 	assert.Contains(t, badZonePatch.Body.String(), "zone_id contains disallowed character")
 	assertNoSecretLeak(t, "400 bad zone_id patch", badZonePatch.Body.String(), cfToken)
 
-	badBaseURLTest := env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{
+	badBaseURLNoToken := env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{
 		"kind":        "cloudflare",
 		"provider_id": created.ID,
 		"config":      map[string]string{"base_url": "http://127.0.0.1:8080"},
+	}, sess)
+	require.Equal(t, http.StatusBadRequest, badBaseURLNoToken.Code)
+	assert.Contains(t, badBaseURLNoToken.Body.String(), "changing base_url requires resupplying api_token")
+	assertNoSecretLeak(t, "400 base_url change without token", badBaseURLNoToken.Body.String(), cfToken)
+
+	badBaseURLTest := env.doReq(http.MethodPost, "/api/v1/providers/test", map[string]any{
+		"kind":        "cloudflare",
+		"provider_id": created.ID,
+		"config":      map[string]string{"api_token": cfToken, "base_url": "http://127.0.0.1:8080"},
 	}, sess)
 	require.Equal(t, http.StatusBadRequest, badBaseURLTest.Code)
 	assert.Contains(t, badBaseURLTest.Body.String(), "base_url must use https")

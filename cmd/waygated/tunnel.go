@@ -38,11 +38,12 @@ func (t tunnelStatusAdapter) GetTunnelSession(nodeID int64) (server.TunnelSessio
 		return server.TunnelSessionSnapshot{}, false
 	}
 	return server.TunnelSessionSnapshot{
-		Connected:   info.Connected,
-		Transport:   info.Transport,
-		RemoteAddr:  info.RemoteAddr,
-		ConnectedAt: info.ConnectedAt,
-		UptimeSec:   info.UptimeSec,
+		Connected:      info.Connected,
+		Transport:      info.Transport,
+		RemoteAddr:     info.RemoteAddr,
+		PeerCertSerial: info.PeerCertSerial,
+		ConnectedAt:    info.ConnectedAt,
+		UptimeSec:      info.UptimeSec,
 	}, true
 }
 
@@ -50,6 +51,13 @@ func (t tunnelStatusAdapter) CloseNodeTunnel(nodeID int64) {
 	if t.reg != nil {
 		t.reg.CloseNode(nodeID)
 	}
+}
+
+func (t tunnelStatusAdapter) CloseNodeOrSerial(nodeID int64, serialHex string) int {
+	if t.reg == nil {
+		return 0
+	}
+	return t.reg.CloseNodeOrSerial(nodeID, serialHex)
 }
 
 func (a *App) initReverseTunnel(o *appOptions) error {
@@ -100,19 +108,23 @@ func (a *App) initReverseTunnel(o *appOptions) error {
 	}
 
 	srv, err := tunnel.NewServer(tunnel.ServerConfig{
-		ListenAddr:       listenAddr,
-		CACertPEM:        caPEM,
-		ServerCertPEM:    certPEM,
-		ServerKeyPEM:     keyPEM,
-		Registry:         a.tunnelRegistry,
-		ResolveNode:      a.resolveTunnelNode,
-		EnrollHandler:    a.handleAgentEnroll,
-		SubProxyHandler:  subProxyFactory,
-		IsCertRevoked:    a.store.IsCertSerialRevoked,
-		TrustProxyClient: a.cfg.TrustProxyClient,
-		TrustedProxies:   trustedProxies,
-		Clock:            a.clock,
-		Logger:           a.logger,
+		ListenAddr:             listenAddr,
+		CACertPEM:              caPEM,
+		ServerCertPEM:          certPEM,
+		ServerKeyPEM:           keyPEM,
+		Registry:               a.tunnelRegistry,
+		ResolveNode:            a.resolveTunnelNode,
+		EnrollHandler:          a.handleAgentEnroll,
+		SubProxyHandler:        subProxyFactory,
+		IsCertRevoked:          a.store.IsCertSerialRevoked,
+		ListRevokedSerials:     a.listRevokedCertSerials,
+		WatchRevocations:       a.store.WatchRevokedCertSerials,
+		OnCertRevoked:          a.handleLiveCertRevoked,
+		RevocationSyncInterval: tunnel.DefaultRevocationSyncInterval,
+		TrustProxyClient:       a.cfg.TrustProxyClient,
+		TrustedProxies:         trustedProxies,
+		Clock:                  a.clock,
+		Logger:                 a.logger,
 	})
 	if err != nil {
 		return fmt.Errorf("waygated: init reverse-tunnel server: %w", err)
@@ -120,6 +132,39 @@ func (a *App) initReverseTunnel(o *appOptions) error {
 	a.tunnelServer = srv
 	a.preTunnelLn = o.tunnelLn
 	return nil
+}
+
+func (a *App) listRevokedCertSerials(ctx context.Context) ([]string, error) {
+	rows, err := a.store.ListRevokedCertSerials(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(rows))
+	for _, r := range rows {
+		if r.SerialHex != "" {
+			out = append(out, r.SerialHex)
+		}
+	}
+	return out, nil
+}
+
+func (a *App) handleLiveCertRevoked(_ string) {
+	if a.pkiFactory != nil {
+		a.pkiFactory.Reset()
+	}
+}
+
+func (a *App) evictNodeMTLSClient(node store.Node, _ string) {
+	if a.hybridFactory != nil {
+		a.hybridFactory.EvictNode(node.ID)
+	}
+	if a.pkiFactory != nil {
+		if strings.TrimSpace(node.AgentAddr) != "" {
+			a.pkiFactory.Evict(node.AgentAddr)
+		} else {
+			a.pkiFactory.Reset()
+		}
+	}
 }
 
 func deriveTunnelCertSANs(listenAddr, publicURL string) ([]netip.Addr, []string) {

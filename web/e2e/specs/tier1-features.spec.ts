@@ -1471,11 +1471,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       );
       await expect(dialog.getByTestId('cloudflare-token-scopes-note')).toBeVisible();
 
-      const advancedToggle = dialog.getByRole('button', { name: /Advanced options \(1\)/i });
-      await expect(advancedToggle).toHaveAttribute('aria-expanded', 'false');
-      await advancedToggle.click();
-      await expect(advancedToggle).toHaveAttribute('aria-expanded', 'true');
-      await expect(dialog.locator('#provider-field-base_url')).toBeVisible();
+      // HIGH-01: base_url is not editable in standard provider creation forms.
+      await expect(dialog.locator('#provider-field-base_url')).toHaveCount(0);
 
       // Leave name empty -> backend auto-generates cloudflare-1 and UI redirects to /providers
       await dialog.locator('#provider-field-api_token').fill('synthetic-cf-auto-secret');
@@ -1703,21 +1700,36 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await createDialog.locator('#provider-field-api_token').fill(cfSecret);
       await createDialog.getByRole('button', { name: 'Load zones' }).click();
       await selectRadixOption(page, createDialog.locator('#provider-field-zone_id'), 'zone-initial-001');
-      await createDialog.getByRole('button', { name: /Advanced options/i }).click();
-      await createDialog.locator('#provider-field-base_url').fill('https://cf.example.com/client/v4');
+      await expect(createDialog.locator('#provider-field-base_url')).toHaveCount(0);
 
       // Leave name empty -> backend generates cloudflare-1 and redirects to /providers
       await createDialog.getByRole('button', { name: 'Create Provider' }).click();
       await expect(createDialog).toBeHidden();
       await expect(page).toHaveURL(/\/providers$/);
 
-      const cfRow = page.locator('tr', { hasText: 'cloudflare-1' });
+      // Also seed a provider with custom base_url via Admin API so we verify EditProviderDrawer shows it read-only.
+      const customProv = await api.post<ProviderDTO>('/api/v1/providers', {
+        name: 'cloudflare-custom-url',
+        kind: 'cloudflare',
+        config: {
+          api_token: 'synthetic-cf-custom-url-token',
+          zone_id: 'zone-initial-001',
+          base_url: 'https://cf.example.com/client/v4',
+        },
+      });
+      await page.reload();
+
+      const cfRow = page.locator('tr', { hasText: customProv.name });
       await expect(cfRow).toBeVisible();
-      await cfRow.getByText('cloudflare-1').click();
+      await cfRow.getByText(customProv.name).click();
 
       const editDialog = page.getByRole('dialog');
       await expect(editDialog.getByTestId('saved-secret-api_token')).toBeVisible();
       await expect(editDialog.locator('input[type="password"]')).toHaveCount(0);
+      await expect(editDialog.locator('#edit-provider-field-base_url')).toHaveValue(
+        'https://cf.example.com/client/v4',
+      );
+      await expect(editDialog.locator('#edit-provider-field-base_url')).toHaveAttribute('readonly', '');
       await expect(editDialog.getByRole('button', { name: 'Save Changes' })).toBeDisabled();
 
       // Explicit Replace button mounts input with autocomplete="new-password" and visible secondary Cancel removes it cleanly.
@@ -1731,7 +1743,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await cancelBtn.click();
       await expect(editDialog.locator('input[type="password"]')).toHaveCount(0);
 
-      // Update ONLY zone_id from dropdown without entering api_token -> preserves both api_token and base_url.
+      // Update ONLY zone_id from dropdown without entering api_token -> preserves both api_token and read-only base_url.
       await expect(editDialog.locator('#edit-provider-field-zone_id')).toBeEnabled();
       await selectRadixOption(page, editDialog.locator('#edit-provider-field-zone_id'), 'zone-updated-002');
       await expect(editDialog.getByRole('button', { name: 'Save Changes' })).toBeEnabled();
@@ -1739,7 +1751,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(editDialog).toBeHidden();
 
       const listResp = await api.get<{ items: ProviderDTO[] }>('/api/v1/providers');
-      const saved = listResp.items.find((p) => p.name === 'cloudflare-1');
+      const saved = listResp.items.find((p) => p.name === customProv.name);
       expect(saved).toBeDefined();
       expect(saved?.configured_keys).toEqual(['api_token', 'base_url', 'zone_id']);
       expect(saved?.public_config).toEqual({
@@ -2563,7 +2575,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S10.6 Rotate Token invalidates old token on sub_listen while preserving vless_uuid', async ({
+    test('S10.6 Rotate Token supports link-only mode (preserves vless_uuid) and default full revoke/reissue mode', async ({
       page,
       api,
       harness,
@@ -2575,18 +2587,37 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/subscriptions?sub=${seeded.subscription.id}`);
+
+      // 1. Link-only rotation preserves vless_uuid while invalidating old sub_token.
       await page.getByRole('button', { name: 'Rotate Token' }).click();
-      await page.getByRole('alertdialog').getByRole('button', { name: 'Rotate Token' }).click();
+      const linkOnlyDialog = page.getByRole('alertdialog');
+      await linkOnlyDialog.getByRole('radio', { name: /Rotate subscription link only/i }).check();
+      await linkOnlyDialog.getByRole('button', { name: 'Rotate Token' }).click();
       await expectToast(page, 'Subscription token rotated');
 
       const oldRes = await page.request.get(`${harness.subUrl}/sub/${oldToken}?format=vless`);
       expect(oldRes.status()).toBe(404);
 
-      const refreshed = await api.get<{ sub_token: string; vless_uuid: string }>(
+      const afterLinkOnly = await api.get<{ sub_token: string; vless_uuid: string }>(
         `/api/v1/subscriptions/${seeded.subscription.id}`,
       );
-      expect(refreshed.sub_token).not.toBe(oldToken);
-      expect(refreshed.vless_uuid).toBe(oldUuid);
+      expect(afterLinkOnly.sub_token).not.toBe(oldToken);
+      expect(afterLinkOnly.vless_uuid).toBe(oldUuid);
+
+      // 2. Default full revoke/reissue rotates both sub_token and vless_uuid.
+      await page.getByRole('button', { name: 'Rotate Token' }).click();
+      const fullDialog = page.getByRole('alertdialog');
+      await expect(
+        fullDialog.getByRole('radio', { name: /Revoke & reissue credentials \+ subscription link/i }),
+      ).toBeChecked();
+      await fullDialog.getByRole('button', { name: 'Rotate Token' }).click();
+      await expectToast(page, 'Subscription token rotated');
+
+      const afterFull = await api.get<{ sub_token: string; vless_uuid: string }>(
+        `/api/v1/subscriptions/${seeded.subscription.id}`,
+      );
+      expect(afterFull.sub_token).not.toBe(afterLinkOnly.sub_token);
+      expect(afterFull.vless_uuid).not.toBe(oldUuid);
       assertNoErrors();
     });
 
@@ -3586,7 +3617,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S17.4 Telegram Bot tab adds synthetic chat ID and saves API base URL', async ({
+    test('S17.4 Telegram Bot tab hides editable API base URL by default, saves chat IDs, and shows pre-configured custom API base URL read-only', async ({
       page,
       api,
       harness,
@@ -3595,13 +3626,24 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/settings?tab=telegram`);
-      await page.locator('#telegram-api-base-url').fill('https://telegram.example.com');
+      await expect(page.locator('#telegram-api-base-url')).toHaveCount(0);
       await page.locator('#telegram-chat-id-input').fill('-1001234567890');
       await page.getByRole('button', { name: 'Add Chat ID' }).click();
       await expect(page.getByLabel('Configured chat IDs').getByText('-1001234567890')).toBeVisible();
 
       await page.getByRole('button', { name: 'Save Telegram Settings' }).click();
       await expectToast(page, 'Telegram settings saved');
+
+      // Seed custom api_base_url with a fresh bot_token via Admin API -> UI renders it read-only.
+      await api.put('/api/v1/settings/telegram', {
+        enabled: false,
+        bot_token: '123456:SYNTHETIC_CUSTOM_ENDPOINT_TOKEN',
+        allowed_chat_ids: [-1001234567890],
+        api_base_url: 'https://telegram.example.com',
+      });
+      await page.reload();
+      await expect(page.locator('#telegram-api-base-url')).toHaveValue('https://telegram.example.com');
+      await expect(page.locator('#telegram-api-base-url')).toHaveAttribute('readonly', '');
       assertNoErrors();
     });
 

@@ -14,6 +14,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync/atomic"
 )
 
 const (
@@ -49,6 +50,9 @@ var (
 	// ErrUnknownKeyID indicates the ciphertext references a key ID not present in the Box keyring.
 	ErrUnknownKeyID = errors.New("crypto: unknown key id")
 
+	// ErrLegacyV1Rejected indicates a legacy v1/raw ciphertext was rejected because strict_v2 is enabled.
+	ErrLegacyV1Rejected = errors.New("crypto: legacy v1 ciphertext rejected in strict_v2 mode")
+
 	// ErrSymlink indicates that a symlink was encountered on a secret path or parent directory.
 	ErrSymlink = errors.New("crypto: refusing to follow symlink")
 
@@ -65,6 +69,7 @@ type Box struct {
 	aead       cipher.AEAD
 	keysByKID  map[string]cipher.AEAD
 	legacyKeys []cipher.AEAD
+	strictV2   atomic.Bool
 }
 
 // ComputeKeyID derives a deterministic, non-secret 8-character lowercase hex key ID
@@ -155,6 +160,22 @@ func (b *Box) KeyID() string {
 		return ""
 	}
 	return b.primaryKID
+}
+
+// SetStrictV2 configures whether legacy v1/raw ciphertexts are rejected on decryption.
+func (b *Box) SetStrictV2(strict bool) {
+	if b == nil {
+		return
+	}
+	b.strictV2.Store(strict)
+}
+
+// StrictV2 reports whether legacy v1/raw ciphertexts are rejected on decryption.
+func (b *Box) StrictV2() bool {
+	if b == nil {
+		return false
+	}
+	return b.strictV2.Load()
 }
 
 // FormatAAD builds a canonical "<table>:<column>:<row_id>" AAD string.
@@ -252,6 +273,12 @@ func (b *Box) EncryptString(plaintext string) (string, error) {
 
 // DecryptString parses and decrypts a legacy "v1:" string produced by EncryptString.
 func (b *Box) DecryptString(encoded string) (string, error) {
+	if b == nil || b.aead == nil {
+		return "", ErrInvalidKey
+	}
+	if b.strictV2.Load() {
+		return "", fmt.Errorf("%w: %w", ErrInvalidCiphertext, ErrLegacyV1Rejected)
+	}
 	if !strings.HasPrefix(encoded, VersionPrefix) {
 		return "", ErrInvalidCiphertext
 	}
@@ -282,6 +309,12 @@ func (b *Box) EncryptStringWithAAD(plaintext, aad string) (string, error) {
 // DecryptStringWithAAD parses and decrypts a versioned string produced by EncryptStringWithAAD,
 // authenticating VersionPrefix + aad.
 func (b *Box) DecryptStringWithAAD(encoded, aad string) (string, error) {
+	if b == nil || b.aead == nil {
+		return "", ErrInvalidKey
+	}
+	if b.strictV2.Load() {
+		return "", fmt.Errorf("%w: %w", ErrInvalidCiphertext, ErrLegacyV1Rejected)
+	}
 	if !strings.HasPrefix(encoded, VersionPrefix) {
 		return "", ErrInvalidCiphertext
 	}
@@ -332,6 +365,9 @@ func (b *Box) DecryptStringV2(encoded, aad string) (string, error) {
 		return b.decryptV2String(encoded, cleanAAD)
 	}
 	if strings.HasPrefix(encoded, VersionPrefix) {
+		if b.strictV2.Load() {
+			return "", fmt.Errorf("%w: %w", ErrInvalidCiphertext, ErrLegacyV1Rejected)
+		}
 		return b.decryptLegacyV1String(encoded, cleanAAD)
 	}
 	return "", ErrInvalidCiphertext
@@ -423,6 +459,9 @@ func (b *Box) DecryptBytesV2(ciphertext []byte, aad, legacyAAD string) ([]byte, 
 	}
 	if bytes.HasPrefix(ciphertext, []byte(BytesV2Prefix)) {
 		return b.decryptV2Bytes(ciphertext, cleanAAD)
+	}
+	if b.strictV2.Load() {
+		return nil, fmt.Errorf("%w: %w", ErrInvalidCiphertext, ErrLegacyV1Rejected)
 	}
 	fallbackAAD := strings.TrimSpace(legacyAAD)
 	if fallbackAAD == "" {

@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -23,9 +24,10 @@ type ReloadableAgentClientFactory struct {
 	timeout       time.Duration
 	checkPKIDirFn func(dir string) error
 
-	reloadMu sync.Mutex
-	mu       sync.RWMutex
-	factory  *clustersync.MTLSClientFactory
+	reloadMu      sync.Mutex
+	mu            sync.RWMutex
+	isCertRevoked func(ctx context.Context, serialHex string) (bool, error)
+	factory       *clustersync.MTLSClientFactory
 }
 
 // NewReloadableAgentClientFactory creates a reloadable mTLS client factory.
@@ -57,6 +59,19 @@ func (r *ReloadableAgentClientFactory) ClientForNode(node store.Node) (clustersy
 	return f.ClientForNode(node)
 }
 
+func (r *ReloadableAgentClientFactory) SetRevocationChecker(fn func(ctx context.Context, serialHex string) (bool, error)) {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	r.isCertRevoked = fn
+	f := r.factory
+	r.mu.Unlock()
+	if f != nil {
+		f.SetRevocationChecker(fn)
+	}
+}
+
 func (r *ReloadableAgentClientFactory) Evict(addr string) {
 	if r == nil {
 		return
@@ -66,6 +81,18 @@ func (r *ReloadableAgentClientFactory) Evict(addr string) {
 	r.mu.RUnlock()
 	if f != nil {
 		f.Evict(addr)
+	}
+}
+
+func (r *ReloadableAgentClientFactory) Reset() {
+	if r == nil {
+		return
+	}
+	r.mu.RLock()
+	f := r.factory
+	r.mu.RUnlock()
+	if f != nil {
+		f.Reset()
 	}
 }
 
@@ -129,6 +156,9 @@ func (r *ReloadableAgentClientFactory) Reload() error {
 	}
 
 	r.mu.Lock()
+	if r.isCertRevoked != nil {
+		nextFactory.SetRevocationChecker(r.isCertRevoked)
+	}
 	r.factory = nextFactory
 	r.mu.Unlock()
 	return nil

@@ -526,7 +526,9 @@ func cloneCacheableHeaders(src http.Header) http.Header {
 
 func isExcludedMirrorCacheHeader(k string) bool {
 	switch strings.ToLower(k) {
-	case "date", "set-cookie", "content-length", strings.ToLower(HeaderMirrorCache):
+	case "date", "set-cookie", "content-length",
+		strings.ToLower(HeaderMirrorCache),
+		strings.ToLower(subutil.HeaderTokenInactive):
 		return true
 	default:
 		return false

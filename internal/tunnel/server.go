@@ -35,9 +35,10 @@ const (
 	defaultMaxPendingHandshk   = 64
 	defaultMaxPendingPerIP     = 4
 	defaultHTTPReadHeader      = 5 * time.Second
-	defaultHTTPIdleTimeout     = 60 * time.Second
-	defaultSubProxyIdleTimeout = 15 * time.Second
-	defaultEnrollDeadline      = 15 * time.Second
+	defaultHTTPIdleTimeout        = 60 * time.Second
+	defaultSubProxyIdleTimeout    = 15 * time.Second
+	defaultEnrollDeadline         = 15 * time.Second
+	DefaultRevocationSyncInterval = 15 * time.Second
 )
 
 // NodeResolver resolves a verified mTLS client certificate identity (e.g. agent_id)
@@ -63,6 +64,10 @@ type ServerConfig struct {
 	EnrollHandler             EnrollHandler
 	SubProxyHandler           SubProxyHandlerFactory
 	IsCertRevoked             func(ctx context.Context, serialHex string) (bool, error)
+	ListRevokedSerials        func(ctx context.Context) ([]string, error)
+	WatchRevocations          func(ctx context.Context, onSerial func(serialHex string)) error
+	OnCertRevoked             func(serialHex string)
+	RevocationSyncInterval    time.Duration
 	TrustProxyClient          bool
 	TrustedProxies            []netip.Prefix
 	KeepAliveInterval         time.Duration
@@ -94,6 +99,10 @@ type Server struct {
 	enrollHandler             EnrollHandler
 	subProxyHandler           SubProxyHandlerFactory
 	isCertRevoked             func(ctx context.Context, serialHex string) (bool, error)
+	listRevokedSerials        func(ctx context.Context) ([]string, error)
+	watchRevocations          func(ctx context.Context, onSerial func(serialHex string)) error
+	onCertRevoked             func(serialHex string)
+	revocationSyncInterval    time.Duration
 	trustProxyClient          bool
 	trustedProxies            []netip.Prefix
 	keepAliveInterval         time.Duration
@@ -168,6 +177,10 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
+	revSyncInterval := cfg.RevocationSyncInterval
+	if revSyncInterval <= 0 {
+		revSyncInterval = DefaultRevocationSyncInterval
+	}
 
 	s := &Server{
 		listenAddr:                strings.TrimSpace(cfg.ListenAddr),
@@ -176,6 +189,10 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		enrollHandler:             cfg.EnrollHandler,
 		subProxyHandler:           cfg.SubProxyHandler,
 		isCertRevoked:             cfg.IsCertRevoked,
+		listRevokedSerials:        cfg.ListRevokedSerials,
+		watchRevocations:          cfg.WatchRevocations,
+		onCertRevoked:             cfg.OnCertRevoked,
+		revocationSyncInterval:    revSyncInterval,
 		trustProxyClient:          cfg.TrustProxyClient,
 		trustedProxies:            append([]netip.Prefix(nil), cfg.TrustedProxies...),
 		keepAliveInterval:         cfg.KeepAliveInterval,
@@ -291,6 +308,8 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 		}
 		s.registry.CloseAll()
 	}()
+
+	s.startRevocationSyncLoops(runCtx)
 
 	var acceptErr error
 	for {
@@ -470,8 +489,9 @@ func (s *Server) serveVerifiedTunnelConn(
 	bounded := NewSession(yamuxSess, s.maxStreamsPerNode)
 	subProxySrv, subProxyDone := s.startSubProxyServer(nodeID, yamuxSess)
 
-	token := s.registry.Register(nodeID, agentIdentity, transport, remoteIP, bounded)
-	s.logger.Info("reverse tunnel connected", "node_id", nodeID, "agent_id", agentIdentity, "transport", transport, "remote_ip", remoteIP)
+	peerSerial := extractPeerCertSerial(cs)
+	token := s.registry.RegisterWithSerial(nodeID, agentIdentity, transport, remoteIP, peerSerial, bounded)
+	s.logger.Info("reverse tunnel connected", "node_id", nodeID, "agent_id", agentIdentity, "transport", transport, "remote_ip", remoteIP, "cert_serial", peerSerial)
 
 	defer func() {
 		if s.registry.Unregister(nodeID, token) {

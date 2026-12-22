@@ -32,6 +32,9 @@
     "::1/128"
   ],
   "allow_unsafe_raw_config": false,
+  "crypto": {
+    "strict_v2": false
+  },
   "telegram": {
     "enabled": false,
     "bot_token_file": "/etc/waygate/telegram.token",
