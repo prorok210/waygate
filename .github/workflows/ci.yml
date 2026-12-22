@@ -128,7 +128,7 @@ jobs:
       - name: Verify production binary dependency hygiene
         run: |
           set -euo pipefail
-          forbidden='testify|objx|kin-openapi|gorilla/mux|jsonschema|mockery|golangci|sqlite'
+          forbidden='testify|objx|kin-openapi|gorilla/mux|jsonschema|mockery|golangci|sqlite|google\.golang\.org/grpc|google\.golang\.org/protobuf|google\.golang\.org/genproto'
           if go list -deps ./cmd/waygated ./cmd/waygate-agent | grep -E "${forbidden}"; then
             echo "Forbidden test/dev/sqlite dependency found in production binary dependency graph" >&2
             exit 1

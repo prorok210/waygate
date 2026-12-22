@@ -40,6 +40,8 @@ import (
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/xray"
 	"github.com/prorok210/waygate/web"
+
+	"github.com/prorok210/waygate/internal/service/cluster"
 )
 
 var (
@@ -571,7 +573,7 @@ func TestSecureCookiesAndAdapters(t *testing.T) {
 	})
 
 	// Verify uninitialized PKI sentinel error is returned fail-closed.
-	var uninitFactory *reloadableAgentClientFactory
+	var uninitFactory *cluster.ReloadableAgentClientFactory
 	_, err := uninitFactory.ClientForNode(store.Node{})
 	assert.ErrorIs(t, err, errPKINotInitialized)
 }
@@ -615,7 +617,7 @@ func TestMigrateCLI(t *testing.T) {
 	errBuf.Reset()
 	code := run([]string{"migrate", "--config", cfgPath}, nil, &out, &errBuf, noEnv)
 	require.Equal(t, 0, code, "migrate stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=9")
+	assert.Contains(t, out.String(), "schema_version=10")
 	assert.NotContains(t, out.String(), dsn, "migrate stdout must not leak DSN")
 	assert.NotContains(t, out.String(), "waygate:waygate", "migrate stdout must not leak credentials")
 
@@ -623,7 +625,7 @@ func TestMigrateCLI(t *testing.T) {
 	out.Reset()
 	errBuf.Reset()
 	require.Equal(t, 0, run([]string{"migrate", "--config", cfgPath}, nil, &out, &errBuf, noEnv), "idempotent migrate stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=9")
+	assert.Contains(t, out.String(), "schema_version=10")
 
 	ctx := context.Background()
 	st, err := store.Open(ctx, store.OpenOptions{DSN: dsn, MaxConns: 4, MinConns: 0, AutoMigrate: false})
@@ -638,7 +640,7 @@ func TestMigrateCLI(t *testing.T) {
 	out.Reset()
 	errBuf.Reset()
 	require.Equal(t, 0, run([]string{"migrate"}, nil, &out, &errBuf, envLookup), "migrate via env stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=9")
+	assert.Contains(t, out.String(), "schema_version=10")
 	assert.NotContains(t, out.String(), envDSN)
 
 	// 5. `waygated migrate` via database.url_file honors 0600 and rejects 0644/symlink fail-closed.
@@ -656,7 +658,7 @@ func TestMigrateCLI(t *testing.T) {
 	out.Reset()
 	errBuf.Reset()
 	require.Equal(t, 0, run([]string{"migrate", "--config", fileCfgPath}, nil, &out, &errBuf, noEnv), "migrate via url_file stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=9")
+	assert.Contains(t, out.String(), "schema_version=10")
 
 	require.NoError(t, os.Chmod(urlFile, 0o644))
 	out.Reset()
@@ -754,7 +756,7 @@ func TestWaveBAdaptersAndRetentionLoops(t *testing.T) {
 			ClientFactory: factory,
 		})
 		require.NoError(t, err, "NewClusterSyncer")
-		adapter := &nodeControllerAdapter{syncer: syncer}
+		adapter := cluster.NewNodeController(syncer, nil)
 		adapter.EvictNodeClient("10.250.0.1:9223")
 
 		factory.mu.Lock()
@@ -1499,7 +1501,7 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 	ctx := context.Background()
 	factory := &scriptedAgentFactory{}
 	var recMu sync.Mutex
-	st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &recMu)
+	st, box, chSvc := newTestSyncerAndAdapters(t, factory, &recMu)
 
 	nEntry := seedTestAdapterNode(t, st, box, "entry-1", "127.0.0.1:19501", "198.51.100.11", "10.250.0.11")
 	nEntry.ExitSNIMux = true
@@ -1536,7 +1538,7 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 		return out, nil
 	}
 
-	chSvc.onChainsChanged = func(hookCtx context.Context) {
+	chSvc.OnChainsChanged = func(hookCtx context.Context) {
 		nodes, lErr := listMonitored(hookCtx)
 		require.NoError(t, lErr)
 		mon.ReconcileTargets(nodes)

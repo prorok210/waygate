@@ -17,6 +17,7 @@ import (
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
+	_ "github.com/prorok210/waygate/internal/driver" // register default core drivers
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/store"

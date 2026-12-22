@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -244,22 +243,10 @@ type XrayManagerConfig struct {
 // XrayManager handles fail-closed atomic Xray config application, validation,
 // service restarts, automatic rollback to last-good.json, live user sync, and traffic collection.
 type XrayManager struct {
-	configPath           string
-	lastGoodPath         string
-	tempBaseDir          string
-	dirPerm              os.FileMode
-	filePerm             os.FileMode
+	engine               *GenericCoreManager
 	runner               XrayRunner
-	healthCheckAttempts  int
-	healthCheckInterval  time.Duration
-	readinessCheck       func(ctx context.Context) error
-	readinessTimeout     time.Duration
-	rollbackTimeout      time.Duration
 	onConfigApplied      func(inbounds map[string][]proto.XrayUser)
 	extraOnConfigApplied []func(inbounds map[string][]proto.XrayUser)
-
-	applyMu sync.RWMutex
-	state   coreStateStore
 
 	telemetryMu         sync.Mutex
 	grpcClient          GRPCClient
@@ -295,7 +282,10 @@ func NewXrayManager(cfg XrayManagerConfig) (*XrayManager, error) {
 		return nil, err
 	}
 
-	m := newXrayManagerInstance(cfg, cleanConfigPath, cleanLastGoodPath, dirMode, fileMode)
+	m, err := newXrayManagerInstance(cfg, cleanConfigPath, cleanLastGoodPath, dirMode, fileMode)
+	if err != nil {
+		return nil, err
+	}
 	if err := m.ConfigureLiveTelemetry(cfg.GRPCClient, cfg.UserSyncer); err != nil {
 		return nil, err
 	}
@@ -309,43 +299,124 @@ func newXrayManagerInstance(
 	cfg XrayManagerConfig,
 	cleanConfigPath, cleanLastGoodPath string,
 	maxDirPerm, maxFilePerm os.FileMode,
-) *XrayManager {
-	attempts := cfg.HealthCheckAttempts
-	if attempts <= 0 && cfg.ReadinessCheck == nil {
-		attempts = defaultHealthCheckAttempts
-	}
-	interval := cfg.HealthCheckInterval
-	if interval <= 0 {
-		interval = defaultHealthCheckInterval
-	}
+) (*XrayManager, error) {
 	readinessTimeout := cfg.ReadinessTimeout
 	if readinessTimeout <= 0 {
 		readinessTimeout = defaultReadinessTimeout
 	}
-	rollbackTimeout := cfg.RollbackTimeout
-	if rollbackTimeout <= 0 {
-		rollbackTimeout = defaultRollbackTimeout
-	}
 	tracker := NewTrafficDeltaTracker()
 	m := &XrayManager{
-		configPath:          cleanConfigPath,
-		lastGoodPath:        cleanLastGoodPath,
-		tempBaseDir:         cfg.TempBaseDir,
-		dirPerm:             maxDirPerm,
-		filePerm:            maxFilePerm,
-		runner:              cfg.Runner,
-		healthCheckAttempts: attempts,
-		healthCheckInterval: interval,
-		readinessCheck:      cfg.ReadinessCheck,
-		readinessTimeout:    readinessTimeout,
-		rollbackTimeout:     rollbackTimeout,
-		onConfigApplied:     cfg.OnConfigApplied,
-		trafficTracker:      tracker,
+		runner:          cfg.Runner,
+		onConfigApplied: cfg.OnConfigApplied,
+		trafficTracker:  tracker,
 	}
+
+	var readinessFn func(context.Context) error
+	if cfg.ReadinessCheck != nil {
+		readinessFn = func(verifyCtx context.Context) error {
+			probeTimeout := defaultReadinessProbeTimeout
+			if readinessTimeout < probeTimeout {
+				probeTimeout = readinessTimeout
+			}
+			probeCtx, probeCancel := context.WithTimeout(verifyCtx, probeTimeout)
+			rerr := cfg.ReadinessCheck(probeCtx)
+			probeCancel()
+			if rerr != nil {
+				return fmt.Errorf("xray grpc api not ready: %w", rerr)
+			}
+			return nil
+		}
+	}
+
+	engine, err := NewGenericCoreManager(GenericCoreConfig{
+		ConfigPath:          cleanConfigPath,
+		LastGoodPath:        cleanLastGoodPath,
+		TempBaseDir:         cfg.TempBaseDir,
+		DirPerm:             maxDirPerm,
+		FilePerm:            maxFilePerm,
+		LastGoodFilePerm:    maxFilePerm,
+		Runner:              cfg.Runner,
+		HealthCheckAttempts: cfg.HealthCheckAttempts,
+		HealthCheckInterval: cfg.HealthCheckInterval,
+		ReadinessTimeout:    readinessTimeout,
+		RollbackTimeout:     cfg.RollbackTimeout,
+		Hooks:               m.buildGenericHooks(readinessFn, cfg.ReadinessCheck != nil),
+	})
+	if err != nil {
+		return nil, err
+	}
+	m.engine = engine
 	m.AddOnConfigApplied(func(map[string][]proto.XrayUser) {
 		tracker.Reset()
 	})
-	return m
+	return m, nil
+}
+
+func (m *XrayManager) buildGenericHooks(readinessFn func(context.Context) error, hasReadiness bool) GenericCoreHooks {
+	return GenericCoreHooks{
+		CoreType:             CoreTypeXray,
+		DisplayName:          CoreTypeXray,
+		InvalidConfigErr:     ErrInvalidXrayConfig,
+		ValidateTempPrefix:   "waygate-xray-validate-",
+		ValidateTempFilename: "config.json",
+		SwapInConfigDir:      true,
+		SeedLastGoodOnly:     true,
+		ReloadOnApply:        false,
+		AllowGracefulReload:  false,
+		ReloadUnsupportedMsg: "xray does not support graceful reload",
+		PreTestValidate: func(raw []byte) error {
+			_, _, perr := parseXrayConfigMetadata(raw)
+			return perr
+		},
+		ValidateApply: func(raw []byte, expectedHash string) (string, error) {
+			actualHash, verr := validateCoreApplyBytesAndHash(raw, expectedHash, ErrInvalidXrayConfig)
+			if verr != nil {
+				return "", verr
+			}
+			if _, _, perr := parseXrayConfigMetadata(raw); perr != nil {
+				return "", fmt.Errorf("%w: %w", ErrInvalidXrayConfig, perr)
+			}
+			return actualHash, nil
+		},
+		ParseInbounds: func(raw []byte) ([]string, error) {
+			inbounds, _, _ := parseXrayConfigMetadata(raw)
+			return inbounds, nil
+		},
+		ReadinessCheck:       readinessFn,
+		ReadinessHasDeadline: hasReadiness,
+		OnStateCommitted: func(raw []byte, noRestart bool) {
+			if !noRestart {
+				if _, usersByTag, perr := parseXrayConfigMetadata(raw); perr == nil {
+					m.notifyConfigApplied(usersByTag)
+				}
+			}
+		},
+		OnRestartReloaded: func(data []byte, _ bool) error {
+			inbounds, usersByTag, perr := parseXrayConfigMetadata(data)
+			if perr != nil {
+				return perr
+			}
+			m.engine.SetState(sha256Hex(data), inbounds)
+			m.notifyConfigApplied(usersByTag)
+			return nil
+		},
+		OnRestartMissing: func() {
+			m.notifyConfigApplied(nil)
+		},
+		OnRolledBack: func(raw []byte) {
+			if _, rbUsers, perr := parseXrayConfigMetadata(raw); perr == nil {
+				m.notifyConfigApplied(rbUsers)
+			}
+		},
+		OnStopped: func() {
+			m.telemetryMu.Lock()
+			if m.trafficTracker != nil {
+				m.trafficTracker.Reset()
+			}
+			m.lastMetricsInstance = ""
+			m.telemetryMu.Unlock()
+		},
+	}
 }
 
 // ConfigureLiveTelemetry wires gRPC traffic polling and live UserSyncer tracking onto XrayManager.
@@ -381,7 +452,7 @@ func (m *XrayManager) ConfigureLiveTelemetry(grpcClient GRPCClient, syncer *User
 }
 
 func (m *XrayManager) loadPreexistingConfig() error {
-	data, err := readFileNoSymlinkWithMaxPerm(m.configPath, proto.DefaultMaxBodyBytes, m.filePerm)
+	data, err := readFileNoSymlinkWithMaxPerm(m.engine.configPath, proto.DefaultMaxBodyBytes, m.engine.filePerm)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -390,11 +461,11 @@ func (m *XrayManager) loadPreexistingConfig() error {
 	}
 	inbounds, usersByTag, perr := parseXrayConfigMetadata(data)
 	if perr == nil {
-		m.state.set(sha256Hex(data), inbounds)
+		m.engine.SetState(sha256Hex(data), inbounds)
 		m.notifyConfigApplied(usersByTag)
 		// Seed last-good.json if absent so the first apply always has a rollback baseline.
-		if _, lerr := os.Lstat(m.lastGoodPath); errors.Is(lerr, os.ErrNotExist) {
-			return writeFileAtomicWithMode(m.lastGoodPath, data, m.dirPerm, m.filePerm)
+		if _, lerr := os.Lstat(m.engine.lastGoodPath); errors.Is(lerr, os.ErrNotExist) {
+			return writeFileAtomicWithMode(m.engine.lastGoodPath, data, m.engine.dirPerm, m.engine.filePerm)
 		}
 	}
 	return nil
@@ -421,11 +492,12 @@ func (m *XrayManager) Capabilities() proto.CoreCapabilities {
 // SetOnConfigApplied registers a callback invoked whenever active config state changes
 // (after successful apply, restart, or rollback) if no callback is already set.
 func (m *XrayManager) SetOnConfigApplied(fn func(inbounds map[string][]proto.XrayUser)) {
-	m.applyMu.Lock()
-	defer m.applyMu.Unlock()
-	if m.onConfigApplied == nil {
-		m.onConfigApplied = fn
-	}
+	_ = m.engine.WithLock(func() error {
+		if m.onConfigApplied == nil {
+			m.onConfigApplied = fn
+		}
+		return nil
+	})
 }
 
 // AddOnConfigApplied registers an additional listener invoked whenever active config
@@ -434,9 +506,10 @@ func (m *XrayManager) AddOnConfigApplied(fn func(inbounds map[string][]proto.Xra
 	if fn == nil {
 		return
 	}
-	m.applyMu.Lock()
-	defer m.applyMu.Unlock()
-	m.extraOnConfigApplied = append(m.extraOnConfigApplied, fn)
+	_ = m.engine.WithLock(func() error {
+		m.extraOnConfigApplied = append(m.extraOnConfigApplied, fn)
+		return nil
+	})
 }
 
 func (m *XrayManager) notifyConfigApplied(usersByTag map[string][]proto.XrayUser) {
@@ -456,24 +529,19 @@ func (m *XrayManager) RLockLifecycle() func() {
 	if m == nil {
 		return func() {}
 	}
-	m.applyMu.RLock()
-	return m.applyMu.RUnlock
+	return m.engine.RLockLifecycle()
 }
 
 // InstanceID queries the underlying XrayRunner for the active Xray instance
 // identifier if the runner implements InstanceInspector.
 func (m *XrayManager) InstanceID(ctx context.Context) (string, error) {
-	inspector, ok := m.runner.(InstanceInspector)
-	if !ok {
-		return "", nil
-	}
-	return inspector.InstanceID(ctx)
+	return m.engine.InstanceID(ctx)
 }
 
 // InitialUsers reads the current active config from disk (if present) and returns
 // its parsed per-inbound VLESS users for initializing live user sync tracking.
 func (m *XrayManager) InitialUsers() map[string][]proto.XrayUser {
-	data, err := readFileNoSymlinkWithMaxPerm(m.configPath, proto.DefaultMaxBodyBytes, m.filePerm)
+	data, err := readFileNoSymlinkWithMaxPerm(m.engine.configPath, proto.DefaultMaxBodyBytes, m.engine.filePerm)
 	if err != nil {
 		return nil
 	}
@@ -486,7 +554,7 @@ func (m *XrayManager) InitialUsers() map[string][]proto.XrayUser {
 
 // Status returns the current active config hash, inbound tags, capabilities, and live Xray process status.
 func (m *XrayManager) Status(ctx context.Context) proto.CoreStatus {
-	hash, inbounds := m.state.snapshot()
+	hash, inbounds := m.engine.StateSnapshot()
 	running, err := m.runner.IsRunning(ctx)
 	if err != nil {
 		running = false
@@ -512,381 +580,43 @@ func (m *XrayManager) Status(ctx context.Context) proto.CoreStatus {
 // ValidateConfig writes a candidate Xray JSON config to a 0600 temp file, runs `xray run -test`,
 // and always removes the temporary file.
 func (m *XrayManager) ValidateConfig(ctx context.Context, req proto.ValidateCoreConfigRequest) (proto.ValidateCoreConfigResponse, error) {
-	if err := checkTargetCoreType(req.CoreType, CoreTypeXray); err != nil {
-		return proto.ValidateCoreConfigResponse{}, err
-	}
-	rawConfig := []byte(req.Config)
-	actualHash, err := validateCoreValidateBytes(rawConfig, ErrInvalidXrayConfig)
-	if err != nil {
-		return proto.ValidateCoreConfigResponse{}, err
-	}
-
-	ver, _ := m.runner.Version(ctx)
-	if _, _, perr := parseXrayConfigMetadata(rawConfig); perr != nil {
-		return proto.ValidateCoreConfigResponse{
-			Valid:       false,
-			CoreType:    CoreTypeXray,
-			CoreVersion: ver,
-			ConfigHash:  actualHash,
-			Error:       SanitizeError(perr),
-		}, nil
-	}
-
-	tmpDir, tmpPath, err := writeCandidateTempFile0600(m.tempBaseDir, "waygate-xray-validate-", "config.json", rawConfig)
-	if err != nil {
-		return proto.ValidateCoreConfigResponse{}, err
-	}
-	defer func() {
-		_ = os.RemoveAll(tmpDir)
-	}()
-
-	if terr := m.runner.TestConfig(ctx, tmpPath); terr != nil {
-		return proto.ValidateCoreConfigResponse{
-			Valid:       false,
-			CoreType:    CoreTypeXray,
-			CoreVersion: ver,
-			ConfigHash:  actualHash,
-			Error:       SanitizeError(terr),
-		}, nil
-	}
-	return proto.ValidateCoreConfigResponse{
-		Valid:       true,
-		CoreType:    CoreTypeXray,
-		CoreVersion: ver,
-		ConfigHash:  actualHash,
-	}, nil
+	return m.engine.ValidateConfig(ctx, req)
 }
 
 // GetConfig safely reads the active Xray config (refusing symlinks) along with SHA-256 and metadata.
 func (m *XrayManager) GetConfig(ctx context.Context) (proto.GetCoreConfigResponse, error) {
-	m.applyMu.RLock()
-	defer m.applyMu.RUnlock()
-
-	ver, _ := m.runner.Version(ctx)
-	running, _ := m.runner.IsRunning(ctx)
-	lastGoodHash := readHashNoSymlinkIfExists(m.lastGoodPath, m.filePerm)
-
-	data, err := readFileNoSymlinkWithMaxPerm(m.configPath, proto.DefaultMaxBodyBytes, m.filePerm)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return proto.GetCoreConfigResponse{
-				CoreType:       CoreTypeXray,
-				CoreVersion:    ver,
-				CoreRunning:    running,
-				ActiveInbounds: []string{},
-				LastGoodHash:   lastGoodHash,
-			}, nil
-		}
-		return proto.GetCoreConfigResponse{}, err
-	}
-
-	inbounds, _, _ := parseXrayConfigMetadata(data)
-	if inbounds == nil {
-		inbounds = []string{}
-	}
-	return proto.GetCoreConfigResponse{
-		CoreType:       CoreTypeXray,
-		CoreVersion:    ver,
-		CoreRunning:    running,
-		Config:         string(data),
-		ConfigHash:     sha256Hex(data),
-		ActiveInbounds: inbounds,
-		LastGoodHash:   lastGoodHash,
-	}, nil
+	return m.engine.GetConfig(ctx)
 }
 
 // ApplyConfig validates ExpectedHash and JSON syntax, runs `xray run -test` on a temp file,
 // atomically swaps the active config, and by default restarts Xray, verifies health/gRPC readiness,
 // and automatically rolls back to last-good.json if any post-swap step fails.
-//
-// When req.NoRestart is true, ApplyConfig verifies that Xray is currently running, validates
-// the candidate config via `xray run -test`, atomically persists config.json and last-good.json,
-// and updates tracked config hash/inbounds WITHOUT restarting Xray or firing OnConfigApplied
-// listeners (preserving active VPN connections, live UserSyncer state, and TrafficDeltaTracker
-// baselines). If Xray is not running, NoRestart fails closed without modifying disk state.
 func (m *XrayManager) ApplyConfig(ctx context.Context, req proto.ApplyCoreConfigRequest) (proto.ApplyCoreConfigResponse, error) {
-	if err := checkTargetCoreType(req.CoreType, CoreTypeXray); err != nil {
-		return proto.ApplyCoreConfigResponse{}, err
-	}
-	rawConfig, actualHash, newInbounds, newUsersByTag, err := validateApplyXrayRequest(req)
-	if err != nil {
-		return proto.ApplyCoreConfigResponse{}, err
-	}
-
-	m.applyMu.Lock()
-	defer m.applyMu.Unlock()
-
-	if err := checkNoSymlinkPath(m.configPath, true); err != nil {
-		return proto.ApplyCoreConfigResponse{}, err
-	}
-	if err := checkNoSymlinkPath(m.lastGoodPath, true); err != nil {
-		return proto.ApplyCoreConfigResponse{}, err
-	}
-
-	prevHash, prevInbounds := m.state.snapshot()
-	if req.NoRestart {
-		if resp, failed := m.checkNoRestartRunning(ctx, prevHash); failed {
-			return resp, nil
-		}
-	}
-
-	return m.executeApplySwap(ctx, rawConfig, actualHash, prevHash, prevInbounds, newInbounds, newUsersByTag, req.NoRestart)
-}
-
-func (m *XrayManager) executeApplySwap(
-	ctx context.Context,
-	rawConfig []byte,
-	actualHash, prevHash string,
-	prevInbounds, newInbounds []string,
-	newUsersByTag map[string][]proto.XrayUser,
-	noRestart bool,
-) (proto.ApplyCoreConfigResponse, error) {
-	tmpPath, err := writeTempFileWithMode(filepath.Dir(m.configPath), filepath.Base(m.configPath), rawConfig, m.dirPerm, m.filePerm)
-	if err != nil {
-		return proto.ApplyCoreConfigResponse{}, err
-	}
-	defer func() {
-		if tmpPath != "" {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-
-	// Step 1: validate candidate config before touching active config.
-	if err := m.runner.TestConfig(ctx, tmpPath); err != nil {
-		ver, _ := m.runner.Version(ctx)
-		return proto.ApplyCoreConfigResponse{
-			Applied:     false,
-			CoreType:    CoreTypeXray,
-			CoreVersion: ver,
-			ConfigHash:  prevHash,
-			RolledBack:  false,
-			Error:       SanitizeError(err),
-		}, nil
-	}
-
-	if err := m.seedLastGoodIfMissing(); err != nil {
-		return proto.ApplyCoreConfigResponse{}, err
-	}
-
-	// Step 2: atomically swap candidate into active config path.
-	if err := atomicSwapFile(tmpPath, m.configPath); err != nil {
-		return proto.ApplyCoreConfigResponse{}, err
-	}
-	tmpPath = ""
-
-	// Step 3: restart Xray and verify running health unless NoRestart was requested.
-	if !noRestart {
-		if resp, failed := m.restartAndVerifyOrRollback(ctx, prevHash, prevInbounds); failed {
-			return resp, nil
-		}
-	}
-
-	// Step 4: persist new last-good.json and update tracked state.
-	return m.finalizeAppliedConfig(ctx, rawConfig, actualHash, newInbounds, newUsersByTag, noRestart), nil
-}
-
-func validateApplyXrayRequest(req proto.ApplyCoreConfigRequest) ([]byte, string, []string, map[string][]proto.XrayUser, error) {
-	rawConfig := []byte(req.Config)
-	actualHash, err := validateCoreApplyBytesAndHash(rawConfig, req.ExpectedHash, ErrInvalidXrayConfig)
-	if err != nil {
-		return nil, "", nil, nil, err
-	}
-	newInbounds, newUsersByTag, err := parseXrayConfigMetadata(rawConfig)
-	if err != nil {
-		return nil, "", nil, nil, fmt.Errorf("%w: %w", ErrInvalidXrayConfig, err)
-	}
-	return rawConfig, actualHash, newInbounds, newUsersByTag, nil
-}
-
-func (m *XrayManager) checkNoRestartRunning(ctx context.Context, prevHash string) (proto.ApplyCoreConfigResponse, bool) {
-	running, rerr := m.runner.IsRunning(ctx)
-	if rerr == nil && running {
-		return proto.ApplyCoreConfigResponse{}, false
-	}
-	ver, _ := m.runner.Version(ctx)
-	msg := "no_restart apply refused: xray is not running"
-	if rerr != nil {
-		msg = SanitizeText(msg+": "+SanitizeError(rerr), 200)
-	}
-	return proto.ApplyCoreConfigResponse{
-		Applied:     false,
-		CoreType:    CoreTypeXray,
-		CoreVersion: ver,
-		ConfigHash:  prevHash,
-		RolledBack:  false,
-		Error:       msg,
-	}, true
-}
-
-func (m *XrayManager) seedLastGoodIfMissing() error {
-	if _, lerr := os.Lstat(m.lastGoodPath); !errors.Is(lerr, os.ErrNotExist) {
-		return nil
-	}
-	existing, rerr := readFileNoSymlinkWithMaxPerm(m.configPath, proto.DefaultMaxBodyBytes, m.filePerm)
-	if rerr != nil {
-		if errors.Is(rerr, os.ErrNotExist) {
-			return nil
-		}
-		return rerr
-	}
-	return writeFileAtomicWithMode(m.lastGoodPath, existing, m.dirPerm, m.filePerm)
-}
-
-func (m *XrayManager) restartAndVerifyOrRollback(ctx context.Context, prevHash string, prevInbounds []string) (proto.ApplyCoreConfigResponse, bool) {
-	applyErr := m.runner.Restart(ctx)
-	if applyErr == nil {
-		applyErr = m.verifyRunning(ctx)
-	}
-	if applyErr == nil {
-		return proto.ApplyCoreConfigResponse{}, false
-	}
-
-	rolledBack, rbHash, rbErr := m.rollback(ctx, prevHash, prevInbounds)
-	verCtx, verCancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-	ver, _ := m.runner.Version(verCtx)
-	verCancel()
-	msg := "apply failed: " + SanitizeError(applyErr)
-	if rbErr != nil {
-		msg = SanitizeText(msg+"; rollback failed: "+SanitizeError(rbErr), 200)
-	}
-	return proto.ApplyCoreConfigResponse{
-		Applied:     false,
-		CoreType:    CoreTypeXray,
-		CoreVersion: ver,
-		ConfigHash:  rbHash,
-		RolledBack:  rolledBack,
-		Error:       msg,
-	}, true
-}
-
-func (m *XrayManager) finalizeAppliedConfig(
-	ctx context.Context,
-	rawConfig []byte,
-	actualHash string,
-	newInbounds []string,
-	newUsersByTag map[string][]proto.XrayUser,
-	noRestart bool,
-) proto.ApplyCoreConfigResponse {
-	err := writeFileAtomicWithMode(m.lastGoodPath, rawConfig, m.dirPerm, m.filePerm)
-	m.state.set(actualHash, newInbounds)
-	if !noRestart {
-		m.notifyConfigApplied(newUsersByTag)
-	}
-	ver, _ := m.runner.Version(ctx)
-	resp := proto.ApplyCoreConfigResponse{
-		Applied:     true,
-		CoreType:    CoreTypeXray,
-		CoreVersion: ver,
-		ConfigHash:  actualHash,
-	}
-	if err != nil {
-		// Active config has already been swapped; report sanitized warning.
-		resp.Error = "applied config but failed to update last-good snapshot"
-	}
-	return resp
+	return m.engine.ApplyConfig(ctx, req)
 }
 
 // Restart performs a serialized restart of Xray, verifies that it comes back healthy,
 // and reloads active config metadata and live user baseline from disk so UserSyncer
 // stays synchronized with the restarted Xray process.
-func (m *XrayManager) Restart(ctx context.Context, _ proto.RestartCoreRequest) (proto.RestartCoreResponse, error) {
-	m.applyMu.Lock()
-	defer m.applyMu.Unlock()
-
-	if err := m.runner.Restart(ctx); err != nil {
-		ver, _ := m.runner.Version(ctx)
-		return proto.RestartCoreResponse{
-			Restarted:   false,
-			CoreType:    CoreTypeXray,
-			CoreVersion: ver,
-			Error:       SanitizeError(err),
-		}, nil
-	}
-	if err := m.verifyRunning(ctx); err != nil {
-		ver, _ := m.runner.Version(ctx)
-		return proto.RestartCoreResponse{
-			Restarted:   false,
-			CoreType:    CoreTypeXray,
-			CoreVersion: ver,
-			Error:       SanitizeError(err),
-		}, nil
-	}
-
-	ver, _ := m.runner.Version(ctx)
-	data, err := readFileNoSymlinkWithMaxPerm(m.configPath, proto.DefaultMaxBodyBytes, m.filePerm)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			m.state.set("", nil)
-			m.notifyConfigApplied(nil)
-			return proto.RestartCoreResponse{
-				Restarted:   true,
-				CoreType:    CoreTypeXray,
-				CoreVersion: ver,
-			}, nil
-		}
-		return proto.RestartCoreResponse{
-			Restarted:   false,
-			CoreType:    CoreTypeXray,
-			CoreVersion: ver,
-			Error:       "xray restarted but failed to reload config state: " + SanitizeError(err),
-		}, nil
-	}
-	inbounds, usersByTag, perr := parseXrayConfigMetadata(data)
-	if perr != nil {
-		return proto.RestartCoreResponse{
-			Restarted:   false,
-			CoreType:    CoreTypeXray,
-			CoreVersion: ver,
-			Error:       "xray restarted but failed to parse config metadata: " + SanitizeError(perr),
-		}, nil
-	}
-	m.state.set(sha256Hex(data), inbounds)
-	m.notifyConfigApplied(usersByTag)
-	return proto.RestartCoreResponse{
-		Restarted:   true,
-		CoreType:    CoreTypeXray,
-		CoreVersion: ver,
-	}, nil
+func (m *XrayManager) Restart(ctx context.Context, req proto.RestartCoreRequest) (proto.RestartCoreResponse, error) {
+	return m.engine.Restart(ctx, req)
 }
 
 // Reload reports that graceful reload is unsupported by Xray-core.
 func (m *XrayManager) Reload(ctx context.Context) (proto.RestartCoreResponse, error) {
-	ver, _ := m.runner.Version(ctx)
-	return proto.RestartCoreResponse{
-		Restarted:   false,
-		CoreType:    CoreTypeXray,
-		CoreVersion: ver,
-		Reloaded:    false,
-		Error:       "xray does not support graceful reload",
-	}, fmt.Errorf("%w: xray does not support graceful reload", ErrUnsupportedCoreOperation)
+	return m.engine.Reload(ctx)
 }
 
-// Stop stops the managed Xray systemd unit serialized against config/restart locks.
+// Stop stops the managed Xray process serialized against config/restart locks.
 func (m *XrayManager) Stop(ctx context.Context) error {
-	m.applyMu.Lock()
-	defer m.applyMu.Unlock()
-
-	stopper, ok := m.runner.(ServiceStopper)
-	if !ok {
-		return fmt.Errorf("%w: xray runner does not support stop", ErrUnsupportedCoreOperation)
-	}
-	if err := stopper.Stop(ctx); err != nil {
-		return err
-	}
-	m.telemetryMu.Lock()
-	if m.trafficTracker != nil {
-		m.trafficTracker.Reset()
-	}
-	m.lastMetricsInstance = ""
-	m.telemetryMu.Unlock()
-	return nil
+	return m.engine.Stop(ctx)
 }
 
 // ExecuteUnderLock serializes managed Xray binary swaps with XrayManager's apply/restart lock.
 func (m *XrayManager) ExecuteUnderLock(_ context.Context, fn func(sctx CoreSwapContext) error) error {
-	m.applyMu.Lock()
-	defer m.applyMu.Unlock()
-	return fn(&xrayManagerSwapCtx{mgr: m})
+	return m.engine.WithLock(func() error {
+		return fn(&xrayManagerSwapCtx{mgr: m})
+	})
 }
 
 type xrayManagerSwapCtx struct {
@@ -904,7 +634,7 @@ func (s *xrayManagerSwapCtx) RestartAndVerifyXray(ctx context.Context) error {
 	if err := s.mgr.runner.Restart(ctx); err != nil {
 		return err
 	}
-	return s.mgr.verifyRunning(ctx)
+	return s.mgr.engine.VerifyRunning(ctx)
 }
 
 func (s *xrayManagerSwapCtx) RestartXrayOnly(ctx context.Context) error {
@@ -1088,71 +818,6 @@ func collectXrayOnlineIPs(
 		return nil
 	}
 	return onlineIPs
-}
-
-func (m *XrayManager) rollback(ctx context.Context, prevHash string, prevInbounds []string) (bool, string, error) {
-	rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), m.rollbackTimeout)
-	defer cancel()
-
-	lastGoodData, err := readFileNoSymlinkWithMaxPerm(m.lastGoodPath, proto.DefaultMaxBodyBytes, m.filePerm)
-	if err != nil {
-		return false, prevHash, fmt.Errorf("read last-good config: %w", err)
-	}
-	if err := writeFileAtomicWithMode(m.configPath, lastGoodData, m.dirPerm, m.filePerm); err != nil {
-		return false, prevHash, fmt.Errorf("restore active config: %w", err)
-	}
-	if err := m.runner.Restart(rbCtx); err != nil {
-		return false, prevHash, fmt.Errorf("restart after restore: %w", err)
-	}
-	if err := m.verifyRunning(rbCtx); err != nil {
-		return false, prevHash, fmt.Errorf("health check after restore: %w", err)
-	}
-
-	rbHash := sha256Hex(lastGoodData)
-	rbInbounds, rbUsers, perr := parseXrayConfigMetadata(lastGoodData)
-	if perr != nil {
-		rbInbounds = prevInbounds
-	}
-	m.state.set(rbHash, rbInbounds)
-	if perr == nil {
-		m.notifyConfigApplied(rbUsers)
-	}
-	return true, rbHash, nil
-}
-
-func (m *XrayManager) verifyRunning(ctx context.Context) error {
-	return verifyServiceWithRetries(
-		ctx,
-		m.healthCheckAttempts,
-		m.healthCheckInterval,
-		m.readinessTimeout,
-		m.readinessCheck != nil,
-		m.probeRunningOnce,
-	)
-}
-
-func (m *XrayManager) probeRunningOnce(verifyCtx context.Context) error {
-	running, err := m.runner.IsRunning(verifyCtx)
-	switch {
-	case err != nil:
-		return err
-	case !running:
-		return errors.New("xray process is not running")
-	case m.readinessCheck == nil:
-		return nil
-	default:
-		probeTimeout := defaultReadinessProbeTimeout
-		if m.readinessTimeout > 0 && m.readinessTimeout < probeTimeout {
-			probeTimeout = m.readinessTimeout
-		}
-		probeCtx, probeCancel := context.WithTimeout(verifyCtx, probeTimeout)
-		rerr := m.readinessCheck(probeCtx)
-		probeCancel()
-		if rerr != nil {
-			return fmt.Errorf("xray grpc api not ready: %w", rerr)
-		}
-		return nil
-	}
 }
 
 type xrayConfigEnvelope struct {

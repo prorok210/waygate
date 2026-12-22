@@ -32,6 +32,7 @@ import (
 	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
+	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
@@ -4159,12 +4160,22 @@ func TestTransitTargetProbes_ConcurrentDualStackCancelAndBudget(t *testing.T) {
 	assert.Equal(t, int32(1), seenTimeoutSec.Load())
 
 	// 3. Cancel-on-first-failure: when one family fails immediately, the sibling goroutine's context is canceled immediately.
+	ipv6Started := make(chan struct{})
 	siblingCanceled := make(chan struct{}, 1)
 	proberFailFast := &mockTransitProbeClient{
 		fn: func(pctx context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
 			if req.TargetIP == "198.51.100.20" {
+				// Wait until the sibling IPv6 probe is actually in-flight so this subtest
+				// deterministically exercises in-flight sibling cancellation rather than
+				// short-circuiting before the second goroutine enters ProbeTransit.
+				select {
+				case <-ipv6Started:
+				case <-pctx.Done():
+					return nil, pctx.Err()
+				}
 				return &proto.ProbeTransitResponse{OK: false, Error: "connection refused"}, nil
 			}
+			close(ipv6Started)
 			select {
 			case <-pctx.Done():
 				siblingCanceled <- struct{}{}
@@ -4540,7 +4551,8 @@ func TestClusterSyncerMock_FetchNodeSnapshotAndProbeUpstream(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "keep existing last_error", gotNode.LastError)
 	assert.Equal(t, "25.2.1", gotNode.LastXrayVersion)
-	assert.Equal(t, "cafebabe", gotNode.LastConfigHash)
+	assert.Equal(t, "cafebabe", gotNode.ObservedConfigHash)
+	assert.Empty(t, gotNode.LastConfigHash)
 
 	_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID})
 	require.ErrorIs(t, err, healthErr)
@@ -5548,7 +5560,7 @@ func TestResolveNodeProbeTargetsWithCustomRegistry(t *testing.T) {
 	t.Parallel()
 
 	reg := core.NewRegistry()
-	require.NoError(t, reg.Register(core.NewXrayDriver()))
+	require.NoError(t, reg.Register(driverxray.New()))
 	node := store.Node{
 		ID:             5,
 		Name:           "custom-reg-node",

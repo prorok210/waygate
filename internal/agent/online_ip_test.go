@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -14,10 +13,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 
+	"github.com/prorok210/waygate/internal/agent/h2cgrpc"
 	"github.com/prorok210/waygate/internal/proto"
 )
 
@@ -59,59 +56,34 @@ func startFakeStatsGRPCServer(
 	ipListFn func(name string) (xrayOnlineIPListResponse, error),
 ) *XrayGRPCClient {
 	t.Helper()
-	grpcSrv := grpc.NewServer(grpc.ForceServerCodecV2(rawProtoCodec{}))
-	grpcSrv.RegisterService(&grpc.ServiceDesc{
-		ServiceName: "xray.app.stats.command.StatsService",
-		HandlerType: (*any)(nil),
-		Methods: []grpc.MethodDesc{
-			{
-				MethodName: "GetAllOnlineUsers",
-				Handler: func(_ any, _ context.Context, _ func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
-					if allUsersFn == nil {
-						return nil, status.Error(codes.Unimplemented, "unsupported")
-					}
-					users, err := allUsersFn()
-					if err != nil {
-						return nil, err
-					}
-					return &rawMessage{data: encodeGetAllOnlineUsersResponse(users)}, nil
-				},
-			},
-			{
-				MethodName: "GetStatsOnlineIpList",
-				Handler: func(_ any, _ context.Context, dec func(any) error, _ grpc.UnaryServerInterceptor) (any, error) {
-					if ipListFn == nil {
-						return nil, status.Error(codes.Unimplemented, "unsupported")
-					}
-					var req rawMessage
-					if err := dec(&req); err != nil {
-						return nil, status.Errorf(codes.InvalidArgument, "decode: %v", err)
-					}
-					parsed, err := decodeGetStatsRequest(req.data)
-					if err != nil {
-						return nil, status.Errorf(codes.InvalidArgument, "wire: %v", err)
-					}
-					resp, err := ipListFn(parsed.Name)
-					if err != nil {
-						return nil, err
-					}
-					return &rawMessage{data: encodeGetStatsOnlineIPListResponse(resp)}, nil
-				},
-			},
+	addr := startFakeH2CGRPCServer(t, map[string]fakeGRPCUnaryFunc{
+		grpcMethodGetAllOnlineUsers: func(_ context.Context, _ []byte) ([]byte, error) {
+			if allUsersFn == nil {
+				return nil, h2cgrpc.NewStatusError(h2cgrpc.CodeUnimplemented, "unsupported")
+			}
+			users, err := allUsersFn()
+			if err != nil {
+				return nil, err
+			}
+			return encodeGetAllOnlineUsersResponse(users), nil
 		},
-	}, new(struct{}))
-
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	go func() {
-		_ = grpcSrv.Serve(ln)
-	}()
-	t.Cleanup(func() {
-		grpcSrv.Stop()
-		_ = ln.Close()
+		grpcMethodGetStatsOnlineIPList: func(_ context.Context, payload []byte) ([]byte, error) {
+			if ipListFn == nil {
+				return nil, h2cgrpc.NewStatusError(h2cgrpc.CodeUnimplemented, "unsupported")
+			}
+			parsed, err := decodeGetStatsRequest(payload)
+			if err != nil {
+				return nil, h2cgrpc.StatusErrorf(h2cgrpc.CodeInvalidArgument, "wire: %v", err)
+			}
+			resp, err := ipListFn(parsed.Name)
+			if err != nil {
+				return nil, err
+			}
+			return encodeGetStatsOnlineIPListResponse(resp), nil
+		},
 	})
 
-	client, err := NewXrayGRPCClient(ln.Addr().String())
+	client, err := NewXrayGRPCClient(addr)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = client.Close() })
 	return client
@@ -156,7 +128,7 @@ func TestQueryUserOnlineIPsViaGetAllOnlineUsers(t *testing.T) {
 					},
 				}, nil
 			default:
-				return xrayOnlineIPListResponse{}, status.Error(codes.NotFound, "not found")
+				return xrayOnlineIPListResponse{}, h2cgrpc.NewStatusError(h2cgrpc.CodeNotFound, "not found")
 			}
 		},
 	)
@@ -190,7 +162,7 @@ func TestQueryUserOnlineIPsFallbackAndUnimplemented(t *testing.T) {
 					},
 				}, nil
 			}
-			return xrayOnlineIPListResponse{}, status.Error(codes.NotFound, "offline")
+			return xrayOnlineIPListResponse{}, h2cgrpc.NewStatusError(h2cgrpc.CodeNotFound, "offline")
 		},
 	)
 

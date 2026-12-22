@@ -1,17 +1,18 @@
 package core
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"sort"
 	"strings"
 
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 // ResolvedHop describes a validated hop in a chain paired with its resolved node context and driver.
 type ResolvedHop struct {
-	Hop                            xray.ChainHopConfig
+	Hop                            topology.ChainHopConfig
 	Node                           *NodeContext
 	Driver                         CoreDriver
 	Capabilities                   CoreCapabilities
@@ -21,7 +22,7 @@ type ResolvedHop struct {
 
 // ResolvedChain holds a validated enabled non-blackhole chain with its terminating hop resolved.
 type ResolvedChain struct {
-	Chain             xray.ChainConfig
+	Chain             topology.ChainConfig
 	Hops              []ResolvedHop
 	EntryHopIdx       int
 	TerminatingHopIdx int
@@ -57,13 +58,13 @@ type ChainGraph struct {
 
 // TopologicalNodeOrder returns nodes in reverse topological order (downstream before upstream),
 // spanning both L4 passthrough (haproxy) and Xray hops as well as intermediate gateways.
-func TopologicalNodeOrder(nodes []xray.NodeConfig, chains []xray.ChainConfig) []xray.NodeConfig {
-	return xray.TopologicalNodeOrder(nodes, chains)
+func TopologicalNodeOrder(nodes []topology.NodeConfig, chains []topology.ChainConfig) []topology.NodeConfig {
+	return topology.TopologicalNodeOrder(nodes, chains)
 }
 
 // ResolveChainGraph validates and compiles cluster nodes and chains using reg to resolve
 // CoreDriver capabilities (e.g. SupportsClientTermination, SupportsL4Passthrough).
-func ResolveChainGraph(reg *Registry, state xray.ClusterState) (*ChainGraph, error) {
+func ResolveChainGraph(reg *Registry, state topology.ClusterState) (*ChainGraph, error) {
 	if reg == nil {
 		reg = DefaultRegistry()
 	}
@@ -79,7 +80,7 @@ func ResolveChainGraph(reg *Registry, state xray.ClusterState) (*ChainGraph, err
 	}
 
 	edgesByNode := buildHAProxyEdges(resolvedChains)
-	if err := validateHAProxyEdgesConsistency(nodesByID, edgesByNode); err != nil {
+	if err := validateHAProxyEdgesConsistency(nodesByID, driversByNodeID, edgesByNode); err != nil {
 		return nil, err
 	}
 	if err := validateSharedNamedInboundCoexistence(resolvedChains, edgesByNode); err != nil {
@@ -93,19 +94,18 @@ func ResolveChainGraph(reg *Registry, state xray.ClusterState) (*ChainGraph, err
 	}, nil
 }
 
-func validateHAProxyEdgesConsistency(nodesByID map[int64]NodeContext, edgesByNode map[int64][]HAProxyEdge) error {
+func validateHAProxyEdgesConsistency(
+	nodesByID map[int64]NodeContext,
+	driversByNodeID map[int64]CoreDriver,
+	edgesByNode map[int64][]HAProxyEdge,
+) error {
 	for nodeID, edges := range edgesByNode {
 		nc := nodesByID[nodeID]
 		if nc.EffectiveConfigMode() == ConfigModeRaw {
 			continue
 		}
-		haCfg, err := parseHAProxyCoreConfig(nc.EffectiveCoreConfigJSON())
-		if err != nil {
-			return err
-		}
-		byPort, ports := groupHAProxyEdgesByPort(edges)
-		for _, port := range ports {
-			if err := validateHAProxyNodePortEdges(nc.Node.Name, port, haCfg, byPort[port]); err != nil {
+		if validator, ok := driversByNodeID[nodeID].(L4EdgeValidator); ok {
+			if err := validator.ValidateL4Edges(nc, edges); err != nil {
 				return err
 			}
 		}
@@ -113,43 +113,7 @@ func validateHAProxyEdgesConsistency(nodesByID map[int64]NodeContext, edgesByNod
 	return nil
 }
 
-func validateHAProxyNodePortEdges(nodeName string, port int, haCfg HAProxyCoreConfig, edgesOnPort []HAProxyEdge) error {
-	if _, err := checkConsistentUpstreamProxy(nodeName, port, edgesOnPort); err != nil {
-		return err
-	}
-	sniMode := haCfg.EffectiveSNIRoutingMode()
-	if len(edgesOnPort) > 1 && sniMode == SNIRoutingOff {
-		return fmt.Errorf("core: haproxy node %q port %d has %d chains with sni_routing_mode=off", nodeName, port, len(edgesOnPort))
-	}
-	if sniMode == SNIRoutingAlways || (sniMode == SNIRoutingAuto && len(edgesOnPort) > 1) {
-		if err := checkUniqueEdgeSNIs(nodeName, port, edgesOnPort); err != nil {
-			return err
-		}
-	}
-	for _, e := range edgesOnPort {
-		if err := validateProxyV2Consistency(nodeName, haCfg, e); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func checkUniqueEdgeSNIs(nodeName string, port int, edgesOnPort []HAProxyEdge) error {
-	seenSNI := make(map[string]int64, len(edgesOnPort))
-	for _, e := range edgesOnPort {
-		if err := validateHAProxySNI(nodeName, port, e.DownstreamSNI); err != nil {
-			return err
-		}
-		lower := strings.ToLower(e.DownstreamSNI)
-		if prevID, dup := seenSNI[lower]; dup {
-			return fmt.Errorf("core: duplicate SNI %q on haproxy node %q port %d (chains %d and %d)", e.DownstreamSNI, nodeName, port, prevID, e.ChainID)
-		}
-		seenSNI[lower] = e.ChainID
-	}
-	return nil
-}
-
-func indexGraphNodes(reg *Registry, nodes []xray.NodeConfig) (map[int64]NodeContext, map[int64]CoreDriver, error) {
+func indexGraphNodes(reg *Registry, nodes []topology.NodeConfig) (map[int64]NodeContext, map[int64]CoreDriver, error) {
 	nodesByID := make(map[int64]NodeContext, len(nodes))
 	driversByID := make(map[int64]CoreDriver, len(nodes))
 	for _, raw := range nodes {
@@ -180,7 +144,7 @@ func indexGraphNodes(reg *Registry, nodes []xray.NodeConfig) (map[int64]NodeCont
 }
 
 func resolveGraphChains(
-	rawChains []xray.ChainConfig,
+	rawChains []topology.ChainConfig,
 	nodesByID map[int64]NodeContext,
 	driversByID map[int64]CoreDriver,
 ) ([]ResolvedChain, error) {
@@ -196,10 +160,10 @@ func resolveGraphChains(
 		}
 		seenIDs[c.ID] = struct{}{}
 
-		if !c.Enabled || c.EgressMode == xray.ChainModeBlackhole {
+		if !c.Enabled || c.EgressMode == topology.ChainModeBlackhole {
 			continue
 		}
-		if c.EgressMode != xray.ChainModeDirect && c.EgressMode != xray.ChainModeGateway {
+		if c.EgressMode != topology.ChainModeDirect && c.EgressMode != topology.ChainModeGateway {
 			return nil, fmt.Errorf("core: chain %d has invalid egress_mode %q", c.ID, c.EgressMode)
 		}
 		rc, err := resolveSingleGraphChain(c, nodesByID, driversByID)
@@ -216,18 +180,18 @@ func resolveGraphChains(
 }
 
 func resolveSingleGraphChain(
-	c xray.ChainConfig,
+	c topology.ChainConfig,
 	nodesByID map[int64]NodeContext,
 	driversByID map[int64]CoreDriver,
 ) (ResolvedChain, error) {
 	if c.EntryPort < 0 || c.EntryPort > 65535 {
 		return ResolvedChain{}, fmt.Errorf("core: chain %d has invalid entry_port %d", c.ID, c.EntryPort)
 	}
-	if len(c.Hops) < 1 || len(c.Hops) > xray.MaxChainHops {
-		return ResolvedChain{}, fmt.Errorf("core: chain %d must have 1..%d hops (got %d)", c.ID, xray.MaxChainHops, len(c.Hops))
+	if len(c.Hops) < 1 || len(c.Hops) > topology.MaxChainHops {
+		return ResolvedChain{}, fmt.Errorf("core: chain %d must have 1..%d hops (got %d)", c.ID, topology.MaxChainHops, len(c.Hops))
 	}
 
-	hops := make([]xray.ChainHopConfig, len(c.Hops))
+	hops := make([]topology.ChainHopConfig, len(c.Hops))
 	copy(hops, c.Hops)
 	sort.Slice(hops, func(i, j int) bool {
 		return hops[i].HopOrder < hops[j].HopOrder
@@ -258,7 +222,7 @@ func resolveSingleGraphChain(
 	}, nil
 }
 
-func resolveChainTargetInbound(c xray.ChainConfig, termHop ResolvedHop) (*ClientInboundDescriptor, []ClientInboundDescriptor, error) {
+func resolveChainTargetInbound(c topology.ChainConfig, termHop ResolvedHop) (*ClientInboundDescriptor, []ClientInboundDescriptor, error) {
 	if termHop.Node == nil || termHop.Driver == nil {
 		return nil, nil, nil
 	}
@@ -284,7 +248,7 @@ func resolveChainTargetInbound(c xray.ChainConfig, termHop ResolvedHop) (*Client
 }
 
 func validateResolvedChainInboundRules(
-	c xray.ChainConfig,
+	c topology.ChainConfig,
 	termIdx int,
 	resolvedHops []ResolvedHop,
 	inb *ClientInboundDescriptor,
@@ -292,7 +256,7 @@ func validateResolvedChainInboundRules(
 ) error {
 	termNode := resolvedHops[termIdx].Node
 	if termIdx > 0 && inb != nil && !inb.SupportsL4Passthrough {
-		scope := firstNonEmpty(inb.Tag, "default")
+		scope := FirstNonEmpty(inb.Tag, "default")
 		return fmt.Errorf("core: chain %d cannot route L4 passthrough to terminating node %q inbound %q (security_mode %q, behind_sni_mux=%t, network=%s)", c.ID, termNode.Node.Name, scope, inb.SecurityMode, inb.BehindSNIMux, inb.Network)
 	}
 	if termIdx == 0 && resolvedHops[0].Node != nil {
@@ -324,7 +288,7 @@ func resolveHopTransitInboundsForPortCheck(hop ResolvedHop) ([]TransitInboundDes
 }
 
 func validateL4PrimaryInboundPortCollision(
-	c xray.ChainConfig,
+	c topology.ChainConfig,
 	termNode *NodeContext,
 	allInbounds []ClientInboundDescriptor,
 	transitInbounds []TransitInboundDescriptor,
@@ -356,7 +320,7 @@ func checkChainPortAgainstTransitInbounds(
 	return nil
 }
 
-func resolvePrimaryL4TargetPort(node xray.NodeConfig, entryPort int) int {
+func resolvePrimaryL4TargetPort(node topology.NodeConfig, entryPort int) int {
 	if entryPort > 0 {
 		return entryPort
 	}
@@ -364,13 +328,13 @@ func resolvePrimaryL4TargetPort(node xray.NodeConfig, entryPort int) int {
 		if node.DirectPort > 0 {
 			return node.DirectPort
 		}
-		return xray.DefaultDirectPort
+		return topology.DefaultDirectPort
 	}
-	return xray.DefaultPublicPort
+	return topology.DefaultPublicPort
 }
 
 func validateDirectChainInboundPort(
-	c xray.ChainConfig,
+	c topology.ChainConfig,
 	entryNode NodeContext,
 	inb *ClientInboundDescriptor,
 	allInbounds []ClientInboundDescriptor,
@@ -402,7 +366,7 @@ func validateDirectChainInboundPort(
 }
 
 func checkDirectEntryPortAgainstClientInbounds(
-	c xray.ChainConfig,
+	c topology.ChainConfig,
 	entryNode NodeContext,
 	entryNet string,
 	allInbounds []ClientInboundDescriptor,
@@ -464,7 +428,7 @@ func validateHAProxyEdgeCoexistence(
 		return nil
 	}
 	tag := rc.Chain.ClientInboundTag
-	if tag != "" && e.TransitFamily != xray.TransitFamilyWG0 {
+	if tag != "" && e.TransitFamily != topology.TransitFamilyWG0 {
 		if directID, hasDirect := directNamed[namedInboundKey{nodeID: e.TerminatingNodeID, tag: tag}]; hasDirect {
 			return fmt.Errorf(
 				"core: named client_inbound %q on node %q cannot serve both direct chain %d and non-wg0 HAProxy chain %d on port %d",
@@ -476,7 +440,7 @@ func validateHAProxyEdgeCoexistence(
 	if prev, exists := seenProxy[pk]; exists && prev != e.DownstreamAcceptProxy {
 		return fmt.Errorf(
 			"core: terminating node %q inbound %q port %d mixes incompatible HAProxy send_proxy_v2 settings across L4 chains",
-			e.TerminatingNodeName, firstNonEmpty(tag, "default"), e.TargetPort,
+			e.TerminatingNodeName, FirstNonEmpty(tag, "default"), e.TargetPort,
 		)
 	}
 	seenProxy[pk] = e.DownstreamAcceptProxy
@@ -485,7 +449,7 @@ func validateHAProxyEdgeCoexistence(
 
 func buildResolvedHops(
 	chainID int64,
-	hops []xray.ChainHopConfig,
+	hops []topology.ChainHopConfig,
 	nodesByID map[int64]NodeContext,
 	driversByID map[int64]CoreDriver,
 ) ([]ResolvedHop, int, error) {
@@ -517,22 +481,22 @@ func buildResolvedHops(
 func resolveSingleHop(
 	chainID int64,
 	idx int,
-	h xray.ChainHopConfig,
+	h topology.ChainHopConfig,
 	seenNodes map[int64]struct{},
 	seenGateways map[int64]struct{},
 	nodesByID map[int64]NodeContext,
 	driversByID map[int64]CoreDriver,
 ) (ResolvedHop, error) {
 	if h.Kind == "" {
-		h.Kind = xray.ChainHopKindNode
+		h.Kind = topology.ChainHopKindNode
 	}
-	if idx == 0 && h.Kind != xray.ChainHopKindNode {
+	if idx == 0 && h.Kind != topology.ChainHopKindNode {
 		return ResolvedHop{}, fmt.Errorf("core: chain %d hop 0 must be a managed node", chainID)
 	}
-	if h.Kind == xray.ChainHopKindGateway {
+	if h.Kind == topology.ChainHopKindGateway {
 		return resolveGatewayHop(chainID, h, seenGateways)
 	}
-	if h.Kind != xray.ChainHopKindNode {
+	if h.Kind != topology.ChainHopKindNode {
 		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d invalid kind %q", chainID, h.HopOrder, h.Kind)
 	}
 	if _, dup := seenNodes[h.NodeID]; dup {
@@ -555,7 +519,7 @@ func resolveSingleHop(
 		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d node %q has no resolved core driver", chainID, h.HopOrder, nc.Node.Name)
 	}
 	if h.TransitFamily == "" {
-		h.TransitFamily = xray.TransitFamilyIPv4
+		h.TransitFamily = topology.TransitFamilyIPv4
 	}
 	if err := normalizeHopTransitInboundTags(chainID, idx, &h); err != nil {
 		return ResolvedHop{}, err
@@ -569,7 +533,7 @@ func resolveSingleHop(
 	}, nil
 }
 
-func normalizeHopTransitInboundTags(chainID int64, idx int, h *xray.ChainHopConfig) error {
+func normalizeHopTransitInboundTags(chainID int64, idx int, h *topology.ChainHopConfig) error {
 	tag, err := normalizeNodeHopTransitInboundTag(chainID, idx, h.HopOrder, h.TransitFamily, h.TransitInboundTag, "transit_inbound_tag")
 	if err != nil {
 		return err
@@ -586,7 +550,7 @@ func normalizeHopTransitInboundTags(chainID int64, idx int, h *xray.ChainHopConf
 	return nil
 }
 
-func resolveGatewayHop(chainID int64, h xray.ChainHopConfig, seenGateways map[int64]struct{}) (ResolvedHop, error) {
+func resolveGatewayHop(chainID int64, h topology.ChainHopConfig, seenGateways map[int64]struct{}) (ResolvedHop, error) {
 	if h.GatewayID <= 0 {
 		return ResolvedHop{}, fmt.Errorf("core: chain %d hop %d requires positive gateway_id", chainID, h.HopOrder)
 	}
@@ -608,15 +572,15 @@ func normalizeNodeHopTransitInboundTag(chainID int64, idx, hopOrder int, family,
 	if trimmed == "" {
 		return "", nil
 	}
-	tag, err := xray.ValidateTransitInboundTag(trimmed)
+	tag, err := topology.ValidateTransitInboundTag(trimmed)
 	if err != nil {
 		return "", fmt.Errorf("core: chain %d hop %d %s: %w", chainID, hopOrder, field, err)
 	}
 	if idx == 0 {
 		return "", fmt.Errorf("core: chain %d hop 0 must not specify %s", chainID, field)
 	}
-	if family == xray.TransitFamilyWG0 {
-		return "", fmt.Errorf("core: chain %d hop %d cannot specify %s when transit_family is %q", chainID, hopOrder, field, xray.TransitFamilyWG0)
+	if family == topology.TransitFamilyWG0 {
+		return "", fmt.Errorf("core: chain %d hop %d cannot specify %s when transit_family is %q", chainID, hopOrder, field, topology.TransitFamilyWG0)
 	}
 	return tag, nil
 }
@@ -655,27 +619,27 @@ func nodeAllowsLoopbackOnlyHop0(rn *NodeContext, isDirectTermination bool, resol
 		return false
 	}
 	if resolvedInbound != nil {
-		return resolvedInbound.SecurityMode == xray.SecurityModeNone &&
+		return resolvedInbound.SecurityMode == topology.SecurityModeNone &&
 			(strings.TrimSpace(resolvedInbound.CDNHost) != "" || strings.TrimSpace(rn.Node.PublicDomain) != "")
 	}
 	if rn.EffectiveCoreType() != CoreTypeXray {
 		return false
 	}
-	cfg, err := XrayCoreConfigFromNode(rn.Node)
+	hints, err := topology.ParseNodeCoreHints(rn.NormalizedNode())
 	if err != nil {
 		return false
 	}
-	if !strings.EqualFold(strings.TrimSpace(cfg.SecurityMode), xray.SecurityModeNone) {
+	if !strings.EqualFold(strings.TrimSpace(hints.SecurityMode), topology.SecurityModeNone) {
 		return false
 	}
-	return strings.TrimSpace(cfg.CDNHost) != "" || strings.TrimSpace(rn.Node.PublicDomain) != ""
+	return strings.TrimSpace(hints.CDNHost) != "" || strings.TrimSpace(rn.Node.PublicDomain) != ""
 }
 
 func validateGraphEdge(chainID int64, prev ResolvedHop, cur *ResolvedHop, requireTransitUUID bool) error {
 	if cur.Node == nil {
 		return nil
 	}
-	if prev.Node == nil && cur.Hop.TransitFamily == xray.TransitFamilyWG0 {
+	if prev.Node == nil && cur.Hop.TransitFamily == topology.TransitFamilyWG0 {
 		return fmt.Errorf("core: chain %d hop %d cannot use wg0 immediately after gateway", chainID, cur.Hop.HopOrder)
 	}
 	if requireTransitUUID && strings.TrimSpace(cur.Hop.TransitUUID) == "" {
@@ -752,7 +716,7 @@ func resolveAndAttachTransitInbound(chainID int64, prev ResolvedHop, cur *Resolv
 }
 
 func validateCrossCoreGraphEdge(chainID int64, prev, cur ResolvedHop, isTransit bool) error {
-	if !isTransit || prev.Node == nil || cur.Node == nil || cur.Hop.TransitFamily == xray.TransitFamilyWG0 {
+	if !isTransit || prev.Node == nil || cur.Node == nil || cur.Hop.TransitFamily == topology.TransitFamilyWG0 {
 		return nil
 	}
 	prevType := prev.Node.EffectiveCoreType()
@@ -777,38 +741,39 @@ func validateCrossCoreTransitDescriptor(chainID int64, prev, cur ResolvedHop, ti
 		scope = fmt.Sprintf("transit_inbound %q", tin.Tag)
 	}
 	if prev.Node.EffectiveCoreType() == CoreTypeXray && cur.Node.EffectiveCoreType() == CoreTypeSingbox {
-		if tin != nil && strings.EqualFold(strings.TrimSpace(tin.Protocol), xray.ClientProtocolAnyTLS) {
+		if tin != nil && strings.EqualFold(strings.TrimSpace(tin.Protocol), topology.ClientProtocolAnyTLS) {
 			return fmt.Errorf(
 				"core: chain %d hop %d from xray node %q to singbox node %q (%s) does not support transit protocol %q (allowed only on singbox -> singbox edges)",
-				chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Node.Node.Name, scope, xray.ClientProtocolAnyTLS,
+				chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Node.Node.Name, scope, topology.ClientProtocolAnyTLS,
 			)
 		}
 		return nil
 	}
-	protocol := xray.ClientProtocolVLESS
+	protocol := topology.ClientProtocolVLESS
 	transport := ""
 	if tin != nil {
 		protocol = tin.Protocol
 		transport = tin.Transport
 	} else {
-		xCfg, err := XrayCoreConfigFromNode(cur.Node.NormalizedNode())
+		n := cur.Node.NormalizedNode()
+		hints, err := topology.ParseNodeCoreHints(n)
 		if err != nil {
 			return err
 		}
-		transport = xCfg.TransitTransport
+		transport = FirstNonEmpty(hints.TransitTransport, n.TransitTransport, topology.TransitTransportXHTTP)
 	}
-	if _, ok := xray.CompatibleSingboxToXrayTransitInboundPriority(protocol, transport); ok {
+	if _, ok := topology.CompatibleSingboxToXrayTransitInboundPriority(protocol, transport); ok {
 		return nil
 	}
-	detail := firstNonEmpty(transport, protocol)
+	detail := FirstNonEmpty(transport, protocol)
 	return fmt.Errorf(
 		"core: chain %d hop %d from singbox node %q to xray node %q (%s) requires transit_transport vision, ws, or grpc (got %q) or %s",
-		chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Node.Node.Name, scope, detail, xray.TransitFamilyWG0,
+		chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Node.Node.Name, scope, detail, topology.TransitFamilyWG0,
 	)
 }
 
 func validateGraphEdgeTransitFamily(chainID int64, prev, cur ResolvedHop) error {
-	if cur.Hop.TransitFamily == xray.TransitFamilyWG0 {
+	if cur.Hop.TransitFamily == topology.TransitFamilyWG0 {
 		if strings.TrimSpace(cur.Node.Node.WGIP) == "" {
 			return fmt.Errorf("core: chain %d hop %d requires wg_ip on node %q", chainID, cur.Hop.HopOrder, cur.Node.Node.Name)
 		}
@@ -819,8 +784,8 @@ func validateGraphEdgeTransitFamily(chainID int64, prev, cur ResolvedHop) error 
 	}
 	if cur.ResolvedFallbackTransitInbound != nil {
 		fbCur := cur
-		if xray.IsPreferTransitFamily(fbCur.Hop.TransitFamily) {
-			fbCur.Hop.TransitFamily = xray.TransitFamilyIPv4
+		if topology.IsPreferTransitFamily(fbCur.Hop.TransitFamily) {
+			fbCur.Hop.TransitFamily = topology.TransitFamilyIPv4
 		}
 		return validateSingleGraphTransitInboundFamily(chainID, prev, fbCur, cur.ResolvedFallbackTransitInbound)
 	}
@@ -843,52 +808,52 @@ func validateSingleGraphTransitInboundFamily(chainID int64, prev, cur ResolvedHo
 }
 
 func validateGraphResolvedTransitTarget(chainID int64, prev, cur ResolvedHop, tin TransitInboundDescriptor) (bool, error) {
-	if prev.Node != nil && (tin.SecurityMode == xray.SecurityModeTLS || tin.SecurityMode == xray.SecurityModeNone) {
+	if prev.Node != nil && (tin.SecurityMode == topology.SecurityModeTLS || tin.SecurityMode == topology.SecurityModeNone) {
 		cdnDomain := ""
-		if tin.CDNHost != "" && !xray.IsPublicEndpointIP(tin.CDNHost) {
+		if tin.CDNHost != "" && !topology.IsPublicEndpointIP(tin.CDNHost) {
 			cdnDomain = tin.CDNHost
 		}
-		tlsSNI := firstNonEmpty(tin.SNI, strings.ToLower(strings.TrimSpace(cur.Node.Node.PublicDomain)), cdnDomain)
+		tlsSNI := FirstNonEmpty(tin.SNI, strings.ToLower(strings.TrimSpace(cur.Node.Node.PublicDomain)), cdnDomain)
 		if tlsSNI == "" {
 			return false, fmt.Errorf("core: chain %d hop %d requires transit_sni or public_domain on node %q for %s transit", chainID, cur.Hop.HopOrder, cur.Node.Node.Name, tin.SecurityMode)
 		}
 	}
-	if tin.SecurityMode == xray.SecurityModeNone || tin.CDNHost != "" {
+	if tin.SecurityMode == topology.SecurityModeNone || tin.CDNHost != "" {
 		return true, validateGraphCDNOrNoneEdge(chainID, prev, cur, tin.CDNHost)
 	}
 	return false, nil
 }
 
 func validateGraphXrayTransitTarget(chainID int64, prev, cur ResolvedHop) (bool, error) {
-	xCfg, err := XrayCoreConfigFromNode(cur.Node.NormalizedNode())
+	hints, err := topology.ParseNodeCoreHints(cur.Node.NormalizedNode())
 	if err != nil {
 		return false, err
 	}
 	if prev.Node != nil {
-		if err := validateGraphXrayPublicTransitSNI(chainID, cur, xCfg); err != nil {
+		if err := validateGraphXrayPublicTransitSNI(chainID, cur, hints); err != nil {
 			return false, err
 		}
 	}
-	if xCfg.TransitSecurityMode == xray.SecurityModeNone || xCfg.TransitCDNHost != "" {
-		return true, validateGraphXrayCDNOrNoneEdge(chainID, prev, cur, xCfg)
+	if hints.TransitSecurityMode == topology.SecurityModeNone || hints.TransitCDNHost != "" {
+		return true, validateGraphCDNOrNoneEdge(chainID, prev, cur, hints.TransitCDNHost)
 	}
 	return false, nil
 }
 
 func validateGraphStandardTransitFamily(chainID int64, prev, cur ResolvedHop) error {
 	switch cur.Hop.TransitFamily {
-	case xray.TransitFamilyIPv4:
+	case topology.TransitFamilyIPv4:
 		if strings.TrimSpace(cur.Node.Node.PublicIPv4) == "" {
 			return fmt.Errorf("core: chain %d hop %d requires public_ipv4 on node %q", chainID, cur.Hop.HopOrder, cur.Node.Node.Name)
 		}
-	case xray.TransitFamilyIPv6:
+	case topology.TransitFamilyIPv6:
 		if strings.TrimSpace(cur.Node.Node.PublicIPv6) == "" {
 			return fmt.Errorf("core: chain %d hop %d requires public_ipv6 on node %q", chainID, cur.Hop.HopOrder, cur.Node.Node.Name)
 		}
 		if prev.Node != nil && strings.TrimSpace(prev.Node.Node.PublicIPv6) == "" {
 			return fmt.Errorf("core: chain %d hop %d requires public_ipv6 on preceding node %q", chainID, cur.Hop.HopOrder, prev.Node.Node.Name)
 		}
-	case xray.TransitFamilyIPv6Prefer, xray.TransitFamilyIPv4Prefer:
+	case topology.TransitFamilyIPv6Prefer, topology.TransitFamilyIPv4Prefer:
 		return validateGraphPreferEdge(chainID, prev, cur)
 	default:
 		return fmt.Errorf("core: chain %d hop %d invalid transit_family %q", chainID, cur.Hop.HopOrder, cur.Hop.TransitFamily)
@@ -896,29 +861,25 @@ func validateGraphStandardTransitFamily(chainID int64, prev, cur ResolvedHop) er
 	return nil
 }
 
-func validateGraphXrayPublicTransitSNI(chainID int64, cur ResolvedHop, xCfg XrayCoreConfig) error {
-	if xCfg.TransitSecurityMode != xray.SecurityModeTLS && xCfg.TransitSecurityMode != xray.SecurityModeNone {
+func validateGraphXrayPublicTransitSNI(chainID int64, cur ResolvedHop, hints topology.NodeHints) error {
+	if hints.TransitSecurityMode != topology.SecurityModeTLS && hints.TransitSecurityMode != topology.SecurityModeNone {
 		return nil
 	}
 	cdnDomain := ""
-	if xCfg.TransitCDNHost != "" && !xray.IsPublicEndpointIP(xCfg.TransitCDNHost) {
-		cdnDomain = xCfg.TransitCDNHost
+	if hints.TransitCDNHost != "" && !topology.IsPublicEndpointIP(hints.TransitCDNHost) {
+		cdnDomain = hints.TransitCDNHost
 	}
-	tlsSNI := firstNonEmpty(xCfg.TransitSNI, strings.ToLower(strings.TrimSpace(cur.Node.Node.PublicDomain)), cdnDomain)
+	tlsSNI := FirstNonEmpty(hints.TransitSNI, strings.ToLower(strings.TrimSpace(cur.Node.Node.PublicDomain)), cdnDomain)
 	if tlsSNI == "" {
-		return fmt.Errorf("core: chain %d hop %d requires transit_sni or public_domain on node %q for %s transit", chainID, cur.Hop.HopOrder, cur.Node.Node.Name, xCfg.TransitSecurityMode)
+		return fmt.Errorf("core: chain %d hop %d requires transit_sni or public_domain on node %q for %s transit", chainID, cur.Hop.HopOrder, cur.Node.Node.Name, hints.TransitSecurityMode)
 	}
 	return nil
 }
 
-func validateGraphXrayCDNOrNoneEdge(chainID int64, prev, cur ResolvedHop, xCfg XrayCoreConfig) error {
-	return validateGraphCDNOrNoneEdge(chainID, prev, cur, xCfg.TransitCDNHost)
-}
-
 func validateGraphCDNOrNoneEdge(chainID int64, prev, cur ResolvedHop, cdnHost string) error {
-	dialHost := firstNonEmpty(cdnHost, strings.TrimSpace(cur.Node.Node.PublicDomain))
+	dialHost := FirstNonEmpty(cdnHost, strings.TrimSpace(cur.Node.Node.PublicDomain))
 	if dialHost == "" {
-		return fmt.Errorf("core: chain %d hop %d requires transit_cdn_host or public_domain on node %q for transit_security_mode %q", chainID, cur.Hop.HopOrder, cur.Node.Node.Name, xray.SecurityModeNone)
+		return fmt.Errorf("core: chain %d hop %d requires transit_cdn_host or public_domain on node %q for transit_security_mode %q", chainID, cur.Hop.HopOrder, cur.Node.Node.Name, topology.SecurityModeNone)
 	}
 	if err := validateGraphPrevNodeFamilies(chainID, prev, cur); err != nil {
 		return err
@@ -926,7 +887,7 @@ func validateGraphCDNOrNoneEdge(chainID int64, prev, cur ResolvedHop, cdnHost st
 	addr, err := netip.ParseAddr(dialHost)
 	if err != nil {
 		switch cur.Hop.TransitFamily {
-		case xray.TransitFamilyIPv4, xray.TransitFamilyIPv6, xray.TransitFamilyIPv4Prefer, xray.TransitFamilyIPv6Prefer:
+		case topology.TransitFamilyIPv4, topology.TransitFamilyIPv6, topology.TransitFamilyIPv4Prefer, topology.TransitFamilyIPv6Prefer:
 			return nil
 		default:
 			return fmt.Errorf("core: chain %d hop %d invalid transit_family %q", chainID, cur.Hop.HopOrder, cur.Hop.TransitFamily)
@@ -934,15 +895,15 @@ func validateGraphCDNOrNoneEdge(chainID int64, prev, cur ResolvedHop, cdnHost st
 	}
 	addr = addr.Unmap()
 	switch cur.Hop.TransitFamily {
-	case xray.TransitFamilyIPv4:
+	case topology.TransitFamilyIPv4:
 		if !addr.Is4() {
 			return fmt.Errorf("core: chain %d hop %d transit_cdn_host %q on node %q is not IPv4", chainID, cur.Hop.HopOrder, dialHost, cur.Node.Node.Name)
 		}
-	case xray.TransitFamilyIPv6:
+	case topology.TransitFamilyIPv6:
 		if !addr.Is6() {
 			return fmt.Errorf("core: chain %d hop %d transit_cdn_host %q on node %q is not IPv6", chainID, cur.Hop.HopOrder, dialHost, cur.Node.Node.Name)
 		}
-	case xray.TransitFamilyIPv4Prefer, xray.TransitFamilyIPv6Prefer:
+	case topology.TransitFamilyIPv4Prefer, topology.TransitFamilyIPv6Prefer:
 		return fmt.Errorf("core: chain %d hop %d transit_cdn_host %q on node %q is a single IP literal and cannot use %s", chainID, cur.Hop.HopOrder, dialHost, cur.Node.Node.Name, cur.Hop.TransitFamily)
 	default:
 		return fmt.Errorf("core: chain %d hop %d invalid transit_family %q", chainID, cur.Hop.HopOrder, cur.Hop.TransitFamily)
@@ -955,11 +916,11 @@ func validateGraphPrevNodeFamilies(chainID int64, prev, cur ResolvedHop) error {
 		return nil
 	}
 	switch cur.Hop.TransitFamily {
-	case xray.TransitFamilyIPv6:
+	case topology.TransitFamilyIPv6:
 		if strings.TrimSpace(prev.Node.Node.PublicIPv6) == "" {
 			return fmt.Errorf("core: chain %d hop %d requires public_ipv6 on preceding node %q", chainID, cur.Hop.HopOrder, prev.Node.Node.Name)
 		}
-	case xray.TransitFamilyIPv4Prefer, xray.TransitFamilyIPv6Prefer:
+	case topology.TransitFamilyIPv4Prefer, topology.TransitFamilyIPv6Prefer:
 		if strings.TrimSpace(prev.Node.Node.PublicIPv4) == "" {
 			return fmt.Errorf("core: chain %d hop %d requires public_ipv4 on preceding node %q for %s transit", chainID, cur.Hop.HopOrder, prev.Node.Node.Name, cur.Hop.TransitFamily)
 		}
@@ -1014,7 +975,7 @@ func buildHAProxyEdges(chains []ResolvedChain) map[int64][]HAProxyEdge {
 func buildSingleHAProxyEdge(rc ResolvedChain, hopIdx int, termSNI string) HAProxyEdge {
 	rh := rc.Hops[hopIdx]
 	nextHop := rc.Hops[hopIdx+1]
-	haCfg, _ := parseHAProxyCoreConfig(rh.Node.EffectiveCoreConfigJSON())
+	haCfg, _ := ParseHAProxyCoreConfig(rh.Node.EffectiveCoreConfigJSON())
 	entryPort := rc.Chain.EntryPort
 	if entryPort == 0 {
 		entryPort = haCfg.EffectiveDefaultListenPort()
@@ -1025,23 +986,23 @@ func buildSingleHAProxyEdge(rc ResolvedChain, hopIdx int, termSNI string) HAProx
 		if rc.ResolvedInbound != nil && rc.ResolvedInbound.AcceptProxyProtocol != nil {
 			downstreamAcceptProxy = *rc.ResolvedInbound.AcceptProxyProtocol
 		} else if rc.ResolvedInbound == nil && nextHop.Node.EffectiveCoreType() == CoreTypeXray {
-			if xCfg, err := XrayCoreConfigFromNode(nextHop.Node.NormalizedNode()); err == nil &&
-				xCfg.Sockopt != nil && xCfg.Sockopt.AcceptProxyProtocol != nil {
-				downstreamAcceptProxy = *xCfg.Sockopt.AcceptProxyProtocol
+			if hints, err := topology.ParseNodeCoreHints(nextHop.Node.NormalizedNode()); err == nil &&
+				hints.AcceptProxyProtocol != nil {
+				downstreamAcceptProxy = *hints.AcceptProxyProtocol
 			}
 		}
 	}
 
 	upstreamProxyV2 := false
 	if hopIdx > 0 && rc.Hops[hopIdx-1].Node != nil && rc.Hops[hopIdx-1].Node.EffectiveCoreType() == CoreTypeHAProxy {
-		prevCfg, _ := parseHAProxyCoreConfig(rc.Hops[hopIdx-1].Node.EffectiveCoreConfigJSON())
+		prevCfg, _ := ParseHAProxyCoreConfig(rc.Hops[hopIdx-1].Node.EffectiveCoreConfigJSON())
 		upstreamProxyV2 = prevCfg.EffectiveSendProxyV2()
 	}
 
-	primaryFamily := xray.PrimaryTransitFamily(nextHop.Hop.TransitFamily)
+	primaryFamily := topology.PrimaryTransitFamily(nextHop.Hop.TransitFamily)
 	backupAddr := ""
-	if xray.IsPreferTransitFamily(nextHop.Hop.TransitFamily) {
-		backupAddr = edgeTargetAddr(*nextHop.Node, xray.FallbackTransitFamily(nextHop.Hop.TransitFamily))
+	if topology.IsPreferTransitFamily(nextHop.Hop.TransitFamily) {
+		backupAddr = edgeTargetAddr(*nextHop.Node, topology.FallbackTransitFamily(nextHop.Hop.TransitFamily))
 	}
 
 	return HAProxyEdge{
@@ -1071,22 +1032,25 @@ func effectiveChainTerminatingSNI(rc ResolvedChain) string {
 }
 
 func effectiveNodeSNI(nc NodeContext) string {
-	if xCfg, err := XrayCoreConfigFromNode(nc.NormalizedNode()); err == nil {
-		if xCfg.SecurityMode == xray.SecurityModeTLS {
-			return firstNonEmpty(strings.TrimSpace(xCfg.TLSSNI), strings.TrimSpace(nc.Node.PublicDomain))
-		}
-		if sni := strings.TrimSpace(xCfg.RealitySNI); sni != "" {
-			return sni
-		}
+	n := nc.NormalizedNode()
+	var xCfg XrayCoreConfig
+	if raw := strings.TrimSpace(n.CoreConfigJSON); raw != "" && raw != "{}" {
+		_ = json.Unmarshal([]byte(raw), &xCfg)
+	}
+	if strings.EqualFold(strings.TrimSpace(xCfg.SecurityMode), topology.SecurityModeTLS) {
+		return FirstNonEmpty(strings.TrimSpace(xCfg.TLSSNI), strings.TrimSpace(nc.Node.PublicDomain))
+	}
+	if sni := strings.TrimSpace(xCfg.RealitySNI); sni != "" {
+		return sni
 	}
 	return strings.TrimSpace(nc.Node.RealitySNI)
 }
 
 func edgeTargetAddr(nc NodeContext, family string) string {
 	switch family {
-	case xray.TransitFamilyIPv6:
+	case topology.TransitFamilyIPv6:
 		return strings.TrimSpace(nc.Node.PublicIPv6)
-	case xray.TransitFamilyWG0:
+	case topology.TransitFamilyWG0:
 		return strings.TrimSpace(nc.Node.WGIP)
 	default:
 		return strings.TrimSpace(nc.Node.PublicIPv4)
@@ -1099,7 +1063,7 @@ func edgeTargetPort(rc ResolvedChain, nextNC NodeContext) int {
 		if entryPort > 0 {
 			return entryPort
 		}
-		haCfg, _ := parseHAProxyCoreConfig(nextNC.EffectiveCoreConfigJSON())
+		haCfg, _ := ParseHAProxyCoreConfig(nextNC.EffectiveCoreConfigJSON())
 		return haCfg.EffectiveDefaultListenPort()
 	}
 	if rc.ResolvedInbound != nil && rc.ResolvedInbound.ListenPort > 0 && (rc.Chain.ClientInboundTag != "" || nextNC.EffectiveCoreType() == CoreTypeSingbox) {
@@ -1108,49 +1072,60 @@ func edgeTargetPort(rc ResolvedChain, nextNC NodeContext) int {
 	if entryPort > 0 {
 		return entryPort
 	}
-	n := nextNC.NormalizedNode()
-	if xCfg, err := XrayCoreConfigFromNode(n); err == nil {
-		if xCfg.ExitSNIMux != nil && *xCfg.ExitSNIMux {
-			if xCfg.DirectPort > 0 {
-				return xCfg.DirectPort
+	if exitSNIMux, directPort := resolveNodeSNIMuxSettings(nextNC.NormalizedNode()); exitSNIMux {
+		return directPort
+	}
+	return topology.DefaultPublicPort
+}
+
+func resolveNodeSNIMuxSettings(n topology.NodeConfig) (exitSNIMux bool, directPort int) {
+	exitSNIMux = n.ExitSNIMux
+	directPort = n.DirectPort
+	var xCfg XrayCoreConfig
+	if raw := strings.TrimSpace(n.CoreConfigJSON); raw != "" && raw != "{}" {
+		if err := json.Unmarshal([]byte(raw), &xCfg); err == nil {
+			if xCfg.ExitSNIMux != nil {
+				exitSNIMux = *xCfg.ExitSNIMux
 			}
-			return xray.DefaultDirectPort
+			if xCfg.DirectPort > 0 {
+				directPort = xCfg.DirectPort
+			}
 		}
 	}
-	if n.ExitSNIMux {
-		if n.DirectPort > 0 {
-			return n.DirectPort
-		}
-		return xray.DefaultDirectPort
+	if directPort == 0 {
+		directPort = topology.DefaultDirectPort
 	}
-	return xray.DefaultPublicPort
+	return exitSNIMux, directPort
 }
 
 func validateGraphSNIMuxEntryPort(chainID int64, entryPort int, entryNC NodeContext) error {
-	if entryPort == 0 || entryPort == xray.DefaultPublicPort {
+	if entryPort == 0 || entryPort == topology.DefaultPublicPort {
 		return nil
 	}
 	entryNode := entryNC.NormalizedNode()
 	exitSNIMux := entryNode.ExitSNIMux
 	directPort := entryNode.DirectPort
-	if xCfg, err := XrayCoreConfigFromNode(entryNode); err == nil {
-		if xCfg.ExitSNIMux != nil {
-			exitSNIMux = *xCfg.ExitSNIMux
-		}
-		if xCfg.DirectPort > 0 {
-			directPort = xCfg.DirectPort
+	var xCfg XrayCoreConfig
+	if raw := strings.TrimSpace(entryNode.CoreConfigJSON); raw != "" && raw != "{}" {
+		if err := json.Unmarshal([]byte(raw), &xCfg); err == nil {
+			if xCfg.ExitSNIMux != nil {
+				exitSNIMux = *xCfg.ExitSNIMux
+			}
+			if xCfg.DirectPort > 0 {
+				directPort = xCfg.DirectPort
+			}
 		}
 	}
 	if !exitSNIMux {
 		return nil
 	}
 	if directPort == 0 {
-		directPort = xray.DefaultDirectPort
+		directPort = topology.DefaultDirectPort
 	}
 	if entryPort == directPort {
 		return fmt.Errorf(
 			"core: chain %d entry_port %d collides with direct_port (%d) reserved for behind_sni_mux on node %q (use entry_port 0 or %d for sni_mux, or choose another dedicated port)",
-			chainID, entryPort, directPort, entryNode.Name, xray.DefaultPublicPort,
+			chainID, entryPort, directPort, entryNode.Name, topology.DefaultPublicPort,
 		)
 	}
 	return nil

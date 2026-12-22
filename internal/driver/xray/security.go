@@ -1,0 +1,639 @@
+package xray
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/topology"
+	"github.com/prorok210/waygate/internal/upstream"
+	xraywire "github.com/prorok210/waygate/internal/xray"
+)
+
+func syncCoreSecurityDefaults(cfg *core.XrayCoreConfig) error {
+	cfg.SecurityMode = core.FirstNonEmpty(cfg.SecurityMode, topology.SecurityModeReality)
+	if cfg.SecurityMode == topology.SecurityModeNone && cfg.NoneListenAddr == "" {
+		cfg.NoneListenAddr = topology.DefaultNoneListenAddr
+	}
+	if cfg.EffectivePrimaryInboundEnabled() {
+		if cfg.SecurityMode == topology.SecurityModeNone && cfg.ClientTransport == topology.ClientTransportVision {
+			return fmt.Errorf("core: client_transport %q is incompatible with security_mode %q", topology.ClientTransportVision, topology.SecurityModeNone)
+		}
+		if cfg.XHTTPDownload != nil && cfg.XHTTPDownload.Enabled && cfg.ClientTransport != topology.ClientTransportXHTTP {
+			return fmt.Errorf("core: xhttp_download requires client_transport %q (got %q)", topology.ClientTransportXHTTP, cfg.ClientTransport)
+		}
+	}
+	cfg.TransitSecurityMode = core.FirstNonEmpty(cfg.TransitSecurityMode, topology.SecurityModeReality)
+	if cfg.TransitSecurityMode == topology.SecurityModeNone && cfg.TransitNoneListenAddr == "" {
+		cfg.TransitNoneListenAddr = topology.DefaultNoneListenAddr
+	}
+	if cfg.TransitSecurityMode == topology.SecurityModeNone && cfg.TransitTransport == topology.TransitTransportVision {
+		return fmt.Errorf("core: transit_transport %q is incompatible with transit_security_mode %q", topology.TransitTransportVision, topology.SecurityModeNone)
+	}
+	return nil
+}
+
+func validateXrayCoreSecurityAndDownload(cfg *core.XrayCoreConfig) error {
+	secMode, err := topology.NormalizeSecurityMode(cfg.SecurityMode)
+	if err != nil {
+		return err
+	}
+	if cfg.SecurityMode != "" {
+		cfg.SecurityMode = secMode
+	}
+
+	if err := validateXrayCoreTLSFields(cfg, secMode); err != nil {
+		return err
+	}
+	if err := validateXrayCoreNoneAndCDN(cfg, secMode); err != nil {
+		return err
+	}
+	if err := validateXrayCoreTransitSecurityAndTransport(cfg); err != nil {
+		return err
+	}
+	return validateXrayCoreXHTTPDownload(cfg)
+}
+
+func validateXrayCoreTLSFields(cfg *core.XrayCoreConfig, secMode string) error {
+	certSrc, err := normalizeCoreTLSSourceAndChallenge(cfg)
+	if err != nil {
+		return err
+	}
+	if cfg.TLSSNI != "" {
+		if err := topology.ValidateTLSSNI(cfg.TLSSNI, "tls_sni"); err != nil {
+			return err
+		}
+		cfg.TLSSNI = strings.ToLower(cfg.TLSSNI)
+	}
+	if len(cfg.TLSALPN) > 0 {
+		alpn, err := topology.NormalizeTLSALPN(cfg.TLSALPN)
+		if err != nil {
+			return err
+		}
+		cfg.TLSALPN = alpn
+	}
+	return validateCoreTLSFilePaths(cfg, secMode, certSrc)
+}
+
+func normalizeCoreTLSSourceAndChallenge(cfg *core.XrayCoreConfig) (string, error) {
+	if cfg.TLSCertSource != "" {
+		certSrc, err := topology.NormalizeTLSCertSource(cfg.TLSCertSource)
+		if err != nil {
+			return "", err
+		}
+		cfg.TLSCertSource = certSrc
+	}
+	if cfg.TLSACMEChallenge != "" {
+		ch, err := topology.NormalizeTLSACMEChallenge(cfg.TLSACMEChallenge)
+		if err != nil {
+			return "", err
+		}
+		cfg.TLSACMEChallenge = ch
+	}
+	return topology.NormalizeTLSCertSource(cfg.TLSCertSource)
+}
+
+func validateCoreTLSFilePaths(cfg *core.XrayCoreConfig, secMode, certSrc string) error {
+	if cfg.TLSCertFile != "" {
+		if err := topology.ValidateLocalFilePath(cfg.TLSCertFile, "tls_cert_file"); err != nil {
+			return err
+		}
+	}
+	if cfg.TLSKeyFile != "" {
+		if err := topology.ValidateLocalFilePath(cfg.TLSKeyFile, "tls_key_file"); err != nil {
+			return err
+		}
+	}
+	if cfg.EffectivePrimaryInboundEnabled() && secMode == topology.SecurityModeTLS && certSrc == topology.TLSCertSourceCustom {
+		if err := topology.ValidateLocalFilePath(cfg.TLSCertFile, "tls_cert_file"); err != nil {
+			return err
+		}
+		if err := topology.ValidateLocalFilePath(cfg.TLSKeyFile, "tls_key_file"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateXrayCoreNoneAndCDN(cfg *core.XrayCoreConfig, secMode string) error {
+	if cfg.NoneListenAddr != "" || secMode == topology.SecurityModeNone {
+		listen, err := topology.NormalizeNoneListenAddr(cfg.NoneListenAddr)
+		if err != nil {
+			return err
+		}
+		if cfg.NoneListenAddr != "" || secMode == topology.SecurityModeNone {
+			cfg.NoneListenAddr = listen
+		}
+	}
+	if cfg.EffectivePrimaryInboundEnabled() && secMode == topology.SecurityModeNone && cfg.ClientTransport == topology.ClientTransportVision {
+		return fmt.Errorf("core: client_transport %q is incompatible with security_mode %q", topology.ClientTransportVision, topology.SecurityModeNone)
+	}
+	if cfg.CDNHost != "" {
+		addr, _, err := topology.ValidatePublicEndpointAddress(cfg.CDNHost, "cdn_host")
+		if err != nil {
+			return err
+		}
+		cfg.CDNHost = addr
+	}
+	if err := topology.ValidateExplicitPort(cfg.CDNPort, "cdn_port"); err != nil {
+		return err
+	}
+	if cfg.XHTTPHost != "" {
+		if err := topology.ValidateHTTPHostHeader(cfg.XHTTPHost, "xhttp_host"); err != nil {
+			return err
+		}
+		cfg.XHTTPHost = strings.ToLower(cfg.XHTTPHost)
+	}
+	return nil
+}
+
+func validateXrayCoreTransitSecurityAndTransport(cfg *core.XrayCoreConfig) error {
+	tSecMode, err := topology.NormalizeSecurityMode(cfg.TransitSecurityMode)
+	if err != nil {
+		return fmt.Errorf("core: transit_security_mode: %w", err)
+	}
+	if cfg.TransitSecurityMode != "" {
+		cfg.TransitSecurityMode = tSecMode
+	}
+	if err := validateXrayCoreTransitTLSFields(cfg, tSecMode); err != nil {
+		return err
+	}
+	if err := validateXrayCoreTransitNoneAndCDN(cfg, tSecMode); err != nil {
+		return err
+	}
+	if err := validateXrayCoreTransitTransportFields(cfg); err != nil {
+		return err
+	}
+	return validateXrayCoreTransitPortConflicts(cfg, tSecMode)
+}
+
+func validateXrayCoreTransitTLSFields(cfg *core.XrayCoreConfig, tSecMode string) error {
+	if cfg.TransitTLSCertSource != "" {
+		certSrc, err := topology.NormalizeTLSCertSource(cfg.TransitTLSCertSource)
+		if err != nil {
+			return fmt.Errorf("core: transit_tls_cert_source: %w", err)
+		}
+		cfg.TransitTLSCertSource = certSrc
+	}
+	if cfg.TransitTLSACMEChallenge != "" {
+		ch, err := topology.NormalizeTLSACMEChallenge(cfg.TransitTLSACMEChallenge)
+		if err != nil {
+			return fmt.Errorf("core: transit_tls_acme_challenge: %w", err)
+		}
+		cfg.TransitTLSACMEChallenge = ch
+	}
+	if cfg.TransitSNI != "" {
+		if err := topology.ValidateTLSSNI(cfg.TransitSNI, "transit_sni"); err != nil {
+			return err
+		}
+		cfg.TransitSNI = strings.ToLower(cfg.TransitSNI)
+	}
+	if len(cfg.TransitALPN) > 0 {
+		alpn, err := topology.NormalizeTLSALPN(cfg.TransitALPN)
+		if err != nil {
+			return fmt.Errorf("core: transit_alpn: %w", err)
+		}
+		cfg.TransitALPN = alpn
+	}
+	return validateCoreTransitTLSFilePaths(cfg, tSecMode)
+}
+
+func validateCoreTransitTLSFilePaths(cfg *core.XrayCoreConfig, tSecMode string) error {
+	certSrc, err := topology.NormalizeTLSCertSource(cfg.TransitTLSCertSource)
+	if err != nil {
+		return fmt.Errorf("core: transit_tls_cert_source: %w", err)
+	}
+	if cfg.TransitTLSCertFile != "" {
+		if err := topology.ValidateLocalFilePath(cfg.TransitTLSCertFile, "transit_tls_cert_file"); err != nil {
+			return err
+		}
+	}
+	if cfg.TransitTLSKeyFile != "" {
+		if err := topology.ValidateLocalFilePath(cfg.TransitTLSKeyFile, "transit_tls_key_file"); err != nil {
+			return err
+		}
+	}
+	if tSecMode == topology.SecurityModeTLS && certSrc == topology.TLSCertSourceCustom {
+		if err := topology.ValidateLocalFilePath(cfg.TransitTLSCertFile, "transit_tls_cert_file"); err != nil {
+			return err
+		}
+		if err := topology.ValidateLocalFilePath(cfg.TransitTLSKeyFile, "transit_tls_key_file"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateXrayCoreTransitNoneAndCDN(cfg *core.XrayCoreConfig, tSecMode string) error {
+	if cfg.TransitNoneListenAddr != "" && tSecMode != topology.SecurityModeNone {
+		return fmt.Errorf("core: transit_none_listen_addr is only allowed with transit_security_mode %q", topology.SecurityModeNone)
+	}
+	if cfg.TransitNoneListenAddr != "" || tSecMode == topology.SecurityModeNone {
+		listen, err := topology.NormalizeNoneListenAddr(cfg.TransitNoneListenAddr)
+		if err != nil {
+			return fmt.Errorf("core: transit_none_listen_addr: %w", err)
+		}
+		cfg.TransitNoneListenAddr = listen
+	}
+	effTransit := core.FirstNonEmpty(cfg.TransitTransport, topology.TransitTransportXHTTP)
+	if tSecMode == topology.SecurityModeNone && effTransit == topology.TransitTransportVision {
+		return fmt.Errorf("core: transit_transport %q is incompatible with transit_security_mode %q", topology.TransitTransportVision, topology.SecurityModeNone)
+	}
+	if cfg.TransitCDNHost != "" {
+		addr, _, err := topology.ValidatePublicEndpointAddress(cfg.TransitCDNHost, "transit_cdn_host")
+		if err != nil {
+			return err
+		}
+		cfg.TransitCDNHost = addr
+	}
+	return topology.ValidateExplicitPort(cfg.TransitCDNPort, "transit_cdn_port")
+}
+
+func validateXrayCoreTransitTransportFields(cfg *core.XrayCoreConfig) error {
+	if err := validateXrayCoreTransitXHTTPAndWS(cfg); err != nil {
+		return err
+	}
+	if cfg.TransitGRPCServiceName != "" {
+		svc := strings.TrimSpace(cfg.TransitGRPCServiceName)
+		if svc == "" || strings.ContainsAny(svc, " \t\r\n\x00") || len(svc) > 256 {
+			return fmt.Errorf("core: invalid transit_grpc_service_name %q", cfg.TransitGRPCServiceName)
+		}
+		cfg.TransitGRPCServiceName = svc
+	}
+	if cfg.TransitHTTPUpgradePath != "" {
+		if err := topology.ValidateXHTTPPath(cfg.TransitHTTPUpgradePath, "transit_httpupgrade_path"); err != nil {
+			return err
+		}
+	}
+	if cfg.TransitHTTPUpgradeHost != "" {
+		if err := topology.ValidateHTTPHostHeader(cfg.TransitHTTPUpgradeHost, "transit_httpupgrade_host"); err != nil {
+			return err
+		}
+		cfg.TransitHTTPUpgradeHost = strings.ToLower(cfg.TransitHTTPUpgradeHost)
+	}
+	return nil
+}
+
+func validateXrayCoreTransitXHTTPAndWS(cfg *core.XrayCoreConfig) error {
+	if cfg.TransitXHTTPPath != "" {
+		if err := topology.ValidateXHTTPPath(cfg.TransitXHTTPPath, "transit_xhttp_path"); err != nil {
+			return err
+		}
+	}
+	if cfg.TransitXHTTPMode != "" {
+		mode, err := topology.NormalizeXHTTPMode(cfg.TransitXHTTPMode)
+		if err != nil {
+			return err
+		}
+		cfg.TransitXHTTPMode = mode
+	}
+	if cfg.TransitXHTTPHost != "" {
+		if err := topology.ValidateHTTPHostHeader(cfg.TransitXHTTPHost, "transit_xhttp_host"); err != nil {
+			return err
+		}
+		cfg.TransitXHTTPHost = strings.ToLower(cfg.TransitXHTTPHost)
+	}
+	if cfg.TransitWSPath != "" {
+		if err := topology.ValidateXHTTPPath(cfg.TransitWSPath, "transit_ws_path"); err != nil {
+			return err
+		}
+	}
+	if cfg.TransitWSHost != "" {
+		if err := topology.ValidateHTTPHostHeader(cfg.TransitWSHost, "transit_ws_host"); err != nil {
+			return err
+		}
+		cfg.TransitWSHost = strings.ToLower(cfg.TransitWSHost)
+	}
+	return nil
+}
+
+func validateXrayCoreTransitPortConflicts(cfg *core.XrayCoreConfig, tSecMode string) error {
+	if !cfg.EffectivePrimaryInboundEnabled() {
+		return nil
+	}
+	primaryListenPort, transitPort, primaryCoverPort, _ := effectivePrimaryPorts(cfg)
+	if transitPort == primaryListenPort {
+		return fmt.Errorf("core: transit_port (%d) collides with primary inbound listen port (%d)", transitPort, primaryListenPort)
+	}
+	if tSecMode == topology.SecurityModeReality &&
+		core.FirstNonEmpty(cfg.RealityMode, topology.RealityModeSelfSteal) == topology.RealityModeSelfSteal &&
+		cfg.CoverTLSPort > 0 && transitPort == primaryCoverPort {
+		return fmt.Errorf("core: transit_port (%d) collides with cover_tls_port (%d)", transitPort, primaryCoverPort)
+	}
+	return nil
+}
+
+func validateXrayCoreXHTTPDownload(cfg *core.XrayCoreConfig) error {
+	dl := cfg.XHTTPDownload
+	if dl == nil || !dl.Enabled || !cfg.EffectivePrimaryInboundEnabled() {
+		return nil
+	}
+	effTransport := cfg.ClientTransport
+	if effTransport == "" {
+		effTransport = topology.ClientTransportXHTTP
+	}
+	if effTransport != topology.ClientTransportXHTTP {
+		return fmt.Errorf("core: xhttp_download requires client_transport %q (got %q)", topology.ClientTransportXHTTP, effTransport)
+	}
+
+	targetMode, err := topology.NormalizeXHTTPDownloadTargetMode(dl.TargetMode)
+	if err != nil {
+		return err
+	}
+	dl.TargetMode = targetMode
+
+	if err := validateXHTTPDownloadCommonFields(dl); err != nil {
+		return err
+	}
+	return validateXHTTPDownloadTargetFields(dl)
+}
+
+func validateXHTTPDownloadCommonFields(dl *core.XrayXHTTPDownloadConfig) error {
+	if err := validateXHTTPDownloadTLSAndTransportFields(dl); err != nil {
+		return err
+	}
+	return validateXHTTPDownloadRealityFields(dl)
+}
+
+func validateXHTTPDownloadTLSAndTransportFields(dl *core.XrayXHTTPDownloadConfig) error {
+	if err := topology.ValidateExplicitPort(dl.Port, "xhttp_download.port"); err != nil {
+		return err
+	}
+	if dl.SNI != "" {
+		if err := topology.ValidateTLSSNI(dl.SNI, "xhttp_download.sni"); err != nil {
+			return err
+		}
+		dl.SNI = strings.ToLower(dl.SNI)
+	}
+	if len(dl.ALPN) > 0 {
+		alpn, err := topology.NormalizeTLSALPN(dl.ALPN)
+		if err != nil {
+			return err
+		}
+		dl.ALPN = alpn
+	}
+	if dl.Fingerprint != "" {
+		fp, err := topology.NormalizeFingerprint(dl.Fingerprint)
+		if err != nil {
+			return err
+		}
+		dl.Fingerprint = fp
+	}
+	return validateXHTTPDownloadPathAndHost(dl)
+}
+
+func validateXHTTPDownloadPathAndHost(dl *core.XrayXHTTPDownloadConfig) error {
+	if dl.XHTTPHost != "" {
+		if err := topology.ValidateHTTPHostHeader(dl.XHTTPHost, "xhttp_download.xhttp_host"); err != nil {
+			return err
+		}
+		dl.XHTTPHost = strings.ToLower(dl.XHTTPHost)
+	}
+	if err := topology.ValidateXHTTPPath(dl.XHTTPPath, "xhttp_download.xhttp_path"); err != nil {
+		return err
+	}
+	if dl.XHTTPMode != "" {
+		mode, err := topology.NormalizeXHTTPMode(dl.XHTTPMode)
+		if err != nil {
+			return err
+		}
+		dl.XHTTPMode = mode
+	}
+	return nil
+}
+
+func validateXHTTPDownloadRealityFields(dl *core.XrayXHTTPDownloadConfig) error {
+	if err := topology.ValidateRealityPublicKey(dl.RealityPublicKey, "xhttp_download.reality_public_key"); err != nil {
+		return err
+	}
+	if err := topology.ValidateShortID(dl.RealityShortID); err != nil {
+		return err
+	}
+	if dl.RealitySpiderX != "" {
+		spx, err := topology.NormalizeSpiderX(dl.RealitySpiderX)
+		if err != nil {
+			return err
+		}
+		dl.RealitySpiderX = spx
+	}
+	return nil
+}
+
+func validateXHTTPDownloadTargetFields(dl *core.XrayXHTTPDownloadConfig) error {
+	if dl.Security != "" || dl.TargetMode == topology.XHTTPDownloadTargetExplicit {
+		sec, err := topology.NormalizeXHTTPDownloadSecurity(dl.Security)
+		if err != nil {
+			return err
+		}
+		dl.Security = sec
+	}
+	if dl.TargetMode == topology.XHTTPDownloadTargetNode {
+		if dl.NodeID <= 0 {
+			return fmt.Errorf("core: xhttp_download.node_id must be positive when target_mode is %q", topology.XHTTPDownloadTargetNode)
+		}
+		if strings.TrimSpace(dl.Address) != "" {
+			return fmt.Errorf("core: xhttp_download.address must be empty when target_mode is %q", topology.XHTTPDownloadTargetNode)
+		}
+		return nil
+	}
+	if dl.NodeID != 0 {
+		return fmt.Errorf("core: xhttp_download.node_id must be omitted when target_mode is %q", topology.XHTTPDownloadTargetExplicit)
+	}
+	addr, isIP, err := topology.ValidatePublicEndpointAddress(dl.Address, "xhttp_download.address")
+	if err != nil {
+		return err
+	}
+	dl.Address = addr
+	if dl.Security == topology.SecurityModeTLS && isIP && dl.SNI == "" && dl.XHTTPHost == "" {
+		return fmt.Errorf("core: xhttp_download tls mode with IP address %q requires sni or xhttp_host", addr)
+	}
+	return nil
+}
+
+func collectManagedWGTransitListens(managed *xraywire.Config) map[string]string {
+	if managed == nil {
+		return nil
+	}
+	allowed := make(map[string]string)
+	for _, inb := range managed.Inbounds {
+		tag := strings.ToLower(strings.TrimSpace(inb.Tag))
+		if tag != "transit-wg" && tag != "transit-wg-tcp" {
+			continue
+		}
+		listen := strings.TrimSpace(inb.Listen)
+		if listen != "" && topology.ValidateWGIP(listen) == nil {
+			allowed[tag] = listen
+		}
+	}
+	return allowed
+}
+
+func validateXrayLogSection(obj map[string]any, sentinel error) error {
+	logVal, hasLog := obj["log"]
+	if !hasLog || logVal == nil {
+		return nil
+	}
+	logMap, ok := logVal.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: log must be a JSON object", sentinel)
+	}
+	for _, field := range []string{"access", "error"} {
+		val, exists := logMap[field]
+		if !exists || val == nil {
+			continue
+		}
+		s, ok := val.(string)
+		if !ok {
+			return fmt.Errorf("%w: log.%s must be a string", sentinel, field)
+		}
+		trimmed := strings.TrimSpace(s)
+		if trimmed == "" || strings.EqualFold(trimmed, "none") {
+			continue
+		}
+		if err := core.ValidateCoreLogFilePath(s, "log."+field, sentinel); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validatePlaintextVLESSInboundLoopback(inb map[string]any, requireExplicitSecurity bool, allowedWGListen map[string]string, sentinel error) error {
+	proto, _ := inb["protocol"].(string)
+	if !strings.EqualFold(strings.TrimSpace(proto), "vless") {
+		return nil
+	}
+	tag, _ := inb["tag"].(string)
+	normTag := strings.ToLower(strings.TrimSpace(tag))
+	ss, _ := inb["streamSettings"].(map[string]any)
+	sec := ""
+	if ss != nil {
+		if rawSec, ok := ss["security"].(string); ok {
+			sec = strings.ToLower(strings.TrimSpace(rawSec))
+		}
+	}
+	isPlaintext := sec == topology.SecurityModeNone || (requireExplicitSecurity && sec != topology.SecurityModeTLS && sec != topology.SecurityModeReality)
+	if !isPlaintext {
+		return nil
+	}
+	listen, _ := inb["listen"].(string)
+	trimmedListen := strings.TrimSpace(listen)
+	if trimmedListen == "127.0.0.1" || trimmedListen == "::1" {
+		return nil
+	}
+	if allowedWGListen != nil {
+		if expectedIP, ok := allowedWGListen[normTag]; ok && expectedIP != "" && trimmedListen == expectedIP && topology.ValidateWGIP(trimmedListen) == nil {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: plaintext VLESS inbound %q (security: %q) must bind strictly to loopback (127.0.0.1 or ::1)", sentinel, tag, topology.SecurityModeNone)
+}
+
+func validateNonLoopbackDangerousXrayInbound(inb map[string]any, sentinel error) error {
+	proto := strings.ToLower(strings.TrimSpace(core.StrVal(inb["protocol"])))
+	switch proto {
+	case "dokodemo-door", "socks", "http":
+	default:
+		return nil
+	}
+	listen := strings.TrimSpace(core.StrVal(inb["listen"]))
+	if listen != "127.0.0.1" && listen != "::1" {
+		return fmt.Errorf("%w: %s inbound %q must bind strictly to loopback (127.0.0.1 or ::1)", sentinel, proto, core.StrVal(inb["tag"]))
+	}
+	return nil
+}
+
+func validateXrayInboundTLSCertPaths(inb map[string]any, sentinel error) error {
+	ss := core.MapVal(inb["streamSettings"])
+	if ss == nil {
+		return nil
+	}
+	tlsSettings := core.MapVal(ss["tlsSettings"])
+	if tlsSettings == nil {
+		return nil
+	}
+	certs, _ := tlsSettings["certificates"].([]any)
+	for _, rawCert := range certs {
+		cm, ok := rawCert.(map[string]any)
+		if !ok || cm == nil {
+			continue
+		}
+		if certFile := core.StrVal(cm["certificateFile"]); certFile != "" {
+			if err := topology.ValidateLocalFilePath(certFile, "certificateFile"); err != nil {
+				return fmt.Errorf("%w: %w", sentinel, err)
+			}
+		}
+		if keyFile := core.StrVal(cm["keyFile"]); keyFile != "" {
+			if err := topology.ValidateLocalFilePath(keyFile, "keyFile"); err != nil {
+				return fmt.Errorf("%w: %w", sentinel, err)
+			}
+		}
+	}
+	return nil
+}
+
+func validateBurstObservatoryFields(burstMap map[string]any, sentinel error) error {
+	if err := validateBurstSubjectSelector(burstMap, sentinel); err != nil {
+		return err
+	}
+	pingVal, exists := burstMap["pingConfig"]
+	if !exists || pingVal == nil {
+		return nil
+	}
+	pingMap, ok := pingVal.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: burstObservatory.pingConfig must be a JSON object", sentinel)
+	}
+	return validateBurstPingConfig(pingMap, sentinel)
+}
+
+func validateBurstSubjectSelector(burstMap map[string]any, sentinel error) error {
+	selVal, exists := burstMap["subjectSelector"]
+	if !exists {
+		return nil
+	}
+	selList, ok := selVal.([]any)
+	if !ok {
+		return fmt.Errorf("%w: burstObservatory.subjectSelector must be an array", sentinel)
+	}
+	for _, item := range selList {
+		s, ok := item.(string)
+		if !ok || strings.TrimSpace(s) == "" {
+			return fmt.Errorf("%w: burstObservatory.subjectSelector entries must be non-empty strings", sentinel)
+		}
+	}
+	return nil
+}
+
+func validateBurstPingConfig(pingMap map[string]any, sentinel error) error {
+	if err := validateBurstProbeURLField(pingMap, "destination", false, sentinel); err != nil {
+		return err
+	}
+	if err := validateBurstProbeURLField(pingMap, "connectivity", true, sentinel); err != nil {
+		return err
+	}
+	if intervalVal, hasInterval := pingMap["interval"]; hasInterval {
+		interval, ok := intervalVal.(string)
+		if !ok || strings.TrimSpace(interval) == "" || strings.ContainsAny(interval, "\r\n\t") {
+			return fmt.Errorf("%w: burstObservatory.pingConfig.interval must be a non-empty string", sentinel)
+		}
+	}
+	return nil
+}
+
+func validateBurstProbeURLField(pingMap map[string]any, field string, allowEmpty bool, sentinel error) error {
+	val, exists := pingMap[field]
+	if !exists {
+		return nil
+	}
+	rawURL, ok := val.(string)
+	if !ok {
+		return fmt.Errorf("%w: burstObservatory.pingConfig.%s must be a string", sentinel, field)
+	}
+	if allowEmpty && strings.TrimSpace(rawURL) == "" {
+		return nil
+	}
+	if _, err := upstream.ValidateProbeURL(rawURL, upstream.ValidateOptions{}); err != nil {
+		return fmt.Errorf("%w: invalid burstObservatory.pingConfig.%s: %w", sentinel, field, err)
+	}
+	return nil
+}

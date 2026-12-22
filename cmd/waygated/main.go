@@ -21,6 +21,7 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/crypto"
+	_ "github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/version"

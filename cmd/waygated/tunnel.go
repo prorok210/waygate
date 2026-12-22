@@ -203,12 +203,12 @@ func (a *App) handleTunnelSessionChange(nodeID int64, connected bool, info tunne
 	if connected {
 		lastSeen = &now
 		status := store.NodeRuntimeStatus{
-			LastSeenAt:      now,
-			AgentVersion:    node.AgentVersion,
-			LastXrayVersion: node.LastXrayVersion,
-			LastCoreVersion: node.LastCoreVersion,
-			LastConfigHash:  node.LastConfigHash,
-			CoreRunning:     node.CoreRunning,
+			LastSeenAt:         now,
+			AgentVersion:       node.AgentVersion,
+			LastXrayVersion:    node.LastXrayVersion,
+			LastCoreVersion:    node.LastCoreVersion,
+			ObservedConfigHash: node.ObservedConfigHash,
+			CoreRunning:        node.CoreRunning,
 		}
 		applyTunnelPeerDetectedIP(&status, node, info.RemoteAddr)
 		_ = a.store.UpdateNodeAgentRuntimeStatus(ctx, nodeID, status)

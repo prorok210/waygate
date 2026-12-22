@@ -1,4 +1,4 @@
-package core
+package core_test
 
 import (
 	"testing"
@@ -6,11 +6,17 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/xray"
+
+	"github.com/prorok210/waygate/internal/core"
+	_ "github.com/prorok210/waygate/internal/driver"
+	driverhaproxy "github.com/prorok210/waygate/internal/driver/haproxy"
+	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
+	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 )
 
 func TestHAProxyRawAllowlistBlocksExploitsAndAllowsValidTCP(t *testing.T) {
 	t.Parallel()
-	drv := NewHAProxyDriver()
+	drv := driverhaproxy.New()
 
 	valid := `
 global
@@ -79,14 +85,14 @@ backend bk_main
 
 	for _, tc := range exploits {
 		t.Run(tc.name, func(t *testing.T) {
-			require.ErrorIs(t, drv.ValidateWireConfig([]byte(tc.cfg)), ErrInvalidRawConfig)
+			require.ErrorIs(t, drv.ValidateWireConfig([]byte(tc.cfg)), core.ErrInvalidRawConfig)
 		})
 	}
 }
 
 func TestXrayHardeningBlocksDangerousInboundsObservatoryAndPKIPaths(t *testing.T) {
 	t.Parallel()
-	drv := NewXrayDriver()
+	drv := driverxray.NewXrayDriver()
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
@@ -146,7 +152,7 @@ func TestXrayHardeningBlocksDangerousInboundsObservatoryAndPKIPaths(t *testing.T
 
 	for _, tc := range rawBad {
 		t.Run(tc.name, func(t *testing.T) {
-			require.ErrorIs(t, drv.ValidateWireConfig([]byte(tc.cfg)), ErrInvalidRawConfig)
+			require.ErrorIs(t, drv.ValidateWireConfig([]byte(tc.cfg)), core.ErrInvalidRawConfig)
 		})
 	}
 
@@ -159,7 +165,7 @@ func TestXrayHardeningBlocksDangerousInboundsObservatoryAndPKIPaths(t *testing.T
 		ID: 1, Name: "xr-hard", PublicIPv4: "198.51.100.5", WGIP: "10.250.0.5",
 		RealityMode: xray.RealityModeSelfSteal, RealitySNI: "hard.example.com", CoverTLSPort: 9443,
 		RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
-		CoreType: CoreTypeXray, ConfigMode: ConfigModeTemplate, Enabled: true,
+		CoreType: core.CoreTypeXray, ConfigMode: core.ConfigModeTemplate, Enabled: true,
 	}
 	for _, tmpl := range []string{
 		`{"burstObservatory":{"subjectSelector":["a"],"pingConfig":{"destination":"http://169.254.169.254/latest/meta-data"}}}`,
@@ -171,11 +177,11 @@ func TestXrayHardeningBlocksDangerousInboundsObservatoryAndPKIPaths(t *testing.T
 	} {
 		n := baseNode
 		n.ConfigTemplate = tmpl
-		_, rerr := drv.Render(RenderContext{
+		_, rerr := drv.Render(core.RenderContext{
 			State:    xray.ClusterState{Nodes: []xray.NodeConfig{n}},
 			NodeName: n.Name,
 		})
-		require.ErrorIs(t, rerr, ErrInvalidTemplate, "template %s should fail", tmpl)
+		require.ErrorIs(t, rerr, core.ErrInvalidTemplate, "template %s should fail", tmpl)
 	}
 
 	// RFC 6598 CGNAT (100.64.0.0/10) wg_ip transit-wg inbound MUST stay valid in Xray template mode
@@ -184,13 +190,13 @@ func TestXrayHardeningBlocksDangerousInboundsObservatoryAndPKIPaths(t *testing.T
 		ID: 10, Name: "xr-cgnat-entry", PublicIPv4: "198.51.100.10", WGIP: "100.64.0.10",
 		RealityMode: xray.RealityModeSelfSteal, RealitySNI: "entry.example.com", CoverTLSPort: 9443,
 		RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
-		CoreType: CoreTypeXray, ConfigMode: ConfigModeManaged, Enabled: true,
+		CoreType: core.CoreTypeXray, ConfigMode: core.ConfigModeManaged, Enabled: true,
 	}
 	cgnatExit := xray.NodeConfig{
 		ID: 11, Name: "xr-cgnat-exit", PublicIPv4: "198.51.100.11", WGIP: "100.64.0.11",
 		RealityMode: xray.RealityModeSelfSteal, RealitySNI: "exit.example.com", CoverTLSPort: 9443,
 		RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
-		CoreType: CoreTypeXray, ConfigMode: ConfigModeManaged, Enabled: true,
+		CoreType: core.CoreTypeXray, ConfigMode: core.ConfigModeManaged, Enabled: true,
 	}
 	cgnatChain := xray.ChainConfig{
 		ID: 1, Name: "cgnat-wg-chain", Enabled: true, EgressMode: "direct",
@@ -199,27 +205,27 @@ func TestXrayHardeningBlocksDangerousInboundsObservatoryAndPKIPaths(t *testing.T
 			{HopOrder: 1, Kind: "node", NodeID: cgnatExit.ID, TransitFamily: "wg0", TransitUUID: "11111111-1111-4111-8111-111111111111"},
 		},
 	}
-	managedRes, err := drv.Render(RenderContext{
+	managedRes, err := drv.Render(core.RenderContext{
 		State:    xray.ClusterState{Nodes: []xray.NodeConfig{cgnatEntry, cgnatExit}, Chains: []xray.ChainConfig{cgnatChain}},
 		NodeName: cgnatExit.Name,
 	})
 	require.NoError(t, err)
 	cgnatExitTmpl := cgnatExit
-	cgnatExitTmpl.ConfigMode = ConfigModeTemplate
+	cgnatExitTmpl.ConfigMode = core.ConfigModeTemplate
 	cgnatExitTmpl.ConfigTemplate = string(managedRes.WireConfig)
-	_, err = drv.Render(RenderContext{
+	_, err = drv.Render(core.RenderContext{
 		State:    xray.ClusterState{Nodes: []xray.NodeConfig{cgnatEntry, cgnatExitTmpl}, Chains: []xray.ChainConfig{cgnatChain}},
 		NodeName: cgnatExitTmpl.Name,
 	})
 	require.NoError(t, err, "CGNAT 100.64.0.11 managed transit-wg must remain valid in Xray template mode")
 	// Raw mode still rejects plaintext transit-wg on CGNAT.
 	rawCGNATPlain := `{"inbounds":[{"tag":"api","listen":"127.0.0.1","port":10085,"protocol":"dokodemo-door"},{"tag":"transit-wg","listen":"100.64.0.11","port":8444,"protocol":"vless","streamSettings":{"security":"none"}}]}`
-	require.ErrorIs(t, drv.ValidateWireConfig([]byte(rawCGNATPlain)), ErrInvalidRawConfig)
+	require.ErrorIs(t, drv.ValidateWireConfig([]byte(rawCGNATPlain)), core.ErrInvalidRawConfig)
 }
 
 func TestSingboxHardeningBlocksTransitWGBypassClashUIAndPKIPaths(t *testing.T) {
 	t.Parallel()
-	drv := NewSingboxDriver()
+	drv := driversingbox.NewSingboxDriver()
 
 	rawBad := []struct {
 		name string
@@ -244,7 +250,7 @@ func TestSingboxHardeningBlocksTransitWGBypassClashUIAndPKIPaths(t *testing.T) {
 
 	for _, tc := range rawBad {
 		t.Run(tc.name, func(t *testing.T) {
-			require.ErrorIs(t, drv.ValidateWireConfig([]byte(tc.cfg)), ErrInvalidRawConfig)
+			require.ErrorIs(t, drv.ValidateWireConfig([]byte(tc.cfg)), core.ErrInvalidRawConfig)
 		})
 	}
 
@@ -272,12 +278,12 @@ func TestSingboxHardeningBlocksTransitWGBypassClashUIAndPKIPaths(t *testing.T) {
 		`{"log":{"output":"/var/lib/waygate-agent/state.json"}}`,
 		`{"log":{"output":"/var/lib/waygate-agent/tls-certs/example.com/privkey.pem"}}`,
 	} {
-		_, err := mergeSingboxTemplateDoc(managedDoc, badTmpl, nil)
-		require.ErrorIs(t, err, ErrInvalidTemplate, "singbox template %s must fail", badTmpl)
+		_, err := driversingbox.MergeSingboxTemplateDoc(managedDoc, badTmpl, nil)
+		require.ErrorIs(t, err, core.ErrInvalidTemplate, "singbox template %s must fail", badTmpl)
 	}
-	_, err := mergeSingboxTemplateDoc(managedDoc, `{"log":{"output":"stderr"}}`, nil)
+	_, err := driversingbox.MergeSingboxTemplateDoc(managedDoc, `{"log":{"output":"stderr"}}`, nil)
 	require.NoError(t, err)
-	_, err = mergeSingboxTemplateDoc(managedDoc, `{"log":{"output":"/var/log/sing-box.log"}}`, nil)
+	_, err = driversingbox.MergeSingboxTemplateDoc(managedDoc, `{"log":{"output":"/var/log/sing-box.log"}}`, nil)
 	require.NoError(t, err)
 }
 

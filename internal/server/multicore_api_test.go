@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/core"
+	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/xray"
@@ -52,13 +53,13 @@ func TestListCoresAndMultiCoreNodeCRUDAndChainConflict(t *testing.T) {
 	assert.False(t, byType[core.CoreTypeSingbox].Capabilities.SupportsL4Passthrough)
 	assert.False(t, byType[core.CoreTypeSingbox].Capabilities.SupportsLiveUserSync)
 	assert.True(t, byType[core.CoreTypeSingbox].Capabilities.SupportsTrafficStats)
-	assert.True(t, byType[core.CoreTypeSingbox].Capabilities.SupportsGracefulReload)
+	assert.False(t, byType[core.CoreTypeSingbox].Capabilities.SupportsGracefulReload)
 	assert.True(t, byType[core.CoreTypeSingbox].Capabilities.SupportsRawTemplate)
 	assert.NotEmpty(t, byType[core.CoreTypeSingbox].DefaultConfig)
-	assert.Equal(t, xray.SingboxDefaultURLTestInterval, byType[core.CoreTypeSingbox].DefaultConfig["urltest_interval"])
+	assert.Equal(t, driversingbox.SingboxDefaultURLTestInterval, byType[core.CoreTypeSingbox].DefaultConfig["urltest_interval"])
 	tolRaw, ok := byType[core.CoreTypeSingbox].DefaultConfig["urltest_tolerance"].(float64)
 	require.True(t, ok)
-	assert.Equal(t, xray.SingboxDefaultURLTestTolerance, int(tolRaw))
+	assert.Equal(t, driversingbox.SingboxDefaultURLTestTolerance, int(tolRaw))
 	assert.NotEmpty(t, byType[core.CoreTypeSingbox].Fields)
 
 	assert.True(t, byType[core.CoreTypeXray].Capabilities.SupportsClientTermination)

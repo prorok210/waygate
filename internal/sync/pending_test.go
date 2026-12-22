@@ -664,9 +664,9 @@ func TestPendingChangesDoesNotBlockOnSyncMuOrSlowDNS(t *testing.T) {
 		syncer.Close()
 	})
 
-	// Hold syncMu explicitly to simulate an in-flight Apply/Reconcile while calling read-only PendingChanges.
-	syncer.syncMu.Lock()
-	defer syncer.syncMu.Unlock()
+	// Hold the node's per-node lock explicitly to simulate an in-flight Apply/Reconcile while calling read-only PendingChanges.
+	unlockNode := syncer.lockNode(node.ID)
+	defer unlockNode()
 
 	callCtx, cancel := context.WithTimeout(ctx, 1*time.Second)
 	defer cancel()

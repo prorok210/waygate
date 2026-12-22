@@ -189,8 +189,8 @@ func (s *ClusterSyncer) SwitchNodeCore(ctx context.Context, nodeID int64, target
 		return nil, err
 	}
 
-	s.syncMu.Lock()
-	defer s.syncMu.Unlock()
+	unlock := s.lockNode(nodeID)
+	defer unlock()
 
 	node, err := s.store.GetNodeByID(ctx, nodeID)
 	if err != nil {

@@ -93,7 +93,7 @@ func TestOpenValidationPoolAndDatabaseInfo(t *testing.T) {
 	assert.Equal(t, "postgresql", info.Engine)
 	assert.Equal(t, "ok", info.Status)
 	assert.NotEmpty(t, info.ServerVersion)
-	assert.Equal(t, 9, info.SchemaVersion)
+	assert.Equal(t, 10, info.SchemaVersion)
 	assert.Equal(t, int32(4), info.Pool.MaxConns)
 
 	// Verify session TimeZone is normalized to UTC.
@@ -143,7 +143,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 9, ver)
+	require.Equal(t, 10, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -223,6 +223,15 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 		"idx_subscription_mirrors_dns_provider",
 		"idx_node_tls_certs_node_id",
 		"idx_node_tls_certs_status_not_after",
+		"idx_chains_gateway_id",
+		"idx_alert_events_node_id",
+		"idx_alert_mutes_node_id",
+		"idx_node_join_tokens_dns_provider_id",
+		"idx_node_join_tokens_used_node_id",
+		"idx_node_tls_certs_dns_provider_id",
+		"uq_alert_events_firing_rule_node",
+		"idx_alert_events_resolved_retention",
+		"idx_metric_samples_sampled_at",
 	} {
 		var idxCount int
 		require.NoError(t, s1.pool.QueryRow(ctx, `SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = $1`, idxName).Scan(&idxCount))
@@ -239,7 +248,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 9, gotVer)
+	require.Equal(t, 10, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1733,6 +1742,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{7, "0007_node_traffic_stats_mode.sql"},
 		{8, "0008_session_step_up.sql"},
 		{9, "0009_host_ip_remove_vm_providers.sql"},
+		{10, "0010_indexes_metrics_retention_cleanup.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1747,7 +1757,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 9, ver)
+	require.Equal(t, 10, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -2320,14 +2330,14 @@ func TestMigration0009UpgradeFromLegacyVMProviders(t *testing.T) {
 	conn.Release()
 	pool.Close()
 
-	// Now run standard Open(..., AutoMigrate: true) which applies migration 0009.
+	// Now run standard Open(..., AutoMigrate: true) which applies migrations 0009+.
 	upgraded, err := Open(ctx, OpenOptions{DSN: dsn, MaxConns: 2, AutoMigrate: true})
 	require.NoError(t, err)
 	defer func() { _ = upgraded.Close() }()
 
 	ver, err := upgraded.SchemaVersion(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 9, ver)
+	assert.Equal(t, 10, ver)
 
 	// Legacy VM provider deleted, DNS provider preserved.
 	provs, err := upgraded.ListProviders(ctx)

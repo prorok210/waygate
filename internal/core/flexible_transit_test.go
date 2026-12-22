@@ -1,4 +1,4 @@
-package core
+package core_test
 
 import (
 	"testing"
@@ -7,14 +7,19 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/xray"
+
+	"github.com/prorok210/waygate/internal/core"
+	_ "github.com/prorok210/waygate/internal/driver"
+	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
+	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 )
 
 func TestXrayDriverFlexibleTransitProjectionAndValidation(t *testing.T) {
 	t.Parallel()
 
-	drv := NewXrayDriver()
+	drv := driverxray.NewXrayDriver()
 	n := xray.NodeConfig{
-		ID: 1, Name: "node-1", Enabled: true, CoreType: CoreTypeXray,
+		ID: 1, Name: "node-1", Enabled: true, CoreType: core.CoreTypeXray,
 		PublicIPv4: "198.51.100.10", PublicDomain: "node1.example.com",
 		CoreConfigJSON: `{
 			"transit_transport":"grpc",
@@ -28,30 +33,30 @@ func TestXrayDriverFlexibleTransitProjectionAndValidation(t *testing.T) {
 			"transit_cdn_port":8443
 		}`,
 	}
-	require.NoError(t, drv.ValidateNode(NodeContext{Node: n}))
+	require.NoError(t, drv.ValidateNode(core.NodeContext{Node: n}))
 
-	cfg, err := XrayCoreConfigFromNode(n)
+	cfg, err := driverxray.CoreConfigFromNode(n)
 	require.NoError(t, err)
 	assert.Equal(t, xray.TransitTransportGRPC, cfg.TransitTransport)
 	assert.Equal(t, xray.SecurityModeTLS, cfg.TransitSecurityMode)
 
 	target := n
-	require.NoError(t, ApplyXrayCoreConfigToNode(cfg, &target))
+	require.NoError(t, driverxray.ApplyXrayCoreConfigToNode(cfg, &target))
 	assert.Equal(t, xray.TransitTransportXHTTP, target.TransitTransport, "DB transit_transport must project to DB-compatible value")
 
 	// Reject port collision between transit_port and primary inbound port 443.
 	badPort := n
 	badPort.CoreConfigJSON = `{"transit_port":443,"transit_transport":"ws"}`
-	err = drv.ValidateNode(NodeContext{Node: badPort})
+	err = drv.ValidateNode(core.NodeContext{Node: badPort})
 	require.Error(t, err)
 }
 
 func TestSingboxXrayFlexibleTransitRenderInterop(t *testing.T) {
 	t.Parallel()
 
-	reg := DefaultRegistry()
+	reg := core.DefaultRegistry()
 	sbEntry := xray.NodeConfig{
-		ID: 1, Name: "sb-entry", Enabled: true, CoreType: CoreTypeSingbox,
+		ID: 1, Name: "sb-entry", Enabled: true, CoreType: core.CoreTypeSingbox,
 		PublicIPv4: "198.51.100.1", PublicDomain: "sb.example.com",
 		RealitySNI: "sni.example.com", RealityDest: "cover.example.com:443",
 		RealityPrivateKey: "sb-priv", RealityPublicKey: "sb-pub", RealityShortID: "01ab",
@@ -59,7 +64,7 @@ func TestSingboxXrayFlexibleTransitRenderInterop(t *testing.T) {
 		CoreConfigJSON: `{"client_inbounds":[{"tag":"vl-in","protocol":"vless","port":443,"transport":"vision","security_mode":"reality","reality_sni":"sni.example.com","reality_dest":"cover.example.com:443"}]}`,
 	}
 	xrayExit := xray.NodeConfig{
-		ID: 2, Name: "xray-exit", Enabled: true, CoreType: CoreTypeXray,
+		ID: 2, Name: "xray-exit", Enabled: true, CoreType: core.CoreTypeXray,
 		PublicDomain: "exit.example.com",
 		CoreConfigJSON: `{
 			"transit_transport":"ws",
@@ -82,10 +87,10 @@ func TestSingboxXrayFlexibleTransitRenderInterop(t *testing.T) {
 			},
 		}},
 	}
-	_, err := ResolveChainGraph(reg, state)
+	_, err := core.ResolveChainGraph(reg, state)
 	require.NoError(t, err)
 
-	sbRendered, err := NewSingboxDriver().Render(RenderContext{State: state, NodeName: "sb-entry"})
+	sbRendered, err := driversingbox.NewSingboxDriver().Render(core.RenderContext{State: state, NodeName: "sb-entry"})
 	require.NoError(t, err)
 	wire := string(sbRendered.WireConfig)
 	assert.Contains(t, wire, `"server": "cdn.exit.example.com"`)
@@ -94,7 +99,7 @@ func TestSingboxXrayFlexibleTransitRenderInterop(t *testing.T) {
 	assert.Contains(t, wire, `"Host": "ws.exit.example.com"`)
 	assert.Contains(t, wire, `"ipv4_only"`)
 
-	xrayRendered, err := NewXrayDriver().Render(RenderContext{State: state, NodeName: "xray-exit"})
+	xrayRendered, err := driverxray.NewXrayDriver().Render(core.RenderContext{State: state, NodeName: "xray-exit"})
 	require.NoError(t, err)
 	assert.Contains(t, string(xrayRendered.WireConfig), `"listen": "127.0.0.1"`)
 	assert.Contains(t, string(xrayRendered.WireConfig), `"security": "none"`)

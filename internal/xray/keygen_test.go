@@ -45,7 +45,7 @@ func TestGenerateRealityKeypair_FormatRoundTripAndUniqueness(t *testing.T) {
 		sidBytes, err := hex.DecodeString(kp.ShortID)
 		require.NoErrorf(t, err, "ShortID %q hex decode", kp.ShortID)
 		assert.Len(t, sidBytes, 8)
-		require.NoErrorf(t, validateShortID(kp.ShortID), "ShortID %q validateShortID", kp.ShortID)
+		require.NoErrorf(t, ValidateShortID(kp.ShortID), "ShortID %q validateShortID", kp.ShortID)
 
 		// Round-trip public key derivation.
 		derived, err := DeriveRealityPublicKey(kp.PrivateKey)
