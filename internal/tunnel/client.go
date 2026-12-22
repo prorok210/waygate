@@ -26,10 +26,11 @@ import (
 var errIntentionalReconnect = errors.New("tunnel: intentional reconnect")
 
 const (
-	defaultInitialBackoff     = 1 * time.Second
-	defaultMaxBackoff         = 30 * time.Second
-	defaultStableSession      = 30 * time.Second
-	defaultSubProxyDialTimout = 5 * time.Second
+	defaultInitialBackoff        = 1 * time.Second
+	defaultMaxBackoff            = 30 * time.Second
+	defaultStableSession         = 30 * time.Second
+	defaultStableReconnectMaxJit = 5 * time.Second
+	defaultSubProxyDialTimout    = 5 * time.Second
 )
 
 // ClientTLSProvider returns a fresh strict TLS 1.3 mTLS client config for connecting
@@ -38,41 +39,43 @@ type ClientTLSProvider func(serverName string) (*tls.Config, error)
 
 // ClientConfig configures the agent-side outbound reverse-tunnel connector.
 type ClientConfig struct {
-	ServerAddr          string
-	TLSProvider         ClientTLSProvider
-	OuterRootCAs        *x509.CertPool
-	KeepAliveInterval   time.Duration
-	HandshakeTimeout    time.Duration
-	MaxStreams          int
-	MaxReverseStreams   int
-	SubProxyDialTimeout time.Duration
-	InitialBackoff      time.Duration
-	MaxBackoff          time.Duration
-	StableSession       time.Duration
-	Logger              *slog.Logger
-	OnConnected         func(transport string)
-	OnDisconnected      func(err error)
+	ServerAddr               string
+	TLSProvider              ClientTLSProvider
+	OuterRootCAs             *x509.CertPool
+	KeepAliveInterval        time.Duration
+	HandshakeTimeout         time.Duration
+	MaxStreams               int
+	MaxReverseStreams        int
+	SubProxyDialTimeout      time.Duration
+	InitialBackoff           time.Duration
+	MaxBackoff               time.Duration
+	StableSession            time.Duration
+	StableReconnectMaxJitter time.Duration
+	Logger                   *slog.Logger
+	OnConnected              func(transport string)
+	OnDisconnected           func(err error)
 }
 
 // Client maintains a persistent outbound mTLS (or WSS+inner-mTLS) yamux reverse tunnel
 // from waygate-agent to waygated with exponential backoff + jitter reconnection.
 type Client struct {
-	endpoint            ServerEndpoint
-	tlsProvider         ClientTLSProvider
-	outerRootCAs        *x509.CertPool
-	keepAliveInterval   time.Duration
-	handshakeTimeout    time.Duration
-	maxStreams          int
-	maxReverseStreams   int
-	subProxyBudget      *StreamBudget
-	subProxyDialTimeout time.Duration
-	initialBackoff      time.Duration
-	maxBackoff          time.Duration
-	stableSession       time.Duration
-	logger              *slog.Logger
-	onConnected         func(transport string)
-	onDisconnected      func(err error)
-	reconnectCh         chan struct{}
+	endpoint                 ServerEndpoint
+	tlsProvider              ClientTLSProvider
+	outerRootCAs             *x509.CertPool
+	keepAliveInterval        time.Duration
+	handshakeTimeout         time.Duration
+	maxStreams               int
+	maxReverseStreams        int
+	subProxyBudget           *StreamBudget
+	subProxyDialTimeout      time.Duration
+	initialBackoff           time.Duration
+	maxBackoff               time.Duration
+	stableSession            time.Duration
+	stableReconnectMaxJitter time.Duration
+	logger                   *slog.Logger
+	onConnected              func(transport string)
+	onDisconnected           func(err error)
+	reconnectCh              chan struct{}
 
 	activeMu   sync.RWMutex
 	activeSess *Session
@@ -118,28 +121,33 @@ func NewClient(cfg ClientConfig) (*Client, error) {
 	if stable <= 0 {
 		stable = defaultStableSession
 	}
+	stableMaxJitter := cfg.StableReconnectMaxJitter
+	if stableMaxJitter <= 0 {
+		stableMaxJitter = defaultStableReconnectMaxJit
+	}
 	logger := cfg.Logger
 	if logger == nil {
 		logger = slog.New(slog.NewTextHandler(io.Discard, nil))
 	}
 
 	return &Client{
-		endpoint:            ep,
-		tlsProvider:         cfg.TLSProvider,
-		outerRootCAs:        cfg.OuterRootCAs,
-		keepAliveInterval:   cfg.KeepAliveInterval,
-		handshakeTimeout:    hsTimeout,
-		maxStreams:          maxStreams,
-		maxReverseStreams:   maxReverseStreams,
-		subProxyBudget:      NewStreamBudget(maxReverseStreams),
-		subProxyDialTimeout: subProxyDialTimeout,
-		initialBackoff:      initBackoff,
-		maxBackoff:          maxBackoff,
-		stableSession:       stable,
-		logger:              logger,
-		onConnected:         cfg.OnConnected,
-		onDisconnected:      cfg.OnDisconnected,
-		reconnectCh:         make(chan struct{}, 1),
+		endpoint:                 ep,
+		tlsProvider:              cfg.TLSProvider,
+		outerRootCAs:             cfg.OuterRootCAs,
+		keepAliveInterval:        cfg.KeepAliveInterval,
+		handshakeTimeout:         hsTimeout,
+		maxStreams:               maxStreams,
+		maxReverseStreams:        maxReverseStreams,
+		subProxyBudget:           NewStreamBudget(maxReverseStreams),
+		subProxyDialTimeout:      subProxyDialTimeout,
+		initialBackoff:           initBackoff,
+		maxBackoff:               maxBackoff,
+		stableSession:            stable,
+		stableReconnectMaxJitter: stableMaxJitter,
+		logger:                   logger,
+		onConnected:              cfg.OnConnected,
+		onDisconnected:           cfg.OnDisconnected,
+		reconnectCh:              make(chan struct{}, 1),
 	}, nil
 }
 
@@ -243,11 +251,13 @@ func (c *Client) Run(ctx context.Context, serveFn func(ctx context.Context, ln n
 			c.onDisconnected(err)
 		}
 
+		var wait time.Duration
 		if time.Since(started) >= c.stableSession {
 			backoff = c.initialBackoff
+			wait = randomUniformDuration(c.stableReconnectMaxJitter)
+		} else {
+			wait = jitteredBackoff(backoff)
 		}
-
-		wait := jitteredBackoff(backoff)
 		c.logger.Warn("reverse tunnel disconnected; scheduling reconnect",
 			"server", c.endpoint.DialAddr,
 			"backoff", wait.Round(time.Millisecond).String(),
@@ -541,6 +551,21 @@ func verifyCertChainWithInternalOrSystem(rawCerts [][]byte, serverName string, i
 		return fmt.Errorf("server certificate failed verification: %w", err)
 	}
 	return nil
+}
+
+// randomUniformDuration returns a uniform cryptographically random duration in [0, maxWait].
+// Used after a stable session disconnects so a fleet restarting against waygated spreads
+// reconnect handshakes across a 0-5s window instead of forming a thundering herd.
+func randomUniformDuration(maxWait time.Duration) time.Duration {
+	if maxWait <= 0 {
+		return 0
+	}
+	var b [8]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return maxWait / 2
+	}
+	unit := float64(binary.BigEndian.Uint64(b[:])>>11) / float64(1<<53)
+	return time.Duration(float64(maxWait) * unit)
 }
 
 // jitteredBackoff applies +/- 25% uniform jitter using crypto/rand so reconnecting

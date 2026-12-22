@@ -1,15 +1,18 @@
 package sync
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net"
+	"net/http"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -83,6 +86,12 @@ type TLSCertAgentClient interface {
 	SyncTLSCerts(ctx context.Context, req *proto.SyncTLSCertsRequest) (*proto.SyncTLSCertsResponse, error)
 }
 
+// ConnectionCloserClient is an optional AgentClient extension for terminating active
+// client connections by subscription email (e.g. sing-box clash_api DELETE /connections).
+type ConnectionCloserClient interface {
+	CloseConnections(ctx context.Context, req *proto.CloseConnectionsRequest) (*proto.CloseConnectionsResponse, error)
+}
+
 // AgentClientFactory constructs or retrieves an AgentClient for a cluster node.
 type AgentClientFactory interface {
 	ClientForNode(node store.Node) (AgentClient, error)
@@ -96,15 +105,381 @@ var (
 	_ CoreLifecycleClient          = (*proto.AgentClient)(nil)
 	_ CoreInstallerAgentClient     = (*proto.AgentClient)(nil)
 	_ MirrorCacheInvalidatorClient = (*proto.AgentClient)(nil)
+	_ AgentClient                  = (*managedAgentClient)(nil)
+	_ TLSCertAgentClient           = (*managedAgentClient)(nil)
+	_ TransitProbeClient           = (*managedAgentClient)(nil)
+	_ CoreAgentClient              = (*managedAgentClient)(nil)
+	_ CoreLifecycleClient          = (*managedAgentClient)(nil)
+	_ CoreInstallerAgentClient     = (*managedAgentClient)(nil)
+	_ MirrorAgentClient            = (*managedAgentClient)(nil)
+	_ MirrorCacheInvalidatorClient = (*managedAgentClient)(nil)
+	_ ConnectionCloserClient       = (*managedAgentClient)(nil)
 	_ AgentClientFactory           = (*MTLSClientFactory)(nil)
 )
 
 // ErrPeerCertRevoked indicates a direct-mode agent presented a revoked mTLS certificate.
 var ErrPeerCertRevoked = errors.New("sync: peer mTLS certificate is revoked")
 
+// managedAgentClient wraps *proto.AgentClient to add:
+//  1. Per-node cancellable RPC contexts canceled immediately on cert revocation or eviction.
+//  2. Optional gzip request/response compression with strict decompressed size bounds.
+//  3. Raised 32 MiB response/payload ceilings for core config, metrics, and live user sync.
+//  4. POST /agent/v1/core/connections/close support for sing-box session revocation.
+type managedAgentClient struct {
+	base           *proto.AgentClient
+	baseURL        string
+	scaleClient    *http.Client
+	scaleTransport *http.Transport
+	nodeCtx        context.Context
+	nodeCancel     context.CancelCauseFunc
+}
+
+func newManagedAgentClient(baseURL string, tlsCfg *tls.Config, timeout time.Duration) (*managedAgentClient, error) {
+	base, err := proto.NewAgentClient(baseURL, tlsCfg, timeout)
+	if err != nil {
+		return nil, err
+	}
+	if timeout <= 0 {
+		timeout = proto.DefaultClientTimeout
+	}
+	dialTimeout := min(timeout, 5*time.Second)
+	scaleTransport := &http.Transport{
+		Proxy: nil,
+		DialContext: (&net.Dialer{
+			Timeout:   dialTimeout,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		TLSClientConfig:       tlsCfg.Clone(),
+		TLSHandshakeTimeout:   dialTimeout,
+		ResponseHeaderTimeout: timeout,
+		IdleConnTimeout:       60 * time.Second,
+		MaxIdleConns:          16,
+		MaxIdleConnsPerHost:   4,
+		ForceAttemptHTTP2:     true,
+		DisableCompression:    true,
+	}
+	scaleClient := &http.Client{
+		Transport: scaleTransport,
+		Timeout:   timeout,
+		CheckRedirect: func(*http.Request, []*http.Request) error {
+			return errors.New("redirects are not allowed for agent API")
+		},
+	}
+	nodeCtx, nodeCancel := context.WithCancelCause(context.Background())
+	return &managedAgentClient{
+		base:           base,
+		baseURL:        strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		scaleClient:    scaleClient,
+		scaleTransport: scaleTransport,
+		nodeCtx:        nodeCtx,
+		nodeCancel:     nodeCancel,
+	}, nil
+}
+
+func (c *managedAgentClient) bindContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := context.Cause(c.nodeCtx); err != nil {
+		canceled, cancel := context.WithCancelCause(ctx)
+		cancel(err)
+		return canceled, func() {}
+	}
+	bound, cancel := context.WithCancelCause(ctx)
+	stop := context.AfterFunc(c.nodeCtx, func() {
+		cancel(context.Cause(c.nodeCtx))
+	})
+	return bound, func() {
+		stop()
+		cancel(nil)
+	}
+}
+
+func (c *managedAgentClient) revokeAndClose(cause error) {
+	if c == nil {
+		return
+	}
+	if cause == nil {
+		cause = fmt.Errorf("%w: agent client evicted", context.Canceled)
+	}
+	c.nodeCancel(cause)
+	c.CloseIdleConnections()
+}
+
+func (c *managedAgentClient) CloseIdleConnections() {
+	if c == nil {
+		return
+	}
+	if c.base != nil {
+		c.base.CloseIdleConnections()
+	}
+	if c.scaleTransport != nil {
+		c.scaleTransport.CloseIdleConnections()
+	}
+}
+
+func (c *managedAgentClient) buildJSONRequest(
+	ctx context.Context,
+	method, path string,
+	reqBody any,
+	headers map[string]string,
+) (*http.Request, error) {
+	var (
+		bodyReader io.Reader
+		gzippedReq bool
+	)
+	if reqBody != nil {
+		encoded, err := json.Marshal(reqBody)
+		if err != nil {
+			return nil, fmt.Errorf("%w: failed to encode request", proto.ErrInvalidRequest)
+		}
+		if len(encoded) >= proto.DefaultGzipThresholdBytes {
+			if compressed, cerr := proto.EncodeGzip(encoded); cerr == nil && len(compressed) < len(encoded) {
+				encoded = compressed
+				gzippedReq = true
+			}
+		}
+		bodyReader = bytes.NewReader(encoded)
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, method, c.baseURL+path, bodyReader)
+	if err != nil {
+		return nil, fmt.Errorf("sync: build agent request %s %s failed", method, path)
+	}
+	httpReq.Header.Set("Accept", "application/json")
+	httpReq.Header.Set("Accept-Encoding", "gzip")
+	if reqBody != nil {
+		httpReq.Header.Set("Content-Type", "application/json; charset=utf-8")
+		if gzippedReq {
+			httpReq.Header.Set("Content-Encoding", "gzip")
+		}
+	}
+	for k, v := range headers {
+		httpReq.Header.Set(k, v)
+	}
+	return httpReq, nil
+}
+
+func decodeAgentHTTPResponse(resp *http.Response, maxRespBytes int64, dst any) error {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var env proto.ErrorResponse
+		if derr := proto.DecodeStrictResponse(resp, &env, 16<<10); derr == nil && (env.Code != "" || env.Error != "") {
+			return &proto.APIError{StatusCode: resp.StatusCode, Code: env.Code, Message: env.Error}
+		}
+		return &proto.APIError{StatusCode: resp.StatusCode, Code: "http_error", Message: http.StatusText(resp.StatusCode)}
+	}
+	return proto.DecodeStrictResponse(resp, dst, maxRespBytes)
+}
+
+func (c *managedAgentClient) doJSON(
+	ctx context.Context,
+	method, path string,
+	reqBody any,
+	headers map[string]string,
+	maxRespBytes int64,
+	dst any,
+) error {
+	boundCtx, cancel := c.bindContext(ctx)
+	defer cancel()
+	if err := context.Cause(c.nodeCtx); err != nil {
+		return err
+	}
+	httpReq, err := c.buildJSONRequest(boundCtx, method, path, reqBody, headers)
+	if err != nil {
+		return err
+	}
+	resp, err := c.scaleClient.Do(httpReq)
+	if err != nil {
+		if cause := context.Cause(c.nodeCtx); cause != nil {
+			return cause
+		}
+		return err
+	}
+	defer func() {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 16<<10))
+		_ = resp.Body.Close()
+	}()
+	return decodeAgentHTTPResponse(resp, maxRespBytes, dst)
+}
+
+func (c *managedAgentClient) Health(ctx context.Context) (*proto.HealthResponse, error) {
+	var resp proto.HealthResponse
+	headers := map[string]string{
+		proto.HeaderIncludeBuildTags: "1",
+		proto.HeaderIncludeHostIPs:   "1",
+		proto.HeaderIncludeUsersHash: "1",
+	}
+	if err := c.doJSON(ctx, http.MethodGet, proto.PathHealth, nil, headers, proto.DefaultMaxBodyBytes, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (c *managedAgentClient) Metrics(ctx context.Context) (*proto.MetricsResponse, error) {
+	var resp proto.MetricsResponse
+	headers := map[string]string{
+		proto.HeaderTrafficMode:      proto.TrafficAccountingModeCumulative,
+		proto.HeaderIncludeBuildTags: "1",
+	}
+	if err := c.doJSON(ctx, http.MethodGet, proto.PathMetrics, nil, headers, proto.MaxCoreConfigBodyBytes, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (c *managedAgentClient) GetHostInfo(ctx context.Context) (*proto.HostInfoResponse, error) {
+	bctx, cancel := c.bindContext(ctx)
+	defer cancel()
+	return c.base.GetHostInfo(bctx)
+}
+
+func (c *managedAgentClient) ApplyConfig(ctx context.Context, req *proto.ApplyConfigRequest) (*proto.ApplyConfigResponse, error) {
+	if req == nil || len(bytes.TrimSpace(req.ConfigJSON)) == 0 || !json.Valid(req.ConfigJSON) {
+		return nil, fmt.Errorf("%w: valid config_json is required", proto.ErrInvalidRequest)
+	}
+	var resp proto.ApplyConfigResponse
+	if err := c.doJSON(ctx, http.MethodPut, proto.PathXrayConfig, req, nil, proto.MaxCoreConfigBodyBytes, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (c *managedAgentClient) SyncUsers(ctx context.Context, req *proto.SyncUsersRequest) (*proto.SyncUsersResponse, error) {
+	if req == nil {
+		return nil, fmt.Errorf("%w: sync users request is required", proto.ErrInvalidRequest)
+	}
+	var resp proto.SyncUsersResponse
+	if err := c.doJSON(ctx, http.MethodPost, proto.PathXrayUsersSync, req, nil, proto.MaxCoreConfigBodyBytes, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (c *managedAgentClient) CloseConnections(ctx context.Context, req *proto.CloseConnectionsRequest) (*proto.CloseConnectionsResponse, error) {
+	if req == nil {
+		return nil, fmt.Errorf("%w: close connections request is required", proto.ErrInvalidRequest)
+	}
+	var resp proto.CloseConnectionsResponse
+	if err := c.doJSON(ctx, http.MethodPost, proto.PathCoreConnectionsClose, req, nil, proto.DefaultMaxBodyBytes, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (c *managedAgentClient) ProbeUpstream(ctx context.Context, req *proto.ProbeUpstreamRequest) (*proto.ProbeUpstreamResponse, error) {
+	bctx, cancel := c.bindContext(ctx)
+	defer cancel()
+	return c.base.ProbeUpstream(bctx, req)
+}
+
+func (c *managedAgentClient) RestartXray(ctx context.Context) (*proto.RestartResponse, error) {
+	bctx, cancel := c.bindContext(ctx)
+	defer cancel()
+	return c.base.RestartXray(bctx)
+}
+
+func (c *managedAgentClient) GetCoreConfig(ctx context.Context) (*proto.GetCoreConfigResponse, error) {
+	var resp proto.GetCoreConfigResponse
+	if err := c.doJSON(ctx, http.MethodGet, proto.PathCoreConfig, nil, nil, proto.MaxCoreConfigBodyBytes, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (c *managedAgentClient) ApplyCoreConfig(ctx context.Context, req *proto.ApplyCoreConfigRequest) (*proto.ApplyCoreConfigResponse, error) {
+	if req == nil || strings.TrimSpace(req.Config) == "" {
+		return nil, fmt.Errorf("%w: non-empty config is required", proto.ErrInvalidRequest)
+	}
+	if strings.TrimSpace(req.ExpectedHash) == "" {
+		return nil, fmt.Errorf("%w: expected_hash is required", proto.ErrInvalidRequest)
+	}
+	var resp proto.ApplyCoreConfigResponse
+	if err := c.doJSON(ctx, http.MethodPut, proto.PathCoreConfig, req, nil, proto.MaxCoreConfigBodyBytes, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (c *managedAgentClient) ValidateCoreConfig(ctx context.Context, req *proto.ValidateCoreConfigRequest) (*proto.ValidateCoreConfigResponse, error) {
+	if req == nil || strings.TrimSpace(req.Config) == "" {
+		return nil, fmt.Errorf("%w: non-empty config is required", proto.ErrInvalidRequest)
+	}
+	var resp proto.ValidateCoreConfigResponse
+	if err := c.doJSON(ctx, http.MethodPost, proto.PathCoreValidate, req, nil, proto.MaxCoreConfigBodyBytes, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
+func (c *managedAgentClient) RestartCore(ctx context.Context, req *proto.RestartCoreRequest) (*proto.RestartCoreResponse, error) {
+	bctx, cancel := c.bindContext(ctx)
+	defer cancel()
+	return c.base.RestartCore(bctx, req)
+}
+
+func (c *managedAgentClient) ProbeTransit(ctx context.Context, req proto.ProbeTransitRequest) (*proto.ProbeTransitResponse, error) {
+	bctx, cancel := c.bindContext(ctx)
+	defer cancel()
+	return c.base.ProbeTransit(bctx, req)
+}
+
+func (c *managedAgentClient) ActivateCore(ctx context.Context, req *proto.ActivateCoreRequest) (*proto.ActivateCoreResponse, error) {
+	bctx, cancel := c.bindContext(ctx)
+	defer cancel()
+	return c.base.ActivateCore(bctx, req)
+}
+
+func (c *managedAgentClient) StopCore(ctx context.Context) (*proto.StopCoreResponse, error) {
+	bctx, cancel := c.bindContext(ctx)
+	defer cancel()
+	return c.base.StopCore(bctx)
+}
+
+func (c *managedAgentClient) InstallCore(ctx context.Context, req *proto.InstallCoreRequest) (*proto.InstallCoreResponse, error) {
+	bctx, cancel := c.bindContext(ctx)
+	defer cancel()
+	return c.base.InstallCore(bctx, req)
+}
+
+func (c *managedAgentClient) InstallCoreUpload(ctx context.Context, params proto.InstallCoreUploadParams, body io.Reader) (*proto.InstallCoreResponse, error) {
+	bctx, cancel := c.bindContext(ctx)
+	defer cancel()
+	return c.base.InstallCoreUpload(bctx, params, body)
+}
+
+func (c *managedAgentClient) GetCoreInstallStatus(ctx context.Context) (*proto.InstallCoreStatusResponse, error) {
+	bctx, cancel := c.bindContext(ctx)
+	defer cancel()
+	return c.base.GetCoreInstallStatus(bctx)
+}
+
+func (c *managedAgentClient) SyncMirrors(ctx context.Context, req *proto.SyncMirrorsRequest) (*proto.SyncMirrorsResponse, error) {
+	bctx, cancel := c.bindContext(ctx)
+	defer cancel()
+	return c.base.SyncMirrors(bctx, req)
+}
+
+func (c *managedAgentClient) SetMirrorACMEChallenge(ctx context.Context, req *proto.MirrorACMEChallengeRequest) (*proto.MirrorACMEChallengeResponse, error) {
+	bctx, cancel := c.bindContext(ctx)
+	defer cancel()
+	return c.base.SetMirrorACMEChallenge(bctx, req)
+}
+
+func (c *managedAgentClient) InvalidateMirrorCache(ctx context.Context, req *proto.InvalidateMirrorCacheRequest) (*proto.InvalidateMirrorCacheResponse, error) {
+	bctx, cancel := c.bindContext(ctx)
+	defer cancel()
+	return c.base.InvalidateMirrorCache(bctx, req)
+}
+
+func (c *managedAgentClient) SyncTLSCerts(ctx context.Context, req *proto.SyncTLSCertsRequest) (*proto.SyncTLSCertsResponse, error) {
+	bctx, cancel := c.bindContext(ctx)
+	defer cancel()
+	return c.base.SyncTLSCerts(bctx, req)
+}
+
 type cachedAgentClient struct {
 	nodeID int64
-	client *proto.AgentClient
+	client *managedAgentClient
 }
 
 // MTLSClientFactory builds and caches strict TLS 1.3 mTLS proto.AgentClient instances
@@ -318,7 +693,7 @@ func (f *MTLSClientFactory) ClientForNode(node store.Node) (AgentClient, error) 
 			f.loadedGen = cfgGen
 		}
 		attachPeerCertVerifyConnection(tlsCfg, node.ID, f.isCertRevoked, f.onPeerCertObserved, f.timeout)
-		client, err := proto.NewAgentClient(baseURL, tlsCfg, f.timeout)
+		client, err := newManagedAgentClient(baseURL, tlsCfg, f.timeout)
 		if err != nil {
 			return nil, fmt.Errorf("sync: create agent client for node %q: %w", node.Name, err)
 		}
@@ -335,7 +710,7 @@ func (f *MTLSClientFactory) ClientForNode(node store.Node) (AgentClient, error) 
 
 	tlsCfg := pki.ClientTLSConfigFromParsed(f.caPool, f.clientCert, serverName)
 	attachPeerCertVerifyConnection(tlsCfg, node.ID, f.isCertRevoked, f.onPeerCertObserved, f.timeout)
-	client, err := proto.NewAgentClient(baseURL, tlsCfg, f.timeout)
+	client, err := newManagedAgentClient(baseURL, tlsCfg, f.timeout)
 	if err != nil {
 		return nil, fmt.Errorf("sync: create agent client for node %q: %w", node.Name, err)
 	}
@@ -343,7 +718,7 @@ func (f *MTLSClientFactory) ClientForNode(node store.Node) (AgentClient, error) 
 	return client, nil
 }
 
-func (f *MTLSClientFactory) lookupOrEvictClientLocked(baseURL string, nodeID int64) (*proto.AgentClient, bool) {
+func (f *MTLSClientFactory) lookupOrEvictClientLocked(baseURL string, nodeID int64) (*managedAgentClient, bool) {
 	existing, ok := f.clients[baseURL]
 	if !ok {
 		return nil, false
@@ -351,13 +726,13 @@ func (f *MTLSClientFactory) lookupOrEvictClientLocked(baseURL string, nodeID int
 	if nodeID <= 0 || existing.nodeID == nodeID {
 		return existing.client, true
 	}
-	existing.client.CloseIdleConnections()
+	existing.client.revokeAndClose(fmt.Errorf("%w: node identity changed", context.Canceled))
 	delete(f.clients, baseURL)
 	return nil, false
 }
 
-// Evict closes idle connections and removes any cached agent client for addr
-// (accepting either raw node agent_addr or normalized https:// base URL).
+// Evict cancels active RPC contexts, closes idle connections, and removes any cached
+// agent client for addr (accepting either raw node agent_addr or normalized https:// base URL).
 func (f *MTLSClientFactory) Evict(addr string) {
 	if f == nil {
 		return
@@ -376,14 +751,14 @@ func (f *MTLSClientFactory) Evict(addr string) {
 	defer f.mu.Unlock()
 	for _, k := range keys {
 		if entry, ok := f.clients[k]; ok {
-			entry.client.CloseIdleConnections()
+			entry.client.revokeAndClose(fmt.Errorf("%w: peer evicted", ErrPeerCertRevoked))
 			delete(f.clients, k)
 		}
 	}
 }
 
-// Reset closes idle connections and clears all cached agent clients while keeping
-// the currently loaded TLS credentials intact.
+// Reset cancels active RPC contexts, closes idle connections, and clears all cached
+// agent clients while keeping the currently loaded TLS credentials intact.
 func (f *MTLSClientFactory) Reset() {
 	if f == nil {
 		return
@@ -395,7 +770,7 @@ func (f *MTLSClientFactory) Reset() {
 
 func (f *MTLSClientFactory) resetClientsLocked() {
 	for k, entry := range f.clients {
-		entry.client.CloseIdleConnections()
+		entry.client.revokeAndClose(fmt.Errorf("%w: client factory reset", ErrPeerCertRevoked))
 		delete(f.clients, k)
 	}
 }

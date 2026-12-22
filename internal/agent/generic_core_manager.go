@@ -226,9 +226,9 @@ func (g *GenericCoreManager) GetConfig(ctx context.Context) (proto.GetCoreConfig
 
 	ver, _ := g.runner.Version(ctx)
 	running, _ := g.runner.IsRunning(ctx)
-	lastGoodHash := readHashNoSymlinkIfExists(g.lastGoodPath, g.filePerm)
+	lastGoodHash := readCoreConfigHashNoSymlinkIfExists(g.lastGoodPath, g.filePerm)
 
-	data, err := readFileNoSymlinkWithMaxPerm(g.configPath, proto.DefaultMaxBodyBytes, g.filePerm)
+	data, err := readFileNoSymlinkWithMaxPerm(g.configPath, proto.MaxCoreConfigBodyBytes, g.filePerm)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return proto.GetCoreConfigResponse{
@@ -411,7 +411,7 @@ func (g *GenericCoreManager) backupLastGoodBeforeSwap() error {
 			return nil
 		}
 	}
-	existing, rerr := readFileNoSymlinkWithMaxPerm(g.configPath, proto.DefaultMaxBodyBytes, g.filePerm)
+	existing, rerr := readFileNoSymlinkWithMaxPerm(g.configPath, proto.MaxCoreConfigBodyBytes, g.filePerm)
 	if rerr != nil {
 		if errors.Is(rerr, os.ErrNotExist) {
 			return nil
@@ -510,7 +510,7 @@ func (g *GenericCoreManager) Restart(ctx context.Context, req proto.RestartCoreR
 
 func (g *GenericCoreManager) reloadDiskStateAfterRestart(ctx context.Context, reloaded bool) proto.RestartCoreResponse {
 	ver, _ := g.runner.Version(ctx)
-	data, err := readFileNoSymlinkWithMaxPerm(g.configPath, proto.DefaultMaxBodyBytes, g.filePerm)
+	data, err := readFileNoSymlinkWithMaxPerm(g.configPath, proto.MaxCoreConfigBodyBytes, g.filePerm)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			g.state.set("", nil)
@@ -631,7 +631,7 @@ func (g *GenericCoreManager) rollback(ctx context.Context, prevHash string, prev
 	rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), g.rollbackTimeout)
 	defer cancel()
 
-	lastGoodData, err := readFileNoSymlinkWithMaxPerm(g.lastGoodPath, proto.DefaultMaxBodyBytes, g.filePerm)
+	lastGoodData, err := readFileNoSymlinkWithMaxPerm(g.lastGoodPath, proto.MaxCoreConfigBodyBytes, g.filePerm)
 	if err != nil {
 		return false, prevHash, fmt.Errorf("read last-good config: %w", err)
 	}
@@ -676,14 +676,75 @@ func (g *GenericCoreManager) validateBytes(raw []byte) (string, error) {
 	if g.hooks.ValidateBytes != nil {
 		return g.hooks.ValidateBytes(raw)
 	}
-	return validateCoreValidateBytes(raw, g.hooks.InvalidConfigErr)
+	return validateCoreValidateBytesWithLimit(raw, proto.MaxCoreConfigBodyBytes, g.hooks.InvalidConfigErr)
 }
 
 func (g *GenericCoreManager) validateApply(raw []byte, expectedHash string) (string, error) {
 	if g.hooks.ValidateApply != nil {
 		return g.hooks.ValidateApply(raw, expectedHash)
 	}
-	return validateCoreApplyBytesAndHash(raw, expectedHash, g.hooks.InvalidConfigErr)
+	return validateCoreApplyBytesAndHashWithLimit(raw, expectedHash, proto.MaxCoreConfigBodyBytes, g.hooks.InvalidConfigErr)
+}
+
+func readCoreConfigHashNoSymlinkIfExists(path string, maxPerm os.FileMode) string {
+	if h := readHashNoSymlinkIfExists(path, maxPerm); h != "" {
+		return h
+	}
+	data, err := readFileNoSymlinkWithMaxPerm(path, proto.MaxCoreConfigBodyBytes, maxPerm)
+	if err != nil {
+		return ""
+	}
+	return sha256Hex(data)
+}
+
+func validateCoreValidateBytesWithLimit(rawConfig []byte, maxBytes int64, invalidSentinel error) (string, error) {
+	if int64(len(rawConfig)) <= proto.DefaultMaxBodyBytes {
+		return validateCoreValidateBytes(rawConfig, invalidSentinel)
+	}
+	if len(trimASCIIWhitespace(rawConfig)) == 0 {
+		return "", fmt.Errorf("%w: config is required", invalidSentinel)
+	}
+	if int64(len(rawConfig)) > maxBytes {
+		return "", fmt.Errorf("%w: config exceeds size limit", invalidSentinel)
+	}
+	return sha256Hex(rawConfig), nil
+}
+
+func validateCoreApplyBytesAndHashWithLimit(rawConfig []byte, expectedHashRaw string, maxBytes int64, invalidSentinel error) (string, error) {
+	actualHash, err := validateCoreValidateBytesWithLimit(rawConfig, maxBytes, invalidSentinel)
+	if err != nil {
+		return "", err
+	}
+	expectedHash, err := normalizeSHA256Hex(expectedHashRaw)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", invalidSentinel, err)
+	}
+	if !constantTimeEqualStrings(expectedHash, actualHash) {
+		return "", fmt.Errorf("%w: expected_hash does not match SHA-256 of config", invalidSentinel)
+	}
+	return actualHash, nil
+}
+
+func trimASCIIWhitespace(b []byte) []byte {
+	start, end := 0, len(b)
+	for start < end && (b[start] == ' ' || b[start] == '\t' || b[start] == '\r' || b[start] == '\n') {
+		start++
+	}
+	for end > start && (b[end-1] == ' ' || b[end-1] == '\t' || b[end-1] == '\r' || b[end-1] == '\n') {
+		end--
+	}
+	return b[start:end]
+}
+
+func constantTimeEqualStrings(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	var diff byte
+	for i := range len(a) {
+		diff |= a[i] ^ b[i]
+	}
+	return diff == 0
 }
 
 func (g *GenericCoreManager) parseInbounds(raw []byte) ([]string, error) {

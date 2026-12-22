@@ -62,31 +62,38 @@ type ServerConfig struct {
 	ACMEChallenge *MirrorServer
 }
 
+// ConnectionCloser is an optional capability interface implemented by core managers
+// (such as SingboxManager) that can terminate active client connections by email.
+type ConnectionCloser interface {
+	CloseConnections(ctx context.Context, emails []string) (proto.CloseConnectionsResponse, error)
+}
+
 // Server serves the /agent/v1/* mTLS HTTPS API for waygated.
 type Server struct {
-	listenAddr    string
-	tunnelOnly    bool
-	role          string
-	agentVersion  string
-	tlsConfig     *tls.Config
-	core          CoreManager
-	coreInstaller *CoreInstaller
-	sysMetrics    *SysMetricsCollector
-	hostInfo      HostInfoCollector
-	prober        *Prober
-	transitProber TransitProber
-	certExpiryFn  func() *float64
-	clock         func() time.Time
-	startedAt     time.Time
-	maxBodyBytes  int64
-	errorLog      *log.Logger
-	mirrorServer  *MirrorServer
-	acmeChallenge *MirrorServer
-	tlsCertStore  *TLSCertStore
-	tlsCertsDir   string
-	tlsCertMu     sync.Mutex
-	handler       http.Handler
-	trafficPollMu sync.Mutex
+	listenAddr         string
+	tunnelOnly         bool
+	role               string
+	agentVersion       string
+	tlsConfig          *tls.Config
+	core               CoreManager
+	coreInstaller      *CoreInstaller
+	sysMetrics         *SysMetricsCollector
+	hostInfo           HostInfoCollector
+	prober             *Prober
+	transitProber      TransitProber
+	certExpiryFn       func() *float64
+	clock              func() time.Time
+	startedAt          time.Time
+	maxBodyBytes       int64
+	maxConfigBodyBytes int64
+	errorLog           *log.Logger
+	mirrorServer       *MirrorServer
+	acmeChallenge      *MirrorServer
+	tlsCertStore       *TLSCertStore
+	tlsCertsDir        string
+	tlsCertMu          sync.Mutex
+	handler            http.Handler
+	trafficPollMu      sync.Mutex
 }
 
 // NewServer validates cfg fail-closed and initializes the mTLS agent server.
@@ -120,8 +127,10 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		hostInfo = NewHostInfoCollector(HostInfoConfig{Clock: clock})
 	}
 	maxBody := cfg.MaxBodyBytes
+	maxConfigBody := cfg.MaxBodyBytes
 	if maxBody <= 0 {
 		maxBody = proto.DefaultMaxBodyBytes
+		maxConfigBody = proto.MaxCoreConfigBodyBytes
 	}
 	errLog := cfg.ErrorLog
 	if errLog == nil {
@@ -134,26 +143,27 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 	}
 
 	s := &Server{
-		listenAddr:    listenAddr,
-		tunnelOnly:    cfg.TunnelOnly,
-		role:          role,
-		agentVersion:  agentVer,
-		tlsConfig:     tlsCfg,
-		core:          coreMgr,
-		coreInstaller: cfg.CoreInstaller,
-		sysMetrics:    sysMetrics,
-		hostInfo:      hostInfo,
-		prober:        prober,
-		transitProber: cfg.TransitProber,
-		certExpiryFn:  cfg.CertExpiryFn,
-		clock:         clock,
-		startedAt:     clock(),
-		maxBodyBytes:  maxBody,
-		errorLog:      errLog,
-		mirrorServer:  cfg.MirrorServer,
-		acmeChallenge: cfg.ACMEChallenge,
-		tlsCertStore:  cfg.TLSCertStore,
-		tlsCertsDir:   strings.TrimSpace(cfg.TLSCertsDir),
+		listenAddr:         listenAddr,
+		tunnelOnly:         cfg.TunnelOnly,
+		role:               role,
+		agentVersion:       agentVer,
+		tlsConfig:          tlsCfg,
+		core:               coreMgr,
+		coreInstaller:      cfg.CoreInstaller,
+		sysMetrics:         sysMetrics,
+		hostInfo:           hostInfo,
+		prober:             prober,
+		transitProber:      cfg.TransitProber,
+		certExpiryFn:       cfg.CertExpiryFn,
+		clock:              clock,
+		startedAt:          clock(),
+		maxBodyBytes:       maxBody,
+		maxConfigBodyBytes: maxConfigBody,
+		errorLog:           errLog,
+		mirrorServer:       cfg.MirrorServer,
+		acmeChallenge:      cfg.ACMEChallenge,
+		tlsCertStore:       cfg.TLSCertStore,
+		tlsCertsDir:        strings.TrimSpace(cfg.TLSCertsDir),
 	}
 	s.handler = s.buildHandler()
 	return s, nil
@@ -343,6 +353,7 @@ func (s *Server) buildHandler() http.Handler {
 		proto.PathCoreRestart:            {http.MethodPost, s.handleRestartCore},
 		proto.PathCoreActivate:           {http.MethodPost, s.handleActivateCore},
 		proto.PathCoreStop:               {http.MethodPost, s.handleStopCore},
+		proto.PathCoreConnectionsClose:   {http.MethodPost, s.handleCloseCoreConnections},
 		proto.PathCoreInstall:            {http.MethodPost, s.handleInstallCore},
 		proto.PathCoreInstallUpload:      {http.MethodPost, s.handleInstallCoreUpload},
 		proto.PathCoreInstallStatus:      {http.MethodGet, s.handleInstallCoreStatus},
@@ -472,6 +483,82 @@ func (s *Server) populateHealthExtras(r *http.Request, status proto.CoreStatus, 
 		resp.DetectedIPv4 = ips.IPv4
 		resp.DetectedIPv6 = ips.IPv6
 	}
+	if wantsUsersHash(r) {
+		resp.UsersHash = s.activeUsersHash(r.Context())
+	}
+}
+
+func wantsUsersHash(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	val := strings.TrimSpace(r.Header.Get(proto.HeaderIncludeUsersHash))
+	return val == "1" || strings.EqualFold(val, "true")
+}
+
+func (s *Server) activeUsersHash(ctx context.Context) string {
+	switch m := s.core.(type) {
+	case *XrayManager:
+		return xrayManagerUsersHash(ctx, m)
+	case *CoreController:
+		m.opMu.RLock()
+		xm := m.xrayMgr
+		active := m.activeType
+		m.opMu.RUnlock()
+		if active == CoreTypeXray && xm != nil {
+			return xrayManagerUsersHash(ctx, xm)
+		}
+	}
+	return ""
+}
+
+func xrayManagerUsersHash(ctx context.Context, xm *XrayManager) string {
+	if xm == nil {
+		return ""
+	}
+	xm.telemetryMu.Lock()
+	syncer := xm.userSyncer
+	xm.telemetryMu.Unlock()
+	if syncer == nil {
+		return ""
+	}
+	return syncer.UsersHash(ctx)
+}
+
+func (s *Server) handleCloseCoreConnections(w http.ResponseWriter, r *http.Request) {
+	var req proto.CloseConnectionsRequest
+	if err := proto.DecodeStrictHTTP(r, &req, s.maxBodyBytes); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	resp, err := s.closeCoreConnections(r.Context(), req.Emails)
+	if err != nil {
+		if errors.Is(err, ErrUnsupportedCoreOperation) {
+			proto.WriteError(w, http.StatusConflict, "unsupported_operation", SanitizeError(err))
+			return
+		}
+		s.errorLog.Printf("core: close connections failed: %s", SanitizeError(err))
+		proto.WriteError(w, http.StatusInternalServerError, "close_connections_error", "failed to close active connections")
+		return
+	}
+	proto.WriteJSONForRequest(w, r, http.StatusOK, resp)
+}
+
+func (s *Server) closeCoreConnections(ctx context.Context, emails []string) (proto.CloseConnectionsResponse, error) {
+	if closer, ok := s.core.(ConnectionCloser); ok {
+		return closer.CloseConnections(ctx, emails)
+	}
+	if ctrl, ok := s.core.(*CoreController); ok {
+		ctrl.opMu.RLock()
+		activeMgr := ctrl.activeMgr
+		activeType := ctrl.activeType
+		ctrl.opMu.RUnlock()
+		if closer, ok := activeMgr.(ConnectionCloser); ok {
+			return closer.CloseConnections(ctx, emails)
+		}
+		return proto.CloseConnectionsResponse{}, fmt.Errorf("%w: active core_type is %q, not singbox", ErrUnsupportedCoreOperation, activeType)
+	}
+	return proto.CloseConnectionsResponse{}, fmt.Errorf("%w: closing active connections is not supported by this core", ErrUnsupportedCoreOperation)
 }
 
 func (s *Server) handleSyncMirrors(w http.ResponseWriter, r *http.Request) {
@@ -480,7 +567,7 @@ func (s *Server) handleSyncMirrors(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req proto.SyncMirrorsRequest
-	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+	if err := proto.DecodeStrictHTTP(r, &req, s.maxBodyBytes); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
@@ -521,7 +608,7 @@ func (s *Server) handleMirrorACMEChallenge(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var req proto.MirrorACMEChallengeRequest
-	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+	if err := proto.DecodeStrictHTTP(r, &req, s.maxBodyBytes); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
@@ -547,7 +634,7 @@ func (s *Server) handleInvalidateMirrorCache(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var req proto.InvalidateMirrorCacheRequest
-	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+	if err := proto.DecodeStrictHTTP(r, &req, s.maxBodyBytes); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
@@ -591,7 +678,7 @@ func (s *Server) resolveTLSCertStore() (*TLSCertStore, error) {
 
 func (s *Server) handleSyncTLSCerts(w http.ResponseWriter, r *http.Request) {
 	var req proto.SyncTLSCertsRequest
-	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+	if err := proto.DecodeStrictHTTP(r, &req, s.maxBodyBytes); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
@@ -719,7 +806,7 @@ func (s *Server) handleCumulativeMetrics(
 	if wantsBuildTags(r) {
 		statsMode = cm.TrafficStatsMode
 	}
-	proto.WriteJSON(w, http.StatusOK, proto.MetricsResponse{
+	proto.WriteJSONForRequest(w, r, http.StatusOK, proto.MetricsResponse{
 		Timestamp:             s.clock().UTC().Unix(),
 		System:                sys,
 		UserTraffic:           []proto.UserTrafficDelta{},
@@ -790,18 +877,25 @@ func (s *Server) writeCommittedMetrics(
 		return
 	}
 
+	buf = append(buf, '\n')
+	out, gzipped := proto.EncodeJSONForRequest(r, buf)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r != nil {
+		w.Header().Add("Vary", "Accept-Encoding")
+	}
+	if gzipped {
+		w.Header().Set("Content-Encoding", "gzip")
+	}
 	w.WriteHeader(http.StatusOK)
-	buf = append(buf, '\n')
-	written, werr := w.Write(buf)
+	written, werr := w.Write(out)
 	if werr == nil {
 		if ferr := http.NewResponseController(w).Flush(); ferr != nil && !errors.Is(ferr, http.ErrNotSupported) {
 			werr = ferr
 		}
 	}
-	if werr == nil && written == len(buf) && r.Context().Err() == nil && tm.Commit != nil {
+	if werr == nil && written == len(out) && r.Context().Err() == nil && tm.Commit != nil {
 		tm.Commit()
 	}
 }
@@ -813,12 +907,12 @@ func (s *Server) handleGetCoreConfig(w http.ResponseWriter, r *http.Request) {
 		writeCoreConfigError(w, err, "config_error", "failed to read core configuration")
 		return
 	}
-	proto.WriteJSON(w, http.StatusOK, resp)
+	proto.WriteJSONForRequest(w, r, http.StatusOK, resp)
 }
 
 func (s *Server) handleApplyCoreConfig(w http.ResponseWriter, r *http.Request) {
 	var req proto.ApplyCoreConfigRequest
-	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+	if err := proto.DecodeStrictHTTP(r, &req, s.maxConfigBodyBytes); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
@@ -828,12 +922,12 @@ func (s *Server) handleApplyCoreConfig(w http.ResponseWriter, r *http.Request) {
 		writeCoreConfigError(w, err, "apply_error", "failed to apply core configuration")
 		return
 	}
-	proto.WriteJSON(w, http.StatusOK, resp)
+	proto.WriteJSONForRequest(w, r, http.StatusOK, resp)
 }
 
 func (s *Server) handleValidateCoreConfig(w http.ResponseWriter, r *http.Request) {
 	var req proto.ValidateCoreConfigRequest
-	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+	if err := proto.DecodeStrictHTTP(r, &req, s.maxConfigBodyBytes); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
@@ -843,7 +937,7 @@ func (s *Server) handleValidateCoreConfig(w http.ResponseWriter, r *http.Request
 		writeCoreConfigError(w, err, "validate_error", "failed to validate core configuration")
 		return
 	}
-	proto.WriteJSON(w, http.StatusOK, resp)
+	proto.WriteJSONForRequest(w, r, http.StatusOK, resp)
 }
 
 func (s *Server) handleRestartCore(w http.ResponseWriter, r *http.Request) {
@@ -867,7 +961,7 @@ func (s *Server) handleRestartCore(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleActivateCore(w http.ResponseWriter, r *http.Request) {
 	var req proto.ActivateCoreRequest
-	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+	if err := proto.DecodeStrictHTTP(r, &req, s.maxBodyBytes); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
@@ -977,7 +1071,7 @@ func (s *Server) handleInstallCore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req proto.InstallCoreRequest
-	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+	if err := proto.DecodeStrictHTTP(r, &req, s.maxBodyBytes); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
@@ -1102,7 +1196,7 @@ func (s *Server) handleApplyXrayConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req proto.ApplyConfigRequest
-	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+	if err := proto.DecodeStrictHTTP(r, &req, s.maxConfigBodyBytes); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
@@ -1138,7 +1232,7 @@ func (s *Server) handleSyncUsers(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req proto.SyncUsersRequest
-	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+	if err := proto.DecodeStrictHTTP(r, &req, s.maxConfigBodyBytes); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
@@ -1169,7 +1263,7 @@ func (s *Server) handleProbeUpstream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req proto.ProbeUpstreamRequest
-	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+	if err := proto.DecodeStrictHTTP(r, &req, s.maxBodyBytes); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
@@ -1198,7 +1292,7 @@ func (s *Server) handleProbeTransit(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req proto.ProbeTransitRequest
-	if err := proto.DecodeStrict(r.Body, &req, s.maxBodyBytes); err != nil {
+	if err := proto.DecodeStrictHTTP(r, &req, s.maxBodyBytes); err != nil {
 		writeDecodeError(w, err)
 		return
 	}
@@ -1287,6 +1381,10 @@ func writeMethodNotAllowed(w http.ResponseWriter, allow string) {
 func writeDecodeError(w http.ResponseWriter, err error) {
 	if errors.Is(err, proto.ErrBodyTooLarge) {
 		proto.WriteError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "request body exceeds size limit")
+		return
+	}
+	if errors.Is(err, proto.ErrUnsupportedEncoding) {
+		proto.WriteError(w, http.StatusUnsupportedMediaType, "unsupported_encoding", SanitizeError(err))
 		return
 	}
 	proto.WriteError(w, http.StatusBadRequest, "bad_request", SanitizeError(err))

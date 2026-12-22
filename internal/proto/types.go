@@ -1,6 +1,12 @@
 package proto
 
-import "encoding/json"
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"sort"
+	"strings"
+)
 
 // Agent HTTP API v1 endpoint paths (served strictly over mTLS HTTPS).
 const (
@@ -17,6 +23,7 @@ const (
 	PathCoreRestart            = "/agent/v1/core/restart"
 	PathCoreActivate           = "/agent/v1/core/activate"
 	PathCoreStop               = "/agent/v1/core/stop"
+	PathCoreConnectionsClose   = "/agent/v1/core/connections/close"
 	PathCoreInstall            = "/agent/v1/core/install"
 	PathCoreInstallUpload      = "/agent/v1/core/install/upload"
 	PathCoreInstallStatus      = "/agent/v1/core/install/status"
@@ -80,6 +87,10 @@ const HeaderIncludeBuildTags = "X-Waygate-Include-Build-Tags"
 // and PathHostInfo so older waygated instances enforcing DisallowUnknownFields never
 // receive unexpected JSON fields during rolling upgrades.
 const HeaderIncludeHostIPs = "X-Waygate-Include-Host-IPs"
+
+// HeaderIncludeUsersHash opts into users_hash on PathHealth so older waygated instances
+// enforcing DisallowUnknownFields never receive unexpected JSON fields during rolling upgrades.
+const HeaderIncludeUsersHash = "X-Waygate-Include-Users-Hash"
 
 // Optional HTTP headers sent on PUT /agent/v1/mirrors/sync to coordinate monotonic
 // mirror stale-cache epochs and reconnect flushes without breaking older agents
@@ -173,6 +184,7 @@ type HealthResponse struct {
 	TrafficStatsMode      string                `json:"traffic_stats_mode,omitempty"`
 	DetectedIPv4          string                `json:"detected_ipv4,omitempty"`
 	DetectedIPv6          string                `json:"detected_ipv6,omitempty"`
+	UsersHash             string                `json:"users_hash,omitempty"`
 }
 
 // TLSCertSyncItem delivers one node-scoped managed TLS certificate bundle to waygate-agent.
@@ -495,6 +507,80 @@ type SyncUsersResponse struct {
 	Removed   int      `json:"removed"`
 	Unchanged int      `json:"unchanged"`
 	Errors    []string `json:"errors,omitempty"`
+}
+
+// CloseConnectionsRequest is sent to POST /agent/v1/core/connections/close to terminate
+// active client sessions matching the given subscription emails (e.g. via sing-box clash_api).
+type CloseConnectionsRequest struct {
+	Emails []string `json:"emails"`
+}
+
+// CloseConnectionsResponse reports how many active client connections were terminated.
+type CloseConnectionsResponse struct {
+	Closed int      `json:"closed"`
+	Errors []string `json:"errors,omitempty"`
+}
+
+// ComputeUsersHash returns a canonical SHA-256 hex digest of the sorted active user set
+// grouped by non-empty inbound tag so waygated and waygate-agent can skip redundant live
+// user sync RPCs when converged.
+func ComputeUsersHash(inbounds []InboundUsers) string {
+	byTag := make(map[string][]XrayUser, len(inbounds))
+	for _, inb := range inbounds {
+		tag := strings.TrimSpace(inb.Tag)
+		if tag == "" || len(inb.Users) == 0 {
+			continue
+		}
+		users := make([]XrayUser, 0, len(inb.Users))
+		for _, u := range inb.Users {
+			email := strings.TrimSpace(u.Email)
+			if email == "" {
+				continue
+			}
+			users = append(users, XrayUser{
+				UUID:  strings.TrimSpace(u.UUID),
+				Email: email,
+				Flow:  strings.TrimSpace(u.Flow),
+			})
+		}
+		if len(users) == 0 {
+			continue
+		}
+		sort.Slice(users, func(i, j int) bool {
+			if users[i].Email != users[j].Email {
+				return users[i].Email < users[j].Email
+			}
+			if users[i].UUID != users[j].UUID {
+				return users[i].UUID < users[j].UUID
+			}
+			return users[i].Flow < users[j].Flow
+		})
+		byTag[tag] = append(byTag[tag], users...)
+	}
+
+	tags := make([]string, 0, len(byTag))
+	for tag := range byTag {
+		tags = append(tags, tag)
+	}
+	sort.Strings(tags)
+
+	canonical := make([]InboundUsers, 0, len(tags))
+	for _, tag := range tags {
+		users := byTag[tag]
+		sort.Slice(users, func(i, j int) bool {
+			if users[i].Email != users[j].Email {
+				return users[i].Email < users[j].Email
+			}
+			if users[i].UUID != users[j].UUID {
+				return users[i].UUID < users[j].UUID
+			}
+			return users[i].Flow < users[j].Flow
+		})
+		canonical = append(canonical, InboundUsers{Tag: tag, Users: users})
+	}
+	raw, _ := json.Marshal(canonical)
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:])
 }
 
 // ProbeUpstreamRequest is sent to POST /agent/v1/probe/upstream.
