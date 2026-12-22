@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/prorok210/waygate/internal/subutil"
 )
 
 // UserStatus represents the subscription status of a user.
@@ -66,8 +68,8 @@ const (
 	MaxMirrorURLs = 64
 
 	// Default subscription page language and theme values.
-	LangEN      = "en"
-	LangRU      = "ru"
+	LangEN      = subutil.LangEN
+	LangRU      = subutil.LangRU
 	ThemeSystem = "system"
 	ThemeDark   = "dark"
 	ThemeLight  = "light"
@@ -95,7 +97,7 @@ var (
 	ErrNotFound              = errors.New("subscription not found")
 	ErrProfileInactive       = errors.New("subscription profile inactive")
 	ErrInvalidPrefix         = errors.New("invalid subscription prefix")
-	ErrInvalidFormat         = errors.New("invalid subscription format")
+	ErrInvalidFormat         = subutil.ErrInvalidFormat
 	ErrInvalidProfile        = errors.New("invalid subscription profile")
 	ErrInvalidPageConfig     = errors.New("invalid subscription page config")
 	ErrInvalidCustomTemplate = errors.New("invalid custom subscription template")

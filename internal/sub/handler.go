@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/ratelimit"
+	"github.com/prorok210/waygate/internal/subutil"
 )
 
 const (
@@ -692,7 +693,7 @@ func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r != nil && ratelimit.IsSecureRequest(r, h.trustProxy, h.trustedProxies...) {
 		w.Header().Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
 	}
-	if r == nil || r.URL == nil || HasUnsafePath(r.URL) {
+	if r == nil || r.URL == nil || subutil.HasUnsafePath(r.URL) {
 		writePlainError(w, r, http.StatusNotFound, "not found\n")
 		return
 	}
@@ -959,33 +960,6 @@ func (h *subHandler) logEvent(ctx context.Context, level slog.Level, msg string,
 
 func isReadMethod(method string) bool {
 	return method == http.MethodGet || method == http.MethodHead
-}
-
-// HasUnsafePath reports whether u contains traversal, duplicate slashes,
-// backslashes, NUL bytes, or encoded path separator/dot segments in Path/RawPath.
-func HasUnsafePath(u *url.URL) bool {
-	if u == nil {
-		return true
-	}
-	p := u.Path
-	if p == "" || !strings.HasPrefix(p, "/") {
-		return true
-	}
-	if strings.Contains(p, "..") || strings.Contains(p, "//") || strings.ContainsAny(p, "\\\x00") {
-		return true
-	}
-	if raw := u.RawPath; raw != "" {
-		rawLower := strings.ToLower(raw)
-		if strings.Contains(rawLower, "..") ||
-			strings.Contains(rawLower, "//") ||
-			strings.Contains(rawLower, "%2f") ||
-			strings.Contains(rawLower, "%5c") ||
-			strings.Contains(rawLower, "%2e") ||
-			strings.Contains(rawLower, "%00") {
-			return true
-		}
-	}
-	return false
 }
 
 func setBaseSecurityHeaders(h http.Header) {

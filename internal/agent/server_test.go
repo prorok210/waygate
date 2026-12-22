@@ -1317,3 +1317,84 @@ func TestServerMultiCoreXrayAndHAProxyEndpoints(t *testing.T) {
 		assert.Equal(t, "core_type_mismatch", apiErr.Code)
 	})
 }
+
+func TestServerHealthIncludeHostIPs(t *testing.T) {
+	t.Parallel()
+
+	collector := NewHostInfoCollector(HostInfoConfig{
+		InterfacesFn: func() ([]NetInterfaceRaw, error) {
+			return []NetInterfaceRaw{
+				{
+					Name:  "lo",
+					Flags: net.FlagUp | net.FlagLoopback,
+					Addrs: []net.Addr{mustTestCIDR(t, "127.0.0.1/8"), mustTestCIDR(t, "::1/128")},
+				},
+				{
+					Name:  "docker0",
+					Flags: net.FlagUp,
+					Addrs: []net.Addr{mustTestCIDR(t, "203.0.113.99/24")},
+				},
+				{
+					Name:  "eth0",
+					Flags: net.FlagUp,
+					Addrs: []net.Addr{
+						mustTestCIDR(t, "10.250.0.10/24"),
+						mustTestCIDR(t, "fe80::1/64"),
+						mustTestCIDR(t, "198.51.100.10/24"),
+						mustTestCIDR(t, "2001:db8::10/64"),
+					},
+				},
+			}, nil
+		},
+	})
+
+	// Ensure the platform wrapper returned by NewHostInfoCollector satisfies publicIPDetector.
+	detector, ok := collector.(publicIPDetector)
+	require.True(t, ok, "NewHostInfoCollector must implement publicIPDetector")
+	assert.Equal(t, HostPublicIPs{IPv4: "198.51.100.10", IPv6: "2001:db8::10"}, detector.DetectPublicIPs())
+
+	srv, err := NewServer(ServerConfig{
+		TunnelOnly:  true,
+		Role:        "node",
+		CoreManager: NewNoneCoreManager(),
+		HostInfo:    collector,
+	})
+	require.NoError(t, err)
+
+	t.Run("with_header_returns_detected_public_ips", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, proto.PathHealth, nil)
+		req.Header.Set(proto.HeaderIncludeHostIPs, "1")
+		rec := httptest.NewRecorder()
+
+		srv.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var resp proto.HealthResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Equal(t, "198.51.100.10", resp.DetectedIPv4)
+		assert.Equal(t, "2001:db8::10", resp.DetectedIPv6)
+
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &raw))
+		assert.Equal(t, "198.51.100.10", raw["detected_ipv4"])
+		assert.Equal(t, "2001:db8::10", raw["detected_ipv6"])
+	})
+
+	t.Run("without_header_omits_detected_public_ips", func(t *testing.T) {
+		req := httptest.NewRequest(http.MethodGet, proto.PathHealth, nil)
+		rec := httptest.NewRecorder()
+
+		srv.Handler().ServeHTTP(rec, req)
+		require.Equal(t, http.StatusOK, rec.Code)
+
+		var resp proto.HealthResponse
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp))
+		assert.Empty(t, resp.DetectedIPv4)
+		assert.Empty(t, resp.DetectedIPv6)
+
+		var raw map[string]any
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &raw))
+		assert.NotContains(t, raw, "detected_ipv4")
+		assert.NotContains(t, raw, "detected_ipv6")
+	})
+}

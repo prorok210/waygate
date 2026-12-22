@@ -8,9 +8,10 @@ import (
 	"fmt"
 	"html/template"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/prorok210/waygate/internal/subutil"
 )
 
 const htmlPageCSS = `:root{color-scheme:light dark;--bg:#f4f7f9;--bg-glow:radial-gradient(ellipse 80% 45% at 50% 0%,rgba(15,118,110,0.07),transparent 70%);--card:#ffffff;--surface:#eef3f7;--input:#f8fafc;--text:#0f172a;--muted:#475569;--border:rgba(15,23,42,0.12);--divider:rgba(15,23,42,0.08);--accent:#14b8a6;--accent-signal:#0f766e;--cta-bg:#0f766e;--cta-hover:#0d6962;--accent-text:#ffffff;--accent-tint:rgba(15,118,110,0.10);--focus-ring:#0f766e;--ok-bg:#dcfce7;--ok-fg:#166534;--warn-bg:#fef3c7;--warn-fg:#92400e;--err-bg:#fee2e2;--err-fg:#991b1b;--banner-bg:#f0fdfa;--banner-fg:#115e59;--banner-border:#99f6e4;--shadow-card:0 1px 2px rgba(15,23,42,0.05),0 6px 18px rgba(15,23,42,0.04)}
@@ -804,74 +805,14 @@ func formatTransportBadge(tr string) string {
 	}
 }
 
-// NegotiatePageLang returns the supported page language ("en" or "ru") selected
-// from Accept-Language, or "" when no supported language is explicitly requested.
-func NegotiatePageLang(acceptLanguage string) string {
-	bestLang := ""
-	bestQ := -1.0
-	for _, part := range strings.Split(acceptLanguage, ",") {
-		part = strings.TrimSpace(part)
-		if part == "" {
-			continue
-		}
-		tag, q := parseAcceptLangItem(part)
-		if q <= 0 {
-			continue
-		}
-		mapped := matchSupportedLang(tag)
-		if mapped == "" {
-			continue
-		}
-		if q > bestQ {
-			bestQ = q
-			bestLang = mapped
-		}
-	}
-	return bestLang
-}
-
 func resolvePageLang(acceptLanguage, fallbackLang string) string {
-	if bestLang := NegotiatePageLang(acceptLanguage); bestLang != "" {
+	if bestLang := subutil.NegotiatePageLang(acceptLanguage); bestLang != "" {
 		return bestLang
 	}
 	if fallbackLang == LangRU {
 		return LangRU
 	}
 	return LangEN
-}
-
-func parseAcceptLangItem(item string) (string, float64) {
-	tag := item
-	q := 1.0
-	if semi := strings.IndexByte(item, ';'); semi >= 0 {
-		tag = strings.TrimSpace(item[:semi])
-		for _, param := range strings.Split(item[semi+1:], ";") {
-			p := strings.TrimSpace(param)
-			if len(p) < 3 || (p[0] != 'q' && p[0] != 'Q') {
-				continue
-			}
-			rest := strings.TrimSpace(p[1:])
-			if !strings.HasPrefix(rest, "=") {
-				continue
-			}
-			if parsed, err := strconv.ParseFloat(strings.TrimSpace(rest[1:]), 64); err == nil {
-				q = parsed
-			} else {
-				q = 0
-			}
-		}
-	}
-	return strings.ToLower(tag), q
-}
-
-func matchSupportedLang(tag string) string {
-	if tag == LangRU || strings.HasPrefix(tag, "ru-") {
-		return LangRU
-	}
-	if tag == LangEN || strings.HasPrefix(tag, "en-") {
-		return LangEN
-	}
-	return ""
 }
 
 func nonNegativeInt64(v int64) int64 {

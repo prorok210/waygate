@@ -16,6 +16,8 @@ type otherHostInfoCollector struct {
 	hasIfacesFn bool
 }
 
+var _ publicIPDetector = (*otherHostInfoCollector)(nil)
+
 // NewHostInfoCollector constructs a HostInfoCollector for non-Linux platforms.
 // When fixture roots are supplied, it executes the /proc and /sys collectors
 // directly; otherwise it returns a deterministic platform fallback.
@@ -35,6 +37,13 @@ func (c *otherHostInfoCollector) Collect(ctx context.Context) (proto.HostInfoRes
 		return c.proc.collectFromRoots(ctx)
 	}
 	return c.collectDeterministicFallback(ctx)
+}
+
+func (c *otherHostInfoCollector) DetectPublicIPs() HostPublicIPs {
+	if c == nil || c.proc == nil {
+		return HostPublicIPs{}
+	}
+	return c.proc.DetectPublicIPs()
 }
 
 func (c *otherHostInfoCollector) collectDeterministicFallback(ctx context.Context) (proto.HostInfoResponse, error) {
