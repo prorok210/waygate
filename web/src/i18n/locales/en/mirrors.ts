@@ -49,7 +49,6 @@ export const mirrorsEn = {
     defaultsHeading: 'Subdomain & Deployment Defaults',
     defaultsDescription:
       'Pre-filled automatically whenever you create a new mirror. You can still override any option per mirror.',
-    openMirrorsLink: 'Open Mirrors',
     strategyLabel: 'Subdomain Naming Style',
     strategyHelper: 'Generates neutral English word subdomains automatically; always editable by hand.',
     strategyOptions: {

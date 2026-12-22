@@ -17,9 +17,9 @@ The Waygate backend implements:
 - `cmd/waygated/` — CLI (`serve`, `migrate`, `pki`, `reality`, `admin`, `version`), composition root (`app.go`), service adapters (`adapters*.go`), tunnel wiring, SSE, and Telegram integration.
 - `cmd/waygate-agent/` — node agent CLI and daemon (`serve`, `join`, `version`).
 - `cmd/waygate-provider-example/` — deprecated reference external provider plugin.
-- `internal/certs/` — unified ACME account management, authoritative NS DNS-01 TXT propagation verification, TLS-ALPN-01 challenges, shared X.509/key-sealing helpers, managed node TLS cert orchestration, and leak-free ref-counted locks/backoff.
 - `internal/agent/` — mTLS HTTP/JSON agent server (`/agent/v1/*`), `CoreController` (`none`, `xray`, `singbox`, `haproxy`), `ProcessSupervisor`, `CoreInstaller`, mirror server, local Xray gRPC / sing-box `clash_api` clients, SSRF guards, host metrics, and probers.
 - `internal/auth/` — Argon2id hashing, session lifecycle, CSRF protection, TOTP 2FA, auth rate limiting, and audit logger.
+- `internal/certs/` — unified ACME account management, authoritative NS DNS-01 TXT propagation verification, TLS-ALPN-01 challenges, shared X.509/key-sealing helpers, managed node TLS cert orchestration, and leak-free ref-counted locks/backoff.
 - `internal/config/` — configuration loading and validation (JSON + `WAYGATE_*` env vars; CLI flag precedence is applied in `cmd/`).
 - `internal/core/` — control-plane `CoreDriver` registry (`xray`, `singbox`, `haproxy`) and graph compilation for `waygated`.
 - `internal/crypto/` — AES-256-GCM encryption (`*_enc` columns, with AAD on newer `BYTEA` columns) using `master.key`.

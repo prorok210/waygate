@@ -315,12 +315,11 @@ describe('Mirrors UI flows (MSW)', () => {
     expect(screen.getByTestId('mirror-submit-button')).toBeEnabled();
   });
 
-  it('binds Cloudflare zones in Settings → Mirrors and saves directly with Save Mirror Settings (auto-closing picker)', async () => {
+  it('binds Cloudflare zones in Defaults & Zones and saves directly with Save Mirror Settings (auto-closing picker)', async () => {
     const user = userEvent.setup({ delay: null });
     renderWithProviders(<MirrorDefaultsSettingsTab />, {
-      route: '/settings',
+      route: '/subscriptions',
       routes: [
-        { path: '/settings', element: <div>Settings</div> },
         { path: '/providers', element: <div>Providers</div> },
         { path: '/subscriptions', element: <div>Subscriptions</div> },
       ],

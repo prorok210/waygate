@@ -215,7 +215,7 @@ export function MirrorsSettingsTab({
       {showManualView ? (
         externalSection
       ) : showDefaultsView ? (
-        <MirrorDefaultsSettingsTab embedded onDirtyChange={onDefaultsDirtyChange} />
+        <MirrorDefaultsSettingsTab onDirtyChange={onDefaultsDirtyChange} />
       ) : (
         <MirrorsTable
           mirrors={filteredMirrors}

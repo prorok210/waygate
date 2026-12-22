@@ -20,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -682,6 +683,11 @@ func TestManager_DNS01PropagationDelayedTXTAppearanceAndClockInjection(t *testin
 	require.NotZero(t, foundAt.Load())
 	require.NotZero(t, acceptedAt.Load())
 	assert.GreaterOrEqual(t, time.Duration(acceptedAt.Load()-foundAt.Load()), settle-2*time.Millisecond)
+
+	txtProv.mu.Lock()
+	assert.Empty(t, txtProv.records)
+	assert.Equal(t, 1, txtProv.deleteCalls)
+	txtProv.mu.Unlock()
 }
 
 func TestManager_DNS01PropagationTimeoutAndCleanup(t *testing.T) {
@@ -835,6 +841,140 @@ func TestManager_DNS01PropagationTransientAndFallbackAndCancel(t *testing.T) {
 	})
 }
 
+func TestManager_DNS01PropagationResolverUnavailableFallsBackToCA(t *testing.T) {
+	t.Run("dns_lookup_txt_unavailable", func(t *testing.T) {
+		st, box := openTestBoxAndStore(t)
+		srv := newMockACMEServer(t)
+		txtProv := newMemTXTProvider()
+
+		var (
+			polls        atomic.Int32
+			acceptCalled atomic.Bool
+		)
+		srv.onAcceptDNS = func(domain, _ string) error {
+			acceptCalled.Store(true)
+			txtProv.mu.Lock()
+			defer txtProv.mu.Unlock()
+			if txtProv.records["_acme-challenge."+domain] == "" {
+				return errors.New("missing TXT record")
+			}
+			return nil
+		}
+
+		mgr, err := NewManager(Config{
+			Store:                  st,
+			Box:                    box,
+			DirectoryURL:           srv.srv.URL + "/directory",
+			HTTPClient:             srv.srv.Client(),
+			DNSPropagationTimeout:  500 * time.Millisecond,
+			DNSPropagationInterval: 5 * time.Millisecond,
+			DNSLookupTXT: func(_ context.Context, _ string) ([]string, error) {
+				polls.Add(1)
+				return nil, errors.New("dial udp 192.0.2.53:53: connect: connection refused")
+			},
+		})
+		require.NoError(t, err)
+		mgr.dnsPropFallbackWait = 25 * time.Millisecond
+
+		started := time.Now()
+		res, err := mgr.Issue(context.Background(), IssueRequest{
+			Domain:      "fallback.example.com",
+			Provider:    ProviderLetsEncrypt,
+			Email:       "ops@example.com",
+			Mode:        ModeDNS01,
+			DNSProvider: txtProv,
+		})
+		elapsed := time.Since(started)
+
+		require.NoError(t, err)
+		assert.Contains(t, res.CertPEM, "BEGIN CERTIFICATE")
+		res.ZeroKey()
+		assert.True(t, acceptCalled.Load(), "should fall back to CA validation when resolver is unavailable")
+		assert.GreaterOrEqual(t, polls.Load(), int32(2))
+		assert.GreaterOrEqual(t, elapsed, 20*time.Millisecond)
+		assert.Less(t, elapsed, 300*time.Millisecond, "fallback should trigger before full propagation timeout")
+
+		txtProv.mu.Lock()
+		assert.Empty(t, txtProv.records)
+		assert.Equal(t, 1, txtProv.deleteCalls)
+		txtProv.mu.Unlock()
+	})
+
+	t.Run("blackholed_authoritative_resolver_falls_back_to_ca", func(t *testing.T) {
+		st, box := openTestBoxAndStore(t)
+		srv := newMockACMEServer(t)
+		txtProv := newMemTXTProvider()
+
+		var (
+			dials        atomic.Int32
+			acceptCalled atomic.Bool
+		)
+		srv.onAcceptDNS = func(domain, _ string) error {
+			acceptCalled.Store(true)
+			txtProv.mu.Lock()
+			defer txtProv.mu.Unlock()
+			if txtProv.records["_acme-challenge."+domain] == "" {
+				return errors.New("missing TXT record")
+			}
+			return nil
+		}
+
+		blackholeResolver := &AuthoritativeDNS01Resolver{
+			Port:         53,
+			QueryTimeout: 500 * time.Millisecond,
+			LookupNS: func(_ context.Context, zone string) ([]string, error) {
+				if zone == "example.com." {
+					return []string{"ns1.example.com."}, nil
+				}
+				return nil, errors.New("no NS")
+			},
+			LookupIP: func(_ context.Context, _ string) ([]netip.Addr, error) {
+				return []netip.Addr{netip.MustParseAddr("192.0.2.53")}, nil
+			},
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				dials.Add(1)
+				<-ctx.Done()
+				return nil, ctx.Err()
+			},
+		}
+
+		mgr, err := NewManager(Config{
+			Store:                  st,
+			Box:                    box,
+			DirectoryURL:           srv.srv.URL + "/directory",
+			HTTPClient:             srv.srv.Client(),
+			DNSChecker:             blackholeResolver,
+			DNSPropagationTimeout:  800 * time.Millisecond,
+			DNSPropagationInterval: 5 * time.Millisecond,
+		})
+		require.NoError(t, err)
+		mgr.dnsLookupTimeout = 20 * time.Millisecond
+		mgr.dnsPropFallbackWait = 45 * time.Millisecond
+
+		started := time.Now()
+		res, err := mgr.Issue(context.Background(), IssueRequest{
+			Domain:      "blackhole.example.com",
+			Provider:    ProviderLetsEncrypt,
+			Email:       "ops@example.com",
+			Mode:        ModeDNS01,
+			DNSProvider: txtProv,
+		})
+		elapsed := time.Since(started)
+
+		require.NoError(t, err, "per-probe lookupCtx expiration must not abort DNS-01 polling or CA fallback")
+		assert.Contains(t, res.CertPEM, "BEGIN CERTIFICATE")
+		res.ZeroKey()
+		assert.True(t, acceptCalled.Load(), "blackholed authoritative NS must fall back to CA validation")
+		assert.GreaterOrEqual(t, dials.Load(), int32(2))
+		assert.Less(t, elapsed, 500*time.Millisecond)
+
+		txtProv.mu.Lock()
+		assert.Empty(t, txtProv.records)
+		assert.Equal(t, 1, txtProv.deleteCalls)
+		txtProv.mu.Unlock()
+	})
+}
+
 func TestManager_DNS01WaitHookOverridesPropagation(t *testing.T) {
 	st, box := openTestBoxAndStore(t)
 	srv := newMockACMEServer(t)
@@ -875,4 +1015,31 @@ func TestManager_DNS01WaitHookOverridesPropagation(t *testing.T) {
 	assert.Equal(t, int32(1), hookCalls.Load())
 	assert.Equal(t, "_acme-challenge.hook.example.com", hookFQDN)
 	assert.NotEmpty(t, hookDigest)
+
+	// Hook error must propagate cleanly and still clean up TXT record.
+	hookErr := errors.New("custom propagation hook rejected")
+	errMgr, err := NewManager(Config{
+		Store:        st,
+		Box:          box,
+		DirectoryURL: srv.srv.URL + "/directory",
+		HTTPClient:   srv.srv.Client(),
+		DNSWaitHook: func(_ context.Context, _, _ string) error {
+			return hookErr
+		},
+	})
+	require.NoError(t, err)
+
+	_, err = errMgr.Issue(context.Background(), IssueRequest{
+		Domain:      "hookerr.example.com",
+		Provider:    ProviderLetsEncrypt,
+		Email:       "ops@example.com",
+		Mode:        ModeDNS01,
+		DNSProvider: txtProv,
+	})
+	require.Error(t, err)
+	require.ErrorIs(t, err, hookErr)
+	txtProv.mu.Lock()
+	assert.Empty(t, txtProv.records)
+	assert.Equal(t, 2, txtProv.deleteCalls)
+	txtProv.mu.Unlock()
 }

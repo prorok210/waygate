@@ -157,6 +157,7 @@ type Manager struct {
 	dnsPropTimeout      time.Duration
 	dnsPropInterval     time.Duration
 	dnsPropFallbackWait time.Duration
+	dnsLookupTimeout    time.Duration
 	dnsChecker          DNSPropagationChecker
 	dnsLookupTXT        DNSLookupTXTFunc
 	dnsWaitHook         DNSWaitFunc
@@ -246,6 +247,7 @@ func NewManager(cfg Config) (*Manager, error) {
 		dnsPropTimeout:      dnsCfg.timeout,
 		dnsPropInterval:     dnsCfg.interval,
 		dnsPropFallbackWait: dnsCfg.fallbackWait,
+		dnsLookupTimeout:    defaultDNSLookupTimeout,
 		dnsChecker:          dnsCfg.checker,
 		dnsLookupTXT:        dnsCfg.lookupTXT,
 		dnsWaitHook:         cfg.DNSWaitHook,

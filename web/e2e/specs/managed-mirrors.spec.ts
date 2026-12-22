@@ -506,7 +506,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       );
       expect(mobileOverflow).toBe(false);
 
-      // Switch back to EN desktop for Settings -> Mirrors, bound zone, and Stage 3 checks
+      // Switch back to EN desktop for Subscriptions -> Mirrors -> Defaults & Zones, bound zone, and Stage 3 checks
       await page.evaluate(() => {
         window.localStorage.setItem('waygate.lang', 'en');
       });
@@ -524,7 +524,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await expect(page.locator('#mirror-listen-port')).toHaveValue(String(editPort));
       await page.keyboard.press('Escape');
 
-      // Provision a real Cloudflare DNS provider via API and bind a DNS zone in Settings -> Mirrors
+      // Provision a real Cloudflare DNS provider via API and bind a DNS zone in Subscriptions -> Mirrors -> Defaults & Zones
       await api.post('/api/v1/providers', {
         name: 'cf-dns-e2e',
         kind: 'cloudflare',

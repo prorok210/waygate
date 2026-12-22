@@ -35,6 +35,7 @@ type mockAuthDNSServer struct {
 	udpHits  atomic.Int32
 	tcpHits  atomic.Int32
 	sawRDSet atomic.Bool
+	dropUDP  atomic.Bool
 	wg       sync.WaitGroup
 }
 
@@ -79,6 +80,9 @@ func (s *mockAuthDNSServer) serveUDP() {
 			return
 		}
 		s.udpHits.Add(1)
+		if s.dropUDP.Load() {
+			continue
+		}
 		resp, ok := s.buildResponse(buf[:n], false)
 		if ok {
 			_, _ = s.udpConn.WriteTo(resp, addr)
@@ -349,4 +353,178 @@ func TestAuthoritativeDNS01Resolver_CNAMEDelegationAndEndToEndIssue(t *testing.T
 	assert.Contains(t, issued.CertPEM, "BEGIN CERTIFICATE")
 	issued.ZeroKey()
 	assert.GreaterOrEqual(t, delegateNS.udpHits.Load(), int32(1))
+}
+
+func TestAuthoritativeDNS01Resolver_MultiNSCNAMEAndSplitBrainDisagreement(t *testing.T) {
+	ns1 := startMockAuthDNSServer(t)
+	ns2 := startMockAuthDNSServer(t)
+	delegateNS := startMockAuthDNSServer(t)
+
+	ip1 := netip.MustParseAddr("192.0.2.31")
+	ip2 := netip.MustParseAddr("192.0.2.32")
+	ipDel := netip.MustParseAddr("198.51.100.33")
+	servers := map[string]*mockAuthDNSServer{
+		ip1.String():   ns1,
+		ip2.String():   ns2,
+		ipDel.String(): delegateNS,
+	}
+
+	qname := "_acme-challenge.multi-cname.example.com"
+	target := "acme-box.delegate.example.com."
+	digest := "multi-ns-cname-digest-ok"
+
+	ns1.SetRecord(qname, mockDNSAnswer{rcode: dnsmessage.RCodeSuccess, cname: target})
+	ns2.SetRecord(qname, mockDNSAnswer{rcode: dnsmessage.RCodeSuccess, cname: target})
+	delegateNS.SetRecord(target, mockDNSAnswer{
+		rcode:     dnsmessage.RCodeSuccess,
+		txtChunks: [][]string{{digest}},
+	})
+
+	resolver := &AuthoritativeDNS01Resolver{
+		Port: 53,
+		LookupNS: func(_ context.Context, zone string) ([]string, error) {
+			switch zone {
+			case "delegate.example.com.":
+				return []string{"ns.delegate.example.com."}, nil
+			case "example.com.":
+				return []string{"ns1.example.com.", "ns2.example.com."}, nil
+			default:
+				return nil, errors.New("no NS")
+			}
+		},
+		LookupIP: func(_ context.Context, host string) ([]netip.Addr, error) {
+			switch host {
+			case "ns1.example.com":
+				return []netip.Addr{ip1}, nil
+			case "ns2.example.com":
+				return []netip.Addr{ip2}, nil
+			case "ns.delegate.example.com":
+				return []netip.Addr{ipDel}, nil
+			default:
+				return nil, errors.New("unknown host")
+			}
+		},
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, _, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			srv := servers[host]
+			if srv == nil {
+				return nil, errors.New("unexpected host")
+			}
+			var d net.Dialer
+			if strings.HasPrefix(network, "tcp") {
+				return d.DialContext(ctx, "tcp", srv.tcpAddr)
+			}
+			return d.DialContext(ctx, "udp", srv.udpAddr)
+		},
+	}
+
+	// 1. Both primary NS agree on the same CNAME delegation -> follows CNAME and succeeds.
+	prop, reach, err := resolver.CheckTXTPropagation(context.Background(), qname, digest)
+	require.NoError(t, err)
+	assert.True(t, reach)
+	assert.True(t, prop, "matching CNAME across >=2 authoritative NS must propagate cleanly")
+
+	// 2. Split-brain: NS2 points to a different CNAME target -> must NOT report propagated.
+	ns2.SetRecord(qname, mockDNSAnswer{rcode: dnsmessage.RCodeSuccess, cname: "other-box.delegate.example.com."})
+	prop, reach, err = resolver.CheckTXTPropagation(context.Background(), qname, digest)
+	require.NoError(t, err)
+	assert.True(t, reach)
+	assert.False(t, prop, "split-brain disagreeing CNAMEs across authoritative NS must not report propagated")
+}
+
+func TestAuthoritativeDNS01Resolver_SilentUDPDropFallsBackToTCP(t *testing.T) {
+	ns := startMockAuthDNSServer(t)
+	ns.dropUDP.Store(true)
+
+	qname := "_acme-challenge.udp-drop.example.com"
+	digest := "tcp-fallback-after-udp-drop"
+	ns.SetRecord(qname, mockDNSAnswer{
+		rcode:     dnsmessage.RCodeSuccess,
+		txtChunks: [][]string{{digest}},
+	})
+
+	ipNS := netip.MustParseAddr("203.0.113.53")
+	resolver := &AuthoritativeDNS01Resolver{
+		Port:         53,
+		QueryTimeout: 200 * time.Millisecond,
+		LookupNS: func(_ context.Context, zone string) ([]string, error) {
+			if zone == "example.com." {
+				return []string{"ns1.example.com."}, nil
+			}
+			return nil, errors.New("no NS")
+		},
+		LookupIP: func(_ context.Context, _ string) ([]netip.Addr, error) {
+			return []netip.Addr{ipNS}, nil
+		},
+		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
+			var d net.Dialer
+			if strings.HasPrefix(network, "tcp") {
+				return d.DialContext(ctx, "tcp", ns.tcpAddr)
+			}
+			return d.DialContext(ctx, "udp", ns.udpAddr)
+		},
+	}
+
+	prop, reach, err := resolver.CheckTXTPropagation(context.Background(), qname, digest)
+	require.NoError(t, err)
+	assert.True(t, reach)
+	assert.True(t, prop, "silent UDP drop must leave remaining timeout budget for TCP fallback")
+	assert.GreaterOrEqual(t, ns.udpHits.Load(), int32(1))
+	assert.GreaterOrEqual(t, ns.tcpHits.Load(), int32(1))
+}
+
+func TestAuthoritativeDNS01Resolver_SkipsPrivateAndSpecialNSIPs(t *testing.T) {
+	candidates := []netip.Addr{
+		netip.MustParseAddr("127.0.0.1"),
+		netip.MustParseAddr("::1"),
+		netip.MustParseAddr("10.0.0.53"),
+		netip.MustParseAddr("172.16.0.53"),
+		netip.MustParseAddr("192.168.1.53"),
+		netip.MustParseAddr("169.254.169.254"),
+		netip.MustParseAddr("fe80::1"),
+		netip.MustParseAddr("100.64.0.1"),
+		netip.MustParseAddr("fd00:db8::53"),
+		netip.MustParseAddr("224.0.0.1"),
+		netip.MustParseAddr("0.0.0.0"),
+		netip.MustParseAddr("::"),
+		netip.MustParseAddr("192.0.2.53"),
+		netip.MustParseAddr("2001:db8::53"),
+	}
+	selected := selectAuthoritativeIPs(candidates, 4)
+	assert.Equal(t, []netip.Addr{
+		netip.MustParseAddr("192.0.2.53"),
+		netip.MustParseAddr("2001:db8::53"),
+	}, selected)
+
+	var dialCalls atomic.Int32
+	resolver := &AuthoritativeDNS01Resolver{
+		Port: 53,
+		LookupNS: func(_ context.Context, zone string) ([]string, error) {
+			if zone == "example.com." {
+				return []string{"ns-private.example.com."}, nil
+			}
+			return nil, errors.New("no NS")
+		},
+		LookupIP: func(_ context.Context, _ string) ([]netip.Addr, error) {
+			return []netip.Addr{
+				netip.MustParseAddr("127.0.0.1"),
+				netip.MustParseAddr("10.250.0.10"),
+				netip.MustParseAddr("169.254.169.254"),
+				netip.MustParseAddr("100.64.1.1"),
+			}, nil
+		},
+		DialContext: func(_ context.Context, _, _ string) (net.Conn, error) {
+			dialCalls.Add(1)
+			return nil, errors.New("must never dial private or special NS IP")
+		},
+	}
+
+	prop, reach, err := resolver.CheckTXTPropagation(context.Background(), "_acme-challenge.ssrf.example.com", "digest")
+	require.NoError(t, err)
+	assert.False(t, prop)
+	assert.False(t, reach)
+	assert.Equal(t, int32(0), dialCalls.Load(), "private/special NS IPs must never be dialed")
 }

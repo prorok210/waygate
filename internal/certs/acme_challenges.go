@@ -194,7 +194,11 @@ func (m *Manager) probeDNSTXT(
 	if remaining <= 0 {
 		return false, false, nil
 	}
-	lookupCtx, cancel := context.WithTimeout(ctx, min(defaultDNSLookupTimeout, remaining))
+	lookupTimeout := m.dnsLookupTimeout
+	if lookupTimeout <= 0 {
+		lookupTimeout = defaultDNSLookupTimeout
+	}
+	lookupCtx, cancel := context.WithTimeout(ctx, min(lookupTimeout, remaining))
 	defer cancel()
 
 	if m.dnsLookupTXT != nil {
@@ -217,6 +221,9 @@ func (m *Manager) probeDNSTXT(
 			return false, false, ctx.Err()
 		}
 		if checkErr != nil {
+			if lookupCtx.Err() != nil || errors.Is(checkErr, context.DeadlineExceeded) {
+				return false, nsReachable, nil
+			}
 			return false, nsReachable, checkErr
 		}
 		return propagated, nsReachable, nil

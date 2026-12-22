@@ -26,6 +26,8 @@ const (
 // ErrAuthoritativeNSUnavailable indicates no authoritative nameservers could be discovered or reached.
 var ErrAuthoritativeNSUnavailable = errors.New("certs: authoritative nameservers unavailable")
 
+var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
+
 // NSLookupFunc returns authoritative NS hostnames for a zone name.
 type NSLookupFunc func(ctx context.Context, zone string) ([]string, error)
 
@@ -39,10 +41,11 @@ type DNSDialFunc func(ctx context.Context, network, addr string) (net.Conn, erro
 // port 53 (UDP with automatic TCP fallback) to verify DNS-01 TXT propagation without
 // relying on potentially negative-cached NXDOMAIN answers from local stub resolvers.
 type AuthoritativeDNS01Resolver struct {
-	LookupNS    NSLookupFunc
-	LookupIP    IPLookupFunc
-	DialContext DNSDialFunc
-	Port        int
+	LookupNS     NSLookupFunc
+	LookupIP     IPLookupFunc
+	DialContext  DNSDialFunc
+	Port         int
+	QueryTimeout time.Duration
 }
 
 // NewAuthoritativeDNS01Resolver creates an authoritative NS resolver using standard
@@ -139,8 +142,13 @@ func (r *AuthoritativeDNS01Resolver) queryAuthoritativeSet(
 		switch {
 		case containsTXTDigest(res.txts, expectedDigest):
 			out.matched++
-		case res.cname != "" && out.cnameNext == "":
-			out.cnameNext = normalizeFQDN(res.cname)
+		case res.cname != "":
+			next := normalizeFQDN(res.cname)
+			if out.cnameNext == "" {
+				out.cnameNext = next
+			} else if out.cnameNext != next {
+				out.missing++
+			}
 		default:
 			out.missing++
 		}
@@ -225,11 +233,22 @@ func dedupeNSHosts(hosts []string) []string {
 	return out
 }
 
+func isPublicAuthoritativeIP(u netip.Addr) bool {
+	if !u.IsValid() || u.Zone() != "" {
+		return false
+	}
+	if !u.IsGlobalUnicast() || u.IsUnspecified() || u.IsLoopback() || u.IsPrivate() ||
+		u.IsLinkLocalUnicast() || u.IsLinkLocalMulticast() || u.IsMulticast() || u.IsInterfaceLocalMulticast() {
+		return false
+	}
+	return !cgnatPrefix.Contains(u)
+}
+
 func selectAuthoritativeIPs(ips []netip.Addr, limit int) []netip.Addr {
 	var v4, v6 []netip.Addr
 	for _, ip := range ips {
 		u := ip.Unmap()
-		if !u.IsValid() || u.Zone() != "" {
+		if !isPublicAuthoritativeIP(u) {
 			continue
 		}
 		if u.Is4() {
@@ -281,10 +300,14 @@ func (r *AuthoritativeDNS01Resolver) queryServerTXT(ctx context.Context, addr, q
 	if err != nil {
 		return dnsTXTResult{}, err
 	}
-	queryCtx, cancel := context.WithTimeout(ctx, defaultAuthDNSQueryWindow)
-	defer cancel()
-
-	rawResp, truncated, udpErr := r.exchangeUDP(queryCtx, addr, packet)
+	window := r.QueryTimeout
+	if window <= 0 {
+		window = defaultAuthDNSQueryWindow
+	}
+	udpWindow := max(window/2, 10*time.Millisecond)
+	udpCtx, udpCancel := context.WithTimeout(ctx, udpWindow)
+	rawResp, truncated, udpErr := r.exchangeUDP(udpCtx, addr, packet)
+	udpCancel()
 	if udpErr == nil && !truncated {
 		res, perr := parseTXTResponse(rawResp, id, qname)
 		if perr == nil {
@@ -292,8 +315,14 @@ func (r *AuthoritativeDNS01Resolver) queryServerTXT(ctx context.Context, addr, q
 		}
 		udpErr = perr
 	}
+	if ctx.Err() != nil {
+		return dnsTXTResult{}, ctx.Err()
+	}
 
-	rawTCP, tcpErr := r.exchangeTCP(queryCtx, addr, packet)
+	tcpWindow := max(window-udpWindow, udpWindow)
+	tcpCtx, tcpCancel := context.WithTimeout(ctx, tcpWindow)
+	rawTCP, tcpErr := r.exchangeTCP(tcpCtx, addr, packet)
+	tcpCancel()
 	if tcpErr != nil {
 		if udpErr != nil {
 			return dnsTXTResult{}, udpErr

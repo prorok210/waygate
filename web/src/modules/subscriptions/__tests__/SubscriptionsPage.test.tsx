@@ -3,9 +3,11 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SubscriptionDTO, UserDTO } from '@/api/types';
+import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { chainsApi } from '@/modules/chains';
 import { mirrorsApi } from '@/modules/mirrors';
 import { nodesApi } from '@/modules/nodes';
+import { providersApi } from '@/modules/providers';
 import { settingsApi } from '@/modules/settings';
 import { usersApi } from '@/modules/users';
 import { SubscriptionsPage } from '@/pages/SubscriptionsPage';
@@ -67,6 +69,8 @@ describe('SubscriptionsPage', () => {
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(mirrorsApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(providersApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: [] });
   });
 
   afterEach(() => {
@@ -468,5 +472,120 @@ describe('SubscriptionsPage', () => {
     await user.click(screen.getByRole('tab', { name: 'Subscriptions' }));
     const subsTable = await screen.findByRole('table');
     expect(within(subsTable).getByText('laptop-main')).toBeInTheDocument();
+  });
+
+  it('closes MirrorFormDrawer and opens Defaults & Zones when clicking Bind DNS zone link', async () => {
+    const user = userEvent.setup({ delay: null });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({
+      items: [
+        {
+          ...MOCK_NODES[3]!,
+          id: 4,
+          name: 'standby-fi-04',
+          connection_mode: 'reverse',
+          core_type: 'none',
+          enabled: true,
+          tunnel: {
+            connected: true,
+            transport: 'mtls',
+            remote_addr: '198.51.100.84:51234',
+            uptime_sec: 3600,
+          },
+        },
+      ],
+    });
+    vi.spyOn(mirrorsApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(mirrorsApi, 'getSettings').mockResolvedValue({
+      zones: [],
+      subdomain_strategy: 'word_pair',
+      subdomain_prefix: '',
+      default_tls_mode: 'auto',
+      default_acme_provider: 'letsencrypt',
+      default_acme_email: '',
+      default_auto_dns: true,
+      default_dns_proxied: false,
+    });
+    vi.spyOn(settingsApi, 'getGeneral').mockResolvedValue({
+      profile_title: 'Waygate VPN',
+      profile_update_hours: 12,
+      sub_base_url: 'https://main.example.com',
+      sub_base_url_placeholder: false,
+      sub_mirror_urls: [],
+      sub_prefix: '/sub',
+    });
+
+    renderPage('/subscriptions?tab=mirrors');
+
+    await user.click(await screen.findByTestId('add-mirror-button'));
+    const drawer = await screen.findByRole('dialog');
+    const bindZonesLink = await within(drawer).findByTestId('mirror-bind-zones-link');
+    await user.click(bindZonesLink);
+
+    await waitFor(() => {
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    });
+    expect(await screen.findByTestId('settings-mirror-defaults-tab')).toBeInTheDocument();
+  });
+
+  it('enforces unsaved-changes ConfirmDialog when leaving dirty Defaults & Zones via section or tab switch', async () => {
+    const user = userEvent.setup({ delay: null });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    vi.spyOn(mirrorsApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(mirrorsApi, 'getSettings').mockResolvedValue({
+      zones: [],
+      subdomain_strategy: 'word_pair',
+      subdomain_prefix: '',
+      default_tls_mode: 'auto',
+      default_acme_provider: 'letsencrypt',
+      default_acme_email: 'ops@example.com',
+      default_auto_dns: true,
+      default_dns_proxied: false,
+    });
+    vi.spyOn(settingsApi, 'getGeneral').mockResolvedValue({
+      profile_title: 'Waygate VPN',
+      profile_update_hours: 12,
+      sub_base_url: 'https://main.example.com',
+      sub_base_url_placeholder: false,
+      sub_mirror_urls: [],
+      sub_prefix: '/sub',
+    });
+
+    renderPage('/subscriptions?tab=mirrors&section=defaults');
+
+    expect(await screen.findByTestId('settings-mirror-defaults-tab')).toBeInTheDocument();
+    const emailInput = screen.getByLabelText(/ACME Contact Email/i);
+    await user.clear(emailInput);
+    await user.type(emailInput, 'certs@example.com');
+
+    // Switching section while dirty prompts Unsaved Settings dialog; Keep Editing retains view & edit
+    await user.click(screen.getByRole('radio', { name: /Managed \(0\)/i }));
+    const confirmDialog = await screen.findByRole('alertdialog');
+    expect(within(confirmDialog).getByText('Unsaved Settings')).toBeInTheDocument();
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Keep Editing' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+    expect(screen.getByTestId('settings-mirror-defaults-tab')).toBeInTheDocument();
+    expect(screen.getByLabelText(/ACME Contact Email/i)).toHaveValue('certs@example.com');
+
+    // Switching parent tab while dirty prompts again; Discard & Switch navigates & clears dirty state
+    await user.click(screen.getByRole('tab', { name: 'Subscriptions' }));
+    const tabDialog = await screen.findByRole('alertdialog');
+    expect(within(tabDialog).getByText('Unsaved Settings')).toBeInTheDocument();
+    await user.click(within(tabDialog).getByRole('button', { name: 'Discard & Switch' }));
+
+    await waitFor(() => {
+      expect(screen.queryByTestId('settings-mirror-defaults-tab')).not.toBeInTheDocument();
+    });
+    const subsTable = await screen.findByRole('table');
+    expect(within(subsTable).getByText('laptop-main')).toBeInTheDocument();
+
+    // Returning to Mirrors -> Defaults & Zones and leaving immediately does not trigger stale dirty guard
+    await user.click(screen.getByRole('tab', { name: 'Mirrors' }));
+    await user.click(await screen.findByRole('radio', { name: /Defaults & Zones/i }));
+    expect(await screen.findByTestId('settings-mirror-defaults-tab')).toBeInTheDocument();
+    await user.click(screen.getByRole('radio', { name: /Managed \(0\)/i }));
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 });
