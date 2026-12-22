@@ -231,6 +231,44 @@
               }
             ]
           },
+          "error": {
+            "name": "error",
+            "required": false,
+            "type": {
+              "name": "string | null | undefined"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "LiveFleetListProps",
+              "fileName": "src/modules/overview/ui/LiveFleetList.tsx"
+            },
+            "declarations": [
+              {
+                "name": "LiveFleetListProps",
+                "fileName": "src/modules/overview/ui/LiveFleetList.tsx"
+              }
+            ]
+          },
+          "onRetry": {
+            "name": "onRetry",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "LiveFleetListProps",
+              "fileName": "src/modules/overview/ui/LiveFleetList.tsx"
+            },
+            "declarations": [
+              {
+                "name": "LiveFleetListProps",
+                "fileName": "src/modules/overview/ui/LiveFleetList.tsx"
+              }
+            ]
+          },
           "className": {
             "name": "className",
             "required": false,
@@ -409,6 +447,34 @@
           "table": {
             "type": {
               "summary": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }) => void"
+            }
+          }
+        },
+        "error": {
+          "name": "error",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "string | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null | undefined"
+            }
+          }
+        },
+        "onRetry": {
+          "name": "onRetry",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
             }
           }
         },

@@ -7445,7 +7445,7 @@ tone?: &quot;ok&quot; | &quot;info&quot; | &quot;purple&quot; | &quot;warn&quot;
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> LiveFleetList</h2>
       <div class="badges">
-        <label for="c-30-overview-livefleetlist-props" class="badge ok as-toggle">12 prop types</label>
+        <label for="c-30-overview-livefleetlist-props" class="badge ok as-toggle">14 prop types</label>
         <label for="c-30-overview-livefleetlist-info" class="badge info as-toggle">1 info</label>
         <label for="c-30-overview-livefleetlist-stories" class="badge ok as-toggle">3 stories · 2 incomplete</label>
         
@@ -7481,7 +7481,7 @@ tone?: &quot;ok&quot; | &quot;info&quot; | &quot;purple&quot; | &quot;warn&quot;
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">12 prop types</span>
+              <span class="badge ok">14 prop types</span>
             </div>
             <pre><code>Component: src/modules/overview/ui/LiveFleetList.tsx::LiveFleetList</code></pre>
             <pre><code>Props:</code></pre>
@@ -7491,7 +7491,11 @@ className?: string
 
 enabledNodesCount: number
 
+error?: string | null | undefined
+
 onRequestRestart: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 40 more ...; wg_ip: string; }) =&gt; void
+
+onRetry?: () =&gt; void
 
 onScopeChange: (scope: QuickFleetScope) =&gt; void
 
