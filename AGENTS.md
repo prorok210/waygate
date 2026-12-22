@@ -20,7 +20,7 @@ Waygate is a self-hosted management system for multi-hop VPN and proxy infrastru
 - `cmd/` — binary entrypoints (`waygated`, `waygate-agent`) and composition root.
 - `internal/` — Go backend domain logic and services. See [`internal/AGENTS.md`](internal/AGENTS.md).
 - `web/` — React + TypeScript SPA, design tokens, Storybook, MSW mocks, visual UI verifier, and Playwright E2E suite. See [`web/AGENTS.md`](web/AGENTS.md).
-- `docs/` — [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`DEPLOYMENT.md`](docs/DEPLOYMENT.md), [`API.md`](docs/API.md), and [`openapi.yaml`](docs/openapi.yaml).
+- `docs/` — [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`DEPLOYMENT.md`](docs/DEPLOYMENT.md), [`API.md`](docs/API.md), [`SECURITY_MODEL.md`](docs/SECURITY_MODEL.md), and [`openapi.yaml`](docs/openapi.yaml).
 - `configs/` — reference configuration examples (SSOT, validated by AST tests).
 - `deploy/` — hardened systemd units (`systemd/`), cloud-init node template (`cloud-init/`), packaging scripts (`packaging/`), and multi-arch Dockerfiles (`docker/`).
 - `scripts/` — helper and gate scripts (`install-agent.sh`, `pre-commit.sh`, `docs-check.sh`).

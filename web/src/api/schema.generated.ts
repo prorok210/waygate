@@ -2054,6 +2054,8 @@ export type components = {
             metric: components["schemas"]["AlertMetric"];
             /**
              * Format: date-time
+             * @deprecated
+             * @description Legacy rule-wide mute deadline; prefer `/api/v1/alerts/mutes` for scoped mutes.
              * @example null
              */
             muted_until: string | null;
@@ -2622,6 +2624,8 @@ export type components = {
             metric: components["schemas"]["AlertMetric"];
             /**
              * Format: date-time
+             * @deprecated
+             * @description Legacy rule-wide mute deadline; prefer `POST /api/v1/alerts/mutes`.
              * @example null
              */
             muted_until?: string | null;
@@ -2790,6 +2794,7 @@ export type components = {
             /** @example true */
             enabled?: boolean;
             /**
+             * @deprecated
              * @description Legacy alias for `behind_sni_mux`; providing both with conflicting values returns `400 bad_request`.
              * @example false
              */
@@ -3760,7 +3765,11 @@ export type components = {
             };
             /** @example true */
             enabled: boolean;
-            /** @example true */
+            /**
+             * @deprecated
+             * @description Legacy alias for `behind_sni_mux`.
+             * @example true
+             */
             exit_sni_mux: boolean;
             /** @example Exit */
             host_label_base: string;
@@ -3792,7 +3801,11 @@ export type components = {
              * @example null
              */
             last_seen_at: string | null;
-            /** @example 25.1.1 */
+            /**
+             * @deprecated
+             * @description Legacy Xray-specific version field; prefer `last_core_version` for multi-core nodes.
+             * @example 25.1.1
+             */
             last_xray_version: string;
             /** @example exit-1 */
             name: string;
@@ -4157,7 +4170,8 @@ export type components = {
             metric?: components["schemas"]["AlertMetric"];
             /**
              * Format: date-time
-             * @description Explicit `null` clears mute deadline.
+             * @deprecated
+             * @description Legacy rule-wide mute deadline (explicit `null` clears it); prefer `/api/v1/alerts/mutes`.
              */
             muted_until?: string | null;
             name?: string;
@@ -4214,7 +4228,10 @@ export type components = {
                 [key: string]: string;
             };
             enabled?: boolean;
-            /** @description Legacy alias for `behind_sni_mux`; providing both with conflicting values returns `400 bad_request`. */
+            /**
+             * @deprecated
+             * @description Legacy alias for `behind_sni_mux`; providing both with conflicting values returns `400 bad_request`.
+             */
             exit_sni_mux?: boolean;
             host_label_base?: string;
             name?: string;

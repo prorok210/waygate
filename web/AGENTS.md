@@ -2,23 +2,21 @@
 
 Frontend supplement to the root [`AGENTS.md`](../AGENTS.md) for all React/TypeScript work under `web/`.
 
-## Project Overview
+## Tech Stack
 
-`web/` is the Waygate administrative SPA console (EN / RU) covering cluster overview and telemetry, nodes (with host-native IP detection & drift remediation), multi-hop chains, external gateways, users and subscriptions, managed subscription mirrors, alerts, DNS providers, settings, administrators, and audit logs.
-
-**Tech Stack:** React 19, TypeScript 5.9, Vite, Tailwind CSS v4, `@base-ui/react`, `openapi-fetch`, TanStack Router / Query / Form, `zod/mini`, custom SVG telemetry charts, Lucide, `@dnd-kit`, Storybook 11, Vitest (jsdom + Browser Playwright), Playwright E2E, MSW v3.
+React 19, TypeScript 5.9, Vite, Tailwind CSS v4, `@base-ui/react`, `openapi-fetch`, TanStack Router / Query / Form, `zod/mini`, custom SVG telemetry charts, Lucide, `@dnd-kit`, Storybook 11, Vitest (jsdom + Browser Playwright), Playwright E2E, MSW v3.
 
 ## Architecture
 
 Layered modular layout under `web/src/`:
 
-- `src/api/` — typed `openapi-fetch` HTTP transport (`client.ts`), centralized query key factories (`queryKeys.ts`), SSE + fallback client (`sseClient.ts`, `dirtyGuards.ts`), and generated OpenAPI types (`schema.generated.ts`). Zero React or UI imports.
+- `src/api/` — typed `openapi-fetch` HTTP transport (`openapiClient` + `unwrapOpenApi` in `client.ts`; legacy untyped HTTP wrapper is removed and banned by ESLint), centralized query key factories (`queryKeys.ts`), SSE + fallback client (`sseClient.ts`, `dirtyGuards.ts`), and generated OpenAPI types (`schema.generated.ts`). Zero React or UI imports.
 - `src/common/` — domain-agnostic utilities, formatters, and shared hooks (`hooks/`).
 - `src/common/ui/` — design-system UI primitives (including custom SVG `TelemetryChart` and `DataTable`). The sole layer permitted to import restricted UI vendor packages (`@base-ui/react`, `lucide-react`).
 - `src/i18n/` — EN / RU localization (`locales/en/`, `locales/ru/`) and language switcher (`LangSwitcher.tsx`).
-- `src/modules/<name>/` — 21 domain feature modules (`account`, `admins`, `alerts`, `audit`, `auth`, `chains`, `cluster`, `cores`, `gateways`, `ip`, `live`, `mirrors`, `node-config`, `node-enrollment`, `nodes`, `overview`, `providers`, `settings`, `shell`, `subscriptions`, `users`), each structured as:
+- `src/modules/<name>/` — domain feature modules (DNS provider management lives under **Settings -> DNS**, with no standalone top-level Providers page), each structured as:
   - `model/` — pure domain logic, Zod validation schemas, and types (no React/TanStack/UI).
-  - `api/` — API request functions (no React/UI).
+  - `api/` — API request functions using `openapiClient` + `unwrapOpenApi` (no React/UI).
   - `hooks/` — React Query/Form hooks and side effects.
   - `ui/` — presentational module components (no effects or direct `@/api/client`).
   - `index.ts` — mandatory public barrel.

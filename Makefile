@@ -131,4 +131,4 @@ hooks: ## Install local pre-commit hook (blocks direct commits to main + runs gi
 	echo "Installed pre-commit hook at $$hook_path"
 
 clean: ## Remove generated binaries, build outputs, and coverage reports
-	rm -rf bin dist web/dist web/coverage web/test-results web/playwright-report web/.verify web/storybook-static coverage.out coverage.html
+	rm -rf bin dist test-results web/dist web/coverage web/test-results web/playwright-report web/.verify web/storybook-static coverage.out coverage.html

@@ -1,0 +1,55 @@
+{
+  "data_dir": "/var/lib/waygate",
+  "database": {
+    "url_file": "/run/secrets/waygate_db_url",
+    "max_conns": 15,
+    "min_conns": 1,
+    "max_conn_lifetime_sec": 1800,
+    "max_conn_idle_sec": 300,
+    "connect_timeout_sec": 10,
+    "auto_migrate": true
+  },
+  "master_key_path": "/var/lib/waygate/master.key",
+  "pki_dir": "/var/lib/waygate/pki",
+  "admin_listen": "0.0.0.0:8090",
+  "sub_listen": "0.0.0.0:8091",
+  "agent_tunnel_listen": "0.0.0.0:9443",
+  "agent_tunnel_public_url": "tls://tunnel.example.com:9443",
+  "sub_base_url": "https://sub.example.com",
+  "sub_mirror_urls": [],
+  "sub_prefix": "sub",
+  "profile_title": "Waygate",
+  "profile_update_hours": 12,
+  "sub_page_template_file": "",
+  "metrics_interval_sec": 15,
+  "metrics_retention_days": 14,
+  "ip_check_interval_sec": 60,
+  "agent_timeout_sec": 15,
+  "probe_url": "https://api.ipify.org",
+  "transit_payload_probe_interval_sec": 0,
+  "transit_payload_probe_bytes": 0,
+  "transit_payload_probe_url": "",
+  "session_ttl_hours": 24,
+  "secure_cookies": "auto",
+  "trust_proxy_client": false,
+  "trusted_proxies": [
+    "127.0.0.0/8",
+    "::1/128"
+  ],
+  "allow_unsafe_raw_config": false,
+  "crypto": {
+    "strict_v2": false
+  },
+  "telegram": {
+    "enabled": false,
+    "bot_token_file": "/etc/waygate/telegram.token",
+    "allowed_chat_ids": [],
+    "allowed_user_ids": [],
+    "api_base_url": "https://api.telegram.org"
+  },
+  "security_webhook": {
+    "enabled": false,
+    "secret_file": "/etc/waygate/security-webhook.secret",
+    "rate_limit_per_min": 30
+  }
+}

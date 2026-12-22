@@ -4,11 +4,30 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
-    pids_limit: 256
+    mem_limit: 384m
+    pids_limit: 128
+    command:
+      - postgres
+      - -c
+      - shared_buffers=64MB
+      - -c
+      - effective_cache_size=192MB
+      - -c
+      - work_mem=4MB
+      - -c
+      - maintenance_work_mem=32MB
+      - -c
+      - max_connections=50
+      - -c
+      - wal_buffers=2MB
+      - -c
+      - max_wal_size=256MB
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-waygate}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       POSTGRES_DB: ${POSTGRES_DB:-waygate}
+    secrets:
+      - postgres_password
     volumes:
       - waygate_pgdata:/var/lib/postgresql/data
     healthcheck:
@@ -18,8 +37,10 @@ services:
       retries: 10
 
   waygated:
-    # Pin an explicit release tag (e.g. ghcr.io/prorok210/waygated:vX.Y.Z) in production.
-    image: ghcr.io/prorok210/waygated:${WAYGATE_VERSION:-latest}
+    image: ghcr.io/prorok210/waygated:${WAYGATE_VERSION:-v0.13.0}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.waygated
     restart: unless-stopped
     read_only: true
     tmpfs:
@@ -34,17 +55,32 @@ services:
       postgres:
         condition: service_healthy
     environment:
-      # Prefer WAYGATE_DATABASE_URL_FILE pointing to a 0600 mounted secret file in production
-      # instead of passing credentials via WAYGATE_DATABASE_URL.
-      WAYGATE_DATABASE_URL: postgres://${POSTGRES_USER:-waygate}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-waygate}?sslmode=disable
+      GOMEMLIMIT: 512MiB
+      WAYGATE_CONFIG: /etc/waygate/waygated.json
+      WAYGATE_DATABASE_URL_FILE: /run/secrets/waygate_db_url
       WAYGATE_ADMIN_LISTEN: 0.0.0.0:8090
       WAYGATE_SUB_LISTEN: 0.0.0.0:8091
+      WAYGATE_AGENT_TUNNEL_LISTEN: 0.0.0.0:9443
+      WAYGATE_AGENT_TUNNEL_PUBLIC_URL: ${WAYGATE_AGENT_TUNNEL_PUBLIC_URL:-tls://tunnel.example.com:9443}
+      WAYGATE_SUB_BASE_URL: ${WAYGATE_SUB_BASE_URL:-https://sub.example.com}
+    secrets:
+      # Standalone docker compose mounts host files as-is; on Linux set
+      # chmod 600 and chown 65532:65532 on ./secrets/database.url.
+      - source: waygate_db_url
+        target: /run/secrets/waygate_db_url
     ports:
-      - "127.0.0.1:8090:8090"
-      - "127.0.0.1:8091:8091"
+      - "${WAYGATE_ADMIN_BIND:-127.0.0.1:8090}:8090"
+      - "${WAYGATE_SUB_BIND:-127.0.0.1:8091}:8091"
+      - "${WAYGATE_TUNNEL_BIND:-0.0.0.0:9443}:9443"
     volumes:
       - waygate_state:/var/lib/waygate
-      - ./waygated.json:/etc/waygate/waygated.json:ro
+      - ./waygated.docker.json:/etc/waygate/waygated.json:ro
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres.password
+  waygate_db_url:
+    file: ./secrets/database.url
 
 volumes:
   waygate_pgdata:

@@ -15,14 +15,13 @@ RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
     -trimpath \
     -ldflags "-s -w -X github.com/prorok210/waygate/internal/version.Version=${VERSION} -X github.com/prorok210/waygate/internal/version.Commit=${COMMIT} -X github.com/prorok210/waygate/internal/version.BuildDate=${BUILD_DATE}" \
     -o /out/waygate-agent ./cmd/waygate-agent && \
-    mkdir -p /out/data && chmod 0700 /out/data
+    mkdir -p /out/var/lib/waygate-agent && chmod 0700 /out/var/lib/waygate-agent
 
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 LABEL org.opencontainers.image.source="https://github.com/prorok210/waygate"
 LABEL org.opencontainers.image.description="Waygate node agent (waygate-agent) for managing VPN and proxy infrastructure"
 LABEL org.opencontainers.image.licenses="MPL-2.0"
 COPY --from=go-builder /out/waygate-agent /usr/local/bin/waygate-agent
-COPY --from=go-builder --chown=65532:65532 /out/data /var/lib/waygate-agent
-EXPOSE 9223
+COPY --from=go-builder --chown=65532:65532 /out/var/lib/ /var/lib/
 ENTRYPOINT ["/usr/local/bin/waygate-agent"]
 CMD ["serve", "--config", "/etc/waygate-agent/agent.json"]
