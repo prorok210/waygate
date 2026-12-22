@@ -18,7 +18,7 @@ import (
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 type fakeCoreAgentClient struct {
@@ -252,7 +252,7 @@ func TestMultiCoreHAProxyToXrayLifecycleAndMetrics(t *testing.T) {
 		CoreConfigJSON: `{"send_proxy_v2":true,"default_listen_port":443,"sni_routing_mode":"auto"}`,
 		ConfigMode:     core.ConfigModeManaged,
 		PublicIPv4:     "198.51.100.10",
-		RealityMode:    xray.RealityModeSelfSteal,
+		RealityMode:    topology.RealityModeSelfSteal,
 		Enabled:        true,
 	}
 	require.NoError(t, st.CreateNode(ctx, haNode))
@@ -265,14 +265,14 @@ func TestMultiCoreHAProxyToXrayLifecycleAndMetrics(t *testing.T) {
 		ConfigMode:           core.ConfigModeManaged,
 		PublicIPv4:           "198.51.100.11",
 		WGIP:                 "10.250.0.11",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "exit.example.com",
 		CoverTLSPort:         9443,
 		ExitSNIMux:           true,
 		DirectPort:           8443,
 		TransitPort:          18443,
-		ClientTransport:      xray.ClientTransportXHTTP,
-		TransitTransport:     xray.TransitTransportXHTTP,
+		ClientTransport:      topology.ClientTransportXHTTP,
+		TransitTransport:     topology.TransitTransportXHTTP,
 		RealityPrivateKeyEnc: encPriv,
 		RealityPublicKey:     pub,
 		RealityShortID:       sid,
@@ -284,11 +284,11 @@ func TestMultiCoreHAProxyToXrayLifecycleAndMetrics(t *testing.T) {
 		Name:       "ha-to-xray",
 		Label:      "Edge -> Exit",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64Ptr(haNode.ID), TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: int64Ptr(exitNode.ID), TransitFamily: xray.TransitFamilyWG0, TransitUUID: testUUID(t)},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64Ptr(haNode.ID), TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: int64Ptr(exitNode.ID), TransitFamily: topology.TransitFamilyWG0, TransitUUID: testUUID(t)},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, ch))
@@ -298,7 +298,7 @@ func TestMultiCoreHAProxyToXrayLifecycleAndMetrics(t *testing.T) {
 		SubToken:  testSubToken(t),
 		VLESSUUID: testUUID(t),
 		XrayEmail: "alice/default",
-		Status:    xray.UserStatusActive,
+		Status:    topology.UserStatusActive,
 	})
 	require.NoError(t, st.SetSubscriptionChains(ctx, subRec.ID, []store.SubscriptionChain{
 		{SubscriptionID: subRec.ID, ChainID: ch.ID, ClientUUID: subRec.VLESSUUID},
@@ -437,11 +437,11 @@ func TestClusterSyncerLegacyFallbackAndNodeConfigLifecycle(t *testing.T) {
 		CoreConfigJSON:       "{}",
 		ConfigMode:           core.ConfigModeManaged,
 		PublicIPv4:           "198.51.100.20",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "legacy.example.com",
 		CoverTLSPort:         9443,
-		ClientTransport:      xray.ClientTransportXHTTP,
-		TransitTransport:     xray.TransitTransportXHTTP,
+		ClientTransport:      topology.ClientTransportXHTTP,
+		TransitTransport:     topology.TransitTransportXHTTP,
 		RealityPrivateKeyEnc: encPriv,
 		RealityPublicKey:     pub,
 		RealityShortID:       sid,
@@ -451,10 +451,10 @@ func TestClusterSyncerLegacyFallbackAndNodeConfigLifecycle(t *testing.T) {
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "legacy-direct",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64Ptr(xrayNode.ID), TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64Ptr(xrayNode.ID), TransitFamily: topology.TransitFamilyIPv4},
 		},
 	}))
 

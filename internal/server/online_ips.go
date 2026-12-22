@@ -7,7 +7,7 @@ import (
 	"sync"
 
 	"github.com/prorok210/waygate/internal/metrics"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 type observedOnlineIP struct {
@@ -108,7 +108,7 @@ func normalizeTrackedEmail(raw string) string {
 	if email == "" {
 		return ""
 	}
-	if base, _, ok := xray.ParseChainUserEmail(email); ok {
+	if base, _, ok := topology.ParseChainUserEmail(email); ok {
 		email = strings.TrimSpace(base)
 	}
 	return email

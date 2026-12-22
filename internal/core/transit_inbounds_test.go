@@ -14,6 +14,7 @@ import (
 	_ "github.com/prorok210/waygate/internal/driver"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
@@ -23,7 +24,7 @@ func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
-	xrayExit := xray.NodeConfig{
+	xrayExit := topology.NodeConfig{
 		ID:                2,
 		Name:              "xray-exit",
 		CoreType:          core.CoreTypeXray,
@@ -35,7 +36,7 @@ func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
 		RealityPublicKey:  kp.PublicKey,
 		RealityShortID:    kp.ShortID,
 		TransitPort:       8444,
-		TransitTransport:  xray.TransitTransportXHTTP,
+		TransitTransport:  topology.TransitTransportXHTTP,
 		CoreConfigJSON: `{
 			"transit_transport":"xhttp",
 			"transit_port":8444,
@@ -58,14 +59,14 @@ func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
 	assert.Equal(t, "transit-sb-vision", descs[1].WireTagPrefix)
 	assert.Equal(t, 8445, descs[1].ListenPort)
 	assert.Equal(t, "sb-ws", descs[2].Tag)
-	assert.Equal(t, xray.TLSCertSourceManagedACME, descs[2].TLSCertSource)
+	assert.Equal(t, topology.TLSCertSourceManagedACME, descs[2].TLSCertSource)
 
 	// HAProxy and none return empty slices.
-	haDescs, err := core.ResolveNodeTransitInbounds(reg, core.NodeContextFromNode(xray.NodeConfig{ID: 9, Name: "ha", CoreType: core.CoreTypeHAProxy}))
+	haDescs, err := core.ResolveNodeTransitInbounds(reg, core.NodeContextFromNode(topology.NodeConfig{ID: 9, Name: "ha", CoreType: core.CoreTypeHAProxy}))
 	require.NoError(t, err)
 	assert.Empty(t, haDescs)
 
-	sbEntry := xray.NodeConfig{
+	sbEntry := topology.NodeConfig{
 		ID:                1,
 		Name:              "sb-entry",
 		CoreType:          core.CoreTypeSingbox,
@@ -78,74 +79,76 @@ func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
 	}
 
 	// Primary xhttp with compatible enabled named inbounds auto-selects by priority grpc -> ws -> vision.
-	autoGraph, err := core.ResolveChainGraph(reg, xray.ClusterState{
-		Nodes: []xray.NodeConfig{sbEntry, xrayExit},
-		Chains: []xray.ChainConfig{{
-			ID: 1, Name: "auto-sb-ws", EgressMode: xray.ChainModeDirect, Enabled: true,
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: sbEntry.ID},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+	autoCompiled, err := core.CompileCluster(reg, topology.ClusterState{
+		Nodes: []topology.NodeConfig{sbEntry, xrayExit},
+		Chains: []topology.ChainConfig{{
+			ID: 1, Name: "auto-sb-ws", EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: sbEntry.ID},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
 			},
 		}},
-	})
+	}, false)
 	require.NoError(t, err)
-	require.Len(t, autoGraph.Chains, 1)
-	require.NotNil(t, autoGraph.Chains[0].Hops[1].ResolvedTransitInbound)
-	assert.Equal(t, "sb-ws", autoGraph.Chains[0].Hops[1].ResolvedTransitInbound.Tag)
-	assert.Empty(t, autoGraph.Chains[0].Hops[1].Hop.TransitInboundTag)
+	require.Len(t, autoCompiled.Chains, 1)
+	autoResolved, ok := autoCompiled.Chains[0].ResolvedTransitInbound(1)
+	require.True(t, ok)
+	assert.Equal(t, "sb-ws", autoResolved.Tag)
+	assert.Empty(t, autoCompiled.Chains[0].Cfg.Hops[1].TransitInboundTag)
 
 	// Primary xhttp with no compatible enabled transit inbounds fails closed.
 	xrayExitOnlyXhttp := xrayExit
 	xrayExitOnlyXhttp.ID = 3
 	xrayExitOnlyXhttp.Name = "xray-exit-xhttp-only"
 	xrayExitOnlyXhttp.CoreConfigJSON = `{"transit_transport":"xhttp","transit_port":8444}`
-	_, err = core.ResolveChainGraph(reg, xray.ClusterState{
-		Nodes: []xray.NodeConfig{sbEntry, xrayExitOnlyXhttp},
-		Chains: []xray.ChainConfig{{
-			ID: 3, Name: "bad-sb-xhttp", EgressMode: xray.ChainModeDirect, Enabled: true,
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: sbEntry.ID},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: xrayExitOnlyXhttp.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "33333333-3333-4333-8333-333333333333"},
+	_, err = core.CompileCluster(reg, topology.ClusterState{
+		Nodes: []topology.NodeConfig{sbEntry, xrayExitOnlyXhttp},
+		Chains: []topology.ChainConfig{{
+			ID: 3, Name: "bad-sb-xhttp", EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: sbEntry.ID},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: xrayExitOnlyXhttp.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "33333333-3333-4333-8333-333333333333"},
 			},
 		}},
-	})
+	}, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "vision, ws, or grpc")
 
 	// Named vision inbound explicitly selected is preserved without auto-override.
-	graph, err := core.ResolveChainGraph(reg, xray.ClusterState{
-		Nodes: []xray.NodeConfig{sbEntry, xrayExit},
-		Chains: []xray.ChainConfig{{
-			ID: 2, Name: "ok-sb-vision", EgressMode: xray.ChainModeDirect, Enabled: true,
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: sbEntry.ID},
-				{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: xray.TransitFamilyIPv4, TransitInboundTag: "sb-vision", TransitUUID: "22222222-2222-4222-8222-222222222222"},
+	compiled, err := core.CompileCluster(reg, topology.ClusterState{
+		Nodes: []topology.NodeConfig{sbEntry, xrayExit},
+		Chains: []topology.ChainConfig{{
+			ID: 2, Name: "ok-sb-vision", EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: sbEntry.ID},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitInboundTag: "sb-vision", TransitUUID: "22222222-2222-4222-8222-222222222222"},
 			},
 		}},
-	})
+	}, false)
 	require.NoError(t, err)
-	require.Len(t, graph.Chains, 1)
-	require.NotNil(t, graph.Chains[0].Hops[1].ResolvedTransitInbound)
-	assert.Equal(t, "sb-vision", graph.Chains[0].Hops[1].ResolvedTransitInbound.Tag)
+	require.Len(t, compiled.Chains, 1)
+	explicitResolved, ok := compiled.Chains[0].ResolvedTransitInbound(1)
+	require.True(t, ok)
+	assert.Equal(t, "sb-vision", explicitResolved.Tag)
 }
 
-func TestResolveChainGraphAutoTransitInboundPriorityAndFailClosed(t *testing.T) {
+func TestCompileClusterAutoTransitInboundPriorityAndFailClosed(t *testing.T) {
 	t.Parallel()
 
 	reg := core.DefaultRegistry()
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
-	sbEntry := xray.NodeConfig{
+	sbEntry := topology.NodeConfig{
 		ID: 1, Name: "sb-entry", CoreType: core.CoreTypeSingbox, PublicIPv4: "198.51.100.10", WGIP: "10.250.0.10",
 		RealitySNI: "sb.example.com", RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID, Enabled: true,
 	}
-	xrayEntry := xray.NodeConfig{
+	xrayEntry := topology.NodeConfig{
 		ID: 2, Name: "xray-entry", CoreType: core.CoreTypeXray, PublicIPv4: "198.51.100.11", WGIP: "10.250.0.11",
 		RealitySNI: "xe.example.com", RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID, Enabled: true,
 	}
-	makeExit := func(id int64, name, coreJSON, primaryTr string) xray.NodeConfig {
-		return xray.NodeConfig{
+	makeExit := func(id int64, name, coreJSON, primaryTr string) topology.NodeConfig {
+		return topology.NodeConfig{
 			ID: id, Name: name, CoreType: core.CoreTypeXray, PublicIPv4: "198.51.100.20", WGIP: "10.250.0.20",
 			PublicDomain: "exit.example.com", RealitySNI: "exit.example.com",
 			RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
@@ -155,8 +158,8 @@ func TestResolveChainGraphAutoTransitInboundPriorityAndFailClosed(t *testing.T) 
 
 	cases := []struct {
 		name      string
-		prevNode  xray.NodeConfig
-		exitNode  xray.NodeConfig
+		prevNode  topology.NodeConfig
+		exitNode  topology.NodeConfig
 		family    string
 		explicit  string
 		wantTag   string
@@ -174,8 +177,8 @@ func TestResolveChainGraphAutoTransitInboundPriorityAndFailClosed(t *testing.T) 
 					{"tag":"grpc-b","port":8447,"transport":"grpc","security_mode":"reality"},
 					{"tag":"grpc-a","port":8448,"transport":"grpc","security_mode":"reality"}
 				]
-			}`, xray.TransitTransportXHTTP),
-			family:  xray.TransitFamilyIPv4,
+			}`, topology.TransitTransportXHTTP),
+			family:  topology.TransitFamilyIPv4,
 			wantTag: "grpc-a",
 		},
 		{
@@ -188,8 +191,8 @@ func TestResolveChainGraphAutoTransitInboundPriorityAndFailClosed(t *testing.T) 
 					{"tag":"on-vision","port":8446,"transport":"vision","security_mode":"reality"},
 					{"tag":"on-ws","port":8447,"transport":"ws","security_mode":"reality"}
 				]
-			}`, xray.TransitTransportXHTTP),
-			family:  xray.TransitFamilyIPv4,
+			}`, topology.TransitTransportXHTTP),
+			family:  topology.TransitFamilyIPv4,
 			wantTag: "on-ws",
 		},
 		{
@@ -200,8 +203,8 @@ func TestResolveChainGraphAutoTransitInboundPriorityAndFailClosed(t *testing.T) 
 				"transit_inbounds":[
 					{"tag":"sb-grpc","port":8445,"transport":"grpc","security_mode":"reality"}
 				]
-			}`, xray.TransitTransportVision),
-			family:    xray.TransitFamilyIPv4,
+			}`, topology.TransitTransportVision),
+			family:    topology.TransitFamilyIPv4,
 			wantTag:   "",
 			wantIsDef: true,
 		},
@@ -213,8 +216,8 @@ func TestResolveChainGraphAutoTransitInboundPriorityAndFailClosed(t *testing.T) 
 				"transit_inbounds":[
 					{"tag":"sb-grpc","port":8445,"transport":"grpc","security_mode":"reality"}
 				]
-			}`, xray.TransitTransportXHTTP),
-			family:    xray.TransitFamilyIPv4,
+			}`, topology.TransitTransportXHTTP),
+			family:    topology.TransitFamilyIPv4,
 			wantTag:   "",
 			wantIsDef: true,
 		},
@@ -226,8 +229,8 @@ func TestResolveChainGraphAutoTransitInboundPriorityAndFailClosed(t *testing.T) 
 				"transit_inbounds":[
 					{"tag":"sb-grpc","port":8445,"transport":"grpc","security_mode":"reality"}
 				]
-			}`, xray.TransitTransportXHTTP),
-			family:    xray.TransitFamilyWG0,
+			}`, topology.TransitTransportXHTTP),
+			family:    topology.TransitFamilyWG0,
 			wantTag:   "",
 			wantIsDef: true,
 		},
@@ -240,8 +243,8 @@ func TestResolveChainGraphAutoTransitInboundPriorityAndFailClosed(t *testing.T) 
 					{"tag":"off-grpc","port":8445,"transport":"grpc","security_mode":"reality","enabled":false},
 					{"tag":"alt-xhttp","port":8446,"transport":"xhttp","security_mode":"reality"}
 				]
-			}`, xray.TransitTransportXHTTP),
-			family:  xray.TransitFamilyIPv4,
+			}`, topology.TransitTransportXHTTP),
+			family:  topology.TransitFamilyIPv4,
 			wantErr: "vision, ws, or grpc",
 		},
 		{
@@ -253,8 +256,8 @@ func TestResolveChainGraphAutoTransitInboundPriorityAndFailClosed(t *testing.T) 
 					{"tag":"alt-xhttp","port":8445,"transport":"xhttp","security_mode":"reality"},
 					{"tag":"sb-grpc","port":8446,"transport":"grpc","security_mode":"reality"}
 				]
-			}`, xray.TransitTransportXHTTP),
-			family:   xray.TransitFamilyIPv4,
+			}`, topology.TransitTransportXHTTP),
+			family:   topology.TransitFamilyIPv4,
 			explicit: "alt-xhttp",
 			wantErr:  "alt-xhttp",
 		},
@@ -263,25 +266,25 @@ func TestResolveChainGraphAutoTransitInboundPriorityAndFailClosed(t *testing.T) 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			graph, err := core.ResolveChainGraph(reg, xray.ClusterState{
-				Nodes: []xray.NodeConfig{tc.prevNode, tc.exitNode},
-				Chains: []xray.ChainConfig{{
-					ID: 1, Name: "c-auto", EgressMode: xray.ChainModeDirect, Enabled: true,
-					Hops: []xray.ChainHopConfig{
-						{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: tc.prevNode.ID},
-						{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: tc.exitNode.ID, TransitFamily: tc.family, TransitInboundTag: tc.explicit, TransitUUID: "44444444-4444-4444-8444-444444444444"},
+			compiled, err := core.CompileCluster(reg, topology.ClusterState{
+				Nodes: []topology.NodeConfig{tc.prevNode, tc.exitNode},
+				Chains: []topology.ChainConfig{{
+					ID: 1, Name: "c-auto", EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{
+						{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: tc.prevNode.ID},
+						{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: tc.exitNode.ID, TransitFamily: tc.family, TransitInboundTag: tc.explicit, TransitUUID: "44444444-4444-4444-8444-444444444444"},
 					},
 				}},
-			})
+			}, false)
 			if tc.wantErr != "" {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), tc.wantErr)
 				return
 			}
 			require.NoError(t, err)
-			require.Len(t, graph.Chains, 1)
-			resolved := graph.Chains[0].Hops[1].ResolvedTransitInbound
-			require.NotNil(t, resolved)
+			require.Len(t, compiled.Chains, 1)
+			resolved, ok := compiled.Chains[0].ResolvedTransitInbound(1)
+			require.True(t, ok)
 			assert.Equal(t, tc.wantTag, resolved.Tag)
 			assert.Equal(t, tc.wantIsDef, resolved.IsDefault)
 		})
@@ -294,7 +297,7 @@ func TestSingboxNamedTransitManagedACMERender(t *testing.T) {
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
-	sbExit := xray.NodeConfig{
+	sbExit := topology.NodeConfig{
 		ID:                2,
 		Name:              "sb-exit",
 		CoreType:          core.CoreTypeSingbox,
@@ -314,7 +317,7 @@ func TestSingboxNamedTransitManagedACMERender(t *testing.T) {
 		}`,
 		Enabled: true,
 	}
-	xrayEntry := xray.NodeConfig{
+	xrayEntry := topology.NodeConfig{
 		ID:                1,
 		Name:              "xray-entry",
 		CoreType:          core.CoreTypeXray,
@@ -329,13 +332,13 @@ func TestSingboxNamedTransitManagedACMERender(t *testing.T) {
 	drv := driversingbox.NewSingboxDriver()
 	rendered, err := drv.Render(core.RenderContext{
 		NodeName: sbExit.Name,
-		State: xray.ClusterState{
-			Nodes: []xray.NodeConfig{xrayEntry, sbExit},
-			Chains: []xray.ChainConfig{{
-				ID: 1, Name: "x-to-sb-ws", EgressMode: xray.ChainModeDirect, Enabled: true,
-				Hops: []xray.ChainHopConfig{
-					{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: xrayEntry.ID},
-					{HopOrder: 1, Kind: xray.ChainHopKindNode, NodeID: sbExit.ID, TransitFamily: xray.TransitFamilyIPv4, TransitInboundTag: "tls-ws", TransitUUID: "33333333-3333-4333-8333-333333333333"},
+		State: topology.ClusterState{
+			Nodes: []topology.NodeConfig{xrayEntry, sbExit},
+			Chains: []topology.ChainConfig{{
+				ID: 1, Name: "x-to-sb-ws", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: xrayEntry.ID},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: sbExit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitInboundTag: "tls-ws", TransitUUID: "33333333-3333-4333-8333-333333333333"},
 				},
 			}},
 		},
@@ -401,12 +404,12 @@ func TestSingboxTransitInboundsCDNSNIFallbackAndNodeCoverPortCollision(t *testin
 	t.Parallel()
 
 	drv := driversingbox.NewSingboxDriver()
-	node := xray.NodeConfig{
+	node := topology.NodeConfig{
 		ID:           51,
 		Name:         "sb-cdn-sni",
 		CoreType:     core.CoreTypeSingbox,
 		PublicIPv4:   "198.51.100.51",
-		RealityMode:  xray.RealityModeSelfSteal,
+		RealityMode:  topology.RealityModeSelfSteal,
 		RealitySNI:   "reality.example.com",
 		CoverTLSPort: 9443,
 		CoreConfigJSON: `{
@@ -461,7 +464,7 @@ func TestXrayCoreConfigFromNodePostMergeTransitPortConflicts(t *testing.T) {
 	t.Parallel()
 
 	// Legacy TransitPort on NodeConfig colliding with named transit_inbound when JSON omits transit_port.
-	_, err := driverxray.CoreConfigFromNode(xray.NodeConfig{
+	_, err := driverxray.CoreConfigFromNode(topology.NodeConfig{
 		Name:           "legacy-tr-col",
 		CoreType:       core.CoreTypeXray,
 		TransitPort:    8445,
@@ -471,7 +474,7 @@ func TestXrayCoreConfigFromNodePostMergeTransitPortConflicts(t *testing.T) {
 	assert.Contains(t, err.Error(), "transit_port")
 
 	// Legacy CoverTLSPort on NodeConfig colliding with named TLS transit_inbound when JSON omits cover_tls_port.
-	_, err = driverxray.CoreConfigFromNode(xray.NodeConfig{
+	_, err = driverxray.CoreConfigFromNode(topology.NodeConfig{
 		Name:           "legacy-cover-col",
 		CoreType:       core.CoreTypeXray,
 		CoverTLSPort:   9448,
@@ -481,7 +484,7 @@ func TestXrayCoreConfigFromNodePostMergeTransitPortConflicts(t *testing.T) {
 	assert.Contains(t, err.Error(), "cover_tls_port")
 
 	// Legacy ExitSNIMux + DirectPort colliding with named transit_inbound.
-	_, err = driverxray.CoreConfigFromNode(xray.NodeConfig{
+	_, err = driverxray.CoreConfigFromNode(topology.NodeConfig{
 		Name:           "legacy-direct-col",
 		CoreType:       core.CoreTypeXray,
 		ExitSNIMux:     true,
@@ -494,7 +497,7 @@ func TestXrayCoreConfigFromNodePostMergeTransitPortConflicts(t *testing.T) {
 	// Chain entry_port colliding with a configured enabled named transit_inbound fails graph validation.
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
-	entryNode := xray.NodeConfig{
+	entryNode := topology.NodeConfig{
 		ID:                71,
 		Name:              "xray-entry-port-col",
 		CoreType:          core.CoreTypeXray,
@@ -509,13 +512,13 @@ func TestXrayCoreConfigFromNodePostMergeTransitPortConflicts(t *testing.T) {
 		}`,
 		Enabled: true,
 	}
-	_, err = core.ResolveChainGraph(core.DefaultRegistry(), xray.ClusterState{
-		Nodes: []xray.NodeConfig{entryNode},
-		Chains: []xray.ChainConfig{{
-			ID: 71, Name: "c-entry-col", EntryPort: 8445, EgressMode: xray.ChainModeDirect, Enabled: true,
-			Hops: []xray.ChainHopConfig{{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: entryNode.ID}},
+	_, err = core.CompileCluster(core.DefaultRegistry(), topology.ClusterState{
+		Nodes: []topology.NodeConfig{entryNode},
+		Chains: []topology.ChainConfig{{
+			ID: 71, Name: "c-entry-col", EntryPort: 8445, EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: entryNode.ID}},
 		}},
-	})
+	}, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "transit_inbound")
 }

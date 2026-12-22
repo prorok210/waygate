@@ -1,21 +1,23 @@
 package xray
 
 import (
-	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/prorok210/waygate/internal/topology"
+	"github.com/prorok210/waygate/internal/upstream"
 )
 
-func makeHAProxyTestNode(id int64, name, v4, v6, wgip, coreJSON string) NodeConfig {
-	return NodeConfig{
+func makeHAProxyTestNode(id int64, name, v4, v6, wgip, coreJSON string) topology.NodeConfig {
+	return topology.NodeConfig{
 		ID:             id,
 		Name:           name,
 		PublicIPv4:     v4,
 		PublicIPv6:     v6,
 		WGIP:           wgip,
-		CoreType:       CoreTypeHAProxy,
+		CoreType:       topology.CoreTypeHAProxy,
 		CoreConfigJSON: coreJSON,
 		Enabled:        true,
 	}
@@ -38,34 +40,34 @@ func TestL4AwareChainsHAProxyToXrayAndMultiHop(t *testing.T) {
 	clientUUID2 := genUUID(t)
 	transitUUID := genUUID(t)
 
-	state := ClusterState{
-		Nodes: []NodeConfig{haEntry, xrayTerm, xrayExit},
-		Chains: []ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{haEntry, xrayTerm, xrayExit},
+		Chains: []topology.ChainConfig{
 			{
 				// HAProxy -> Xray (over wg0 with send_proxy_v2=true)
-				ID: 10, Name: "ha-xr", Label: "HA->XR", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, NodeID: haEntry.ID, TransitFamily: TransitFamilyIPv4},
-					{HopOrder: 1, NodeID: xrayTerm.ID, TransitFamily: TransitFamilyWG0},
+				ID: 10, Name: "ha-xr", Label: "HA->XR", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, NodeID: haEntry.ID, TransitFamily: topology.TransitFamilyIPv4},
+					{HopOrder: 1, NodeID: xrayTerm.ID, TransitFamily: topology.TransitFamilyWG0},
 				},
 			},
 			{
 				// HAProxy -> Xray Transit -> Xray Exit (gateway egress)
 				ID: 11, Name: "ha-xr-exit", Label: "HA->XR->Exit", EntryPort: 7443,
-				EgressMode:      ChainModeGateway,
-				GatewayID:       55,
-				GatewayOutbound: json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.99","port":1080}]}}`),
-				Enabled:         true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, NodeID: haEntry.ID, TransitFamily: TransitFamilyIPv4},
-					{HopOrder: 1, NodeID: xrayTerm.ID, TransitFamily: TransitFamilyWG0},
-					{HopOrder: 2, NodeID: xrayExit.ID, TransitFamily: TransitFamilyIPv4, TransitUUID: transitUUID},
+				EgressMode:    topology.ChainModeGateway,
+				GatewayID:     55,
+				GatewayConfig: &upstream.NormalizedConfig{Version: 1, Protocol: upstream.ProtocolSOCKS, Host: "203.0.113.99", Port: 1080, SOCKS: &upstream.SOCKSSpec{}},
+				Enabled:       true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, NodeID: haEntry.ID, TransitFamily: topology.TransitFamilyIPv4},
+					{HopOrder: 1, NodeID: xrayTerm.ID, TransitFamily: topology.TransitFamilyWG0},
+					{HopOrder: 2, NodeID: xrayExit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: transitUUID},
 				},
 			},
 		},
-		Bindings: []SubscriptionBinding{
-			{XrayEmail: "alice", ChainID: 10, ClientUUID: clientUUID1, Status: UserStatusActive},
-			{XrayEmail: "bob", ChainID: 11, ClientUUID: clientUUID2, Status: UserStatusActive},
+		Bindings: []topology.SubscriptionBinding{
+			{XrayEmail: "alice", ChainID: 10, ClientUUID: clientUUID1, Status: topology.UserStatusActive},
+			{XrayEmail: "bob", ChainID: 11, ClientUUID: clientUUID2, Status: topology.UserStatusActive},
 		},
 	}
 
@@ -85,7 +87,7 @@ func TestL4AwareChainsHAProxyToXrayAndMultiHop(t *testing.T) {
 	assert.True(t, wg443.StreamSettings.Sockopt.AcceptProxyProtocol)
 	clients443 := requireVLESSClients(t, wg443)
 	require.Len(t, clients443, 1)
-	assert.Equal(t, FormatChainUserEmail("alice", 10), clients443[0].Email)
+	assert.Equal(t, topology.FormatChainUserEmail("alice", 10), clients443[0].Email)
 	assert.Equal(t, clientUUID1, clients443[0].ID)
 
 	wg7443, ok := inbByTag["client-l4-wg-p7443"]
@@ -95,7 +97,7 @@ func TestL4AwareChainsHAProxyToXrayAndMultiHop(t *testing.T) {
 	assert.True(t, wg7443.StreamSettings.Sockopt.AcceptProxyProtocol)
 	clients7443 := requireVLESSClients(t, wg7443)
 	require.Len(t, clients7443, 1)
-	assert.Equal(t, FormatChainUserEmail("bob", 11), clients7443[0].Email)
+	assert.Equal(t, topology.FormatChainUserEmail("bob", 11), clients7443[0].Email)
 	assert.Equal(t, clientUUID2, clients7443[0].ID)
 
 	// xr-term has direct egress in chain 10 -> freedom outbound egress-c10 + hop-c11-h2 to xr-exit.
@@ -121,7 +123,7 @@ func TestL4AwareChainsHAProxyToXrayAndMultiHop(t *testing.T) {
 	assert.Contains(t, exitOuts, "egress-c11")
 
 	// 3. Subscription endpoints: Host/Port from hop 0 (ha-entry), crypto/transport/XMux from terminatingHop (xr-term).
-	eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, SubscriptionOptions{})
+	eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
 	require.Len(t, eps, 4) // 2 chains * (IPv4 + PublishIPv6)
 
 	// Chain 10 IPv4 endpoint
@@ -137,17 +139,17 @@ func TestL4AwareChainsHAProxyToXrayAndMultiHop(t *testing.T) {
 	assert.Equal(t, "150-300", eps[0].XPaddingBytes)
 	require.NotNil(t, eps[0].XMux)
 	assert.Equal(t, int64(45), eps[0].XMux.HKeepAlivePeriod)
-	assert.Equal(t, CoreTypeHAProxy, eps[0].EntryCoreType)
-	assert.Equal(t, CoreTypeXray, eps[0].SourceCoreType)
+	assert.Equal(t, topology.CoreTypeHAProxy, eps[0].EntryCoreType)
+	assert.Equal(t, topology.CoreTypeXray, eps[0].SourceCoreType)
 
 	// Chain 11 IPv6 endpoint uses explicit EntryPort 7443 on ha-entry.
 	assert.Equal(t, "2001:db8::10", eps[3].Host)
 	assert.Equal(t, 7443, eps[3].Port)
-	assert.Equal(t, CoreTypeHAProxy, eps[3].EntryCoreType)
-	assert.Equal(t, CoreTypeXray, eps[3].SourceCoreType)
+	assert.Equal(t, topology.CoreTypeHAProxy, eps[3].EntryCoreType)
+	assert.Equal(t, topology.CoreTypeXray, eps[3].SourceCoreType)
 
 	// 4. Reverse topological order: xr-exit before xr-term before ha-entry.
-	ordered := TopologicalNodeOrder(state.Nodes, state.Chains)
+	ordered := topology.TopologicalNodeOrder(state.Nodes, state.Chains)
 	pos := make(map[int64]int, len(ordered))
 	for i, n := range ordered {
 		pos[n.ID] = i
@@ -168,36 +170,36 @@ func TestL4RelayAutoModeAndDirectCoexistence(t *testing.T) {
 	xrMid.WGIP = "10.250.0.2"
 	xrExit := makeUniversalNode(t, 3, "xr-exit", "203.0.113.30", "2001:db8::30")
 
-	state := ClusterState{
-		Nodes: []NodeConfig{ha, xrMid, xrExit},
-		Chains: []ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{ha, xrMid, xrExit},
+		Chains: []topology.ChainConfig{
 			{
 				// Pure relay terminatingHop (xr-mid has NO freedom egress) -> auto-mode AsIs + sniffing disabled.
-				ID: 1, Name: "ha-mid-exit", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
+				ID: 1, Name: "ha-mid-exit", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: ha.ID},
-					{HopOrder: 1, NodeID: xrMid.ID, TransitFamily: TransitFamilyWG0},
-					{HopOrder: 2, NodeID: xrExit.ID, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+					{HopOrder: 1, NodeID: xrMid.ID, TransitFamily: topology.TransitFamilyWG0},
+					{HopOrder: 2, NodeID: xrExit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 				},
 			},
 			{
 				// Coexisting direct chain on xr-mid port 443 -> must narrow public listener to PublicIPv4 so wg0 10.250.0.2:443 does not collide.
-				ID: 2, Name: "direct-mid-exit", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
+				ID: 2, Name: "direct-mid-exit", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: xrMid.ID},
-					{HopOrder: 1, NodeID: xrExit.ID, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+					{HopOrder: 1, NodeID: xrExit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 				},
 			},
 		},
-		Bindings: []SubscriptionBinding{
-			{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusActive},
-			{XrayEmail: "bob", ChainID: 2, ClientUUID: genUUID(t), Status: UserStatusActive},
+		Bindings: []topology.SubscriptionBinding{
+			{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
+			{XrayEmail: "bob", ChainID: 2, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 		},
 	}
 
 	midCfg, err := BuildNodeConfig(state, xrMid.Name)
 	require.NoError(t, err)
-	assert.Equal(t, DomainStrategyAsIs, midCfg.Routing.DomainStrategy)
+	assert.Equal(t, topology.DomainStrategyAsIs, midCfg.Routing.DomainStrategy)
 
 	inbs := inboundMap(midCfg)
 	pubInb, ok := inbs["client-v4"]
@@ -220,11 +222,11 @@ func TestL4ChainsFailClosedCases(t *testing.T) {
 	xr.CoreConfigJSON = `{"sockopt":{"accept_proxy_protocol":false}}`
 
 	// send_proxy_v2 vs accept_proxy_protocol mismatch rejected fail-closed.
-	_, err := BuildNodeConfig(ClusterState{
-		Nodes: []NodeConfig{ha, xr},
-		Chains: []ChainConfig{{
-			ID: 1, Name: "bad-pv2", EgressMode: ChainModeDirect, Enabled: true,
-			Hops: []ChainHopConfig{
+	_, err := BuildNodeConfig(topology.ClusterState{
+		Nodes: []topology.NodeConfig{ha, xr},
+		Chains: []topology.ChainConfig{{
+			ID: 1, Name: "bad-pv2", EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{
 				{HopOrder: 0, NodeID: ha.ID},
 				{HopOrder: 1, NodeID: xr.ID},
 			},
@@ -235,11 +237,11 @@ func TestL4ChainsFailClosedCases(t *testing.T) {
 
 	// HAProxy as last hop rejected.
 	xrOk := makeUniversalNode(t, 2, "xr-ok", "198.51.100.20", "")
-	_, err = BuildNodeConfig(ClusterState{
-		Nodes: []NodeConfig{ha, xrOk},
-		Chains: []ChainConfig{{
-			ID: 2, Name: "bad-last-ha", EgressMode: ChainModeDirect, Enabled: true,
-			Hops: []ChainHopConfig{
+	_, err = BuildNodeConfig(topology.ClusterState{
+		Nodes: []topology.NodeConfig{ha, xrOk},
+		Chains: []topology.ChainConfig{{
+			ID: 2, Name: "bad-last-ha", EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{
 				{HopOrder: 0, NodeID: xrOk.ID},
 				{HopOrder: 1, NodeID: ha.ID},
 			},
@@ -248,13 +250,13 @@ func TestL4ChainsFailClosedCases(t *testing.T) {
 	require.Error(t, err)
 
 	// Gateway directly after HAProxy rejected.
-	_, err = BuildNodeConfig(ClusterState{
-		Nodes: []NodeConfig{ha, xrOk},
-		Chains: []ChainConfig{{
-			ID: 3, Name: "bad-ha-gw", EgressMode: ChainModeDirect, Enabled: true,
-			Hops: []ChainHopConfig{
+	_, err = BuildNodeConfig(topology.ClusterState{
+		Nodes: []topology.NodeConfig{ha, xrOk},
+		Chains: []topology.ChainConfig{{
+			ID: 3, Name: "bad-ha-gw", EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{
 				{HopOrder: 0, NodeID: ha.ID},
-				{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.5","port":1080}]}}`), TransitFamily: TransitFamilyAuto},
+				{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, GatewayConfig: &upstream.NormalizedConfig{Version: 1, Protocol: upstream.ProtocolSOCKS, Host: "203.0.113.5", Port: 1080, SOCKS: &upstream.SOCKSSpec{}}, TransitFamily: topology.TransitFamilyAuto},
 				{HopOrder: 2, NodeID: xrOk.ID},
 			},
 		}},

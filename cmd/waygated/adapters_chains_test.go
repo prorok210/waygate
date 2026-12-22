@@ -26,6 +26,7 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/store/storetest"
 	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -141,7 +142,7 @@ func seedTestAdapterNode(t *testing.T, st *store.Store, box *crypto.Box, name, a
 		AgentAddr:            addr,
 		PublicIPv4:           ipv4,
 		WGIP:                 wgIP,
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           name + ".example.com",
 		CoverTLSPort:         9443,
 		DirectPort:           8443,
@@ -295,7 +296,7 @@ func TestAppWiringSharesSingleReconcileMu(t *testing.T) {
 		rec := doAdminReq(http.MethodPost, "/api/v1/chains", map[string]any{
 			"name":        "chain-shared",
 			"entry_port":  443,
-			"egress_mode": xray.ChainModeDirect,
+			"egress_mode": topology.ChainModeDirect,
 			"enabled":     true,
 			"hops": []map[string]any{
 				{"hop_order": 0, "node_id": n1.ID},

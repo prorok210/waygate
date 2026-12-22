@@ -16,6 +16,7 @@ import (
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -120,17 +121,17 @@ func TestListCoresAndMultiCoreNodeCRUDAndChainConflict(t *testing.T) {
 	require.Equal(t, http.StatusOK, patchLegacyRec.Code, patchLegacyRec.Body.String())
 	var patchedXray NodeDTO
 	require.NoError(t, json.Unmarshal(patchLegacyRec.Body.Bytes(), &patchedXray))
-	assert.Equal(t, xray.ClientTransportVision, patchedXray.ClientTransport)
+	assert.Equal(t, topology.ClientTransportVision, patchedXray.ClientTransport)
 	assert.Contains(t, string(patchedXray.CoreConfig), `"client_transport":"vision"`)
 
 	// 5. Create enabled direct chain on xrayDTO, then attempt core_type switch to haproxy -> 409 Conflict!
 	require.NoError(t, env.st.CreateChain(context.Background(), &store.Chain{
 		Name:       "active-xray-direct",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &xrayDTO.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &xrayDTO.ID, TransitFamily: topology.TransitFamilyIPv4},
 		},
 	}))
 
@@ -300,10 +301,10 @@ func TestCoreSettingsGetUpdateAndValidation(t *testing.T) {
 	require.Equal(t, http.StatusOK, getRec.Code, getRec.Body.String())
 	var defDTO CoreSettingsDTO
 	require.NoError(t, json.Unmarshal(getRec.Body.Bytes(), &defDTO))
-	assert.Equal(t, xray.DefaultFingerprint, defDTO.DefaultFingerprint)
-	assert.Equal(t, xray.DefaultXHTTPPath, defDTO.XHTTPPath)
-	assert.Equal(t, xray.DefaultXHTTPMode, defDTO.XHTTPMode)
-	assert.Equal(t, xray.DefaultXPaddingBytes, defDTO.XPaddingBytes)
+	assert.Equal(t, topology.DefaultFingerprint, defDTO.DefaultFingerprint)
+	assert.Equal(t, topology.DefaultXHTTPPath, defDTO.XHTTPPath)
+	assert.Equal(t, topology.DefaultXHTTPMode, defDTO.XHTTPMode)
+	assert.Equal(t, topology.DefaultXPaddingBytes, defDTO.XPaddingBytes)
 
 	// 2. Fail-closed validation rejects bad fingerprint, bad xhttp_mode, and broken client templates.
 	for _, badBody := range []map[string]any{
@@ -382,11 +383,11 @@ func TestPatchNodeSNICollisionWithPeerChainReturns409(t *testing.T) {
 		ConfigMode:           core.ConfigModeManaged,
 		PublicIPv4:           "198.51.100.41",
 		WGIP:                 "10.250.0.41",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "one.example.com",
 		CoverTLSPort:         9443,
-		ClientTransport:      xray.ClientTransportXHTTP,
-		TransitTransport:     xray.TransitTransportXHTTP,
+		ClientTransport:      topology.ClientTransportXHTTP,
+		TransitTransport:     topology.TransitTransportXHTTP,
 		RealityPrivateKeyEnc: encPriv1,
 		RealityPublicKey:     pub1,
 		RealityShortID:       sid1,
@@ -400,11 +401,11 @@ func TestPatchNodeSNICollisionWithPeerChainReturns409(t *testing.T) {
 		ConfigMode:           core.ConfigModeManaged,
 		PublicIPv4:           "198.51.100.42",
 		WGIP:                 "10.250.0.42",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "two.example.com",
 		CoverTLSPort:         9443,
-		ClientTransport:      xray.ClientTransportXHTTP,
-		TransitTransport:     xray.TransitTransportXHTTP,
+		ClientTransport:      topology.ClientTransportXHTTP,
+		TransitTransport:     topology.TransitTransportXHTTP,
 		RealityPrivateKeyEnc: encPriv2,
 		RealityPublicKey:     pub2,
 		RealityShortID:       sid2,
@@ -417,21 +418,21 @@ func TestPatchNodeSNICollisionWithPeerChainReturns409(t *testing.T) {
 	require.NoError(t, env.st.CreateChain(ctx, &store.Chain{
 		Name:       "ha-chain-one",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &xr1.ID, TransitFamily: xray.TransitFamilyWG0, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &xr1.ID, TransitFamily: topology.TransitFamilyWG0, TransitUUID: "11111111-1111-4111-8111-111111111111"},
 		},
 	}))
 	require.NoError(t, env.st.CreateChain(ctx, &store.Chain{
 		Name:       "ha-chain-two",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &xr2.ID, TransitFamily: xray.TransitFamilyWG0, TransitUUID: "22222222-2222-4222-8222-222222222222"},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &haNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &xr2.ID, TransitFamily: topology.TransitFamilyWG0, TransitUUID: "22222222-2222-4222-8222-222222222222"},
 		},
 	}))
 
@@ -472,8 +473,8 @@ func TestXrayTLSCDNAndXHTTPSplitConfigAndPreviewAPI(t *testing.T) {
 		ConfigMode:       core.ConfigModeManaged,
 		PublicDomain:     "cf-api.example.com",
 		CoreConfigJSON:   `{"security_mode":"none","none_listen_addr":"127.0.0.1","cdn_host":"edge-api.example.com","cdn_port":443,"tls_sni":"cf-api.example.com","tls_alpn":["h2"],"client_transport":"xhttp"}`,
-		ClientTransport:  xray.ClientTransportXHTTP,
-		TransitTransport: xray.TransitTransportXHTTP,
+		ClientTransport:  topology.ClientTransportXHTTP,
+		TransitTransport: topology.TransitTransportXHTTP,
 		DirectPort:       8443,
 		TransitPort:      8444,
 		CoverTLSPort:     9443,
@@ -484,7 +485,7 @@ func TestXrayTLSCDNAndXHTTPSplitConfigAndPreviewAPI(t *testing.T) {
 		Name:       "cf-loopback-chain",
 		Label:      "CF Edge",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &noneNode.ID}},
 	}))

@@ -5,14 +5,24 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prorok210/waygate/internal/core"
-	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
+
+const defaultSubTopologyCacheTTL = 30 * time.Second
+
+type subTopologyCacheEntry struct {
+	revision     uint64
+	loadedAt     time.Time
+	nodeConfigs  []topology.NodeConfig
+	chainConfigs []topology.ChainConfig
+}
 
 var _ sub.Provider = (*SubProvider)(nil)
 
@@ -35,14 +45,17 @@ type SubProviderConfig struct {
 	ProfileUpdateHours  int
 	GeneralSettingsFunc func() GeneralSettings
 	PageConfigFunc      func() *sub.PageConfig
-	XrayOptions         xray.SubscriptionOptions
-	XrayOptionsFunc     func() xray.SubscriptionOptions
+	XrayOptions         topology.SubscriptionOptions
+	XrayOptionsFunc     func() topology.SubscriptionOptions
 	RenderOptionsFunc   func() *sub.RenderOptions
 	Clock               func() time.Time
+	// TopologyCacheTTL bounds how long SubProvider caches cluster nodes and chains
+	// in memory between explicit Invalidate calls (default 30s; negative disables caching).
+	TopologyCacheTTL time.Duration
 }
 
 // SubProvider implements internal/sub.Provider backed by PostgreSQL store.Store and
-// internal/xray.BuildSubscriptionEndpointsFromChains. It never decrypts node
+// internal/topology.BuildSubscriptionEndpointsFromChains. It never decrypts node
 // REALITY private keys or gateway secrets.
 type SubProvider struct {
 	store               *store.Store
@@ -53,10 +66,16 @@ type SubProvider struct {
 	profileUpdateHours  int
 	generalSettingsFunc func() GeneralSettings
 	pageConfigFunc      func() *sub.PageConfig
-	xrayOpts            xray.SubscriptionOptions
-	xrayOptionsFunc     func() xray.SubscriptionOptions
+	xrayOpts            topology.SubscriptionOptions
+	xrayOptionsFunc     func() topology.SubscriptionOptions
 	renderOptionsFunc   func() *sub.RenderOptions
 	now                 func() time.Time
+
+	topoMu    sync.RWMutex
+	topoTTL   time.Duration
+	topoRev   uint64
+	topoEntry *subTopologyCacheEntry
+	topoLoads atomic.Int64
 }
 
 // NewSubProvider validates cfg and constructs a read-only subscription Provider.
@@ -88,6 +107,10 @@ func NewSubProvider(cfg SubProviderConfig) (*SubProvider, error) {
 	if clock == nil {
 		clock = func() time.Time { return time.Now().UTC() }
 	}
+	topoTTL := cfg.TopologyCacheTTL
+	if topoTTL == 0 {
+		topoTTL = defaultSubTopologyCacheTTL
+	}
 	return &SubProvider{
 		store:               cfg.Store,
 		baseURL:             baseURL,
@@ -101,7 +124,39 @@ func NewSubProvider(cfg SubProviderConfig) (*SubProvider, error) {
 		xrayOptionsFunc:     cfg.XrayOptionsFunc,
 		renderOptionsFunc:   cfg.RenderOptionsFunc,
 		now:                 clock,
+		topoTTL:             topoTTL,
 	}, nil
+}
+
+// Invalidate bumps the topology cache revision and drops any cached cluster
+// topology snapshot so the next subscription fetch reloads fresh nodes and chains.
+func (p *SubProvider) Invalidate() {
+	if p == nil {
+		return
+	}
+	p.topoMu.Lock()
+	p.topoRev++
+	p.topoEntry = nil
+	p.topoMu.Unlock()
+}
+
+// TopologyCacheRevision returns the current monotonic invalidation revision counter.
+func (p *SubProvider) TopologyCacheRevision() uint64 {
+	if p == nil {
+		return 0
+	}
+	p.topoMu.RLock()
+	rev := p.topoRev
+	p.topoMu.RUnlock()
+	return rev
+}
+
+// TopologyCacheLoads returns the number of PostgreSQL topology loads performed by SubProvider.
+func (p *SubProvider) TopologyCacheLoads() int64 {
+	if p == nil {
+		return 0
+	}
+	return p.topoLoads.Load()
 }
 
 // NormalizeSubBaseURL validates and normalizes an http/https origin without path,
@@ -230,7 +285,7 @@ func (p *SubProvider) resolvePageConfig() *sub.PageConfig {
 	return &cp
 }
 
-func (p *SubProvider) resolveXrayOptions() xray.SubscriptionOptions {
+func (p *SubProvider) resolveXrayOptions() topology.SubscriptionOptions {
 	opts := p.xrayOpts
 	if p.xrayOptionsFunc != nil {
 		dyn := p.xrayOptionsFunc()
@@ -290,7 +345,7 @@ func (p *SubProvider) GetProfileByToken(ctx context.Context, subToken string) (*
 	}
 
 	status := mapStoreUserStatus(s.Status)
-	if s.UserStatus != xray.UserStatusActive {
+	if s.UserStatus != topology.UserStatusActive {
 		status = sub.StatusDisabled
 	}
 
@@ -327,18 +382,56 @@ func (p *SubProvider) GetProfileByToken(ctx context.Context, subToken string) (*
 	return profile, nil
 }
 
-func (p *SubProvider) buildProfileEndpoints(ctx context.Context, s *store.Subscription) ([]sub.Endpoint, error) {
-	chains, err := p.store.ListChains(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("sync: list chains for subscription: %w", err)
-	}
-	if len(chains) == 0 {
-		return nil, nil
+func (p *SubProvider) loadCachedTopology(ctx context.Context) ([]topology.NodeConfig, []topology.ChainConfig, error) {
+	now := p.now().UTC()
+	p.topoMu.RLock()
+	rev := p.topoRev
+	entry := p.topoEntry
+	ttl := p.topoTTL
+	p.topoMu.RUnlock()
+
+	if ttl > 0 && entry != nil && entry.revision == rev && now.Sub(entry.loadedAt) < ttl {
+		return entry.nodeConfigs, entry.chainConfigs, nil
 	}
 
-	nodes, err := p.store.ListNodes(ctx, store.NodeFilter{EnabledOnly: true})
+	chains, err := p.store.ListChains(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("sync: list enabled nodes for subscription: %w", err)
+		return nil, nil, fmt.Errorf("sync: list chains for subscription: %w", err)
+	}
+	var nodeConfigs []topology.NodeConfig
+	if len(chains) > 0 {
+		nodes, err := p.store.ListNodes(ctx, store.NodeFilter{EnabledOnly: true})
+		if err != nil {
+			return nil, nil, fmt.Errorf("sync: list enabled nodes for subscription: %w", err)
+		}
+		nodeConfigs = buildSubNodeConfigs(nodes)
+	}
+	chainConfigs := buildSubChainConfigs(chains)
+	p.topoLoads.Add(1)
+
+	if ttl > 0 {
+		loadedAt := p.now().UTC()
+		p.topoMu.Lock()
+		if p.topoRev == rev {
+			p.topoEntry = &subTopologyCacheEntry{
+				revision:     rev,
+				loadedAt:     loadedAt,
+				nodeConfigs:  nodeConfigs,
+				chainConfigs: chainConfigs,
+			}
+		}
+		p.topoMu.Unlock()
+	}
+	return nodeConfigs, chainConfigs, nil
+}
+
+func (p *SubProvider) buildProfileEndpoints(ctx context.Context, s *store.Subscription) ([]sub.Endpoint, error) {
+	nodeConfigs, chainConfigs, err := p.loadCachedTopology(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(chainConfigs) == 0 {
+		return nil, nil
 	}
 	subChains, scErr := p.store.ListSubscriptionChains(ctx, s.ID)
 	if scErr != nil {
@@ -348,35 +441,33 @@ func (p *SubProvider) buildProfileEndpoints(ctx context.Context, s *store.Subscr
 		return nil, nil
 	}
 
-	nodeConfigs := buildSubNodeConfigs(nodes)
-	chainConfigs := buildSubChainConfigs(chains)
-	bindings := make([]xray.SubscriptionBinding, 0, len(subChains))
+	bindings := make([]topology.SubscriptionBinding, 0, len(subChains))
 	for _, sc := range subChains {
-		bindings = append(bindings, xray.SubscriptionBinding{
+		bindings = append(bindings, topology.SubscriptionBinding{
 			XrayEmail:  s.XrayEmail,
 			SubToken:   s.SubToken,
 			ChainID:    sc.ChainID,
 			ClientUUID: sc.ClientUUID,
-			Status:     xray.UserStatusActive,
+			Status:     topology.UserStatusActive,
 			Enabled:    true,
 		})
 	}
 	xrayOpts := p.resolveXrayOptions()
-	xrayEps := xray.BuildSubscriptionEndpointsFromChains(nodeConfigs, chainConfigs, bindings, xrayOpts)
+	xrayEps := topology.BuildSubscriptionEndpointsFromChains(nodeConfigs, chainConfigs, bindings, xrayOpts)
 	return buildSubEndpointsFromXray(xrayEps, chainConfigs, nodeConfigs, xrayOpts), nil
 }
 
 func buildSubEndpointsFromXray(
-	xrayEps []xray.SubscriptionEndpoint,
-	chainConfigs []xray.ChainConfig,
-	nodeConfigs []xray.NodeConfig,
-	xrayOpts xray.SubscriptionOptions,
+	xrayEps []topology.SubscriptionEndpoint,
+	chainConfigs []topology.ChainConfig,
+	nodeConfigs []topology.NodeConfig,
+	xrayOpts topology.SubscriptionOptions,
 ) []sub.Endpoint {
-	chainByID := make(map[int64]xray.ChainConfig, len(chainConfigs))
+	chainByID := make(map[int64]topology.ChainConfig, len(chainConfigs))
 	for _, cc := range chainConfigs {
 		chainByID[cc.ID] = cc
 	}
-	nodeCfgByID := make(map[int64]xray.NodeConfig, len(nodeConfigs))
+	nodeCfgByID := make(map[int64]topology.NodeConfig, len(nodeConfigs))
 	for _, nc := range nodeConfigs {
 		nodeCfgByID[nc.ID] = nc
 	}
@@ -440,7 +531,7 @@ func buildSubEndpointsFromXray(
 	return eps
 }
 
-func mapXrayXHTTPExtraToSub(src *xray.SubscriptionXHTTPExtra) *sub.XHTTPExtra {
+func mapXrayXHTTPExtraToSub(src *topology.SubscriptionXHTTPExtra) *sub.XHTTPExtra {
 	if src == nil || len(src.DownloadSettings) == 0 {
 		return nil
 	}
@@ -451,9 +542,9 @@ func mapXrayXHTTPExtraToSub(src *xray.SubscriptionXHTTPExtra) *sub.XHTTPExtra {
 
 func enrichEndpointFromTerminatingCore(
 	subEP *sub.Endpoint,
-	chain xray.ChainConfig,
-	nodeCfgByID map[int64]xray.NodeConfig,
-	opts xray.SubscriptionOptions,
+	chain topology.ChainConfig,
+	nodeCfgByID map[int64]topology.NodeConfig,
+	opts topology.SubscriptionOptions,
 ) {
 	if subEP == nil || subEP.Protocol != sub.ProtocolVLESS {
 		return
@@ -468,19 +559,19 @@ func enrichEndpointFromTerminatingCore(
 	}
 	termNode := &nc
 
-	xCfg, err := driverxray.CoreConfigFromNode(*termNode)
+	hints, err := topology.ParseNodeCoreHints(*termNode)
 	if err != nil {
 		return
 	}
 	if subEP.Security == sub.SecurityReality && subEP.SpiderX == "" {
-		subEP.SpiderX = firstNonEmpty(xCfg.SpiderX, opts.SpiderX)
+		subEP.SpiderX = firstNonEmpty(hints.SpiderX, termNode.SpiderX, opts.SpiderX)
 	}
-	if sock := mapCoreSockoptToSub(xCfg); sock != nil {
+	if sock := mapHintsSockoptToSub(hints); sock != nil {
 		subEP.Sockopt = sock
 	}
 }
 
-func mapXrayXMuxToSub(src *xray.XHTTPXMuxSettings) *sub.XHTTPXMux {
+func mapXrayXMuxToSub(src *topology.XHTTPXMuxSettings) *sub.XHTTPXMux {
 	if src == nil {
 		return nil
 	}
@@ -494,22 +585,19 @@ func mapXrayXMuxToSub(src *xray.XHTTPXMuxSettings) *sub.XHTTPXMux {
 	}
 }
 
-func mapCoreSockoptToSub(xCfg core.XrayCoreConfig) *sub.ClientSockopt {
-	if xCfg.Sockopt == nil {
-		return nil
-	}
+func mapHintsSockoptToSub(hints topology.NodeHints) *sub.ClientSockopt {
 	var out sub.ClientSockopt
 	hasField := false
-	if xCfg.Sockopt.TCPKeepAliveInterval != nil && *xCfg.Sockopt.TCPKeepAliveInterval > 0 {
-		out.TCPKeepAliveInterval = *xCfg.Sockopt.TCPKeepAliveInterval
+	if hints.TCPKeepAlive != nil && *hints.TCPKeepAlive > 0 {
+		out.TCPKeepAliveInterval = *hints.TCPKeepAlive
 		hasField = true
 	}
-	if xCfg.Sockopt.TCPKeepAliveIdle != nil && *xCfg.Sockopt.TCPKeepAliveIdle > 0 {
-		out.TCPKeepAliveIdle = *xCfg.Sockopt.TCPKeepAliveIdle
+	if hints.TCPKeepAliveIdle != nil && *hints.TCPKeepAliveIdle > 0 {
+		out.TCPKeepAliveIdle = *hints.TCPKeepAliveIdle
 		hasField = true
 	}
-	if xCfg.Sockopt.TCPFastOpen != nil {
-		v := *xCfg.Sockopt.TCPFastOpen
+	if hints.TCPFastOpen != nil {
+		v := *hints.TCPFastOpen
 		out.TCPFastOpen = &v
 		hasField = true
 	}
@@ -519,14 +607,14 @@ func mapCoreSockoptToSub(xCfg core.XrayCoreConfig) *sub.ClientSockopt {
 	return &out
 }
 
-func buildSubChainConfigs(chains []store.Chain) []xray.ChainConfig {
-	out := make([]xray.ChainConfig, 0, len(chains))
+func buildSubChainConfigs(chains []store.Chain) []topology.ChainConfig {
+	out := make([]topology.ChainConfig, 0, len(chains))
 	for _, c := range chains {
 		var gwID int64
 		if c.GatewayID != nil {
 			gwID = *c.GatewayID
 		}
-		cc := xray.ChainConfig{
+		cc := topology.ChainConfig{
 			ID:               c.ID,
 			Name:             c.Name,
 			Label:            c.Label,
@@ -535,16 +623,16 @@ func buildSubChainConfigs(chains []store.Chain) []xray.ChainConfig {
 			EgressMode:       c.EgressMode,
 			GatewayID:        gwID,
 			Enabled:          c.Enabled,
-			Hops:             make([]xray.ChainHopConfig, len(c.Hops)),
+			Hops:             make([]topology.ChainHopConfig, len(c.Hops)),
 		}
 		for i, h := range c.Hops {
 			kind := h.Kind
 			if h.IsGateway() {
-				kind = xray.ChainHopKindGateway
+				kind = topology.ChainHopKindGateway
 			} else if h.IsNode() {
-				kind = xray.ChainHopKindNode
+				kind = topology.ChainHopKindNode
 			}
-			cc.Hops[i] = xray.ChainHopConfig{
+			cc.Hops[i] = topology.ChainHopConfig{
 				HopOrder:                  h.HopOrder,
 				Kind:                      kind,
 				NodeID:                    h.NodeIDValue(),
@@ -560,10 +648,10 @@ func buildSubChainConfigs(chains []store.Chain) []xray.ChainConfig {
 	return out
 }
 
-func buildSubNodeConfigs(nodes []store.Node) []xray.NodeConfig {
-	nodeConfigs := make([]xray.NodeConfig, 0, len(nodes))
+func buildSubNodeConfigs(nodes []store.Node) []topology.NodeConfig {
+	nodeConfigs := make([]topology.NodeConfig, 0, len(nodes))
 	for _, n := range nodes {
-		nodeConfigs = append(nodeConfigs, xray.NodeConfig{
+		nodeConfigs = append(nodeConfigs, topology.NodeConfig{
 			ID:               n.ID,
 			Name:             n.Name,
 			CoreType:         normalizeNodeCoreType(n.CoreType),
@@ -614,13 +702,13 @@ func buildSubscriptionMirrorURLs(mirrorBaseURLs []string, prefix, subToken strin
 
 func mapStoreUserStatus(raw string) sub.UserStatus {
 	switch raw {
-	case xray.UserStatusActive:
+	case topology.UserStatusActive:
 		return sub.StatusActive
-	case xray.UserStatusDisabled:
+	case topology.UserStatusDisabled:
 		return sub.StatusDisabled
-	case xray.UserStatusExpired:
+	case topology.UserStatusExpired:
 		return sub.StatusExpired
-	case xray.UserStatusLimited:
+	case topology.UserStatusLimited:
 		return sub.StatusLimited
 	default:
 		return sub.StatusDisabled

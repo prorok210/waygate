@@ -11,16 +11,17 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/topology"
+	"github.com/prorok210/waygate/internal/upstream"
 )
 
-func makeUniversalNode(t *testing.T, id int64, name, v4, v6 string) NodeConfig {
+func makeUniversalNode(t *testing.T, id int64, name, v4, v6 string) topology.NodeConfig {
 	t.Helper()
-	return NodeConfig{
+	return topology.NodeConfig{
 		ID:                id,
 		Name:              name,
 		PublicIPv4:        v4,
 		PublicIPv6:        v6,
-		RealityMode:       RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        name + ".example.com",
 		CoverTLSPort:      9443,
 		DirectPort:        8443,
@@ -52,7 +53,7 @@ func outboundJSONMap(t *testing.T, cfg *Config) map[string]map[string]any {
 }
 
 func TestValidateWGIP(t *testing.T) {
-	require.NoError(t, ValidateWGIP(""))
+	require.NoError(t, topology.ValidateWGIP(""))
 	for _, okIP := range []string{
 		"10.0.0.1",
 		"10.250.0.1",
@@ -64,7 +65,7 @@ func TestValidateWGIP(t *testing.T) {
 		"fd00::1",
 		"fd00:db8::10",
 	} {
-		require.NoErrorf(t, ValidateWGIP(okIP), "ValidateWGIP(%q)", okIP)
+		require.NoErrorf(t, topology.ValidateWGIP(okIP), "ValidateWGIP(%q)", okIP)
 	}
 
 	for _, badIP := range []string{
@@ -87,15 +88,15 @@ func TestValidateWGIP(t *testing.T) {
 		"2001:db8::1",
 		"not-an-ip",
 	} {
-		require.Errorf(t, ValidateWGIP(badIP), "expected ValidateWGIP(%q) to fail", badIP)
+		require.Errorf(t, topology.ValidateWGIP(badIP), "expected ValidateWGIP(%q) to fail", badIP)
 	}
 }
 
 func TestFormatAndParseChainUserEmail(t *testing.T) {
-	formatted := FormatChainUserEmail("alice/phone", 42)
+	formatted := topology.FormatChainUserEmail("alice/phone", 42)
 	assert.Equal(t, "alice/phone#c42", formatted)
 
-	base, cid, ok := ParseChainUserEmail(formatted)
+	base, cid, ok := topology.ParseChainUserEmail(formatted)
 	require.True(t, ok)
 	assert.Equal(t, "alice/phone", base)
 	assert.Equal(t, int64(42), cid)
@@ -111,7 +112,7 @@ func TestFormatAndParseChainUserEmail(t *testing.T) {
 		"alice#cabc",
 		"alice#c12x",
 	} {
-		b, id, parsed := ParseChainUserEmail(invalid)
+		b, id, parsed := topology.ParseChainUserEmail(invalid)
 		assert.Falsef(t, parsed, "ParseChainUserEmail(%q)", invalid)
 		assert.Empty(t, b)
 		assert.Zero(t, id)
@@ -119,38 +120,38 @@ func TestFormatAndParseChainUserEmail(t *testing.T) {
 }
 
 func TestTopologicalNodeOrder(t *testing.T) {
-	n1 := NodeConfig{ID: 1, Name: "entry-a", Enabled: true}
-	n2 := NodeConfig{ID: 2, Name: "mid-b", Enabled: true}
-	n3 := NodeConfig{ID: 3, Name: "mid-c", Enabled: true}
-	n4 := NodeConfig{ID: 4, Name: "exit-d", Enabled: true}
-	n5 := NodeConfig{ID: 5, Name: "alpha-unused", Enabled: true}
+	n1 := topology.NodeConfig{ID: 1, Name: "entry-a", Enabled: true}
+	n2 := topology.NodeConfig{ID: 2, Name: "mid-b", Enabled: true}
+	n3 := topology.NodeConfig{ID: 3, Name: "mid-c", Enabled: true}
+	n4 := topology.NodeConfig{ID: 4, Name: "exit-d", Enabled: true}
+	n5 := topology.NodeConfig{ID: 5, Name: "alpha-unused", Enabled: true}
 
-	chains := []ChainConfig{
+	chains := []topology.ChainConfig{
 		{
 			ID:         1,
 			Name:       "4hop",
-			EgressMode: ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
-			Hops: []ChainHopConfig{
+			Hops: []topology.ChainHopConfig{
 				{HopOrder: 0, NodeID: 1},
-				{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
-				{HopOrder: 2, NodeID: 3, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
-				{HopOrder: 3, NodeID: 4, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+				{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
+				{HopOrder: 2, NodeID: 3, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
+				{HopOrder: 3, NodeID: 4, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 			},
 		},
 		{
 			ID:         2,
 			Name:       "disabled-reverse",
-			EgressMode: ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    false,
-			Hops: []ChainHopConfig{
+			Hops: []topology.ChainHopConfig{
 				{HopOrder: 0, NodeID: 4},
-				{HopOrder: 1, NodeID: 1, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+				{HopOrder: 1, NodeID: 1, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 			},
 		},
 	}
 
-	ordered := TopologicalNodeOrder([]NodeConfig{n1, n2, n3, n4, n5}, chains)
+	ordered := topology.TopologicalNodeOrder([]topology.NodeConfig{n1, n2, n3, n4, n5}, chains)
 	names := make([]string, len(ordered))
 	for i, n := range ordered {
 		names[i] = n.Name
@@ -160,19 +161,19 @@ func TestTopologicalNodeOrder(t *testing.T) {
 	assert.Equal(t, []string{"alpha-unused", "exit-d", "mid-c", "mid-b", "entry-a"}, names)
 
 	// Ties broken deterministically by Name ASC, ID ASC even with identical names.
-	tieA := NodeConfig{ID: 20, Name: "same"}
-	tieB := NodeConfig{ID: 10, Name: "same"}
-	tieOrder := TopologicalNodeOrder([]NodeConfig{tieA, tieB}, nil)
+	tieA := topology.NodeConfig{ID: 20, Name: "same"}
+	tieB := topology.NodeConfig{ID: 10, Name: "same"}
+	tieOrder := topology.TopologicalNodeOrder([]topology.NodeConfig{tieA, tieB}, nil)
 	require.Len(t, tieOrder, 2)
 	assert.Equal(t, int64(10), tieOrder[0].ID)
 	assert.Equal(t, int64(20), tieOrder[1].ID)
 
 	// Cross-chain cycle still returns all nodes deterministically without looping.
-	cycleChains := []ChainConfig{
-		{ID: 10, Enabled: true, EgressMode: ChainModeDirect, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}, {HopOrder: 1, NodeID: 2}}},
-		{ID: 11, Enabled: true, EgressMode: ChainModeDirect, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 2}, {HopOrder: 1, NodeID: 1}}},
+	cycleChains := []topology.ChainConfig{
+		{ID: 10, Enabled: true, EgressMode: topology.ChainModeDirect, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}, {HopOrder: 1, NodeID: 2}}},
+		{ID: 11, Enabled: true, EgressMode: topology.ChainModeDirect, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 2}, {HopOrder: 1, NodeID: 1}}},
 	}
-	cycleOrder := TopologicalNodeOrder([]NodeConfig{n2, n1}, cycleChains)
+	cycleOrder := topology.TopologicalNodeOrder([]topology.NodeConfig{n2, n1}, cycleChains)
 	require.Len(t, cycleOrder, 2)
 }
 
@@ -184,22 +185,22 @@ func TestGraphOneHopDirectAndGatewayWithSNIMux(t *testing.T) {
 	u1 := genUUID(t)
 	u2 := genUUID(t)
 
-	stateDirect := ClusterState{
-		Nodes: []NodeConfig{n1},
-		Chains: []ChainConfig{
+	stateDirect := topology.ClusterState{
+		Nodes: []topology.NodeConfig{n1},
+		Chains: []topology.ChainConfig{
 			{
 				ID:         1,
 				Name:       "direct-1",
 				Label:      "Direct",
 				EntryPort:  0,
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops:       []ChainHopConfig{{HopOrder: 0, NodeID: 1}},
+				Hops:       []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}},
 			},
 		},
-		Bindings: []SubscriptionBinding{
-			{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
-			{XrayEmail: "bob", ChainID: 1, ClientUUID: u2, Status: UserStatusDisabled},
+		Bindings: []topology.SubscriptionBinding{
+			{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: topology.UserStatusActive},
+			{XrayEmail: "bob", ChainID: 1, ClientUUID: u2, Status: topology.UserStatusDisabled},
 		},
 	}
 
@@ -254,10 +255,10 @@ func TestGraphOneHopDirectAndGatewayWithSNIMux(t *testing.T) {
 	// Switch to 1-hop gateway mode without SNI mux.
 	n1.ExitSNIMux = false
 	stateGW := stateDirect
-	stateGW.Nodes = []NodeConfig{n1}
-	stateGW.Chains[0].EgressMode = ChainModeGateway
+	stateGW.Nodes = []topology.NodeConfig{n1}
+	stateGW.Chains[0].EgressMode = topology.ChainModeGateway
 	stateGW.Chains[0].GatewayID = 7
-	stateGW.Chains[0].GatewayOutbound = json.RawMessage(`{"tag":"ignored","protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`)
+	stateGW.Chains[0].GatewayConfig = makeGatewaySpec("203.0.113.50")
 
 	gwCfg, err := BuildNodeConfig(stateGW, "node-1")
 	require.NoError(t, err)
@@ -282,24 +283,24 @@ func TestGraphTwoThreeFourHopChainsAndTrafficIsolation(t *testing.T) {
 	tu1, tu2, tu3 := genUUID(t), genUUID(t), genUUID(t)
 	cu1 := genUUID(t)
 
-	state := ClusterState{
-		Nodes: []NodeConfig{n1, n2, n3, n4},
-		Chains: []ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{n1, n2, n3, n4},
+		Chains: []topology.ChainConfig{
 			{
 				ID:         9,
 				Name:       "four-hop",
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops: []ChainHopConfig{
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: tu1},
-					{HopOrder: 2, NodeID: 3, TransitFamily: TransitFamilyIPv4, TransitUUID: tu2},
-					{HopOrder: 3, NodeID: 4, TransitFamily: TransitFamilyIPv4, TransitUUID: tu3},
+					{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: tu1},
+					{HopOrder: 2, NodeID: 3, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: tu2},
+					{HopOrder: 3, NodeID: 4, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: tu3},
 				},
 			},
 		},
-		Bindings: []SubscriptionBinding{
-			{XrayEmail: "alice", ChainID: 9, ClientUUID: cu1, Status: UserStatusActive},
+		Bindings: []topology.SubscriptionBinding{
+			{XrayEmail: "alice", ChainID: 9, ClientUUID: cu1, Status: topology.UserStatusActive},
 		},
 	}
 
@@ -368,24 +369,24 @@ func TestGraphIPv6TransitFixesAndWG0Transit(t *testing.T) {
 	entryV4 := makeUniversalNode(t, 1, "entry-v4", "192.0.2.10", "2001:db8::9")
 	exitV6 := makeUniversalNode(t, 2, "exit-v6", "198.51.100.10", "2001:db8::10")
 
-	stateV4ToV6 := ClusterState{
-		Nodes: []NodeConfig{entryV4, exitV6},
-		Chains: []ChainConfig{
+	stateV4ToV6 := topology.ClusterState{
+		Nodes: []topology.NodeConfig{entryV4, exitV6},
+		Chains: []topology.ChainConfig{
 			{
-				ID:              1,
-				Name:            "v4-to-v6",
-				EgressMode:      ChainModeGateway,
-				GatewayID:       5,
-				GatewayOutbound: json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`),
-				Enabled:         true,
-				Hops: []ChainHopConfig{
+				ID:            1,
+				Name:          "v4-to-v6",
+				EgressMode:    topology.ChainModeGateway,
+				GatewayID:     5,
+				GatewayConfig: makeGatewaySpec("203.0.113.50"),
+				Enabled:       true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv6, TransitUUID: genUUID(t)},
+					{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyIPv6, TransitUUID: genUUID(t)},
 				},
 			},
 		},
-		Bindings: []SubscriptionBinding{
-			{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusActive},
+		Bindings: []topology.SubscriptionBinding{
+			{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 		},
 	}
 
@@ -411,22 +412,22 @@ func TestGraphIPv6TransitFixesAndWG0Transit(t *testing.T) {
 	entryDual := makeUniversalNode(t, 1, "entry-dual", "192.0.2.20", "2001:db8::20")
 	exitDual := makeUniversalNode(t, 2, "exit-dual", "198.51.100.20", "2001:db8::21")
 
-	stateV6ToV4 := ClusterState{
-		Nodes: []NodeConfig{entryDual, exitDual},
-		Chains: []ChainConfig{
+	stateV6ToV4 := topology.ClusterState{
+		Nodes: []topology.NodeConfig{entryDual, exitDual},
+		Chains: []topology.ChainConfig{
 			{
 				ID:         2,
 				Name:       "v6-to-v4",
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops: []ChainHopConfig{
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+					{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 				},
 			},
 		},
-		Bindings: []SubscriptionBinding{
-			{XrayEmail: "alice", ChainID: 2, ClientUUID: genUUID(t), Status: UserStatusActive},
+		Bindings: []topology.SubscriptionBinding{
+			{XrayEmail: "alice", ChainID: 2, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 		},
 	}
 
@@ -452,22 +453,22 @@ func TestGraphIPv6TransitFixesAndWG0Transit(t *testing.T) {
 	exitWG := makeUniversalNode(t, 2, "exit-wg", "198.51.100.30", "")
 	exitWG.WGIP = "10.250.0.2"
 
-	stateWG := ClusterState{
-		Nodes: []NodeConfig{entryWG, exitWG},
-		Chains: []ChainConfig{
+	stateWG := topology.ClusterState{
+		Nodes: []topology.NodeConfig{entryWG, exitWG},
+		Chains: []topology.ChainConfig{
 			{
 				ID:         3,
 				Name:       "wg-transit",
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops: []ChainHopConfig{
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyWG0, TransitUUID: genUUID(t)},
+					{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyWG0, TransitUUID: genUUID(t)},
 				},
 			},
 		},
-		Bindings: []SubscriptionBinding{
-			{XrayEmail: "alice", ChainID: 3, ClientUUID: genUUID(t), Status: UserStatusActive},
+		Bindings: []topology.SubscriptionBinding{
+			{XrayEmail: "alice", ChainID: 3, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 		},
 	}
 
@@ -503,48 +504,48 @@ func TestGraphMultiChainSinglePortCustomPortAndUnusedNode(t *testing.T) {
 
 	// Chains 1, 2 (0 active users!), and 3 all share EntryPort: 0 on entry.
 	// Chain 4 uses custom EntryPort: 4443 on entry.
-	state := ClusterState{
-		Nodes: []NodeConfig{entry, exitA, unused},
-		Chains: []ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{entry, exitA, unused},
+		Chains: []topology.ChainConfig{
 			{
 				ID:         3,
 				Name:       "c3-secondary",
 				EntryPort:  0,
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops:       []ChainHopConfig{{HopOrder: 0, NodeID: 1}, {HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)}},
+				Hops:       []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}, {HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)}},
 			},
 			{
 				ID:         1,
 				Name:       "c1-primary",
 				EntryPort:  0,
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops:       []ChainHopConfig{{HopOrder: 0, NodeID: 1}},
+				Hops:       []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}},
 			},
 			{
-				ID:              2,
-				Name:            "c2-empty-secondary",
-				EntryPort:       0,
-				EgressMode:      ChainModeGateway,
-				GatewayID:       1,
-				GatewayOutbound: json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`),
-				Enabled:         true,
-				Hops:            []ChainHopConfig{{HopOrder: 0, NodeID: 1}},
+				ID:            2,
+				Name:          "c2-empty-secondary",
+				EntryPort:     0,
+				EgressMode:    topology.ChainModeGateway,
+				GatewayID:     1,
+				GatewayConfig: makeGatewaySpec("203.0.113.50"),
+				Enabled:       true,
+				Hops:          []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}},
 			},
 			{
 				ID:         4,
 				Name:       "c4-custom-port",
 				EntryPort:  4443,
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops:       []ChainHopConfig{{HopOrder: 0, NodeID: 1}},
+				Hops:       []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}},
 			},
 		},
-		Bindings: []SubscriptionBinding{
-			{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
-			{XrayEmail: "bob", ChainID: 3, ClientUUID: u2, Status: UserStatusActive},
-			{XrayEmail: "carol", ChainID: 4, ClientUUID: u3, Status: UserStatusActive},
+		Bindings: []topology.SubscriptionBinding{
+			{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: topology.UserStatusActive},
+			{XrayEmail: "bob", ChainID: 3, ClientUUID: u2, Status: topology.UserStatusActive},
+			{XrayEmail: "carol", ChainID: 4, ClientUUID: u3, Status: topology.UserStatusActive},
 		},
 	}
 
@@ -586,19 +587,19 @@ func TestGraphMultiChainSinglePortCustomPortAndUnusedNode(t *testing.T) {
 	assert.Equal(t, "egress-c4", cfg.Routing.Rules[6].OutboundTag)
 
 	// Routing signature sensitivity: adding user on c1 does NOT change sig; adding user on c2/c3 DOES.
-	sig1 := ComputeNodeChainRoutingSig(state, "entry")
+	sig1 := topology.ComputeNodeChainRoutingSig(state, "entry")
 	assert.NotEmpty(t, sig1)
 	stateExtraC1 := state
-	stateExtraC1.Bindings = append(append([]SubscriptionBinding(nil), state.Bindings...), SubscriptionBinding{
-		XrayEmail: "dave", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusActive,
+	stateExtraC1.Bindings = append(append([]topology.SubscriptionBinding(nil), state.Bindings...), topology.SubscriptionBinding{
+		XrayEmail: "dave", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusActive,
 	})
-	assert.Equal(t, sig1, ComputeNodeChainRoutingSig(stateExtraC1, "entry"))
+	assert.Equal(t, sig1, topology.ComputeNodeChainRoutingSig(stateExtraC1, "entry"))
 
 	stateAddC2 := state
-	stateAddC2.Bindings = append(append([]SubscriptionBinding(nil), state.Bindings...), SubscriptionBinding{
-		XrayEmail: "dave", ChainID: 2, ClientUUID: genUUID(t), Status: UserStatusActive,
+	stateAddC2.Bindings = append(append([]topology.SubscriptionBinding(nil), state.Bindings...), topology.SubscriptionBinding{
+		XrayEmail: "dave", ChainID: 2, ClientUUID: genUUID(t), Status: topology.UserStatusActive,
 	})
-	assert.NotEqual(t, sig1, ComputeNodeChainRoutingSig(stateAddC2, "entry"))
+	assert.NotEqual(t, sig1, topology.ComputeNodeChainRoutingSig(stateAddC2, "entry"))
 
 	// Unused node emits minimal fail-closed config and empty BuildInboundUsers.
 	unusedCfg, err := BuildNodeConfig(state, "unused")
@@ -615,20 +616,20 @@ func TestGraphMultiChainSinglePortCustomPortAndUnusedNode(t *testing.T) {
 }
 
 func TestGraphFailClosedValidationErrors(t *testing.T) {
-	baseState := func() ClusterState {
+	baseState := func() topology.ClusterState {
 		n1 := makeUniversalNode(t, 1, "n1", "192.0.2.1", "2001:db8::1")
 		n2 := makeUniversalNode(t, 2, "n2", "198.51.100.2", "2001:db8::2")
-		return ClusterState{
-			Nodes: []NodeConfig{n1, n2},
-			Chains: []ChainConfig{
+		return topology.ClusterState{
+			Nodes: []topology.NodeConfig{n1, n2},
+			Chains: []topology.ChainConfig{
 				{
 					ID:         1,
 					Name:       "c1",
-					EgressMode: ChainModeDirect,
+					EgressMode: topology.ChainModeDirect,
 					Enabled:    true,
-					Hops: []ChainHopConfig{
+					Hops: []topology.ChainHopConfig{
 						{HopOrder: 0, NodeID: 1},
-						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+						{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 					},
 				},
 			},
@@ -669,17 +670,17 @@ func TestGraphFailClosedValidationErrors(t *testing.T) {
 		_, err := BuildNodeConfig(s0, "n1")
 		require.Error(t, err)
 
-		buildNHops := func(n int) ClusterState {
+		buildNHops := func(n int) topology.ClusterState {
 			s := baseState()
-			s.Nodes = make([]NodeConfig, 0, n)
-			s.Chains[0].Hops = make([]ChainHopConfig, 0, n)
+			s.Nodes = make([]topology.NodeConfig, 0, n)
+			s.Chains[0].Hops = make([]topology.ChainHopConfig, 0, n)
 			for i := 1; i <= n; i++ {
 				ip := fmt.Sprintf("203.0.113.%d", i)
 				name := fmt.Sprintf("n%02d", i)
 				s.Nodes = append(s.Nodes, makeUniversalNode(t, int64(i), name, ip, ""))
-				hop := ChainHopConfig{HopOrder: i - 1, Kind: ChainHopKindNode, NodeID: int64(i)}
+				hop := topology.ChainHopConfig{HopOrder: i - 1, Kind: topology.ChainHopKindNode, NodeID: int64(i)}
 				if i > 1 {
-					hop.TransitFamily = TransitFamilyIPv4
+					hop.TransitFamily = topology.TransitFamilyIPv4
 					hop.TransitUUID = genUUID(t)
 				}
 				s.Chains[0].Hops = append(s.Chains[0].Hops, hop)
@@ -691,11 +692,11 @@ func TestGraphFailClosedValidationErrors(t *testing.T) {
 		_, err = BuildNodeConfig(s5, "n01")
 		require.NoError(t, err)
 
-		s16 := buildNHops(MaxChainHops)
+		s16 := buildNHops(topology.MaxChainHops)
 		_, err = BuildNodeConfig(s16, "n01")
 		require.NoError(t, err)
 
-		s17 := buildNHops(MaxChainHops + 1)
+		s17 := buildNHops(topology.MaxChainHops + 1)
 		_, err = BuildNodeConfig(s17, "n01")
 		require.Error(t, err)
 	})
@@ -715,52 +716,52 @@ func TestGraphFailClosedValidationErrors(t *testing.T) {
 
 		s6 := baseState()
 		s6.Nodes[1].PublicIPv6 = ""
-		s6.Chains[0].Hops[1].TransitFamily = TransitFamilyIPv6
+		s6.Chains[0].Hops[1].TransitFamily = topology.TransitFamilyIPv6
 		_, err = BuildNodeConfig(s6, "n1")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "n2")
 
 		s6Sender := baseState()
 		s6Sender.Nodes[0].PublicIPv6 = ""
-		s6Sender.Chains[0].Hops[1].TransitFamily = TransitFamilyIPv6
+		s6Sender.Chains[0].Hops[1].TransitFamily = topology.TransitFamilyIPv6
 		_, err = BuildNodeConfig(s6Sender, "n1")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "n1")
 		assert.Contains(t, err.Error(), "public_ipv6")
 
 		swg := baseState()
-		swg.Chains[0].Hops[1].TransitFamily = TransitFamilyWG0
+		swg.Chains[0].Hops[1].TransitFamily = topology.TransitFamilyWG0
 		_, err = BuildNodeConfig(swg, "n1")
 		require.Error(t, err)
 	})
 
-	t.Run("gateway without valid GatewayOutbound or with dialerProxy", func(t *testing.T) {
+	t.Run("gateway without valid GatewayConfig", func(t *testing.T) {
 		sEmpty := baseState()
-		sEmpty.Chains[0].EgressMode = ChainModeGateway
+		sEmpty.Chains[0].EgressMode = topology.ChainModeGateway
 		_, err := BuildNodeConfig(sEmpty, "n2")
 		require.Error(t, err)
 
-		sDialer := baseState()
-		sDialer.Chains[0].EgressMode = ChainModeGateway
-		sDialer.Chains[0].GatewayOutbound = json.RawMessage(`{"protocol":"socks","streamSettings":{"sockopt":{"dialerProxy":"other"}}}`)
-		_, err = BuildNodeConfig(sDialer, "n2")
+		sBad := baseState()
+		sBad.Chains[0].EgressMode = topology.ChainModeGateway
+		sBad.Chains[0].GatewayConfig = makeGatewaySpec("127.0.0.1")
+		_, err = BuildNodeConfig(sBad, "n2")
 		require.Error(t, err)
 	})
 
 	t.Run("duplicate ClientUUID on same node and port rejected, across different ports allowed", func(t *testing.T) {
 		sharedUUID := genUUID(t)
 		sDup := baseState()
-		sDup.Chains = append(sDup.Chains, ChainConfig{
+		sDup.Chains = append(sDup.Chains, topology.ChainConfig{
 			ID:         2,
 			Name:       "c2",
 			EntryPort:  0,
-			EgressMode: ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
-			Hops:       []ChainHopConfig{{HopOrder: 0, NodeID: 1}},
+			Hops:       []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}},
 		})
-		sDup.Bindings = []SubscriptionBinding{
-			{XrayEmail: "alice", ChainID: 1, ClientUUID: sharedUUID, Status: UserStatusActive},
-			{XrayEmail: "bob", ChainID: 2, ClientUUID: sharedUUID, Status: UserStatusActive},
+		sDup.Bindings = []topology.SubscriptionBinding{
+			{XrayEmail: "alice", ChainID: 1, ClientUUID: sharedUUID, Status: topology.UserStatusActive},
+			{XrayEmail: "bob", ChainID: 2, ClientUUID: sharedUUID, Status: topology.UserStatusActive},
 		}
 		_, err := BuildNodeConfig(sDup, "n1")
 		require.Error(t, err)
@@ -774,11 +775,11 @@ func TestGraphFailClosedValidationErrors(t *testing.T) {
 	})
 
 	t.Run("port collisions rejected", func(t *testing.T) {
-		for _, badPort := range []int{DefaultAPIPort, DefaultTransitPort, 9443} {
+		for _, badPort := range []int{topology.DefaultAPIPort, topology.DefaultTransitPort, 9443} {
 			s := baseState()
-			s.Chains = append(s.Chains, ChainConfig{
-				ID: 2, Name: "c2", EntryPort: badPort, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}},
+			s.Chains = append(s.Chains, topology.ChainConfig{
+				ID: 2, Name: "c2", EntryPort: badPort, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}},
 			})
 			_, err := BuildNodeConfig(s, "n1")
 			require.Errorf(t, err, "expected port collision error for entry_port=%d", badPort)
@@ -799,26 +800,26 @@ func TestBuildSubscriptionEndpointsFromChains(t *testing.T) {
 
 	u1, u2, u3, u4 := genUUID(t), genUUID(t), genUUID(t), genUUID(t)
 
-	chains := []ChainConfig{
-		{ID: 1, Name: "c1-no-pubv6", Label: "Chain One", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
-		{ID: 2, Name: "c2-pubv6", Label: "", EntryPort: 4443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 2}}},
-		{ID: 3, Name: "c3-v6only", Label: "V6 Only", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 3}}},
-		{ID: 4, Name: "c4-domain", Label: "Domain", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 4}}},
-		{ID: 5, Name: "c5-blackhole", Label: "BH", EntryPort: 0, EgressMode: ChainModeBlackhole, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
-		{ID: 6, Name: "c6-dead-hop", Label: "Dead", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}, {HopOrder: 1, NodeID: 5, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)}}},
+	chains := []topology.ChainConfig{
+		{ID: 1, Name: "c1-no-pubv6", Label: "Chain One", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+		{ID: 2, Name: "c2-pubv6", Label: "", EntryPort: 4443, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 2}}},
+		{ID: 3, Name: "c3-v6only", Label: "V6 Only", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 3}}},
+		{ID: 4, Name: "c4-domain", Label: "Domain", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 4}}},
+		{ID: 5, Name: "c5-blackhole", Label: "BH", EntryPort: 0, EgressMode: topology.ChainModeBlackhole, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+		{ID: 6, Name: "c6-dead-hop", Label: "Dead", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}, {HopOrder: 1, NodeID: 5, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)}}},
 	}
 
-	bindings := []SubscriptionBinding{
-		{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
-		{XrayEmail: "alice", ChainID: 2, ClientUUID: u2, Status: UserStatusActive},
-		{XrayEmail: "alice", ChainID: 3, ClientUUID: u3, Status: UserStatusActive},
-		{XrayEmail: "alice", ChainID: 4, ClientUUID: u4, Status: UserStatusActive},
-		{XrayEmail: "alice", ChainID: 5, ClientUUID: genUUID(t), Status: UserStatusActive},
-		{XrayEmail: "alice", ChainID: 6, ClientUUID: genUUID(t), Status: UserStatusActive},
-		{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusDisabled},
+	bindings := []topology.SubscriptionBinding{
+		{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: topology.UserStatusActive},
+		{XrayEmail: "alice", ChainID: 2, ClientUUID: u2, Status: topology.UserStatusActive},
+		{XrayEmail: "alice", ChainID: 3, ClientUUID: u3, Status: topology.UserStatusActive},
+		{XrayEmail: "alice", ChainID: 4, ClientUUID: u4, Status: topology.UserStatusActive},
+		{XrayEmail: "alice", ChainID: 5, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
+		{XrayEmail: "alice", ChainID: 6, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
+		{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusDisabled},
 	}
 
-	eps := BuildSubscriptionEndpointsFromChains([]NodeConfig{n1, n2, n3, n4, n5Disabled}, chains, bindings, SubscriptionOptions{})
+	eps := topology.BuildSubscriptionEndpointsFromChains([]topology.NodeConfig{n1, n2, n3, n4, n5Disabled}, chains, bindings, topology.SubscriptionOptions{})
 	// Expect:
 	// - Chain 1 (publish_ipv6=false on dual-stack): IPv4 only, Port 443 (even with ExitSNIMux=true)
 	// - Chain 2 (publish_ipv6=true on dual-stack): IPv4 ("c2-pubv6") + IPv6 ("c2-pubv6 (IPv6)"), Port 4443
@@ -853,7 +854,7 @@ func TestBuildSubscriptionEndpointsFromChains(t *testing.T) {
 	assert.Equal(t, u4, eps[4].ClientUUID)
 
 	// Sanity-check no unmapped ::ffff CIDR leaked into graph routing.
-	cfg, err := BuildNodeConfig(ClusterState{Nodes: []NodeConfig{n1}, Chains: chains[:1], Bindings: bindings[:1]}, "entry-dual")
+	cfg, err := BuildNodeConfig(topology.ClusterState{Nodes: []topology.NodeConfig{n1}, Chains: chains[:1], Bindings: bindings[:1]}, "entry-dual")
 	require.NoError(t, err)
 	for _, cidr := range cfg.Routing.Rules[2].IP {
 		pfx, perr := netip.ParsePrefix(cidr)
@@ -868,7 +869,7 @@ func TestGraphDisabledStagingNodeAndWG0OnlyDownstreamHop(t *testing.T) {
 	entry.WGIP = "10.250.0.1"
 
 	// Enabled wg0-only downstream hop: NO public IPv4/IPv6, only WGIP.
-	wgOnlyExit := NodeConfig{
+	wgOnlyExit := topology.NodeConfig{
 		ID:          2,
 		Name:        "wg-exit",
 		WGIP:        "10.250.0.2",
@@ -877,14 +878,14 @@ func TestGraphDisabledStagingNodeAndWG0OnlyDownstreamHop(t *testing.T) {
 	}
 
 	// Disabled staging node without public IPs (and unused) must NOT break healthy cluster nodes.
-	disabledStaging := NodeConfig{
+	disabledStaging := topology.NodeConfig{
 		ID:      3,
 		Name:    "staging-disabled",
 		Enabled: false,
 	}
 
 	// Enabled unused node without public IPs (and valid WGIP) also succeeds with minimal fail-closed config.
-	unusedWG := NodeConfig{
+	unusedWG := topology.NodeConfig{
 		ID:      4,
 		Name:    "unused-wg",
 		WGIP:    "10.250.0.4",
@@ -893,23 +894,23 @@ func TestGraphDisabledStagingNodeAndWG0OnlyDownstreamHop(t *testing.T) {
 
 	clientUUID := genUUID(t)
 	transitUUID := genUUID(t)
-	state := ClusterState{
-		Nodes: []NodeConfig{entry, wgOnlyExit, disabledStaging, unusedWG},
-		Chains: []ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{entry, wgOnlyExit, disabledStaging, unusedWG},
+		Chains: []topology.ChainConfig{
 			{
 				ID:         1,
 				Name:       "wg0-chain",
 				Label:      "WG Chain",
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops: []ChainHopConfig{
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyWG0, TransitUUID: transitUUID},
+					{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyWG0, TransitUUID: transitUUID},
 				},
 			},
 		},
-		Bindings: []SubscriptionBinding{
-			{XrayEmail: "alice", ChainID: 1, ClientUUID: clientUUID, Status: UserStatusActive},
+		Bindings: []topology.SubscriptionBinding{
+			{XrayEmail: "alice", ChainID: 1, ClientUUID: clientUUID, Status: topology.UserStatusActive},
 		},
 	}
 
@@ -938,38 +939,38 @@ func TestGraphDisabledStagingNodeAndWG0OnlyDownstreamHop(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, iuExit)
 
-	eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, SubscriptionOptions{})
+	eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
 	require.Len(t, eps, 1)
 	assert.Equal(t, "192.0.2.10", eps[0].Host)
 	assert.Equal(t, clientUUID, eps[0].ClientUUID)
 
 	// Entry hop (hop_order == 0) WITHOUT public IPv4/IPv6 MUST still fail closed!
 	badEntryState := state
-	badEntryState.Chains = []ChainConfig{
+	badEntryState.Chains = []topology.ChainConfig{
 		{
 			ID:         2,
 			Name:       "no-public-entry",
-			EgressMode: ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
-			Hops:       []ChainHopConfig{{HopOrder: 0, NodeID: 2}},
+			Hops:       []topology.ChainHopConfig{{HopOrder: 0, NodeID: 2}},
 		},
 	}
 	_, err = BuildNodeConfig(badEntryState, "wg-exit")
 	require.Error(t, err)
-	assert.Empty(t, BuildSubscriptionEndpointsFromChains(badEntryState.Nodes, badEntryState.Chains, []SubscriptionBinding{
-		{XrayEmail: "alice", ChainID: 2, ClientUUID: clientUUID, Status: UserStatusActive},
-	}, SubscriptionOptions{}))
+	assert.Empty(t, topology.BuildSubscriptionEndpointsFromChains(badEntryState.Nodes, badEntryState.Chains, []topology.SubscriptionBinding{
+		{XrayEmail: "alice", ChainID: 2, ClientUUID: clientUUID, Status: topology.UserStatusActive},
+	}, topology.SubscriptionOptions{}))
 }
 
 func TestGraphRejectsReservedBindingEmailPrefixes(t *testing.T) {
 	entry := makeUniversalNode(t, 1, "entry", "192.0.2.10", "")
-	chains := []ChainConfig{
+	chains := []topology.ChainConfig{
 		{
 			ID:         1,
 			Name:       "c1",
-			EgressMode: ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
-			Hops:       []ChainHopConfig{{HopOrder: 0, NodeID: 1}},
+			Hops:       []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}},
 		},
 	}
 
@@ -981,15 +982,15 @@ func TestGraphRejectsReservedBindingEmailPrefixes(t *testing.T) {
 		"chain-1-hop-1",
 		"CHAIN-9-HOP-2",
 	} {
-		state := ClusterState{
-			Nodes:  []NodeConfig{entry},
+		state := topology.ClusterState{
+			Nodes:  []topology.NodeConfig{entry},
 			Chains: chains,
-			Bindings: []SubscriptionBinding{
+			Bindings: []topology.SubscriptionBinding{
 				{
 					XrayEmail:  reservedEmail,
 					ChainID:    1,
 					ClientUUID: genUUID(t),
-					Status:     UserStatusActive,
+					Status:     topology.UserStatusActive,
 				},
 			},
 		}
@@ -1007,38 +1008,38 @@ func TestGraphRejectsReservedBindingEmailPrefixes(t *testing.T) {
 func TestZeroChainUniversalNodes(t *testing.T) {
 	t.Run("universal nodes at 0 chains match 1 disabled chain", func(t *testing.T) {
 		nDual := makeUniversalNode(t, 1, "node-dual", "192.0.2.10", "2001:db8::10")
-		nWGOnly := NodeConfig{
+		nWGOnly := topology.NodeConfig{
 			ID:          2,
 			Name:        "node-wg0",
 			WGIP:        "10.250.0.2",
 			TransitPort: 8444,
 			Enabled:     true,
 		}
-		nStagingWG := NodeConfig{
+		nStagingWG := topology.NodeConfig{
 			ID:      3,
 			Name:    "node-staging-wg",
 			WGIP:    "10.250.0.3",
 			Enabled: true,
 		}
-		nDisabledBad := NodeConfig{
+		nDisabledBad := topology.NodeConfig{
 			ID:      4,
 			Name:    "node-disabled",
 			WGIP:    "203.0.113.99", // invalid WGIP ignored when disabled
 			Enabled: false,
 		}
 
-		zeroState := ClusterState{
-			Nodes: []NodeConfig{nDual, nWGOnly, nStagingWG, nDisabledBad},
+		zeroState := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nDual, nWGOnly, nStagingWG, nDisabledBad},
 		}
-		disabledChainState := ClusterState{
-			Nodes: []NodeConfig{nDual, nWGOnly, nStagingWG, nDisabledBad},
-			Chains: []ChainConfig{
+		disabledChainState := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nDual, nWGOnly, nStagingWG, nDisabledBad},
+			Chains: []topology.ChainConfig{
 				{
 					ID:         1,
 					Name:       "disabled-chain",
-					EgressMode: ChainModeDirect,
+					EgressMode: topology.ChainModeDirect,
 					Enabled:    false,
-					Hops:       []ChainHopConfig{{HopOrder: 0, NodeID: 1}},
+					Hops:       []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}},
 				},
 			},
 		}
@@ -1058,29 +1059,27 @@ func TestZeroChainUniversalNodes(t *testing.T) {
 	})
 
 	t.Run("invalid node WGIP or transport fails closed at 0 chains", func(t *testing.T) {
-		badWG := NodeConfig{
+		badWG := topology.NodeConfig{
 			ID:      1,
 			Name:    "bad-wg",
 			WGIP:    "203.0.113.5",
 			Enabled: true,
 		}
-		_, err := BuildNodeConfig(ClusterState{Nodes: []NodeConfig{badWG}}, "bad-wg")
+		_, err := BuildNodeConfig(topology.ClusterState{Nodes: []topology.NodeConfig{badWG}}, "bad-wg")
 		require.Error(t, err)
-		_, err = BuildInboundUsers(ClusterState{Nodes: []NodeConfig{badWG}}, "bad-wg")
+		_, err = BuildInboundUsers(topology.ClusterState{Nodes: []topology.NodeConfig{badWG}}, "bad-wg")
 		require.Error(t, err)
 	})
 }
 
-func makeGatewayJSON(t *testing.T, addr string) json.RawMessage {
-	t.Helper()
-	b, err := json.Marshal(map[string]any{
-		"protocol": "socks",
-		"settings": map[string]any{
-			"servers": []map[string]any{{"address": addr, "port": 1080}},
-		},
-	})
-	require.NoError(t, err)
-	return b
+func makeGatewaySpec(addr string) *upstream.NormalizedConfig {
+	return &upstream.NormalizedConfig{
+		Version:  1,
+		Protocol: upstream.ProtocolSOCKS,
+		Host:     addr,
+		Port:     1080,
+		SOCKS:    &upstream.SOCKSSpec{},
+	}
 }
 
 func outboundDialerProxy(t *testing.T, outMap map[string]any) string {
@@ -1098,80 +1097,80 @@ func outboundDialerProxy(t *testing.T, outMap map[string]any) string {
 }
 
 func TestTopologicalNodeOrderWithGatewayHops(t *testing.T) {
-	nA := NodeConfig{ID: 1, Name: "node-a", Enabled: true}
-	nB := NodeConfig{ID: 2, Name: "node-b", Enabled: true}
-	nC := NodeConfig{ID: 3, Name: "node-c", Enabled: true}
+	nA := topology.NodeConfig{ID: 1, Name: "node-a", Enabled: true}
+	nB := topology.NodeConfig{ID: 2, Name: "node-b", Enabled: true}
+	nC := topology.NodeConfig{ID: 3, Name: "node-c", Enabled: true}
 
 	t.Run("node A -> gw1 -> node B", func(t *testing.T) {
-		chains := []ChainConfig{{
-			ID: 1, Enabled: true, EgressMode: ChainModeDirect,
-			Hops: []ChainHopConfig{
-				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10},
-				{HopOrder: 2, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+		chains := []topology.ChainConfig{{
+			ID: 1, Enabled: true, EgressMode: topology.ChainModeDirect,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10},
+				{HopOrder: 2, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 			},
 		}}
-		ordered := TopologicalNodeOrder([]NodeConfig{nA, nB}, chains)
+		ordered := topology.TopologicalNodeOrder([]topology.NodeConfig{nA, nB}, chains)
 		require.Len(t, ordered, 2)
 		assert.Equal(t, []string{"node-b", "node-a"}, []string{ordered[0].Name, ordered[1].Name})
 	})
 
 	t.Run("node A -> gw1 -> gw2 -> node B -> node C", func(t *testing.T) {
-		chains := []ChainConfig{{
-			ID: 1, Enabled: true, EgressMode: ChainModeDirect,
-			Hops: []ChainHopConfig{
-				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10},
-				{HopOrder: 2, Kind: ChainHopKindGateway, GatewayID: 11},
-				{HopOrder: 3, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
-				{HopOrder: 4, Kind: ChainHopKindNode, NodeID: 3, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+		chains := []topology.ChainConfig{{
+			ID: 1, Enabled: true, EgressMode: topology.ChainModeDirect,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10},
+				{HopOrder: 2, Kind: topology.ChainHopKindGateway, GatewayID: 11},
+				{HopOrder: 3, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
+				{HopOrder: 4, Kind: topology.ChainHopKindNode, NodeID: 3, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 			},
 		}}
-		ordered := TopologicalNodeOrder([]NodeConfig{nA, nB, nC}, chains)
+		ordered := topology.TopologicalNodeOrder([]topology.NodeConfig{nA, nB, nC}, chains)
 		require.Len(t, ordered, 3)
 		assert.Equal(t, []string{"node-c", "node-b", "node-a"}, []string{ordered[0].Name, ordered[1].Name, ordered[2].Name})
 	})
 
 	t.Run("node A -> node B -> gw1 -> node C", func(t *testing.T) {
-		chains := []ChainConfig{{
-			ID: 1, Enabled: true, EgressMode: ChainModeDirect,
-			Hops: []ChainHopConfig{
-				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
-				{HopOrder: 2, Kind: ChainHopKindGateway, GatewayID: 10},
-				{HopOrder: 3, Kind: ChainHopKindNode, NodeID: 3, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+		chains := []topology.ChainConfig{{
+			ID: 1, Enabled: true, EgressMode: topology.ChainModeDirect,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
+				{HopOrder: 2, Kind: topology.ChainHopKindGateway, GatewayID: 10},
+				{HopOrder: 3, Kind: topology.ChainHopKindNode, NodeID: 3, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 			},
 		}}
-		ordered := TopologicalNodeOrder([]NodeConfig{nA, nB, nC}, chains)
+		ordered := topology.TopologicalNodeOrder([]topology.NodeConfig{nA, nB, nC}, chains)
 		require.Len(t, ordered, 3)
 		assert.Equal(t, []string{"node-c", "node-b", "node-a"}, []string{ordered[0].Name, ordered[1].Name, ordered[2].Name})
 	})
 
 	t.Run("node A -> gw1 -> gw2 only", func(t *testing.T) {
-		chains := []ChainConfig{{
-			ID: 1, Enabled: true, EgressMode: ChainModeDirect,
-			Hops: []ChainHopConfig{
-				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10},
-				{HopOrder: 2, Kind: ChainHopKindGateway, GatewayID: 11},
+		chains := []topology.ChainConfig{{
+			ID: 1, Enabled: true, EgressMode: topology.ChainModeDirect,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10},
+				{HopOrder: 2, Kind: topology.ChainHopKindGateway, GatewayID: 11},
 			},
 		}}
-		ordered := TopologicalNodeOrder([]NodeConfig{nB, nA}, chains)
+		ordered := topology.TopologicalNodeOrder([]topology.NodeConfig{nB, nA}, chains)
 		require.Len(t, ordered, 2)
 		assert.Equal(t, []string{"node-a", "node-b"}, []string{ordered[0].Name, ordered[1].Name})
 	})
 
 	t.Run("missing node hop does not falsely link across missing node", func(t *testing.T) {
-		chains := []ChainConfig{{
-			ID: 1, Enabled: true, EgressMode: ChainModeDirect,
-			Hops: []ChainHopConfig{
-				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 999, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
-				{HopOrder: 2, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+		chains := []topology.ChainConfig{{
+			ID: 1, Enabled: true, EgressMode: topology.ChainModeDirect,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 999, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
+				{HopOrder: 2, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 			},
 		}}
 		// Without an edge node-b -> node-a, ties break by Name ASC ("node-a" before "node-b").
-		ordered := TopologicalNodeOrder([]NodeConfig{nB, nA}, chains)
+		ordered := topology.TopologicalNodeOrder([]topology.NodeConfig{nB, nA}, chains)
 		require.Len(t, ordered, 2)
 		assert.Equal(t, []string{"node-a", "node-b"}, []string{ordered[0].Name, ordered[1].Name})
 	})
@@ -1184,28 +1183,28 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 	nB.WGIP = "10.250.0.2"
 	nC.WGIP = "10.250.0.3"
 
-	gw1 := makeGatewayJSON(t, "203.0.113.51")
-	gw2 := makeGatewayJSON(t, "203.0.113.52")
-	gw3 := makeGatewayJSON(t, "203.0.113.53")
+	gw1 := makeGatewaySpec("203.0.113.51")
+	gw2 := makeGatewaySpec("203.0.113.52")
+	gw3 := makeGatewaySpec("203.0.113.53")
 	clientUUID := genUUID(t)
 
 	t.Run("Node A -> Gw1 -> Node B (Direct)", func(t *testing.T) {
-		state := ClusterState{
-			Nodes: []NodeConfig{nA, nB},
-			Chains: []ChainConfig{{
-				ID: 1, Name: "a-gw-b", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, TransitFamily: TransitFamilyAuto, GatewayOutbound: gw1},
-					{HopOrder: 2, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nA, nB},
+			Chains: []topology.ChainConfig{{
+				ID: 1, Name: "a-gw-b", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, TransitFamily: topology.TransitFamilyAuto, GatewayConfig: gw1},
+					{HopOrder: 2, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 				},
 			}},
-			Bindings: []SubscriptionBinding{{XrayEmail: "alice", ChainID: 1, ClientUUID: clientUUID, Status: UserStatusActive}},
+			Bindings: []topology.SubscriptionBinding{{XrayEmail: "alice", ChainID: 1, ClientUUID: clientUUID, Status: topology.UserStatusActive}},
 		}
 
 		cfgA, err := BuildNodeConfig(state, "node-a")
 		require.NoError(t, err)
-		require.NoError(t, ValidateDialerProxyGraph(cfgA.Outbounds))
+		require.NoError(t, topology.ValidateDialerProxyGraph(cfgA.Outbounds))
 		outsA := outboundJSONMap(t, cfgA)
 		assert.Contains(t, outsA, "gw-c1-h1")
 		assert.Empty(t, outboundDialerProxy(t, outsA["gw-c1-h1"]))
@@ -1217,7 +1216,7 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 
 		cfgB, err := BuildNodeConfig(state, "node-b")
 		require.NoError(t, err)
-		require.NoError(t, ValidateDialerProxyGraph(cfgB.Outbounds))
+		require.NoError(t, topology.ValidateDialerProxyGraph(cfgB.Outbounds))
 		outsB := outboundJSONMap(t, cfgB)
 		assert.NotContains(t, outsB, "gw-c1-h1")
 		assert.Contains(t, outsB, "egress-c1")
@@ -1229,14 +1228,14 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 	})
 
 	t.Run("Node A -> Gw1 -> Gw2 (Direct) omits freedom egress", func(t *testing.T) {
-		state := ClusterState{
-			Nodes: []NodeConfig{nA},
-			Chains: []ChainConfig{{
-				ID: 1, Name: "a-gw1-gw2", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: gw1},
-					{HopOrder: 2, Kind: ChainHopKindGateway, GatewayID: 11, GatewayOutbound: gw2},
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nA},
+			Chains: []topology.ChainConfig{{
+				ID: 1, Name: "a-gw1-gw2", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, GatewayConfig: gw1},
+					{HopOrder: 2, Kind: topology.ChainHopKindGateway, GatewayID: 11, GatewayConfig: gw2},
 				},
 			}},
 		}
@@ -1253,14 +1252,14 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 	})
 
 	t.Run("Node A -> Gw1 -> Gw2 (Gateway egress Gw3)", func(t *testing.T) {
-		state := ClusterState{
-			Nodes: []NodeConfig{nA},
-			Chains: []ChainConfig{{
-				ID: 1, Name: "a-gw1-gw2-egress", EgressMode: ChainModeGateway, GatewayID: 12, GatewayOutbound: gw3, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: gw1},
-					{HopOrder: 2, Kind: ChainHopKindGateway, GatewayID: 11, GatewayOutbound: gw2},
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nA},
+			Chains: []topology.ChainConfig{{
+				ID: 1, Name: "a-gw1-gw2-egress", EgressMode: topology.ChainModeGateway, GatewayID: 12, GatewayConfig: gw3, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, GatewayConfig: gw1},
+					{HopOrder: 2, Kind: topology.ChainHopKindGateway, GatewayID: 11, GatewayConfig: gw2},
 				},
 			}},
 		}
@@ -1275,15 +1274,15 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 	})
 
 	t.Run("Node A -> Gw1 -> Gw2 -> Node B (IPv6 transit)", func(t *testing.T) {
-		state := ClusterState{
-			Nodes: []NodeConfig{nA, nB},
-			Chains: []ChainConfig{{
-				ID: 1, Name: "a-gw1-gw2-b6", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: gw1},
-					{HopOrder: 2, Kind: ChainHopKindGateway, GatewayID: 11, GatewayOutbound: gw2},
-					{HopOrder: 3, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv6, TransitUUID: genUUID(t)},
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nA, nB},
+			Chains: []topology.ChainConfig{{
+				ID: 1, Name: "a-gw1-gw2-b6", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, GatewayConfig: gw1},
+					{HopOrder: 2, Kind: topology.ChainHopKindGateway, GatewayID: 11, GatewayConfig: gw2},
+					{HopOrder: 3, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv6, TransitUUID: genUUID(t)},
 				},
 			}},
 		}
@@ -1305,15 +1304,15 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 	})
 
 	t.Run("Node A -> Node B -> Gw1 -> Node C (Direct)", func(t *testing.T) {
-		state := ClusterState{
-			Nodes: []NodeConfig{nA, nB, nC},
-			Chains: []ChainConfig{{
-				ID: 1, Name: "a-b-gw1-c", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
-					{HopOrder: 2, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: gw1},
-					{HopOrder: 3, Kind: ChainHopKindNode, NodeID: 3, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nA, nB, nC},
+			Chains: []topology.ChainConfig{{
+				ID: 1, Name: "a-b-gw1-c", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
+					{HopOrder: 2, Kind: topology.ChainHopKindGateway, GatewayID: 10, GatewayConfig: gw1},
+					{HopOrder: 3, Kind: topology.ChainHopKindNode, NodeID: 3, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 				},
 			}},
 		}
@@ -1342,15 +1341,15 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 	})
 
 	t.Run("Node A -> Node B -> Gw1 -> Gw2 (Direct vs Gateway)", func(t *testing.T) {
-		stateDirect := ClusterState{
-			Nodes: []NodeConfig{nA, nB},
-			Chains: []ChainConfig{{
-				ID: 1, Name: "a-b-gw1-gw2", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
-					{HopOrder: 2, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: gw1},
-					{HopOrder: 3, Kind: ChainHopKindGateway, GatewayID: 11, GatewayOutbound: gw2},
+		stateDirect := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nA, nB},
+			Chains: []topology.ChainConfig{{
+				ID: 1, Name: "a-b-gw1-gw2", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
+					{HopOrder: 2, Kind: topology.ChainHopKindGateway, GatewayID: 10, GatewayConfig: gw1},
+					{HopOrder: 3, Kind: topology.ChainHopKindGateway, GatewayID: 11, GatewayConfig: gw2},
 				},
 			}},
 		}
@@ -1363,9 +1362,9 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 		assert.Equal(t, "gw-c1-h3", cfgBDirect.Routing.Rules[3].OutboundTag)
 
 		stateGW := stateDirect
-		stateGW.Chains[0].EgressMode = ChainModeGateway
+		stateGW.Chains[0].EgressMode = topology.ChainModeGateway
 		stateGW.Chains[0].GatewayID = 12
-		stateGW.Chains[0].GatewayOutbound = gw3
+		stateGW.Chains[0].GatewayConfig = gw3
 		cfgBGW, err := BuildNodeConfig(stateGW, "node-b")
 		require.NoError(t, err)
 		outsBGW := outboundJSONMap(t, cfgBGW)
@@ -1376,15 +1375,15 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 	})
 
 	t.Run("Node A -> Gw1 -> Node B -> Node C (wg0 allowed after node hop)", func(t *testing.T) {
-		state := ClusterState{
-			Nodes: []NodeConfig{nA, nB, nC},
-			Chains: []ChainConfig{{
-				ID: 1, Name: "a-gw1-b-cwg", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: gw1},
-					{HopOrder: 2, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
-					{HopOrder: 3, Kind: ChainHopKindNode, NodeID: 3, TransitFamily: TransitFamilyWG0, TransitUUID: genUUID(t)},
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nA, nB, nC},
+			Chains: []topology.ChainConfig{{
+				ID: 1, Name: "a-gw1-b-cwg", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, GatewayConfig: gw1},
+					{HopOrder: 2, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
+					{HopOrder: 3, Kind: topology.ChainHopKindNode, NodeID: 3, TransitFamily: topology.TransitFamilyWG0, TransitUUID: genUUID(t)},
 				},
 			}},
 		}
@@ -1397,24 +1396,24 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 
 	t.Run("unsorted hops and empty Kind backwards compat determinism", func(t *testing.T) {
 		tu := genUUID(t)
-		s1 := ClusterState{
-			Nodes: []NodeConfig{nA, nB},
-			Chains: []ChainConfig{{
-				ID: 1, Name: "det", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, TransitFamily: TransitFamilyAuto, GatewayOutbound: gw1},
-					{HopOrder: 2, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: tu},
+		s1 := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nA, nB},
+			Chains: []topology.ChainConfig{{
+				ID: 1, Name: "det", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, TransitFamily: topology.TransitFamilyAuto, GatewayConfig: gw1},
+					{HopOrder: 2, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: tu},
 				},
 			}},
 		}
-		s2 := ClusterState{
-			Nodes: []NodeConfig{nB, nA},
-			Chains: []ChainConfig{{
-				ID: 1, Name: "det", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 2, Kind: "", NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: tu},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, TransitFamily: "", GatewayOutbound: gw1},
+		s2 := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nB, nA},
+			Chains: []topology.ChainConfig{{
+				ID: 1, Name: "det", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 2, Kind: "", NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: tu},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, TransitFamily: "", GatewayConfig: gw1},
 					{HopOrder: 0, Kind: "", NodeID: 1},
 				},
 			}},
@@ -1428,13 +1427,13 @@ func TestPolymorphicGatewayChainCompilation(t *testing.T) {
 	})
 
 	t.Run("blackhole chain with gateways emits nothing", func(t *testing.T) {
-		state := ClusterState{
-			Nodes: []NodeConfig{nA, nB},
-			Chains: []ChainConfig{{
-				ID: 1, Name: "bh", EgressMode: ChainModeBlackhole, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: json.RawMessage(`not-json`)},
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nA, nB},
+			Chains: []topology.ChainConfig{{
+				ID: 1, Name: "bh", EgressMode: topology.ChainModeBlackhole, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, GatewayConfig: &upstream.NormalizedConfig{Version: 99, Protocol: "invalid"}},
 				},
 			}},
 		}
@@ -1448,153 +1447,153 @@ func TestPolymorphicGatewayFailClosedValidation(t *testing.T) {
 	nA := makeUniversalNode(t, 1, "node-a", "192.0.2.1", "")
 	nB := makeUniversalNode(t, 2, "node-b", "198.51.100.2", "")
 	nB.WGIP = "10.250.0.2"
-	gw1 := makeGatewayJSON(t, "203.0.113.51")
-	gw2 := makeGatewayJSON(t, "203.0.113.52")
+	gw1 := makeGatewaySpec("203.0.113.51")
+	gw2 := makeGatewaySpec("203.0.113.52")
 
 	cases := []struct {
 		name  string
-		chain ChainConfig
+		chain topology.ChainConfig
 	}{
 		{
 			name: "hop 0 is gateway",
-			chain: ChainConfig{
-				ID: 1, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: gw1}},
+			chain: topology.ChainConfig{
+				ID: 1, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindGateway, GatewayID: 10, GatewayConfig: gw1}},
 			},
 		},
 		{
 			name: "hop 0 has GatewayID",
-			chain: ChainConfig{
-				ID: 1, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1, GatewayID: 10}},
+			chain: topology.ChainConfig{
+				ID: 1, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1, GatewayID: 10}},
 			},
 		},
 		{
 			name: "hop 0 has TransitUUID",
-			chain: ChainConfig{
-				ID: 1, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1, TransitUUID: genUUID(t)}},
+			chain: topology.ChainConfig{
+				ID: 1, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1, TransitUUID: genUUID(t)}},
 			},
 		},
 		{
 			name: "unknown Kind",
-			chain: ChainConfig{
-				ID: 1, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
+			chain: topology.ChainConfig{
+				ID: 1, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, Kind: "proxy", GatewayID: 10, GatewayOutbound: gw1},
+					{HopOrder: 1, Kind: "proxy", GatewayID: 10, GatewayConfig: gw1},
 				},
 			},
 		},
 		{
 			name: "gateway hop missing GatewayID",
-			chain: ChainConfig{
-				ID: 1, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
+			chain: topology.ChainConfig{
+				ID: 1, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 0, GatewayOutbound: gw1},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 0, GatewayConfig: gw1},
 				},
 			},
 		},
 		{
 			name: "gateway hop sets NodeID",
-			chain: ChainConfig{
-				ID: 1, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
+			chain: topology.ChainConfig{
+				ID: 1, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, NodeID: 2, GatewayOutbound: gw1},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, NodeID: 2, GatewayConfig: gw1},
 				},
 			},
 		},
 		{
 			name: "gateway hop sets TransitUUID",
-			chain: ChainConfig{
-				ID: 1, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
+			chain: topology.ChainConfig{
+				ID: 1, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, TransitUUID: genUUID(t), GatewayOutbound: gw1},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, TransitUUID: genUUID(t), GatewayConfig: gw1},
 				},
 			},
 		},
 		{
 			name: "gateway hop invalid TransitFamily",
-			chain: ChainConfig{
-				ID: 1, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
+			chain: topology.ChainConfig{
+				ID: 1, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, TransitFamily: TransitFamilyIPv4, GatewayOutbound: gw1},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, TransitFamily: topology.TransitFamilyIPv4, GatewayConfig: gw1},
 				},
 			},
 		},
 		{
-			name: "gateway hop empty GatewayOutbound",
-			chain: ChainConfig{
-				ID: 1, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
+			name: "gateway hop empty GatewayConfig",
+			chain: topology.ChainConfig{
+				ID: 1, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10},
 				},
 			},
 		},
 		{
-			name: "gateway hop nested dialerProxy in GatewayOutbound",
-			chain: ChainConfig{
-				ID: 1, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
+			name: "gateway hop forbidden loopback in GatewayConfig",
+			chain: topology.ChainConfig{
+				ID: 1, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: json.RawMessage(`{"protocol":"socks","streamSettings":{"sockopt":{"dialerProxy":"other"}}}`)},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, GatewayConfig: makeGatewaySpec("127.0.0.1")},
 				},
 			},
 		},
 		{
-			name: "node hop sets GatewayOutbound",
-			chain: ChainConfig{
-				ID: 1, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
+			name: "node hop sets GatewayConfig",
+			chain: topology.ChainConfig{
+				ID: 1, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t), GatewayOutbound: gw1},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t), GatewayConfig: gw1},
 				},
 			},
 		},
 		{
 			name: "node hop TransitFamily auto rejected",
-			chain: ChainConfig{
-				ID: 1, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
+			chain: topology.ChainConfig{
+				ID: 1, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyAuto, TransitUUID: genUUID(t)},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyAuto, TransitUUID: genUUID(t)},
 				},
 			},
 		},
 		{
 			name: "wg0 transit immediately after gateway rejected",
-			chain: ChainConfig{
-				ID: 1, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
+			chain: topology.ChainConfig{
+				ID: 1, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: gw1},
-					{HopOrder: 2, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyWG0, TransitUUID: genUUID(t)},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, GatewayConfig: gw1},
+					{HopOrder: 2, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyWG0, TransitUUID: genUUID(t)},
 				},
 			},
 		},
 		{
 			name: "duplicate GatewayID across hops",
-			chain: ChainConfig{
-				ID: 1, EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
+			chain: topology.ChainConfig{
+				ID: 1, EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: gw1},
-					{HopOrder: 2, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: gw2},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, GatewayConfig: gw1},
+					{HopOrder: 2, Kind: topology.ChainHopKindGateway, GatewayID: 10, GatewayConfig: gw2},
 				},
 			},
 		},
 		{
 			name: "hop GatewayID duplicates ChainConfig.GatewayID",
-			chain: ChainConfig{
-				ID: 1, EgressMode: ChainModeGateway, GatewayID: 10, GatewayOutbound: gw2, Enabled: true,
-				Hops: []ChainHopConfig{
+			chain: topology.ChainConfig{
+				ID: 1, EgressMode: topology.ChainModeGateway, GatewayID: 10, GatewayConfig: gw2, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: gw1},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, GatewayConfig: gw1},
 				},
 			},
 		},
@@ -1602,7 +1601,7 @@ func TestPolymorphicGatewayFailClosedValidation(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			state := ClusterState{Nodes: []NodeConfig{nA, nB}, Chains: []ChainConfig{tc.chain}}
+			state := topology.ClusterState{Nodes: []topology.NodeConfig{nA, nB}, Chains: []topology.ChainConfig{tc.chain}}
 			_, err := BuildNodeConfig(state, "node-a")
 			require.Error(t, err)
 		})
@@ -1613,51 +1612,51 @@ func TestPolymorphicGatewayRoutingSigAndSubscriptions(t *testing.T) {
 	nA := makeUniversalNode(t, 1, "node-a", "192.0.2.1", "")
 	nB := makeUniversalNode(t, 2, "node-b", "198.51.100.2", "")
 	nB.WGIP = "10.250.0.2"
-	gw1 := makeGatewayJSON(t, "203.0.113.51")
-	gw2 := makeGatewayJSON(t, "203.0.113.52")
+	gw1 := makeGatewaySpec("203.0.113.51")
+	gw2 := makeGatewaySpec("203.0.113.52")
 	tu := genUUID(t)
 	u1, u2 := genUUID(t), genUUID(t)
 
-	base := ClusterState{
-		Nodes: []NodeConfig{nA, nB},
-		Chains: []ChainConfig{
+	base := topology.ClusterState{
+		Nodes: []topology.NodeConfig{nA, nB},
+		Chains: []topology.ChainConfig{
 			{
-				ID: 1, Name: "primary", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}},
+				ID: 1, Name: "primary", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}},
 			},
 			{
-				ID: 2, Name: "secondary", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, TransitFamily: TransitFamilyAuto, GatewayOutbound: gw1},
-					{HopOrder: 2, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: tu},
+				ID: 2, Name: "secondary", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, TransitFamily: topology.TransitFamilyAuto, GatewayConfig: gw1},
+					{HopOrder: 2, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: tu},
 				},
 			},
 		},
-		Bindings: []SubscriptionBinding{
-			{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
-			{XrayEmail: "bob", ChainID: 2, ClientUUID: u2, Status: UserStatusActive},
+		Bindings: []topology.SubscriptionBinding{
+			{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: topology.UserStatusActive},
+			{XrayEmail: "bob", ChainID: 2, ClientUUID: u2, Status: topology.UserStatusActive},
 		},
 	}
 
-	sigFull := ComputeNodeChainRoutingSig(base, "node-a")
+	sigFull := topology.ComputeNodeChainRoutingSig(base, "node-a")
 	require.NotEmpty(t, sigFull)
 
 	// Adding user to primary chain must NOT change sig.
 	extraPrimary := base
-	extraPrimary.Bindings = append(append([]SubscriptionBinding(nil), base.Bindings...), SubscriptionBinding{
-		XrayEmail: "carol", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusActive,
+	extraPrimary.Bindings = append(append([]topology.SubscriptionBinding(nil), base.Bindings...), topology.SubscriptionBinding{
+		XrayEmail: "carol", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusActive,
 	})
-	assert.Equal(t, sigFull, ComputeNodeChainRoutingSig(extraPrimary, "node-a"))
+	assert.Equal(t, sigFull, topology.ComputeNodeChainRoutingSig(extraPrimary, "node-a"))
 
-	// decryptSecrets=false parity: nil GatewayOutbound with same GatewayID > 0 must yield IDENTICAL sig.
+	// decryptSecrets=false parity: nil GatewayConfig with same GatewayID > 0 must yield IDENTICAL sig.
 	noSecrets := base
-	noSecrets.Chains = append([]ChainConfig(nil), base.Chains...)
-	noSecrets.Chains[1].Hops = append([]ChainHopConfig(nil), base.Chains[1].Hops...)
-	noSecrets.Chains[1].Hops[1].GatewayOutbound = nil
-	assert.Equal(t, sigFull, ComputeNodeChainRoutingSig(noSecrets, "node-a"))
+	noSecrets.Chains = append([]topology.ChainConfig(nil), base.Chains...)
+	noSecrets.Chains[1].Hops = append([]topology.ChainHopConfig(nil), base.Chains[1].Hops...)
+	noSecrets.Chains[1].Hops[1].GatewayConfig = nil
+	assert.Equal(t, sigFull, topology.ComputeNodeChainRoutingSig(noSecrets, "node-a"))
 
-	// BuildInboundUsers succeeds with GatewayOutbound=nil and GatewayID > 0.
+	// BuildInboundUsers succeeds with GatewayConfig=nil and GatewayID > 0.
 	iu, err := BuildInboundUsers(noSecrets, "node-a")
 	require.NoError(t, err)
 	require.Len(t, iu, 1)
@@ -1666,47 +1665,47 @@ func TestPolymorphicGatewayRoutingSigAndSubscriptions(t *testing.T) {
 	// Changing GatewayID or adding another gateway hop on secondary chain MUST change sig.
 	changedGW := noSecrets
 	changedGW.Chains[1].Hops[1].GatewayID = 99
-	assert.NotEqual(t, sigFull, ComputeNodeChainRoutingSig(changedGW, "node-a"))
+	assert.NotEqual(t, sigFull, topology.ComputeNodeChainRoutingSig(changedGW, "node-a"))
 
-	// When GatewayID == 0 on egress gateway mode, changing GatewayOutbound changes sig.
-	egressState1 := ClusterState{
-		Nodes: []NodeConfig{nA},
-		Chains: []ChainConfig{
-			{ID: 1, Name: "p", EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
-			{ID: 2, Name: "s", EgressMode: ChainModeGateway, GatewayID: 0, GatewayOutbound: gw1, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+	// When GatewayID == 0 on egress gateway mode, changing GatewayConfig changes sig.
+	egressState1 := topology.ClusterState{
+		Nodes: []topology.NodeConfig{nA},
+		Chains: []topology.ChainConfig{
+			{ID: 1, Name: "p", EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+			{ID: 2, Name: "s", EgressMode: topology.ChainModeGateway, GatewayID: 0, GatewayConfig: gw1, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
 		},
-		Bindings: []SubscriptionBinding{{XrayEmail: "bob", ChainID: 2, ClientUUID: u2, Status: UserStatusActive}},
+		Bindings: []topology.SubscriptionBinding{{XrayEmail: "bob", ChainID: 2, ClientUUID: u2, Status: topology.UserStatusActive}},
 	}
 	egressState2 := egressState1
-	egressState2.Chains = append([]ChainConfig(nil), egressState1.Chains...)
-	egressState2.Chains[1].GatewayOutbound = gw2
-	assert.NotEqual(t, ComputeNodeChainRoutingSig(egressState1, "node-a"), ComputeNodeChainRoutingSig(egressState2, "node-a"))
+	egressState2.Chains = append([]topology.ChainConfig(nil), egressState1.Chains...)
+	egressState2.Chains[1].GatewayConfig = gw2
+	assert.NotEqual(t, topology.ComputeNodeChainRoutingSig(egressState1, "node-a"), topology.ComputeNodeChainRoutingSig(egressState2, "node-a"))
 
 	// Subscriptions: valid polymorphic chain emits entry endpoints; invalid [Gw1, Node B] or [Node A, Gw1, Node B(wg0)] excluded.
-	subChains := []ChainConfig{
+	subChains := []topology.ChainConfig{
 		noSecrets.Chains[1],
 		{
-			ID: 3, Name: "bad-hop0-gw", EgressMode: ChainModeDirect, Enabled: true,
-			Hops: []ChainHopConfig{
-				{HopOrder: 0, Kind: ChainHopKindGateway, GatewayID: 10},
-				{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: tu},
+			ID: 3, Name: "bad-hop0-gw", EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindGateway, GatewayID: 10},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: tu},
 			},
 		},
 		{
-			ID: 4, Name: "bad-wg0-after-gw", EgressMode: ChainModeDirect, Enabled: true,
-			Hops: []ChainHopConfig{
-				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-				{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10},
-				{HopOrder: 2, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyWG0, TransitUUID: tu},
+			ID: 4, Name: "bad-wg0-after-gw", EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10},
+				{HopOrder: 2, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyWG0, TransitUUID: tu},
 			},
 		},
 	}
-	subBindings := []SubscriptionBinding{
-		{XrayEmail: "bob", ChainID: 2, ClientUUID: u2, Status: UserStatusActive},
-		{XrayEmail: "bob", ChainID: 3, ClientUUID: genUUID(t), Status: UserStatusActive},
-		{XrayEmail: "bob", ChainID: 4, ClientUUID: genUUID(t), Status: UserStatusActive},
+	subBindings := []topology.SubscriptionBinding{
+		{XrayEmail: "bob", ChainID: 2, ClientUUID: u2, Status: topology.UserStatusActive},
+		{XrayEmail: "bob", ChainID: 3, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
+		{XrayEmail: "bob", ChainID: 4, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 	}
-	eps := BuildSubscriptionEndpointsFromChains(base.Nodes, subChains, subBindings, SubscriptionOptions{})
+	eps := topology.BuildSubscriptionEndpointsFromChains(base.Nodes, subChains, subBindings, topology.SubscriptionOptions{})
 	require.Len(t, eps, 1)
 	assert.Equal(t, int64(2), eps[0].ChainID)
 	assert.Equal(t, "192.0.2.1", eps[0].Host)
@@ -1727,7 +1726,7 @@ func TestDualStackWildcardAndSingleStackListenerSeparation(t *testing.T) {
 		}
 		return tags
 	}
-	collectTagsFromUsers := func(lists []InboundUserList) []string {
+	collectTagsFromUsers := func(lists []topology.InboundUserList) []string {
 		tags := make([]string, len(lists))
 		for i, l := range lists {
 			tags[i] = l.Tag
@@ -1738,15 +1737,15 @@ func TestDualStackWildcardAndSingleStackListenerSeparation(t *testing.T) {
 	t.Run("dual-stack non-ExitSNIMux emits unified :: wildcard and matches BuildInboundUsers", func(t *testing.T) {
 		n := makeUniversalNode(t, 1, "dual-wild", "192.0.2.10", "2001:db8::10")
 		n.ExitSNIMux = false
-		state := ClusterState{
-			Nodes: []NodeConfig{n},
-			Chains: []ChainConfig{
-				{ID: 1, Name: "p0", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
-				{ID: 2, Name: "p4443", EntryPort: 4443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{n},
+			Chains: []topology.ChainConfig{
+				{ID: 1, Name: "p0", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+				{ID: 2, Name: "p4443", EntryPort: 4443, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
 			},
-			Bindings: []SubscriptionBinding{
-				{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
-				{XrayEmail: "alice", ChainID: 2, ClientUUID: genUUID(t), Status: UserStatusActive},
+			Bindings: []topology.SubscriptionBinding{
+				{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: topology.UserStatusActive},
+				{XrayEmail: "alice", ChainID: 2, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 			},
 		}
 		cfg, err := BuildNodeConfig(state, "dual-wild")
@@ -1772,15 +1771,15 @@ func TestDualStackWildcardAndSingleStackListenerSeparation(t *testing.T) {
 		n := makeUniversalNode(t, 1, "dual-mux", "192.0.2.11", "2001:db8::11")
 		n.ExitSNIMux = true
 		n.DirectPort = 8443
-		state := ClusterState{
-			Nodes: []NodeConfig{n},
-			Chains: []ChainConfig{
-				{ID: 1, Name: "p0", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
-				{ID: 2, Name: "p4443", EntryPort: 4443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{n},
+			Chains: []topology.ChainConfig{
+				{ID: 1, Name: "p0", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+				{ID: 2, Name: "p4443", EntryPort: 4443, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
 			},
-			Bindings: []SubscriptionBinding{
-				{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
-				{XrayEmail: "alice", ChainID: 2, ClientUUID: genUUID(t), Status: UserStatusActive},
+			Bindings: []topology.SubscriptionBinding{
+				{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: topology.UserStatusActive},
+				{XrayEmail: "alice", ChainID: 2, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 			},
 		}
 		cfg, err := BuildNodeConfig(state, "dual-mux")
@@ -1815,17 +1814,17 @@ func TestDualStackWildcardAndSingleStackListenerSeparation(t *testing.T) {
 		nV6Mux.ExitSNIMux = true
 		nV6Mux.DirectPort = 8443
 
-		state := ClusterState{
-			Nodes: []NodeConfig{nV4, nV6, nV6Mux},
-			Chains: []ChainConfig{
-				{ID: 1, Name: "c-v4-0", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
-				{ID: 2, Name: "c-v4-p", EntryPort: 4443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
-				{ID: 3, Name: "c-v6-0", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 2}}},
-				{ID: 4, Name: "c-v6-p", EntryPort: 4443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 2}}},
-				{ID: 5, Name: "c-v6mux", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 3}}},
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nV4, nV6, nV6Mux},
+			Chains: []topology.ChainConfig{
+				{ID: 1, Name: "c-v4-0", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+				{ID: 2, Name: "c-v4-p", EntryPort: 4443, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+				{ID: 3, Name: "c-v6-0", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 2}}},
+				{ID: 4, Name: "c-v6-p", EntryPort: 4443, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 2}}},
+				{ID: 5, Name: "c-v6mux", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 3}}},
 			},
-			Bindings: []SubscriptionBinding{
-				{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
+			Bindings: []topology.SubscriptionBinding{
+				{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: topology.UserStatusActive},
 			},
 		}
 
@@ -1872,21 +1871,21 @@ func TestDualStackWildcardAndSingleStackListenerSeparation(t *testing.T) {
 		exit := makeUniversalNode(t, 2, "exit", "198.51.100.20", "2001:db8::21")
 		exit.WGIP = "10.250.0.2"
 
-		state := ClusterState{
-			Nodes: []NodeConfig{entry, exit},
-			Chains: []ChainConfig{
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{entry, exit},
+			Chains: []topology.ChainConfig{
 				{
-					ID: 1, Name: "c-v4", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true,
-					Hops: []ChainHopConfig{
+					ID: 1, Name: "c-v4", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{
 						{HopOrder: 0, NodeID: 1},
-						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: t1},
+						{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: t1},
 					},
 				},
 				{
-					ID: 2, Name: "c-v6", EntryPort: 4443, EgressMode: ChainModeDirect, Enabled: true,
-					Hops: []ChainHopConfig{
+					ID: 2, Name: "c-v6", EntryPort: 4443, EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{
 						{HopOrder: 0, NodeID: 1},
-						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv6, TransitUUID: t2},
+						{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyIPv6, TransitUUID: t2},
 					},
 				},
 			},
@@ -1903,18 +1902,18 @@ func TestDualStackWildcardAndSingleStackListenerSeparation(t *testing.T) {
 		require.NotNil(t, exitInbs["transit"].StreamSettings.Sockopt)
 		assert.False(t, exitInbs["transit"].StreamSettings.Sockopt.V6Only)
 		assert.False(t, exitInbs["transit"].StreamSettings.Sockopt.AcceptProxyProtocol)
-		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, exitInbs["transit"].StreamSettings.Sockopt.TCPKeepAliveInterval)
+		assert.Equal(t, topology.DefaultTransitTCPKeepAliveInterval, exitInbs["transit"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 		assert.Equal(t, []string{"transit"}, exitCfg.Routing.Rules[4].InboundTag)
 		assert.Equal(t, []string{"transit"}, exitCfg.Routing.Rules[5].InboundTag)
 
 		// Adding an IPv4 wg0 edge splits public transit away from wildcard 0.0.0.0/:: so
 		// transit-v4 (PublicIPv4), transit-v6 (:: with V6Only), and transit-wg (WGIP) coexist
 		// on transit_port without EADDRINUSE.
-		state.Chains = append(state.Chains, ChainConfig{
-			ID: 3, Name: "c-wg0", EntryPort: 8445, EgressMode: ChainModeDirect, Enabled: true,
-			Hops: []ChainHopConfig{
+		state.Chains = append(state.Chains, topology.ChainConfig{
+			ID: 3, Name: "c-wg0", EntryPort: 8445, EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{
 				{HopOrder: 0, NodeID: 1},
-				{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyWG0, TransitUUID: t3},
+				{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyWG0, TransitUUID: t3},
 			},
 		})
 		exitWGCfg, err := BuildNodeConfig(state, "exit")
@@ -1928,17 +1927,17 @@ func TestDualStackWildcardAndSingleStackListenerSeparation(t *testing.T) {
 		assert.Equal(t, 8444, exitWGInbs["transit-v4"].Port)
 		require.NotNil(t, exitWGInbs["transit-v4"].StreamSettings.Sockopt)
 		assert.False(t, exitWGInbs["transit-v4"].StreamSettings.Sockopt.V6Only)
-		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, exitWGInbs["transit-v4"].StreamSettings.Sockopt.TCPKeepAliveInterval)
+		assert.Equal(t, topology.DefaultTransitTCPKeepAliveInterval, exitWGInbs["transit-v4"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 		assert.Equal(t, "::", exitWGInbs["transit-v6"].Listen)
 		assert.Equal(t, 8444, exitWGInbs["transit-v6"].Port)
 		require.NotNil(t, exitWGInbs["transit-v6"].StreamSettings.Sockopt)
 		assert.True(t, exitWGInbs["transit-v6"].StreamSettings.Sockopt.V6Only)
-		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, exitWGInbs["transit-v6"].StreamSettings.Sockopt.TCPKeepAliveInterval)
+		assert.Equal(t, topology.DefaultTransitTCPKeepAliveInterval, exitWGInbs["transit-v6"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 		assert.Equal(t, "10.250.0.2", exitWGInbs["transit-wg"].Listen)
 		assert.Equal(t, 8444, exitWGInbs["transit-wg"].Port)
 		require.NotNil(t, exitWGInbs["transit-wg"].StreamSettings.Sockopt)
 		assert.False(t, exitWGInbs["transit-wg"].StreamSettings.Sockopt.V6Only)
-		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, exitWGInbs["transit-wg"].StreamSettings.Sockopt.TCPKeepAliveInterval)
+		assert.Equal(t, topology.DefaultTransitTCPKeepAliveInterval, exitWGInbs["transit-wg"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 		assert.Equal(t, []string{"transit-v4", "transit-v6", "transit-wg"}, exitWGCfg.Routing.Rules[4].InboundTag)
 	})
 }
@@ -1954,28 +1953,28 @@ func TestTransitListenersPublicAndWG0Coexistence(t *testing.T) {
 		exit := makeUniversalNode(t, 2, "exit", "198.51.100.20", "2001:db8::20")
 		exit.WGIP = wgIP
 
-		chains := make([]ChainConfig, 0, len(families))
+		chains := make([]topology.ChainConfig, 0, len(families))
 		for i, fam := range families {
-			chains = append(chains, ChainConfig{
+			chains = append(chains, topology.ChainConfig{
 				ID:         int64(i + 1),
 				Name:       fmt.Sprintf("c-%d-%s", i+1, fam),
 				EntryPort:  4440 + i,
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops: []ChainHopConfig{
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
 					{HopOrder: 1, NodeID: 2, TransitFamily: fam, TransitUUID: genUUID(t)},
 				},
 			})
 		}
 
-		cfg, err := BuildNodeConfig(ClusterState{Nodes: []NodeConfig{entry, exit}, Chains: chains}, "exit")
+		cfg, err := BuildNodeConfig(topology.ClusterState{Nodes: []topology.NodeConfig{entry, exit}, Chains: chains}, "exit")
 		require.NoError(t, err)
 		return cfg
 	}
 
 	t.Run("ipv4+ipv6 without wg0 preserves unified dual-stack ::", func(t *testing.T) {
-		cfg := buildExitConfig(t, "10.250.0.2", TransitFamilyIPv4, TransitFamilyIPv6)
+		cfg := buildExitConfig(t, "10.250.0.2", topology.TransitFamilyIPv4, topology.TransitFamilyIPv6)
 		inbs := inboundMap(cfg)
 		assert.Contains(t, inbs, "transit")
 		assert.NotContains(t, inbs, "transit-v4")
@@ -1984,35 +1983,35 @@ func TestTransitListenersPublicAndWG0Coexistence(t *testing.T) {
 		assert.Equal(t, "::", inbs["transit"].Listen)
 		require.NotNil(t, inbs["transit"].StreamSettings.Sockopt)
 		assert.False(t, inbs["transit"].StreamSettings.Sockopt.V6Only)
-		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, inbs["transit"].StreamSettings.Sockopt.TCPKeepAliveInterval)
+		assert.Equal(t, topology.DefaultTransitTCPKeepAliveInterval, inbs["transit"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 	})
 
 	t.Run("ipv4+ipv6+wg0 with IPv4 wg_ip binds explicit PublicIPv4, V6Only ::, and WGIP", func(t *testing.T) {
-		cfg := buildExitConfig(t, "10.250.0.2", TransitFamilyIPv4, TransitFamilyIPv6, TransitFamilyWG0)
+		cfg := buildExitConfig(t, "10.250.0.2", topology.TransitFamilyIPv4, topology.TransitFamilyIPv6, topology.TransitFamilyWG0)
 		inbs := inboundMap(cfg)
 		assert.NotContains(t, inbs, "transit")
 		assert.Equal(t, "198.51.100.20", inbs["transit-v4"].Listen)
 		require.NotNil(t, inbs["transit-v4"].StreamSettings.Sockopt)
 		assert.False(t, inbs["transit-v4"].StreamSettings.Sockopt.V6Only)
-		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, inbs["transit-v4"].StreamSettings.Sockopt.TCPKeepAliveInterval)
+		assert.Equal(t, topology.DefaultTransitTCPKeepAliveInterval, inbs["transit-v4"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 		assert.Equal(t, "::", inbs["transit-v6"].Listen)
 		require.NotNil(t, inbs["transit-v6"].StreamSettings.Sockopt)
 		assert.True(t, inbs["transit-v6"].StreamSettings.Sockopt.V6Only)
-		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, inbs["transit-v6"].StreamSettings.Sockopt.TCPKeepAliveInterval)
+		assert.Equal(t, topology.DefaultTransitTCPKeepAliveInterval, inbs["transit-v6"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 		assert.Equal(t, "10.250.0.2", inbs["transit-wg"].Listen)
 		require.NotNil(t, inbs["transit-wg"].StreamSettings.Sockopt)
 		assert.False(t, inbs["transit-wg"].StreamSettings.Sockopt.V6Only)
-		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, inbs["transit-wg"].StreamSettings.Sockopt.TCPKeepAliveInterval)
+		assert.Equal(t, topology.DefaultTransitTCPKeepAliveInterval, inbs["transit-wg"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 	})
 
 	t.Run("ipv4+ipv6+wg0 with IPv6 ULA wg_ip binds 0.0.0.0, explicit V6Only PublicIPv6, and V6Only WGIP", func(t *testing.T) {
-		cfg := buildExitConfig(t, "fd00:db8::2", TransitFamilyIPv4, TransitFamilyIPv6, TransitFamilyWG0)
+		cfg := buildExitConfig(t, "fd00:db8::2", topology.TransitFamilyIPv4, topology.TransitFamilyIPv6, topology.TransitFamilyWG0)
 		inbs := inboundMap(cfg)
 		assert.NotContains(t, inbs, "transit")
 		assert.Equal(t, "0.0.0.0", inbs["transit-v4"].Listen)
 		require.NotNil(t, inbs["transit-v4"].StreamSettings.Sockopt)
 		assert.False(t, inbs["transit-v4"].StreamSettings.Sockopt.V6Only)
-		assert.Equal(t, DefaultTransitTCPKeepAliveInterval, inbs["transit-v4"].StreamSettings.Sockopt.TCPKeepAliveInterval)
+		assert.Equal(t, topology.DefaultTransitTCPKeepAliveInterval, inbs["transit-v4"].StreamSettings.Sockopt.TCPKeepAliveInterval)
 		assert.Equal(t, "2001:db8::20", inbs["transit-v6"].Listen)
 		require.NotNil(t, inbs["transit-v6"].StreamSettings.Sockopt)
 		assert.True(t, inbs["transit-v6"].StreamSettings.Sockopt.V6Only)
@@ -2023,7 +2022,7 @@ func TestTransitListenersPublicAndWG0Coexistence(t *testing.T) {
 	})
 
 	t.Run("ipv4+wg0 with IPv4 wg_ip binds explicit PublicIPv4 and WGIP", func(t *testing.T) {
-		cfg := buildExitConfig(t, "10.250.0.2", TransitFamilyIPv4, TransitFamilyWG0)
+		cfg := buildExitConfig(t, "10.250.0.2", topology.TransitFamilyIPv4, topology.TransitFamilyWG0)
 		inbs := inboundMap(cfg)
 		assert.Equal(t, "198.51.100.20", inbs["transit-v4"].Listen)
 		assert.Equal(t, "10.250.0.2", inbs["transit-wg"].Listen)
@@ -2032,7 +2031,7 @@ func TestTransitListenersPublicAndWG0Coexistence(t *testing.T) {
 	})
 
 	t.Run("ipv4+wg0 with IPv6 wg_ip keeps 0.0.0.0 and V6Only WGIP", func(t *testing.T) {
-		cfg := buildExitConfig(t, "fd00:db8::2", TransitFamilyIPv4, TransitFamilyWG0)
+		cfg := buildExitConfig(t, "fd00:db8::2", topology.TransitFamilyIPv4, topology.TransitFamilyWG0)
 		inbs := inboundMap(cfg)
 		assert.Equal(t, "0.0.0.0", inbs["transit-v4"].Listen)
 		assert.Equal(t, "fd00:db8::2", inbs["transit-wg"].Listen)
@@ -2041,7 +2040,7 @@ func TestTransitListenersPublicAndWG0Coexistence(t *testing.T) {
 	})
 
 	t.Run("ipv6+wg0 with IPv4 wg_ip keeps V6Only :: and IPv4 WGIP", func(t *testing.T) {
-		cfg := buildExitConfig(t, "10.250.0.2", TransitFamilyIPv6, TransitFamilyWG0)
+		cfg := buildExitConfig(t, "10.250.0.2", topology.TransitFamilyIPv6, topology.TransitFamilyWG0)
 		inbs := inboundMap(cfg)
 		assert.Equal(t, "::", inbs["transit-v6"].Listen)
 		require.NotNil(t, inbs["transit-v6"].StreamSettings.Sockopt)
@@ -2051,7 +2050,7 @@ func TestTransitListenersPublicAndWG0Coexistence(t *testing.T) {
 	})
 
 	t.Run("ipv6+wg0 with IPv6 wg_ip binds explicit V6Only PublicIPv6 and V6Only WGIP", func(t *testing.T) {
-		cfg := buildExitConfig(t, "fd00:db8::2", TransitFamilyIPv6, TransitFamilyWG0)
+		cfg := buildExitConfig(t, "fd00:db8::2", topology.TransitFamilyIPv6, topology.TransitFamilyWG0)
 		inbs := inboundMap(cfg)
 		assert.Equal(t, "2001:db8::20", inbs["transit-v6"].Listen)
 		require.NotNil(t, inbs["transit-v6"].StreamSettings.Sockopt)
@@ -2077,8 +2076,8 @@ func TestTransitListenersPublicAndWG0Coexistence(t *testing.T) {
 			{
 				name: "duplicate specific IPv6 (PublicIPv6 == WGIP)",
 				specs: []topology.TransitListenerSpec{
-					{Tag: "transit-v6", Listen: "fd00:db8::2", Port: 8444, Sockopt: &SockoptSettings{V6Only: true}},
-					{Tag: "transit-wg", Listen: "fd00:db8::2", Port: 8444, Sockopt: &SockoptSettings{V6Only: true}, IsWG0: true},
+					{Tag: "transit-v6", Listen: "fd00:db8::2", Port: 8444, Sockopt: &topology.SockoptSettings{V6Only: true}},
+					{Tag: "transit-wg", Listen: "fd00:db8::2", Port: 8444, Sockopt: &topology.SockoptSettings{V6Only: true}, IsWG0: true},
 				},
 			},
 			{
@@ -2098,8 +2097,8 @@ func TestTransitListenersPublicAndWG0Coexistence(t *testing.T) {
 			{
 				name: "V6Only wildcard :: collides with IPv6 wg_ip",
 				specs: []topology.TransitListenerSpec{
-					{Tag: "transit-v6", Listen: "::", Port: 8444, Sockopt: &SockoptSettings{V6Only: true}},
-					{Tag: "transit-wg", Listen: "fd00:db8::2", Port: 8444, Sockopt: &SockoptSettings{V6Only: true}, IsWG0: true},
+					{Tag: "transit-v6", Listen: "::", Port: 8444, Sockopt: &topology.SockoptSettings{V6Only: true}},
+					{Tag: "transit-wg", Listen: "fd00:db8::2", Port: 8444, Sockopt: &topology.SockoptSettings{V6Only: true}, IsWG0: true},
 				},
 			},
 		}
@@ -2113,13 +2112,13 @@ func TestTransitListenersPublicAndWG0Coexistence(t *testing.T) {
 		// Valid non-colliding combinations pass.
 		require.NoError(t, topology.ValidateTransitListenersNoCollision("exit", []topology.TransitListenerSpec{
 			{Tag: "transit-v4", Listen: "198.51.100.20", Port: 8444},
-			{Tag: "transit-v6", Listen: "::", Port: 8444, Sockopt: &SockoptSettings{V6Only: true}},
+			{Tag: "transit-v6", Listen: "::", Port: 8444, Sockopt: &topology.SockoptSettings{V6Only: true}},
 			{Tag: "transit-wg", Listen: "10.250.0.2", Port: 8444, IsWG0: true},
 		}))
 		require.NoError(t, topology.ValidateTransitListenersNoCollision("exit", []topology.TransitListenerSpec{
 			{Tag: "transit-v4", Listen: "0.0.0.0", Port: 8444},
-			{Tag: "transit-v6", Listen: "2001:db8::20", Port: 8444, Sockopt: &SockoptSettings{V6Only: true}},
-			{Tag: "transit-wg", Listen: "fd00:db8::2", Port: 8444, Sockopt: &SockoptSettings{V6Only: true}, IsWG0: true},
+			{Tag: "transit-v6", Listen: "2001:db8::20", Port: 8444, Sockopt: &topology.SockoptSettings{V6Only: true}},
+			{Tag: "transit-wg", Listen: "fd00:db8::2", Port: 8444, Sockopt: &topology.SockoptSettings{V6Only: true}, IsWG0: true},
 		}))
 	})
 }
@@ -2145,22 +2144,22 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 	t.Run("ipv4 vision transit sets tcp+reality+vision flow on target inbound and sender outbound", func(t *testing.T) {
 		entry := makeUniversalNode(t, 1, "entry", "192.0.2.10", "")
 		exit := makeUniversalNode(t, 2, "exit", "198.51.100.20", "")
-		exit.TransitTransport = TransitTransportVision
+		exit.TransitTransport = topology.TransitTransportVision
 
 		tUUID := genUUID(t)
-		state := ClusterState{
-			Nodes: []NodeConfig{entry, exit},
-			Chains: []ChainConfig{
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{entry, exit},
+			Chains: []topology.ChainConfig{
 				{
-					ID: 1, Name: "c-v4-vision", EgressMode: ChainModeDirect, Enabled: true,
-					Hops: []ChainHopConfig{
+					ID: 1, Name: "c-v4-vision", EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{
 						{HopOrder: 0, NodeID: 1},
-						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: tUUID},
+						{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: tUUID},
 					},
 				},
 			},
-			Bindings: []SubscriptionBinding{
-				{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusActive},
+			Bindings: []topology.SubscriptionBinding{
+				{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 			},
 		}
 
@@ -2177,7 +2176,7 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 		clients := requireVLESSClients(t, tv4)
 		require.Len(t, clients, 1)
 		assert.Equal(t, tUUID, clients[0].ID)
-		assert.Equal(t, VLESSFlowVision, clients[0].Flow)
+		assert.Equal(t, topology.VLESSFlowVision, clients[0].Flow)
 
 		// Sending node outbound: hop-c1-h1 uses tcp + reality, no xhttpSettings, user flow = xtls-rprx-vision.
 		entryCfg, err := BuildNodeConfig(state, "entry")
@@ -2195,28 +2194,28 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 		user0 := requireMap(t, requireSlice(t, vnext0["users"])[0])
 		assert.Equal(t, tUUID, user0["id"])
 		assert.Equal(t, "none", user0["encryption"])
-		assert.Equal(t, VLESSFlowVision, user0["flow"])
+		assert.Equal(t, topology.VLESSFlowVision, user0["flow"])
 	})
 
 	t.Run("ipv6 vision transit sets tcp+reality+vision flow and preserves V6Only", func(t *testing.T) {
 		entry := makeUniversalNode(t, 1, "entry", "192.0.2.10", "2001:db8::10")
 		exit := makeUniversalNode(t, 2, "exit", "198.51.100.20", "2001:db8::20")
-		exit.TransitTransport = TransitTransportVision
+		exit.TransitTransport = topology.TransitTransportVision
 
 		tUUID := genUUID(t)
-		state := ClusterState{
-			Nodes: []NodeConfig{entry, exit},
-			Chains: []ChainConfig{
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{entry, exit},
+			Chains: []topology.ChainConfig{
 				{
-					ID: 2, Name: "c-v6-vision", EgressMode: ChainModeDirect, Enabled: true,
-					Hops: []ChainHopConfig{
+					ID: 2, Name: "c-v6-vision", EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{
 						{HopOrder: 0, NodeID: 1},
-						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv6, TransitUUID: tUUID},
+						{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyIPv6, TransitUUID: tUUID},
 					},
 				},
 			},
-			Bindings: []SubscriptionBinding{
-				{XrayEmail: "alice", ChainID: 2, ClientUUID: genUUID(t), Status: UserStatusActive},
+			Bindings: []topology.SubscriptionBinding{
+				{XrayEmail: "alice", ChainID: 2, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 			},
 		}
 
@@ -2231,7 +2230,7 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 		assert.True(t, tv6.StreamSettings.Sockopt.V6Only)
 		clients := requireVLESSClients(t, tv6)
 		require.Len(t, clients, 1)
-		assert.Equal(t, VLESSFlowVision, clients[0].Flow)
+		assert.Equal(t, topology.VLESSFlowVision, clients[0].Flow)
 
 		entryCfg, err := BuildNodeConfig(state, "entry")
 		require.NoError(t, err)
@@ -2244,24 +2243,24 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 		vnext0 := requireMap(t, requireSlice(t, requireMap(t, hopOut["settings"])["vnext"])[0])
 		assert.Equal(t, "2001:db8::20", vnext0["address"])
 		user0 := requireMap(t, requireSlice(t, vnext0["users"])[0])
-		assert.Equal(t, VLESSFlowVision, user0["flow"])
+		assert.Equal(t, topology.VLESSFlowVision, user0["flow"])
 	})
 
 	t.Run("dialerProxy with vision transit preserves sockopt.dialerProxy", func(t *testing.T) {
 		entry := makeUniversalNode(t, 1, "entry", "192.0.2.10", "")
 		exit := makeUniversalNode(t, 2, "exit", "198.51.100.20", "")
-		exit.TransitTransport = TransitTransportVision
+		exit.TransitTransport = topology.TransitTransportVision
 
-		gwOut := json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`)
-		state := ClusterState{
-			Nodes: []NodeConfig{entry, exit},
-			Chains: []ChainConfig{
+		gwCfg := makeGatewaySpec("203.0.113.50")
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{entry, exit},
+			Chains: []topology.ChainConfig{
 				{
-					ID: 3, Name: "c-gw-vision", EgressMode: ChainModeDirect, Enabled: true,
-					Hops: []ChainHopConfig{
-						{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-						{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: gwOut, TransitFamily: TransitFamilyAuto},
-						{HopOrder: 2, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+					ID: 3, Name: "c-gw-vision", EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{
+						{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+						{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, GatewayConfig: gwCfg, TransitFamily: topology.TransitFamilyAuto},
+						{HopOrder: 2, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 					},
 				},
 			},
@@ -2279,7 +2278,7 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 		assert.Equal(t, "gw-c3-h1", sockopt["dialerProxy"])
 		vnext0 := requireMap(t, requireSlice(t, requireMap(t, hopOut["settings"])["vnext"])[0])
 		user0 := requireMap(t, requireSlice(t, vnext0["users"])[0])
-		assert.Equal(t, VLESSFlowVision, user0["flow"])
+		assert.Equal(t, topology.VLESSFlowVision, user0["flow"])
 	})
 
 	t.Run("mixed ipv4+ipv6+wg0 on vision node keeps transit-wg strictly xhttp+none+empty flow", func(t *testing.T) {
@@ -2287,31 +2286,31 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 		entry.WGIP = "10.250.0.1"
 		exit := makeUniversalNode(t, 2, "exit", "198.51.100.20", "2001:db8::20")
 		exit.WGIP = "10.250.0.2"
-		exit.TransitTransport = TransitTransportVision
+		exit.TransitTransport = topology.TransitTransportVision
 
 		v4UUID, v6UUID, wgUUID := genUUID(t), genUUID(t), genUUID(t)
-		state := ClusterState{
-			Nodes: []NodeConfig{entry, exit},
-			Chains: []ChainConfig{
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{entry, exit},
+			Chains: []topology.ChainConfig{
 				{
-					ID: 1, Name: "c-v4", EntryPort: 4441, EgressMode: ChainModeDirect, Enabled: true,
-					Hops: []ChainHopConfig{
+					ID: 1, Name: "c-v4", EntryPort: 4441, EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{
 						{HopOrder: 0, NodeID: 1},
-						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: v4UUID},
+						{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: v4UUID},
 					},
 				},
 				{
-					ID: 2, Name: "c-v6", EntryPort: 4442, EgressMode: ChainModeDirect, Enabled: true,
-					Hops: []ChainHopConfig{
+					ID: 2, Name: "c-v6", EntryPort: 4442, EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{
 						{HopOrder: 0, NodeID: 1},
-						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv6, TransitUUID: v6UUID},
+						{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyIPv6, TransitUUID: v6UUID},
 					},
 				},
 				{
-					ID: 3, Name: "c-wg", EntryPort: 4443, EgressMode: ChainModeDirect, Enabled: true,
-					Hops: []ChainHopConfig{
+					ID: 3, Name: "c-wg", EntryPort: 4443, EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{
 						{HopOrder: 0, NodeID: 1},
-						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyWG0, TransitUUID: wgUUID},
+						{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyWG0, TransitUUID: wgUUID},
 					},
 				},
 			},
@@ -2331,7 +2330,7 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 			clients := requireVLESSClients(t, inb)
 			require.Len(t, clients, 2)
 			for _, c := range clients {
-				assert.Equal(t, VLESSFlowVision, c.Flow)
+				assert.Equal(t, topology.VLESSFlowVision, c.Flow)
 				assert.NotEqual(t, wgUUID, c.ID, "wg0 UUID must not be placed on public REALITY listener %s", tag)
 			}
 		}
@@ -2359,7 +2358,7 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 			assert.NotContains(t, ss, "xhttpSettings")
 			vnext0 := requireMap(t, requireSlice(t, requireMap(t, outs[tag]["settings"])["vnext"])[0])
 			user0 := requireMap(t, requireSlice(t, vnext0["users"])[0])
-			assert.Equal(t, VLESSFlowVision, user0["flow"])
+			assert.Equal(t, topology.VLESSFlowVision, user0["flow"])
 		}
 		wgOut := outs["hop-c3-h1"]
 		wgSS := requireMap(t, wgOut["streamSettings"])
@@ -2375,33 +2374,33 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 		// Entry has ClientTransport=vision, TransitTransport=xhttp.
 		// Exit has ClientTransport=xhttp, TransitTransport=vision.
 		entry := makeUniversalNode(t, 1, "entry", "192.0.2.10", "")
-		entry.ClientTransport = ClientTransportVision
-		entry.TransitTransport = TransitTransportXHTTP
+		entry.ClientTransport = topology.ClientTransportVision
+		entry.TransitTransport = topology.TransitTransportXHTTP
 		exit := makeUniversalNode(t, 2, "exit", "198.51.100.20", "")
-		exit.ClientTransport = ClientTransportXHTTP
-		exit.TransitTransport = TransitTransportVision
+		exit.ClientTransport = topology.ClientTransportXHTTP
+		exit.TransitTransport = topology.TransitTransportVision
 
-		state := ClusterState{
-			Nodes: []NodeConfig{entry, exit},
-			Chains: []ChainConfig{
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{entry, exit},
+			Chains: []topology.ChainConfig{
 				{
-					ID: 1, Name: "c-entry-to-exit", EntryPort: 4441, EgressMode: ChainModeDirect, Enabled: true,
-					Hops: []ChainHopConfig{
+					ID: 1, Name: "c-entry-to-exit", EntryPort: 4441, EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{
 						{HopOrder: 0, NodeID: 1},
-						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+						{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 					},
 				},
 				{
-					ID: 2, Name: "c-exit-to-entry", EntryPort: 4442, EgressMode: ChainModeDirect, Enabled: true,
-					Hops: []ChainHopConfig{
+					ID: 2, Name: "c-exit-to-entry", EntryPort: 4442, EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{
 						{HopOrder: 0, NodeID: 2},
-						{HopOrder: 1, NodeID: 1, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+						{HopOrder: 1, NodeID: 1, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 					},
 				},
 			},
-			Bindings: []SubscriptionBinding{
-				{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusActive},
-				{XrayEmail: "alice", ChainID: 2, ClientUUID: genUUID(t), Status: UserStatusActive},
+			Bindings: []topology.SubscriptionBinding{
+				{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
+				{XrayEmail: "alice", ChainID: 2, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 			},
 		}
 
@@ -2410,7 +2409,7 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 		entryInbs := inboundMap(entryCfg)
 		// Entry client inbound follows entry.ClientTransport (vision).
 		assert.Equal(t, "tcp", entryInbs["client-p4441-v4"].StreamSettings.Network)
-		assert.Equal(t, VLESSFlowVision, requireVLESSClients(t, entryInbs["client-p4441-v4"])[0].Flow)
+		assert.Equal(t, topology.VLESSFlowVision, requireVLESSClients(t, entryInbs["client-p4441-v4"])[0].Flow)
 		// Entry transit inbound follows entry.TransitTransport (xhttp).
 		assert.Equal(t, "xhttp", entryInbs["transit-v4"].StreamSettings.Network)
 		assert.NotNil(t, entryInbs["transit-v4"].StreamSettings.XHTTPSettings)
@@ -2418,7 +2417,7 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 		// Entry outbound to exit follows exit.TransitTransport (vision).
 		entryOut := outboundJSONMap(t, entryCfg)["hop-c1-h1"]
 		assert.Equal(t, "tcp", requireMap(t, entryOut["streamSettings"])["network"])
-		assert.Equal(t, VLESSFlowVision, requireMap(t, requireSlice(t, requireMap(t, requireSlice(t, requireMap(t, entryOut["settings"])["vnext"])[0])["users"])[0])["flow"])
+		assert.Equal(t, topology.VLESSFlowVision, requireMap(t, requireSlice(t, requireMap(t, requireSlice(t, requireMap(t, entryOut["settings"])["vnext"])[0])["users"])[0])["flow"])
 
 		exitCfg, err := BuildNodeConfig(state, "exit")
 		require.NoError(t, err)
@@ -2428,52 +2427,52 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 		assert.Empty(t, requireVLESSClients(t, exitInbs["client-p4442-v4"])[0].Flow)
 		// Exit transit inbound follows exit.TransitTransport (vision).
 		assert.Equal(t, "tcp", exitInbs["transit-v4"].StreamSettings.Network)
-		assert.Equal(t, VLESSFlowVision, requireVLESSClients(t, exitInbs["transit-v4"])[0].Flow)
+		assert.Equal(t, topology.VLESSFlowVision, requireVLESSClients(t, exitInbs["transit-v4"])[0].Flow)
 		// Exit outbound to entry follows entry.TransitTransport (xhttp).
 		exitOut := outboundJSONMap(t, exitCfg)["hop-c2-h1"]
 		assert.Equal(t, "xhttp", requireMap(t, exitOut["streamSettings"])["network"])
 		assert.NotContains(t, requireMap(t, requireSlice(t, requireMap(t, requireSlice(t, requireMap(t, exitOut["settings"])["vnext"])[0])["users"])[0]), "flow")
 
 		// Subscriptions follow ClientTransport only, unaffected by TransitTransport.
-		eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, SubscriptionOptions{})
+		eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
 		require.Len(t, eps, 2)
 		assert.Equal(t, "tcp", eps[0].Transport)
-		assert.Equal(t, VLESSFlowVision, eps[0].Flow)
-		assert.Equal(t, ClientTransportXHTTP, eps[1].Transport)
+		assert.Equal(t, topology.VLESSFlowVision, eps[0].Flow)
+		assert.Equal(t, topology.ClientTransportXHTTP, eps[1].Transport)
 		assert.Empty(t, eps[1].Flow)
 	})
 
 	t.Run("invalid transit_transport fails closed everywhere", func(t *testing.T) {
-		norm, err := NormalizeTransitTransport("")
+		norm, err := topology.NormalizeTransitTransport("")
 		require.NoError(t, err)
-		assert.Equal(t, TransitTransportXHTTP, norm)
-		norm, err = NormalizeTransitTransport(TransitTransportXHTTP)
+		assert.Equal(t, topology.TransitTransportXHTTP, norm)
+		norm, err = topology.NormalizeTransitTransport(topology.TransitTransportXHTTP)
 		require.NoError(t, err)
-		assert.Equal(t, TransitTransportXHTTP, norm)
-		norm, err = NormalizeTransitTransport(TransitTransportVision)
+		assert.Equal(t, topology.TransitTransportXHTTP, norm)
+		norm, err = topology.NormalizeTransitTransport(topology.TransitTransportVision)
 		require.NoError(t, err)
-		assert.Equal(t, TransitTransportVision, norm)
+		assert.Equal(t, topology.TransitTransportVision, norm)
 
 		for _, bad := range []string{"tcp", "ws", "grpc", "VISION", " xhttp "} {
-			_, err := NormalizeTransitTransport(bad)
+			_, err := topology.NormalizeTransitTransport(bad)
 			require.Errorf(t, err, "NormalizeTransitTransport(%q)", bad)
 
 			entry := makeUniversalNode(t, 1, "entry", "192.0.2.10", "")
 			exit := makeUniversalNode(t, 2, "exit", "198.51.100.20", "")
 			exit.TransitTransport = bad
-			state := ClusterState{
-				Nodes: []NodeConfig{entry, exit},
-				Chains: []ChainConfig{
+			state := topology.ClusterState{
+				Nodes: []topology.NodeConfig{entry, exit},
+				Chains: []topology.ChainConfig{
 					{
-						ID: 1, Name: "c-bad", EgressMode: ChainModeDirect, Enabled: true,
-						Hops: []ChainHopConfig{
+						ID: 1, Name: "c-bad", EgressMode: topology.ChainModeDirect, Enabled: true,
+						Hops: []topology.ChainHopConfig{
 							{HopOrder: 0, NodeID: 1},
-							{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+							{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 						},
 					},
 				},
-				Bindings: []SubscriptionBinding{
-					{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusActive},
+				Bindings: []topology.SubscriptionBinding{
+					{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 				},
 			}
 			_, err = BuildNodeConfig(state, "exit")
@@ -2482,7 +2481,7 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 			require.Errorf(t, err, "BuildNodeConfig(entry, %q)", bad)
 			_, err = BuildInboundUsers(state, "entry")
 			require.Errorf(t, err, "BuildInboundUsers(entry, %q)", bad)
-			eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, SubscriptionOptions{})
+			eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
 			assert.Empty(t, eps, "chain targeting node with invalid transit_transport (%q) must not publish endpoints", bad)
 		}
 	})
@@ -2495,19 +2494,19 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 		nDual.DirectPort = 8443
 
 		u1 := genUUID(t)
-		state0 := ClusterState{
-			Nodes: []NodeConfig{nDual},
-			Chains: []ChainConfig{
-				{ID: 1, Name: "c-zero", Label: "Mux 0", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+		state0 := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nDual},
+			Chains: []topology.ChainConfig{
+				{ID: 1, Name: "c-zero", Label: "Mux 0", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
 			},
-			Bindings: []SubscriptionBinding{{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive}},
+			Bindings: []topology.SubscriptionBinding{{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: topology.UserStatusActive}},
 		}
-		state443 := ClusterState{
-			Nodes: []NodeConfig{nDual},
-			Chains: []ChainConfig{
-				{ID: 1, Name: "c-zero", Label: "Mux 0", EntryPort: 443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+		state443 := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nDual},
+			Chains: []topology.ChainConfig{
+				{ID: 1, Name: "c-zero", Label: "Mux 0", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
 			},
-			Bindings: []SubscriptionBinding{{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive}},
+			Bindings: []topology.SubscriptionBinding{{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: topology.UserStatusActive}},
 		}
 
 		cfg0, err := BuildNodeConfig(state0, "mux-dual")
@@ -2543,7 +2542,7 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 		assert.Equal(t, "client-v4", iu[0].Tag)
 		assert.Equal(t, "client-v6", iu[1].Tag)
 
-		eps := BuildSubscriptionEndpointsFromChains(state443.Nodes, state443.Chains, state443.Bindings, SubscriptionOptions{})
+		eps := topology.BuildSubscriptionEndpointsFromChains(state443.Nodes, state443.Chains, state443.Bindings, topology.SubscriptionOptions{})
 		require.Len(t, eps, 1)
 		assert.Equal(t, "192.0.2.10", eps[0].Host)
 		assert.Equal(t, 443, eps[0].Port, "subscription must advertise public port 443, never direct_port")
@@ -2558,23 +2557,23 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 		u1 := genUUID(t)
 		u2 := genUUID(t)
 		tu := genUUID(t)
-		state := ClusterState{
-			Nodes: []NodeConfig{nMux, nExit},
-			Chains: []ChainConfig{
-				{ID: 1, Name: "c-auto", Label: "Auto", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nMux, nExit},
+			Chains: []topology.ChainConfig{
+				{ID: 1, Name: "c-auto", Label: "Auto", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
 				{
-					ID: 2, Name: "c-443", Label: "Explicit 443", EntryPort: 443, EgressMode: ChainModeDirect, Enabled: true,
-					Hops: []ChainHopConfig{
+					ID: 2, Name: "c-443", Label: "Explicit 443", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{
 						{HopOrder: 0, NodeID: 1},
-						{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: tu},
+						{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: tu},
 					},
 				},
-				{ID: 3, Name: "c-4443", Label: "Dedicated 4443", EntryPort: 4443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+				{ID: 3, Name: "c-4443", Label: "Dedicated 4443", EntryPort: 4443, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
 			},
-			Bindings: []SubscriptionBinding{
-				{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
-				{XrayEmail: "bob", ChainID: 2, ClientUUID: u2, Status: UserStatusActive},
-				{XrayEmail: "carol", ChainID: 3, ClientUUID: genUUID(t), Status: UserStatusActive},
+			Bindings: []topology.SubscriptionBinding{
+				{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: topology.UserStatusActive},
+				{XrayEmail: "bob", ChainID: 2, ClientUUID: u2, Status: topology.UserStatusActive},
+				{XrayEmail: "carol", ChainID: 3, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 			},
 		}
 
@@ -2592,8 +2591,8 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 		inbs := inboundMap(cfg)
 		clientsV4 := requireVLESSClients(t, inbs["client-v4"])
 		require.Len(t, clientsV4, 2)
-		assert.Equal(t, FormatChainUserEmail("alice", 1), clientsV4[0].Email)
-		assert.Equal(t, FormatChainUserEmail("bob", 2), clientsV4[1].Email)
+		assert.Equal(t, topology.FormatChainUserEmail("alice", 1), clientsV4[0].Email)
+		assert.Equal(t, topology.FormatChainUserEmail("bob", 2), clientsV4[1].Email)
 		assert.Equal(t, "::", inbs["client-p4443"].Listen)
 		assert.Equal(t, 4443, inbs["client-p4443"].Port)
 		assert.Nil(t, inbs["client-p4443"].StreamSettings.Sockopt)
@@ -2603,7 +2602,7 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 		foundPrimaryRule := false
 		for _, r := range cfg.Routing.Rules {
 			if len(r.InboundTag) == 2 && r.InboundTag[0] == "client-v4" && r.InboundTag[1] == "client-v6" {
-				if len(r.User) == 1 && r.User[0] == FormatChainUserEmail("bob", 2) && r.OutboundTag == "hop-c2-h1" {
+				if len(r.User) == 1 && r.User[0] == topology.FormatChainUserEmail("bob", 2) && r.OutboundTag == "hop-c2-h1" {
 					foundSecondaryRule = true
 					assert.False(t, foundPrimaryRule, "secondary chain per-user rule must precede primary catch-all rule")
 				}
@@ -2616,11 +2615,11 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 		assert.True(t, foundPrimaryRule, "expected primary routing rule for chain 1 (entry_port 0)")
 
 		// ComputeNodeChainRoutingSig tracks secondary chain (entry_port 443) grouped with entry_port 0.
-		sig := ComputeNodeChainRoutingSig(state, "mux-entry")
-		assert.Contains(t, sig, FormatChainUserEmail("bob", 2))
+		sig := topology.ComputeNodeChainRoutingSig(state, "mux-entry")
+		assert.Contains(t, sig, topology.FormatChainUserEmail("bob", 2))
 
 		// Subscription endpoints advertise public port 443 for both entry_port 0 and 443, and 4443 for dedicated port.
-		eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, SubscriptionOptions{})
+		eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
 		require.Len(t, eps, 3)
 		assert.Equal(t, 443, eps[0].Port)
 		assert.Equal(t, 443, eps[1].Port)
@@ -2628,9 +2627,9 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 
 		// Duplicate client_uuid across entry_port 0 and entry_port 443 on same behind_sni_mux node fails closed.
 		dupState := state
-		dupState.Bindings = []SubscriptionBinding{
-			{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
-			{XrayEmail: "bob", ChainID: 2, ClientUUID: u1, Status: UserStatusActive},
+		dupState.Bindings = []topology.SubscriptionBinding{
+			{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: topology.UserStatusActive},
+			{XrayEmail: "bob", ChainID: 2, ClientUUID: u1, Status: topology.UserStatusActive},
 		}
 		_, err = BuildNodeConfig(dupState, "mux-entry")
 		require.Error(t, err)
@@ -2642,27 +2641,27 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 		nDefaultDirect.ExitSNIMux = true
 		nDefaultDirect.DirectPort = 0 // defaults to 8443
 
-		stateDefault := ClusterState{
-			Nodes: []NodeConfig{nDefaultDirect},
-			Chains: []ChainConfig{
-				{ID: 1, Name: "c-collide-default", EntryPort: 8443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+		stateDefault := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nDefaultDirect},
+			Chains: []topology.ChainConfig{
+				{ID: 1, Name: "c-collide-default", EntryPort: 8443, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
 			},
-			Bindings: []SubscriptionBinding{{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusActive}},
+			Bindings: []topology.SubscriptionBinding{{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusActive}},
 		}
 		_, err := BuildNodeConfig(stateDefault, "mux-default")
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "collides with direct_port (8443)")
 		_, err = BuildInboundUsers(stateDefault, "mux-default")
 		require.Error(t, err)
-		assert.Empty(t, BuildSubscriptionEndpointsFromChains(stateDefault.Nodes, stateDefault.Chains, stateDefault.Bindings, SubscriptionOptions{}))
+		assert.Empty(t, topology.BuildSubscriptionEndpointsFromChains(stateDefault.Nodes, stateDefault.Chains, stateDefault.Bindings, topology.SubscriptionOptions{}))
 
 		nCustomDirect := makeUniversalNode(t, 2, "mux-custom", "192.0.2.31", "")
 		nCustomDirect.ExitSNIMux = true
 		nCustomDirect.DirectPort = 9444
-		stateCustom := ClusterState{
-			Nodes: []NodeConfig{nCustomDirect},
-			Chains: []ChainConfig{
-				{ID: 2, Name: "c-collide-custom", EntryPort: 9444, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 2}}},
+		stateCustom := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nCustomDirect},
+			Chains: []topology.ChainConfig{
+				{ID: 2, Name: "c-collide-custom", EntryPort: 9444, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 2}}},
 			},
 		}
 		_, err = BuildNodeConfig(stateCustom, "mux-custom")
@@ -2673,10 +2672,10 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 		nNoMux := makeUniversalNode(t, 3, "no-mux", "192.0.2.32", "")
 		nNoMux.ExitSNIMux = false
 		nNoMux.DirectPort = 8443
-		stateNoMux := ClusterState{
-			Nodes: []NodeConfig{nNoMux},
-			Chains: []ChainConfig{
-				{ID: 3, Name: "c-ok-nomux", EntryPort: 8443, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 3}}},
+		stateNoMux := topology.ClusterState{
+			Nodes: []topology.NodeConfig{nNoMux},
+			Chains: []topology.ChainConfig{
+				{ID: 3, Name: "c-ok-nomux", EntryPort: 8443, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 3}}},
 			},
 		}
 		cfgNoMux, err := BuildNodeConfig(stateNoMux, "no-mux")
@@ -2716,13 +2715,13 @@ func TestRegularNodeEntryPort0And443Normalization(t *testing.T) {
 				n.ExitSNIMux = false
 				u1 := genUUID(t)
 
-				makeState := func(port int) ClusterState {
-					return ClusterState{
-						Nodes: []NodeConfig{n},
-						Chains: []ChainConfig{
-							{ID: 1, Name: "c-entry", EntryPort: port, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+				makeState := func(port int) topology.ClusterState {
+					return topology.ClusterState{
+						Nodes: []topology.NodeConfig{n},
+						Chains: []topology.ChainConfig{
+							{ID: 1, Name: "c-entry", EntryPort: port, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
 						},
-						Bindings: []SubscriptionBinding{{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive}},
+						Bindings: []topology.SubscriptionBinding{{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: topology.UserStatusActive}},
 					}
 				}
 
@@ -2769,9 +2768,9 @@ func TestRegularNodeEntryPort0And443Normalization(t *testing.T) {
 			expectedIP    string
 			expectV6Only  bool
 		}{
-			{name: "dual-stack", v4: "192.0.2.20", v6: "2001:db8::20", transitFamily: TransitFamilyIPv4, expectedTag: "client", expectedIP: "::", expectV6Only: false},
-			{name: "ipv4-only", v4: "192.0.2.21", v6: "", transitFamily: TransitFamilyIPv4, expectedTag: "client-v4", expectedIP: "0.0.0.0", expectV6Only: false},
-			{name: "ipv6-only", v4: "", v6: "2001:db8::22", transitFamily: TransitFamilyIPv6, expectedTag: "client-v6", expectedIP: "::", expectV6Only: true},
+			{name: "dual-stack", v4: "192.0.2.20", v6: "2001:db8::20", transitFamily: topology.TransitFamilyIPv4, expectedTag: "client", expectedIP: "::", expectV6Only: false},
+			{name: "ipv4-only", v4: "192.0.2.21", v6: "", transitFamily: topology.TransitFamilyIPv4, expectedTag: "client-v4", expectedIP: "0.0.0.0", expectV6Only: false},
+			{name: "ipv6-only", v4: "", v6: "2001:db8::22", transitFamily: topology.TransitFamilyIPv6, expectedTag: "client-v6", expectedIP: "::", expectV6Only: true},
 		}
 
 		for _, tc := range cases {
@@ -2782,21 +2781,21 @@ func TestRegularNodeEntryPort0And443Normalization(t *testing.T) {
 
 				u1 := genUUID(t)
 				u2 := genUUID(t)
-				state := ClusterState{
-					Nodes: []NodeConfig{nEntry, nExit},
-					Chains: []ChainConfig{
-						{ID: 1, Name: "c-auto", Label: "Auto 0", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true, Hops: []ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
+				state := topology.ClusterState{
+					Nodes: []topology.NodeConfig{nEntry, nExit},
+					Chains: []topology.ChainConfig{
+						{ID: 1, Name: "c-auto", Label: "Auto 0", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true, Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: 1}}},
 						{
-							ID: 2, Name: "c-443", Label: "Explicit 443", EntryPort: 443, EgressMode: ChainModeDirect, Enabled: true,
-							Hops: []ChainHopConfig{
+							ID: 2, Name: "c-443", Label: "Explicit 443", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+							Hops: []topology.ChainHopConfig{
 								{HopOrder: 0, NodeID: 1},
 								{HopOrder: 1, NodeID: 2, TransitFamily: tc.transitFamily, TransitUUID: genUUID(t)},
 							},
 						},
 					},
-					Bindings: []SubscriptionBinding{
-						{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
-						{XrayEmail: "bob", ChainID: 2, ClientUUID: u2, Status: UserStatusActive},
+					Bindings: []topology.SubscriptionBinding{
+						{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: topology.UserStatusActive},
+						{XrayEmail: "bob", ChainID: 2, ClientUUID: u2, Status: topology.UserStatusActive},
 					},
 				}
 
@@ -2817,14 +2816,14 @@ func TestRegularNodeEntryPort0And443Normalization(t *testing.T) {
 
 				clients := requireVLESSClients(t, inb)
 				require.Len(t, clients, 2)
-				assert.Equal(t, FormatChainUserEmail("alice", 1), clients[0].Email)
-				assert.Equal(t, FormatChainUserEmail("bob", 2), clients[1].Email)
+				assert.Equal(t, topology.FormatChainUserEmail("alice", 1), clients[0].Email)
+				assert.Equal(t, topology.FormatChainUserEmail("bob", 2), clients[1].Email)
 
 				foundSecondary := false
 				foundPrimary := false
 				for _, r := range cfg.Routing.Rules {
 					if len(r.InboundTag) == 1 && r.InboundTag[0] == tc.expectedTag {
-						if len(r.User) == 1 && r.User[0] == FormatChainUserEmail("bob", 2) && r.OutboundTag == "hop-c2-h1" {
+						if len(r.User) == 1 && r.User[0] == topology.FormatChainUserEmail("bob", 2) && r.OutboundTag == "hop-c2-h1" {
 							foundSecondary = true
 							assert.False(t, foundPrimary, "secondary chain per-user rule must precede primary catch-all rule")
 						}
@@ -2842,19 +2841,19 @@ func TestRegularNodeEntryPort0And443Normalization(t *testing.T) {
 				assert.Equal(t, tc.expectedTag, iu[0].Tag)
 				require.Len(t, iu[0].Users, 2)
 
-				sig := ComputeNodeChainRoutingSig(state, nEntry.Name)
-				assert.Contains(t, sig, FormatChainUserEmail("bob", 2))
+				sig := topology.ComputeNodeChainRoutingSig(state, nEntry.Name)
+				assert.Contains(t, sig, topology.FormatChainUserEmail("bob", 2))
 
-				eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, SubscriptionOptions{})
+				eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
 				require.Len(t, eps, 2)
 				assert.Equal(t, 443, eps[0].Port)
 				assert.Equal(t, 443, eps[1].Port)
 
 				// Duplicate client_uuid across entry_port 0 and entry_port 443 fails closed.
 				dupState := state
-				dupState.Bindings = []SubscriptionBinding{
-					{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: UserStatusActive},
-					{XrayEmail: "bob", ChainID: 2, ClientUUID: u1, Status: UserStatusActive},
+				dupState.Bindings = []topology.SubscriptionBinding{
+					{XrayEmail: "alice", ChainID: 1, ClientUUID: u1, Status: topology.UserStatusActive},
+					{XrayEmail: "bob", ChainID: 2, ClientUUID: u1, Status: topology.UserStatusActive},
 				}
 				_, err = BuildNodeConfig(dupState, nEntry.Name)
 				require.Error(t, err)
@@ -2893,32 +2892,32 @@ func TestRegularNodeEntryPort0And443Normalization(t *testing.T) {
 				xr.WGIP = tc.wgIP
 				exit := makeUniversalNode(t, 3, "xr-exit", "203.0.113.30", "2001:db8::30")
 
-				state := ClusterState{
-					Nodes: []NodeConfig{ha, xr, exit},
-					Chains: []ChainConfig{
+				state := topology.ClusterState{
+					Nodes: []topology.NodeConfig{ha, xr, exit},
+					Chains: []topology.ChainConfig{
 						{
-							ID: 1, Name: "direct-0", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true,
-							Hops: []ChainHopConfig{{HopOrder: 0, NodeID: xr.ID}},
+							ID: 1, Name: "direct-0", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true,
+							Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: xr.ID}},
 						},
 						{
-							ID: 2, Name: "direct-443", EntryPort: 443, EgressMode: ChainModeDirect, Enabled: true,
-							Hops: []ChainHopConfig{
+							ID: 2, Name: "direct-443", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+							Hops: []topology.ChainHopConfig{
 								{HopOrder: 0, NodeID: xr.ID},
-								{HopOrder: 1, NodeID: exit.ID, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+								{HopOrder: 1, NodeID: exit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 							},
 						},
 						{
-							ID: 3, Name: "l4-wg-443", EntryPort: 443, EgressMode: ChainModeDirect, Enabled: true,
-							Hops: []ChainHopConfig{
+							ID: 3, Name: "l4-wg-443", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+							Hops: []topology.ChainHopConfig{
 								{HopOrder: 0, NodeID: ha.ID},
-								{HopOrder: 1, NodeID: xr.ID, TransitFamily: TransitFamilyWG0},
+								{HopOrder: 1, NodeID: xr.ID, TransitFamily: topology.TransitFamilyWG0},
 							},
 						},
 					},
-					Bindings: []SubscriptionBinding{
-						{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusActive},
-						{XrayEmail: "bob", ChainID: 2, ClientUUID: genUUID(t), Status: UserStatusActive},
-						{XrayEmail: "carol", ChainID: 3, ClientUUID: genUUID(t), Status: UserStatusActive},
+					Bindings: []topology.SubscriptionBinding{
+						{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
+						{XrayEmail: "bob", ChainID: 2, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
+						{XrayEmail: "carol", ChainID: 3, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 					},
 				}
 
@@ -2941,12 +2940,12 @@ func TestRegularNodeEntryPort0And443Normalization(t *testing.T) {
 
 				directClients := requireVLESSClients(t, inbs["client-v4"])
 				require.Len(t, directClients, 2)
-				assert.Equal(t, FormatChainUserEmail("alice", 1), directClients[0].Email)
-				assert.Equal(t, FormatChainUserEmail("bob", 2), directClients[1].Email)
+				assert.Equal(t, topology.FormatChainUserEmail("alice", 1), directClients[0].Email)
+				assert.Equal(t, topology.FormatChainUserEmail("bob", 2), directClients[1].Email)
 
 				wgClients := requireVLESSClients(t, inbs["client-l4-wg"])
 				require.Len(t, wgClients, 1)
-				assert.Equal(t, FormatChainUserEmail("carol", 3), wgClients[0].Email)
+				assert.Equal(t, topology.FormatChainUserEmail("carol", 3), wgClients[0].Email)
 			})
 		}
 	})
@@ -2956,18 +2955,18 @@ func TestRegularNodeEntryPort0And443Normalization(t *testing.T) {
 		xr := makeUniversalNode(t, 2, "relay-1", "198.51.100.20", "2001:db8::20")
 		xr.ExitSNIMux = false
 
-		state := ClusterState{
-			Nodes: []NodeConfig{ha, xr},
-			Chains: []ChainConfig{
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{ha, xr},
+			Chains: []topology.ChainConfig{
 				{
-					ID: 1, Name: "direct-0", EntryPort: 0, EgressMode: ChainModeDirect, Enabled: true,
-					Hops: []ChainHopConfig{{HopOrder: 0, NodeID: xr.ID}},
+					ID: 1, Name: "direct-0", EntryPort: 0, EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: xr.ID}},
 				},
 				{
-					ID: 2, Name: "l4-v4-443", EntryPort: 443, EgressMode: ChainModeDirect, Enabled: true,
-					Hops: []ChainHopConfig{
+					ID: 2, Name: "l4-v4-443", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+					Hops: []topology.ChainHopConfig{
 						{HopOrder: 0, NodeID: ha.ID},
-						{HopOrder: 1, NodeID: xr.ID, TransitFamily: TransitFamilyIPv4},
+						{HopOrder: 1, NodeID: xr.ID, TransitFamily: topology.TransitFamilyIPv4},
 					},
 				},
 			},

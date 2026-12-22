@@ -11,7 +11,6 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 const maxDAGWaveConcurrency = 16
@@ -96,7 +95,7 @@ func (s *ClusterSyncer) CompileCount() int64 {
 	return s.compileCount.Load()
 }
 
-func collectEnabledTopoWaves(storeNodes []store.Node, stateNodes []xray.NodeConfig, chains []xray.ChainConfig) [][]store.Node {
+func collectEnabledTopoWaves(storeNodes []store.Node, stateNodes []topology.NodeConfig, chains []topology.ChainConfig) [][]store.Node {
 	byID := make(map[int64]store.Node, len(storeNodes))
 	for _, n := range storeNodes {
 		byID[n.ID] = n
@@ -155,6 +154,21 @@ func indexRenderedByNodeID(items []renderedNodeConfig) map[int64]renderedNodeCon
 	return byID
 }
 
+type waveNodeStatus uint8
+
+const (
+	waveNodeOK waveNodeStatus = iota
+	waveNodeFailed
+	waveNodeSkipped
+)
+
+type topoWaveOutcome struct {
+	appliedNodes []int64
+	failedNodes  []int64
+	skippedNodes []int64
+	err          error
+}
+
 func (s *ClusterSyncer) runDAGWave(
 	wave []store.Node,
 	renderedByID map[int64]renderedNodeConfig,
@@ -162,9 +176,9 @@ func (s *ClusterSyncer) runDAGWave(
 	failedNodes map[int64]bool,
 	skipErrFn func(item renderedNodeConfig) error,
 	execFn func(item renderedNodeConfig) error,
-) ([]error, []bool) {
+) ([]error, []waveNodeStatus) {
 	waveErrs := make([]error, len(wave))
-	waveFailed := make([]bool, len(wave))
+	waveStatus := make([]waveNodeStatus, len(wave))
 
 	var eg errgroup.Group
 	eg.SetLimit(maxDAGWaveConcurrency)
@@ -175,7 +189,7 @@ func (s *ClusterSyncer) runDAGWave(
 			continue
 		}
 		if topology.HasFailedDownstreamHop(node.ID, downstreamDeps, failedNodes) {
-			waveFailed[idx] = true
+			waveStatus[idx] = waveNodeSkipped
 			if skipErrFn != nil {
 				waveErrs[idx] = skipErrFn(item)
 			}
@@ -186,13 +200,13 @@ func (s *ClusterSyncer) runDAGWave(
 			defer unlock()
 			if err := execFn(item); err != nil {
 				waveErrs[idx] = err
-				waveFailed[idx] = true
+				waveStatus[idx] = waveNodeFailed
 			}
 			return nil
 		})
 	}
 	_ = eg.Wait()
-	return waveErrs, waveFailed
+	return waveErrs, waveStatus
 }
 
 // pushTopoWaves pushes rendered node configs wave by wave in reverse topological DAG order.
@@ -204,34 +218,87 @@ func (s *ClusterSyncer) pushTopoWaves(
 	renderedByID map[int64]renderedNodeConfig,
 	waves [][]store.Node,
 ) error {
-	downstreamDeps := topology.DownstreamDependencies(loaded.state.Chains)
-	failedNodes := make(map[int64]bool)
-	var firstErr error
+	return s.pushTopoWavesDetailed(ctx, loaded, renderedByID, waves, nil).err
+}
 
-	for _, wave := range waves {
+// pushTopoWavesDetailed pushes rendered node configs wave by wave in reverse topological DAG
+// order and returns exact per-node outcomes (applied, failed, skipped) along with aggregated
+// wave errors instead of stopping at or dropping partial state on firstErr.
+func (s *ClusterSyncer) pushTopoWavesDetailed(
+	ctx context.Context,
+	loaded *loadedCluster,
+	renderedByID map[int64]renderedNodeConfig,
+	waves [][]store.Node,
+	pendingByID map[int64]bool,
+) topoWaveOutcome {
+	downstreamDeps := topology.DownstreamDependencies(loaded.state.Chains)
+	blockedNodes := make(map[int64]bool)
+	outcome := topoWaveOutcome{
+		appliedNodes: []int64{},
+		failedNodes:  []int64{},
+		skippedNodes: []int64{},
+	}
+	var allErrs []error
+
+	for waveIdx, wave := range waves {
 		if err := ctx.Err(); err != nil {
-			if firstErr != nil {
-				return firstErr
-			}
-			return &ReconcileError{
+			appendSkippedWaves(&outcome.skippedNodes, waves[waveIdx:], renderedByID)
+			allErrs = append(allErrs, &ReconcileError{
 				Stage:  ReconcileStageApply,
 				Reason: SanitizeReconcileText(err.Error()),
 				Err:    err,
-			}
+			})
+			break
 		}
-		waveErrs, waveFailed := s.runDAGWave(wave, renderedByID, downstreamDeps, failedNodes, nil, func(item renderedNodeConfig) error {
+		waveErrs, waveStatus := s.runDAGWave(wave, renderedByID, downstreamDeps, blockedNodes, nil, func(item renderedNodeConfig) error {
 			return s.reconcileTopoNodeLocked(ctx, loaded, item)
 		})
-		for idx, node := range wave {
-			if waveFailed[idx] {
-				failedNodes[node.ID] = true
-			}
-			if waveErrs[idx] != nil && firstErr == nil {
-				firstErr = waveErrs[idx]
+		recordTopoWaveResults(wave, renderedByID, waveErrs, waveStatus, pendingByID, blockedNodes, &outcome, &allErrs)
+	}
+	outcome.err = errors.Join(allErrs...)
+	return outcome
+}
+
+func appendSkippedWaves(skipped *[]int64, remaining [][]store.Node, renderedByID map[int64]renderedNodeConfig) {
+	for _, remWave := range remaining {
+		for _, node := range remWave {
+			if _, ok := renderedByID[node.ID]; ok {
+				*skipped = append(*skipped, node.ID)
 			}
 		}
 	}
-	return firstErr
+}
+
+func recordTopoWaveResults(
+	wave []store.Node,
+	renderedByID map[int64]renderedNodeConfig,
+	waveErrs []error,
+	waveStatus []waveNodeStatus,
+	pendingByID map[int64]bool,
+	blockedNodes map[int64]bool,
+	outcome *topoWaveOutcome,
+	allErrs *[]error,
+) {
+	for idx, node := range wave {
+		if _, ok := renderedByID[node.ID]; !ok {
+			continue
+		}
+		switch waveStatus[idx] {
+		case waveNodeSkipped:
+			blockedNodes[node.ID] = true
+			outcome.skippedNodes = append(outcome.skippedNodes, node.ID)
+		case waveNodeFailed:
+			blockedNodes[node.ID] = true
+			outcome.failedNodes = append(outcome.failedNodes, node.ID)
+			if waveErrs[idx] != nil {
+				*allErrs = append(*allErrs, waveErrs[idx])
+			}
+		case waveNodeOK:
+			if pendingByID == nil || pendingByID[node.ID] {
+				outcome.appliedNodes = append(outcome.appliedNodes, node.ID)
+			}
+		}
+	}
 }
 
 // reconcileGraphDriftWaves runs drift detection and recovery across enabled nodes in reverse
@@ -254,14 +321,14 @@ func (s *ClusterSyncer) reconcileGraphDriftWaves(ctx context.Context, loaded *lo
 		return fmt.Errorf("sync: skipping drift reconcile for node %q because downstream hop failed", item.node.Name)
 	}
 	for _, wave := range waves {
-		waveErrs, waveFailed := s.runDAGWave(wave, renderedByID, downstreamDeps, failedNodes, skipErr, func(item renderedNodeConfig) error {
+		waveErrs, waveStatus := s.runDAGWave(wave, renderedByID, downstreamDeps, failedNodes, skipErr, func(item renderedNodeConfig) error {
 			return s.reconcileNodeDriftLocked(ctx, loaded, item)
 		})
 		for idx, node := range wave {
 			if waveErrs[idx] != nil && errors.Is(waveErrs[idx], ErrProtectedInbound) {
 				return waveErrs[idx]
 			}
-			if waveFailed[idx] {
+			if waveStatus[idx] != waveNodeOK {
 				failedNodes[node.ID] = true
 			}
 			if waveErrs[idx] != nil {

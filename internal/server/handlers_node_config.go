@@ -15,7 +15,7 @@ import (
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 const maxNodeConfigBodyBytes = 1 << 20
@@ -694,21 +694,21 @@ func populateXrayCoreSpec(dto *CoreSpecDTO) {
 
 func xrayDefaultConfigMap() map[string]any {
 	return map[string]any{
-		"client_transport":        xray.ClientTransportXHTTP,
+		"client_transport":        topology.ClientTransportXHTTP,
 		"primary_inbound_enabled": true,
-		"transit_transport":       xray.TransitTransportXHTTP,
-		"transit_security_mode":   xray.SecurityModeReality,
-		"reality_mode":            xray.RealityModeSelfSteal,
+		"transit_transport":       topology.TransitTransportXHTTP,
+		"transit_security_mode":   topology.SecurityModeReality,
+		"reality_mode":            topology.RealityModeSelfSteal,
 		"cover_tls_port":          9443,
 		"exit_sni_mux":            false,
-		"direct_port":             xray.DefaultDirectPort,
-		"transit_port":            xray.DefaultTransitPort,
-		"client_fingerprint":      xray.DefaultFingerprint,
-		"spider_x":                xray.DefaultSpiderX,
-		"xhttp_path":              xray.DefaultXHTTPPath,
-		"xhttp_mode":              xray.DefaultXHTTPMode,
-		"x_padding_bytes":         xray.DefaultXPaddingBytes,
-		"domain_strategy":         xray.DomainStrategyAsIs,
+		"direct_port":             topology.DefaultDirectPort,
+		"transit_port":            topology.DefaultTransitPort,
+		"client_fingerprint":      topology.DefaultFingerprint,
+		"spider_x":                topology.DefaultSpiderX,
+		"xhttp_path":              topology.DefaultXHTTPPath,
+		"xhttp_mode":              topology.DefaultXHTTPMode,
+		"x_padding_bytes":         topology.DefaultXPaddingBytes,
+		"domain_strategy":         topology.DomainStrategyAsIs,
 		"block_private_ips":       "auto",
 		"transit_inbounds":        []any{},
 	}
@@ -718,46 +718,46 @@ func xrayCoreTransportAndRealityFields() []CoreFieldMetadataDTO {
 	return []CoreFieldMetadataDTO{
 		{Name: "primary_inbound_enabled", Label: "Primary Client Inbound Enabled", Type: "boolean", Default: true},
 		{
-			Name: "client_transport", Label: "Client Transport", Type: "string", Default: xray.ClientTransportXHTTP,
+			Name: "client_transport", Label: "Client Transport", Type: "string", Default: topology.ClientTransportXHTTP,
 			Options: []CoreFieldOptionDTO{
-				{Value: xray.ClientTransportXHTTP, Label: "XHTTP"},
-				{Value: xray.ClientTransportVision, Label: "VLESS Vision (TCP)"},
-				{Value: xray.ClientTransportWS, Label: "WebSocket"},
-				{Value: xray.ClientTransportGRPC, Label: "gRPC"},
-				{Value: xray.ClientTransportHTTPUpgrade, Label: "HTTPUpgrade"},
+				{Value: topology.ClientTransportXHTTP, Label: "XHTTP"},
+				{Value: topology.ClientTransportVision, Label: "VLESS Vision (TCP)"},
+				{Value: topology.ClientTransportWS, Label: "WebSocket"},
+				{Value: topology.ClientTransportGRPC, Label: "gRPC"},
+				{Value: topology.ClientTransportHTTPUpgrade, Label: "HTTPUpgrade"},
 			},
 		},
 		{
-			Name: "transit_transport", Label: "Transit Transport", Type: "string", Default: xray.TransitTransportXHTTP,
+			Name: "transit_transport", Label: "Transit Transport", Type: "string", Default: topology.TransitTransportXHTTP,
 			Options: []CoreFieldOptionDTO{
-				{Value: xray.TransitTransportXHTTP, Label: "XHTTP"},
-				{Value: xray.TransitTransportVision, Label: "VLESS Vision"},
-				{Value: xray.TransitTransportWS, Label: "WebSocket"},
-				{Value: xray.TransitTransportGRPC, Label: "gRPC"},
-				{Value: xray.TransitTransportHTTPUpgrade, Label: "HTTPUpgrade"},
+				{Value: topology.TransitTransportXHTTP, Label: "XHTTP"},
+				{Value: topology.TransitTransportVision, Label: "VLESS Vision"},
+				{Value: topology.TransitTransportWS, Label: "WebSocket"},
+				{Value: topology.TransitTransportGRPC, Label: "gRPC"},
+				{Value: topology.TransitTransportHTTPUpgrade, Label: "HTTPUpgrade"},
 			},
 		},
 		{
-			Name: "transit_security_mode", Label: "Transit Security Mode", Type: "string", Default: xray.SecurityModeReality,
+			Name: "transit_security_mode", Label: "Transit Security Mode", Type: "string", Default: topology.SecurityModeReality,
 			Options: []CoreFieldOptionDTO{
-				{Value: xray.SecurityModeReality, Label: "REALITY"},
-				{Value: xray.SecurityModeTLS, Label: "TLS"},
-				{Value: xray.SecurityModeNone, Label: "Plaintext (Loopback / Reverse Proxy)"},
+				{Value: topology.SecurityModeReality, Label: "REALITY"},
+				{Value: topology.SecurityModeTLS, Label: "TLS"},
+				{Value: topology.SecurityModeNone, Label: "Plaintext (Loopback / Reverse Proxy)"},
 			},
 		},
 		{
-			Name: "reality_mode", Label: "REALITY Mode", Type: "string", Default: xray.RealityModeSelfSteal,
+			Name: "reality_mode", Label: "REALITY Mode", Type: "string", Default: topology.RealityModeSelfSteal,
 			Options: []CoreFieldOptionDTO{
-				{Value: xray.RealityModeSelfSteal, Label: "Self-steal"},
-				{Value: xray.RealityModeExternal, Label: "External"},
+				{Value: topology.RealityModeSelfSteal, Label: "Self-steal"},
+				{Value: topology.RealityModeExternal, Label: "External"},
 			},
 		},
 		{Name: "reality_sni", Label: "REALITY SNI", Type: "string"},
 		{Name: "reality_dest", Label: "REALITY Dest", Type: "string"},
 		{Name: "cover_tls_port", Label: "Cover TLS Port", Type: "integer", Default: 9443},
 		{Name: "exit_sni_mux", Label: "Behind SNI Mux", Type: "boolean", Default: false},
-		{Name: "direct_port", Label: "Direct Port", Type: "integer", Default: xray.DefaultDirectPort},
-		{Name: "transit_port", Label: "Transit Port", Type: "integer", Default: xray.DefaultTransitPort},
+		{Name: "direct_port", Label: "Direct Port", Type: "integer", Default: topology.DefaultDirectPort},
+		{Name: "transit_port", Label: "Transit Port", Type: "integer", Default: topology.DefaultTransitPort},
 		{Name: "short_ids", Label: "Additional Short IDs", Type: "string_array"},
 	}
 }
@@ -765,7 +765,7 @@ func xrayCoreTransportAndRealityFields() []CoreFieldMetadataDTO {
 func xrayCoreAdvancedFields() []CoreFieldMetadataDTO {
 	return []CoreFieldMetadataDTO{
 		{
-			Name: "client_fingerprint", Label: "uTLS Fingerprint", Type: "string", Default: xray.DefaultFingerprint,
+			Name: "client_fingerprint", Label: "uTLS Fingerprint", Type: "string", Default: topology.DefaultFingerprint,
 			Options: []CoreFieldOptionDTO{
 				{Value: "firefox", Label: "Firefox"},
 				{Value: "chrome", Label: "Chrome"},
@@ -777,10 +777,10 @@ func xrayCoreAdvancedFields() []CoreFieldMetadataDTO {
 				{Value: "randomized", Label: "Randomized"},
 			},
 		},
-		{Name: "spider_x", Label: "SpiderX Path", Type: "string", Default: xray.DefaultSpiderX},
-		{Name: "xhttp_path", Label: "XHTTP Path", Type: "string", Default: xray.DefaultXHTTPPath},
+		{Name: "spider_x", Label: "SpiderX Path", Type: "string", Default: topology.DefaultSpiderX},
+		{Name: "xhttp_path", Label: "XHTTP Path", Type: "string", Default: topology.DefaultXHTTPPath},
 		{
-			Name: "xhttp_mode", Label: "XHTTP Mode", Type: "string", Default: xray.DefaultXHTTPMode,
+			Name: "xhttp_mode", Label: "XHTTP Mode", Type: "string", Default: topology.DefaultXHTTPMode,
 			Options: []CoreFieldOptionDTO{
 				{Value: "auto", Label: "auto"},
 				{Value: "packet-up", Label: "packet-up"},
@@ -788,13 +788,13 @@ func xrayCoreAdvancedFields() []CoreFieldMetadataDTO {
 				{Value: "stream-one", Label: "stream-one"},
 			},
 		},
-		{Name: "x_padding_bytes", Label: "XHTTP Padding Bytes", Type: "string", Default: xray.DefaultXPaddingBytes},
+		{Name: "x_padding_bytes", Label: "XHTTP Padding Bytes", Type: "string", Default: topology.DefaultXPaddingBytes},
 		{
-			Name: "domain_strategy", Label: "Routing Domain Strategy", Type: "string", Default: xray.DomainStrategyAsIs,
+			Name: "domain_strategy", Label: "Routing Domain Strategy", Type: "string", Default: topology.DomainStrategyAsIs,
 			Options: []CoreFieldOptionDTO{
-				{Value: xray.DomainStrategyAsIs, Label: "AsIs"},
-				{Value: xray.DomainStrategyIPIfNonMatch, Label: "IPIfNonMatch"},
-				{Value: xray.DomainStrategyIPOnDemand, Label: "IPOnDemand"},
+				{Value: topology.DomainStrategyAsIs, Label: "AsIs"},
+				{Value: topology.DomainStrategyIPIfNonMatch, Label: "IPIfNonMatch"},
+				{Value: topology.DomainStrategyIPOnDemand, Label: "IPOnDemand"},
 			},
 		},
 		{
@@ -805,18 +805,18 @@ func xrayCoreAdvancedFields() []CoreFieldMetadataDTO {
 				{Value: "false", Label: "Disabled"},
 			},
 		},
-		{Name: "ws_path", Label: "WebSocket Path", Type: "string", Default: xray.DefaultWSPath},
+		{Name: "ws_path", Label: "WebSocket Path", Type: "string", Default: topology.DefaultWSPath},
 		{Name: "ws_host", Label: "WebSocket Host", Type: "string"},
-		{Name: "grpc_service_name", Label: "gRPC Service Name", Type: "string", Default: xray.DefaultGRPCServiceName},
-		{Name: "httpupgrade_path", Label: "HTTPUpgrade Path", Type: "string", Default: xray.DefaultHTTPUpgradePath},
+		{Name: "grpc_service_name", Label: "gRPC Service Name", Type: "string", Default: topology.DefaultGRPCServiceName},
+		{Name: "httpupgrade_path", Label: "HTTPUpgrade Path", Type: "string", Default: topology.DefaultHTTPUpgradePath},
 		{Name: "httpupgrade_host", Label: "HTTPUpgrade Host", Type: "string"},
 		{Name: "transit_sni", Label: "Transit TLS SNI", Type: "string"},
 		{Name: "transit_alpn", Label: "Transit TLS ALPN", Type: "string_array"},
-		{Name: "transit_tls_cert_source", Label: "Transit TLS Certificate Source", Type: "string", Default: xray.TLSCertSourceCustom},
+		{Name: "transit_tls_cert_source", Label: "Transit TLS Certificate Source", Type: "string", Default: topology.TLSCertSourceCustom},
 		{Name: "transit_tls_acme_challenge", Label: "Transit TLS ACME Challenge", Type: "string"},
 		{Name: "transit_tls_cert_file", Label: "Transit TLS Certificate File", Type: "string"},
 		{Name: "transit_tls_key_file", Label: "Transit TLS Key File", Type: "string"},
-		{Name: "transit_none_listen_addr", Label: "Transit Plaintext Loopback Bind", Type: "string", Default: xray.DefaultNoneListenAddr},
+		{Name: "transit_none_listen_addr", Label: "Transit Plaintext Loopback Bind", Type: "string", Default: topology.DefaultNoneListenAddr},
 		{Name: "transit_cdn_host", Label: "Transit CDN Endpoint Host", Type: "string"},
 		{Name: "transit_cdn_port", Label: "Transit CDN Endpoint Port", Type: "integer"},
 		{Name: "transit_xhttp_path", Label: "Transit XHTTP Path", Type: "string"},
@@ -882,11 +882,11 @@ func populateHAProxyCoreSpec(dto *CoreSpecDTO) {
 func populateSingboxCoreSpec(dto *CoreSpecDTO) {
 	dto.DefaultConfig = map[string]any{
 		"log_level":                 driversingbox.SingboxDefaultLogLevel,
-		"transit_port":              xray.DefaultTransitPort,
-		"transit_transport":         xray.TransitTransportVision,
+		"transit_port":              topology.DefaultTransitPort,
+		"transit_transport":         topology.TransitTransportVision,
 		"transit_ws_path":           driversingbox.SingboxDefaultTransitWSPath,
 		"transit_grpc_service_name": driversingbox.SingboxDefaultTransitGRPC,
-		"reality_mode":              xray.RealityModeSelfSteal,
+		"reality_mode":              topology.RealityModeSelfSteal,
 		"domain_strategy":           driversingbox.SingboxDomainStrategyAuto,
 		"block_private_ips":         "auto",
 		"sniff":                     true,
@@ -908,22 +908,22 @@ func populateSingboxCoreSpec(dto *CoreSpecDTO) {
 				{Value: "panic", Label: "panic"},
 			},
 		},
-		{Name: "transit_port", Label: "Transit Port", Type: "integer", Default: xray.DefaultTransitPort},
+		{Name: "transit_port", Label: "Transit Port", Type: "integer", Default: topology.DefaultTransitPort},
 		{
-			Name: "transit_transport", Label: "Transit Transport", Type: "string", Default: xray.TransitTransportVision,
+			Name: "transit_transport", Label: "Transit Transport", Type: "string", Default: topology.TransitTransportVision,
 			Options: []CoreFieldOptionDTO{
-				{Value: xray.TransitTransportVision, Label: "VLESS Vision"},
-				{Value: xray.TransitTransportWS, Label: "WebSocket"},
-				{Value: xray.TransitTransportGRPC, Label: "gRPC"},
+				{Value: topology.TransitTransportVision, Label: "VLESS Vision"},
+				{Value: topology.TransitTransportWS, Label: "WebSocket"},
+				{Value: topology.TransitTransportGRPC, Label: "gRPC"},
 			},
 		},
 		{Name: "transit_ws_path", Label: "Transit WebSocket Path", Type: "string", Default: driversingbox.SingboxDefaultTransitWSPath},
 		{Name: "transit_grpc_service_name", Label: "Transit gRPC Service Name", Type: "string", Default: driversingbox.SingboxDefaultTransitGRPC},
 		{
-			Name: "reality_mode", Label: "REALITY Mode", Type: "string", Default: xray.RealityModeSelfSteal,
+			Name: "reality_mode", Label: "REALITY Mode", Type: "string", Default: topology.RealityModeSelfSteal,
 			Options: []CoreFieldOptionDTO{
-				{Value: xray.RealityModeSelfSteal, Label: "Self-steal"},
-				{Value: xray.RealityModeExternal, Label: "External"},
+				{Value: topology.RealityModeSelfSteal, Label: "Self-steal"},
+				{Value: topology.RealityModeExternal, Label: "External"},
 			},
 		},
 		{Name: "reality_sni", Label: "REALITY SNI", Type: "string"},

@@ -39,6 +39,7 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/store/storetest"
 	"github.com/prorok210/waygate/internal/sub"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
 	"github.com/prorok210/waygate/internal/xray"
 )
@@ -713,11 +714,11 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		Name:       "relay-direct",
 		Label:      "Relay Direct",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, chainRelayDirect))
@@ -726,9 +727,9 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		Name:       "exit-direct",
 		Label:      "Exit Direct",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, st.CreateChain(ctx, chainExitDirect))
 
@@ -737,10 +738,10 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		Name:       "exit-gateway",
 		Label:      "External",
 		EntryPort:  8445,
-		EgressMode: xray.ChainModeGateway,
+		EgressMode: topology.ChainModeGateway,
 		GatewayID:  &gwID,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, st.CreateChain(ctx, chainGateway))
 
@@ -748,9 +749,9 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 		Name:       "relay-blackhole",
 		Label:      "Blackhole",
 		EntryPort:  8446,
-		EgressMode: xray.ChainModeBlackhole,
+		EgressMode: topology.ChainModeBlackhole,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, st.CreateChain(ctx, chainBlackhole))
 
@@ -904,8 +905,8 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 
 	exitCalls := exitAgent.grpc.snapshotCalls()
 	relayCalls := relayAgent.grpc.snapshotCalls()
-	frankExitEmail := xray.FormatChainUserEmail("frank", chainExitDirect.ID)
-	frankRelayEmail := xray.FormatChainUserEmail("frank", chainRelayDirect.ID)
+	frankExitEmail := topology.FormatChainUserEmail("frank", chainExitDirect.ID)
+	frankRelayEmail := topology.FormatChainUserEmail("frank", chainRelayDirect.ID)
 
 	addedOnExitV4 := false
 	addedOnExitV6 := false
@@ -946,9 +947,9 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	assert.Equal(t, http.StatusOK, probeResp.StatusCode)
 
 	// === 6. FetchNodeSnapshot: queries /health + /metrics and filters out egress-* transit stats ===
-	aliceExitEmail := xray.FormatChainUserEmail("alice", chainExitDirect.ID)
-	aliceRelayEmail := xray.FormatChainUserEmail("alice", chainRelayDirect.ID)
-	eveRelayEmail := xray.FormatChainUserEmail("eve", chainRelayDirect.ID)
+	aliceExitEmail := topology.FormatChainUserEmail("alice", chainExitDirect.ID)
+	aliceRelayEmail := topology.FormatChainUserEmail("alice", chainRelayDirect.ID)
+	eveRelayEmail := topology.FormatChainUserEmail("eve", chainRelayDirect.ID)
 	exitAgent.grpc.setTraffic([]proto.UserTrafficDelta{
 		{Email: aliceExitEmail, UplinkBytes: 600, DownlinkBytes: 500},
 		{Email: "egress-0", UplinkBytes: 999999, DownlinkBytes: 999999},
@@ -1138,11 +1139,11 @@ func TestReconcileClusterFailClosedOnExitFailure(t *testing.T) {
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "relay-exit",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}))
 
@@ -1318,9 +1319,9 @@ func TestFailClosedSecretErrorsAndSubProviderStatuses(t *testing.T) {
 	ch := &store.Chain{
 		Name:       "bad-chain",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &badNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &badNode.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, st.CreateChain(ctx, ch))
 	err = syncer.ReconcileCluster(ctx)
@@ -1416,10 +1417,10 @@ func TestEvaluateIPHealthyIgnoresRetiredIPsAfterRotation(t *testing.T) {
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "rot-entry-443",
 		EntryPort:  0,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID, TransitFamily: topology.TransitFamilyIPv4},
 		},
 	}))
 
@@ -1515,11 +1516,11 @@ func TestEvaluateIPHealthyMultiPortAndTransitions(t *testing.T) {
 	ch443 := &store.Chain{
 		Name:       "mp-entry-443",
 		EntryPort:  0,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &transitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &transitNode.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, ch443))
@@ -1527,10 +1528,10 @@ func TestEvaluateIPHealthyMultiPortAndTransitions(t *testing.T) {
 	ch4443 := &store.Chain{
 		Name:       "mp-entry-4443",
 		EntryPort:  4443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: topology.TransitFamilyIPv4},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, ch4443))
@@ -1627,10 +1628,10 @@ func TestEvaluateIPHealthyMultiPortAndTransitions(t *testing.T) {
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "mp-blackhole",
 		EntryPort:  0,
-		EgressMode: xray.ChainModeBlackhole,
+		EgressMode: topology.ChainModeBlackhole,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: topology.TransitFamilyIPv4},
 		},
 	}))
 	require.True(t, syncer.evaluateIPHealthy(ctx, entryNode))
@@ -1639,11 +1640,11 @@ func TestEvaluateIPHealthyMultiPortAndTransitions(t *testing.T) {
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "mp-entry-now-transit",
 		EntryPort:  0,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &idleNode.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &idleNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &entryNode.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}))
 	require.True(t, syncer.evaluateIPHealthy(ctx, entryNode), "transit-only node (hop_order > 0) with stale failure must be healthy")
@@ -1669,20 +1670,20 @@ func TestEvaluateIPHealthyCustomEntryPortAndExitSNIMux(t *testing.T) {
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "custom-4443",
 		EntryPort:  4443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &customNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &customNode.ID, TransitFamily: topology.TransitFamilyIPv4},
 		},
 	}))
 	// ExitSNIMux entry node with entry_port=0 maps to :443.
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "mux-default-443",
 		EntryPort:  0,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &muxNode.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &muxNode.ID, TransitFamily: topology.TransitFamilyIPv4},
 		},
 	}))
 
@@ -1766,7 +1767,7 @@ func TestEvaluateIPHealthyStoreErrorsAndTieBreaking(t *testing.T) {
 	// 2. ListIPChecks error returns true (no check data available).
 	assert.True(t, evaluateIPHealthyWithStore(ctx, &stubIPHealthStore{
 		chains: []store.Chain{{
-			ID: 1, Enabled: true, EgressMode: xray.ChainModeDirect, EntryPort: 443,
+			ID: 1, Enabled: true, EgressMode: topology.ChainModeDirect, EntryPort: 443,
 			Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID}},
 		}},
 		checksErr: errors.New("db read error"),
@@ -1774,7 +1775,7 @@ func TestEvaluateIPHealthyStoreErrorsAndTieBreaking(t *testing.T) {
 
 	// 3. Unsorted rows & equal CheckedAt tie-breaking by higher ID.
 	activeChains := []store.Chain{{
-		ID: 1, Enabled: true, EgressMode: xray.ChainModeDirect, EntryPort: 443,
+		ID: 1, Enabled: true, EgressMode: topology.ChainModeDirect, EntryPort: 443,
 		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &node.ID}},
 	}}
 	// Older ID=10 failed, newer ID=11 at exact same CheckedAt passed (given out-of-order) -> healthy.
@@ -1942,9 +1943,9 @@ func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
 	ch := &store.Chain{
 		Name:       "direct-exit",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, st.CreateChain(ctx, ch))
 
@@ -2006,9 +2007,9 @@ func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
 	assert.Equal(t, "25.1.1", ver)
 	assert.Equal(t, restartsBefore+1, exitAgent.runner.restartCount())
 	liveDirect := exitAgent.syncer.Snapshot()["client-v4"]
-	assert.Contains(t, liveDirect, xray.FormatChainUserEmail("alice", ch.ID))
-	assert.Contains(t, liveDirect, xray.FormatChainUserEmail("charlie", ch.ID))
-	assert.NotContains(t, liveDirect, xray.FormatChainUserEmail("bob", ch.ID))
+	assert.Contains(t, liveDirect, topology.FormatChainUserEmail("alice", ch.ID))
+	assert.Contains(t, liveDirect, topology.FormatChainUserEmail("charlie", ch.ID))
+	assert.NotContains(t, liveDirect, topology.FormatChainUserEmail("bob", ch.ID))
 
 	// Concurrent RestartNode + SyncUsersLive + SyncNode must serialize cleanly under -race.
 	var wg sync.WaitGroup
@@ -2092,11 +2093,11 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 	chainDirect := &store.Chain{
 		Name:       "relay-exit",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, chainDirect))
@@ -2134,7 +2135,7 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 	require.NoError(t, syncer.ReconcileDrift(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assert.Contains(t, relayAgent.syncer.Snapshot()["client-v4"], xray.FormatChainUserEmail("alice", chainDirect.ID))
+	assert.Contains(t, relayAgent.syncer.Snapshot()["client-v4"], topology.FormatChainUserEmail("alice", chainDirect.ID))
 
 	// 2. Config hash drift (new user added in DB): must push updated config to exit BEFORE relay.
 	orderMu.Lock()
@@ -2157,7 +2158,7 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 	gotOrder := append([]string(nil), applyOrder...)
 	orderMu.Unlock()
 	require.Equal(t, []string{"relay-1"}, gotOrder)
-	assert.Contains(t, string(relayAgent.runner.lastConfig()), xray.FormatChainUserEmail("bob", chainDirect.ID))
+	assert.Contains(t, string(relayAgent.runner.lastConfig()), topology.FormatChainUserEmail("bob", chainDirect.ID))
 
 	// 3. Fail-closed: if downstream exit-1 fails config push during drift, upstream relay-1 MUST NOT be pushed.
 	orderMu.Lock()
@@ -2258,12 +2259,12 @@ func TestSyncerResolveIPsDNSValidation(t *testing.T) {
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "relay-gw",
 		EntryPort:  8445,
-		EgressMode: xray.ChainModeGateway,
+		EgressMode: topology.ChainModeGateway,
 		GatewayID:  &gwID,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}))
 
@@ -2314,17 +2315,17 @@ func TestSyncerResolveIPsDNSValidation(t *testing.T) {
 
 	// 3. External REALITY dest resolving to IMDS 169.254.169.254 fails closed.
 	setDNS("169.254.169.254", "203.0.113.71")
-	require.ErrorIs(t, syncer.ReconcileCluster(ctx), xray.ErrInvalidExternalDest)
+	require.ErrorIs(t, syncer.ReconcileCluster(ctx), topology.ErrInvalidExternalDest)
 	_, err = syncer.SyncNode(ctx, relayNode.ID)
-	require.ErrorIs(t, err, xray.ErrInvalidExternalDest)
+	require.ErrorIs(t, err, topology.ErrInvalidExternalDest)
 
 	// 4. External REALITY dest resolving to cluster relay IP fails closed.
 	setDNS("192.0.2.10", "203.0.113.71")
-	require.ErrorIs(t, syncer.ReconcileCluster(ctx), xray.ErrInvalidExternalDest)
+	require.ErrorIs(t, syncer.ReconcileCluster(ctx), topology.ErrInvalidExternalDest)
 
 	// 5. Missing DNS entry (NXDOMAIN) fails closed.
 	setDNS("", "203.0.113.71")
-	require.ErrorIs(t, syncer.ReconcileCluster(ctx), xray.ErrInvalidExternalDest)
+	require.ErrorIs(t, syncer.ReconcileCluster(ctx), topology.ErrInvalidExternalDest)
 
 	// 6. Both resolving to clean RFC 5737 public IPs succeeds end-to-end!
 	setDNS("203.0.113.70", "203.0.113.71")
@@ -2395,7 +2396,7 @@ func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
 		}
 		switch subID {
 		case alice.ID, bob.ID:
-			fresh.Status = xray.UserStatusDisabled
+			fresh.Status = topology.UserStatusDisabled
 			_ = st.UpdateSubscription(ctx, fresh)
 		case charlie.ID:
 			fresh.TrafficLimitBytes = 5000
@@ -2410,15 +2411,15 @@ func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
 
 	gotAlice, err := st.GetSubscriptionByID(ctx, alice.ID)
 	require.NoError(t, err)
-	assert.Equal(t, xray.UserStatusDisabled, gotAlice.Status)
+	assert.Equal(t, topology.UserStatusDisabled, gotAlice.Status)
 
 	gotBob, err := st.GetSubscriptionByID(ctx, bob.ID)
 	require.NoError(t, err)
-	assert.Equal(t, xray.UserStatusDisabled, gotBob.Status)
+	assert.Equal(t, topology.UserStatusDisabled, gotBob.Status)
 
 	gotCharlie, err := st.GetSubscriptionByID(ctx, charlie.ID)
 	require.NoError(t, err)
-	assert.Equal(t, xray.UserStatusActive, gotCharlie.Status)
+	assert.Equal(t, topology.UserStatusActive, gotCharlie.Status)
 	assert.Equal(t, int64(5000), gotCharlie.TrafficLimitBytes)
 }
 
@@ -2458,9 +2459,9 @@ func TestNodeStatusTargetedUpdatesAndLiveSyncErrorRecovery(t *testing.T) {
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "direct-1",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}))
 
 	factory, err := NewMTLSClientFactory(ca.CertPEM, cliCert.CertPEM, cliCert.KeyPEM, 5*time.Second)
@@ -2785,20 +2786,20 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	chainRelay := &store.Chain{
 		Name:       "relay-exit",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, chainRelay))
 	chainExit := &store.Chain{
 		Name:       "exit-direct",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, st.CreateChain(ctx, chainExit))
 
@@ -2849,12 +2850,12 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	require.NoError(t, syncer.ReconcileDrift(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assert.Contains(t, string(exitAgent.runner.lastConfig()), xray.FormatChainUserEmail("bob", chainExit.ID))
-	assert.NotContains(t, string(exitAgent.runner.lastConfig()), xray.FormatChainUserEmail("alice", chainExit.ID))
-	assert.Contains(t, string(relayAgent.runner.lastConfig()), xray.FormatChainUserEmail("bob", chainRelay.ID))
-	assert.NotContains(t, string(relayAgent.runner.lastConfig()), xray.FormatChainUserEmail("alice", chainRelay.ID))
-	assert.Contains(t, exitAgent.syncer.Snapshot()["client-v4"], xray.FormatChainUserEmail("bob", chainExit.ID))
-	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-v4"], xray.FormatChainUserEmail("alice", chainExit.ID))
+	assert.Contains(t, string(exitAgent.runner.lastConfig()), topology.FormatChainUserEmail("bob", chainExit.ID))
+	assert.NotContains(t, string(exitAgent.runner.lastConfig()), topology.FormatChainUserEmail("alice", chainExit.ID))
+	assert.Contains(t, string(relayAgent.runner.lastConfig()), topology.FormatChainUserEmail("bob", chainRelay.ID))
+	assert.NotContains(t, string(relayAgent.runner.lastConfig()), topology.FormatChainUserEmail("alice", chainRelay.ID))
+	assert.Contains(t, exitAgent.syncer.Snapshot()["client-v4"], topology.FormatChainUserEmail("bob", chainExit.ID))
+	assert.NotContains(t, exitAgent.syncer.Snapshot()["client-v4"], topology.FormatChainUserEmail("alice", chainExit.ID))
 
 	// 2. Cold-boot syncer (empty in-memory structural hash cache):
 	//    - First ReconcileDrift sees matching config_hash -> seeds baseline with 0 restarts!
@@ -2881,8 +2882,8 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	require.NoError(t, coldSyncer.ReconcileDrift(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assert.Contains(t, string(exitAgent.runner.lastConfig()), xray.FormatChainUserEmail("carol", chainExit.ID))
-	assert.Contains(t, string(relayAgent.runner.lastConfig()), xray.FormatChainUserEmail("carol", chainRelay.ID))
+	assert.Contains(t, string(exitAgent.runner.lastConfig()), topology.FormatChainUserEmail("carol", chainExit.ID))
+	assert.Contains(t, string(relayAgent.runner.lastConfig()), topology.FormatChainUserEmail("carol", chainRelay.ID))
 
 	// 3. Structural change (relay CoverTLSPort changed) must NOT silently restart during ReconcileDrift;
 	//    instead PendingChanges surfaces relay-1 and explicit ApplyPendingChanges restarts relay ONLY!
@@ -2937,8 +2938,8 @@ func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDow
 	require.NoError(t, coldDriftedSyncer.ReconcileDrift(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assert.Contains(t, string(exitAgent.runner.lastConfig()), xray.FormatChainUserEmail("dave", chainExit.ID))
-	assert.Contains(t, string(relayAgent.runner.lastConfig()), xray.FormatChainUserEmail("dave", chainRelay.ID))
+	assert.Contains(t, string(exitAgent.runner.lastConfig()), topology.FormatChainUserEmail("dave", chainExit.ID))
+	assert.Contains(t, string(relayAgent.runner.lastConfig()), topology.FormatChainUserEmail("dave", chainRelay.ID))
 }
 
 type realMTLSAgentOptions struct {
@@ -3150,11 +3151,11 @@ func TestStructuralHashChainRoutingAndVisionPropagation(t *testing.T) {
 	chainRelayExit2 := &store.Chain{
 		Name:       "relay-exit2",
 		EntryPort:  8446,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exit2.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exit2.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, chainRelayExit2))
@@ -3162,11 +3163,11 @@ func TestStructuralHashChainRoutingAndVisionPropagation(t *testing.T) {
 	chainRelayExit1 := &store.Chain{
 		Name:       "relay-exit1-secondary",
 		EntryPort:  8446,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exit1.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exit1.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, chainRelayExit1))
@@ -3174,27 +3175,27 @@ func TestStructuralHashChainRoutingAndVisionPropagation(t *testing.T) {
 	chainExit1 := &store.Chain{
 		Name:       "exit1-direct",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exit1.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exit1.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, st.CreateChain(ctx, chainExit1))
 
 	chainExit2 := &store.Chain{
 		Name:       "exit2-direct",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exit2.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exit2.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, st.CreateChain(ctx, chainExit2))
 
 	chainBlackhole := &store.Chain{
 		Name:       "relay-blackhole",
 		EntryPort:  8447,
-		EgressMode: xray.ChainModeBlackhole,
+		EgressMode: topology.ChainModeBlackhole,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, st.CreateChain(ctx, chainBlackhole))
 
@@ -3267,14 +3268,14 @@ func TestStructuralHashChainRoutingAndVisionPropagation(t *testing.T) {
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 	// Verify Vision live user sync passes xtls-rprx-vision flow to relay.
 	foundVisionLiveFlow := false
-	bobRelayEmail := xray.FormatChainUserEmail("bob", chainRelayExit2.ID)
+	bobRelayEmail := topology.FormatChainUserEmail("bob", chainRelayExit2.ID)
 	for _, call := range relayAgent.grpc.snapshotCalls() {
-		if call.op == "add" && call.email == bobRelayEmail && call.flow == xray.VLESSFlowVision {
+		if call.op == "add" && call.email == bobRelayEmail && call.flow == topology.VLESSFlowVision {
 			foundVisionLiveFlow = true
 			break
 		}
 	}
-	require.Truef(t, foundVisionLiveFlow, "expected SyncUsersLive to pass flow=%q on vision relay", xray.VLESSFlowVision)
+	require.Truef(t, foundVisionLiveFlow, "expected SyncUsersLive to pass flow=%q on vision relay", topology.VLESSFlowVision)
 
 	// 3. Binding a user to secondary chain sharing (relay-vision, 8446) MUST change structuralHash
 	//    on relay-vision ONLY (adds routing.rules entry) -> restarts relay-vision, 0 restarts on exits!
@@ -3299,8 +3300,8 @@ func TestStructuralHashChainRoutingAndVisionPropagation(t *testing.T) {
 	require.NoError(t, err)
 
 	stateWithoutCarolSec := loadedBefore.state
-	carolSecEmail := xray.FormatChainUserEmail("carol", chainRelayExit1.ID)
-	stateWithoutCarolSec.Bindings = slices.DeleteFunc(append([]xray.SubscriptionBinding(nil), loadedBefore.state.Bindings...), func(b xray.SubscriptionBinding) bool {
+	carolSecEmail := topology.FormatChainUserEmail("carol", chainRelayExit1.ID)
+	stateWithoutCarolSec.Bindings = slices.DeleteFunc(append([]topology.SubscriptionBinding(nil), loadedBefore.state.Bindings...), func(b topology.SubscriptionBinding) bool {
 		return b.ChainID == chainRelayExit1.ID && b.XrayEmail == "carol"
 	})
 	_, _, exit1StructWithoutCarol, err := renderNodeConfig(stateWithoutCarolSec, "exit-1")
@@ -3369,7 +3370,7 @@ func TestStructuralHashChainRoutingAndVisionPropagation(t *testing.T) {
 	}
 	epRelay := byHost["192.0.2.10"]
 	assert.Equal(t, "tcp", epRelay.Transport)
-	assert.Equal(t, xray.VLESSFlowVision, epRelay.Flow)
+	assert.Equal(t, topology.VLESSFlowVision, epRelay.Flow)
 	assert.Equal(t, 8446, epRelay.Port)
 
 	epExit1 := byHost["198.51.100.10"]
@@ -3379,7 +3380,7 @@ func TestStructuralHashChainRoutingAndVisionPropagation(t *testing.T) {
 
 	epExit2 := byHost["198.51.100.20"]
 	assert.Equal(t, "tcp", epExit2.Transport)
-	assert.Equal(t, xray.VLESSFlowVision, epExit2.Flow)
+	assert.Equal(t, topology.VLESSFlowVision, epExit2.Flow)
 	assert.Equal(t, 443, epExit2.Port)
 
 	// Verify VLESS subscription output actually emits type=tcp and flow=xtls-rprx-vision for vision endpoints.
@@ -3402,6 +3403,7 @@ func TestStructuralHashChainRoutingAndVisionPropagation(t *testing.T) {
 	// while still publishing enabled exit-1.
 	exit2.Enabled = false
 	require.NoError(t, st.UpdateNode(ctx, exit2))
+	subProv.Invalidate()
 	carolAfterDisable, err := subProv.GetProfileByToken(ctx, carol.SubToken)
 	require.NoError(t, err)
 	require.Len(t, carolAfterDisable.Endpoints, 1)
@@ -3509,11 +3511,11 @@ func TestActiveChainTransitProbeAndAlertEngine(t *testing.T) {
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "relay-to-exit-b",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exitB.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitB.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}))
 
@@ -3592,12 +3594,12 @@ func TestActiveChainTransitProbeAndAlertEngine(t *testing.T) {
 	}
 	tgts, ok := collectGraphOutgoingProbeTargets(1, []store.Chain{
 		{
-			ID: 1, Enabled: true, EgressMode: xray.ChainModeDirect,
-			Hops: []store.ChainHop{{HopOrder: 0, NodeID: int64Ptr(1)}, {HopOrder: 1, NodeID: int64Ptr(2), TransitFamily: xray.TransitFamilyIPv6}},
+			ID: 1, Enabled: true, EgressMode: topology.ChainModeDirect,
+			Hops: []store.ChainHop{{HopOrder: 0, NodeID: int64Ptr(1)}, {HopOrder: 1, NodeID: int64Ptr(2), TransitFamily: topology.TransitFamilyIPv6}},
 		},
 		{
-			ID: 2, Enabled: true, EgressMode: xray.ChainModeDirect,
-			Hops: []store.ChainHop{{HopOrder: 0, NodeID: int64Ptr(1)}, {HopOrder: 1, NodeID: int64Ptr(3), TransitFamily: xray.TransitFamilyWG0}},
+			ID: 2, Enabled: true, EgressMode: topology.ChainModeDirect,
+			Hops: []store.ChainHop{{HopOrder: 0, NodeID: int64Ptr(1)}, {HopOrder: 1, NodeID: int64Ptr(3), TransitFamily: topology.TransitFamilyWG0}},
 		},
 	}, allNodes)
 	require.True(t, ok)
@@ -3608,8 +3610,8 @@ func TestActiveChainTransitProbeAndAlertEngine(t *testing.T) {
 
 	_, okDisabled := collectGraphOutgoingProbeTargets(1, []store.Chain{
 		{
-			ID: 3, Enabled: true, EgressMode: xray.ChainModeDirect,
-			Hops: []store.ChainHop{{HopOrder: 0, NodeID: int64Ptr(1)}, {HopOrder: 1, NodeID: int64Ptr(4), TransitFamily: xray.TransitFamilyIPv4}},
+			ID: 3, Enabled: true, EgressMode: topology.ChainModeDirect,
+			Hops: []store.ChainHop{{HopOrder: 0, NodeID: int64Ptr(1)}, {HopOrder: 1, NodeID: int64Ptr(4), TransitFamily: topology.TransitFamilyIPv4}},
 		},
 	}, allNodes)
 	assert.False(t, okDisabled)
@@ -3856,26 +3858,26 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 	cPrimary := &store.Chain{
 		Name:       "primary-port443",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}
 	cSecondary := &store.Chain{
 		Name:       "secondary-port443",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	cOtherPort := &store.Chain{
 		Name:       "dedicated-8446",
 		EntryPort:  8446,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, st.CreateChain(ctx, cPrimary))
 	require.NoError(t, st.CreateChain(ctx, cSecondary))
@@ -3940,7 +3942,7 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assert.Contains(t, relayAgent.syncer.Snapshot()["client-v4"], xray.FormatChainUserEmail("bob", cPrimary.ID))
+	assert.Contains(t, relayAgent.syncer.Snapshot()["client-v4"], topology.FormatChainUserEmail("bob", cPrimary.ID))
 
 	// 2. Adding a user on secondary chain sharing port 443 marks relay-1 pending without silent restart;
 	//    explicit ApplyPendingChanges applies relay-1 while keeping exit-1 restart-free!
@@ -3967,7 +3969,7 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
-	assertRelayChainRule(t, xray.FormatChainUserEmail("carol", cSecondary.ID), fmt.Sprintf("egress-c%d", cSecondary.ID))
+	assertRelayChainRule(t, topology.FormatChainUserEmail("carol", cSecondary.ID), fmt.Sprintf("egress-c%d", cSecondary.ID))
 	relayRestarts = relayAgent.runner.restartCount()
 
 	// 3. Subsequent primary-chain user change while carol remains on secondary chain stays 100% restart-free!
@@ -3984,7 +3986,7 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 	require.NoError(t, syncer.SyncUsersLive(ctx))
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
-	assert.Contains(t, relayAgent.syncer.Snapshot()["client-v4"], xray.FormatChainUserEmail("dave", cPrimary.ID))
+	assert.Contains(t, relayAgent.syncer.Snapshot()["client-v4"], topology.FormatChainUserEmail("dave", cPrimary.ID))
 
 	// 4. Moving carol from cSecondary -> dedicated port cOtherPort marks relay-1 pending without silent restart;
 	//    explicit ApplyPendingChanges removes the secondary routing rule!
@@ -3997,7 +3999,7 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
-	assertRelayChainRule(t, xray.FormatChainUserEmail("carol", cSecondary.ID), "")
+	assertRelayChainRule(t, topology.FormatChainUserEmail("carol", cSecondary.ID), "")
 	relayRestarts = relayAgent.runner.restartCount()
 
 	// 5. Quota re-activation of a limited user on cSecondary via ApplyTrafficAndQuotas queues relay pending (no silent restart),
@@ -4025,7 +4027,7 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, relayRestarts+1, relayAgent.runner.restartCount())
 	assert.Equal(t, exitRestarts, exitAgent.runner.restartCount())
-	assertRelayChainRule(t, xray.FormatChainUserEmail("quotasecondary", cSecondary.ID), fmt.Sprintf("egress-c%d", cSecondary.ID))
+	assertRelayChainRule(t, topology.FormatChainUserEmail("quotasecondary", cSecondary.ID), fmt.Sprintf("egress-c%d", cSecondary.ID))
 	relayRestarts = relayAgent.runner.restartCount()
 
 	// 6. Cold-boot syncer uses persisted last_structural_hash: unchanged secondary user stays restart-free;
@@ -4302,11 +4304,11 @@ func seedMockClusterNodes(t *testing.T, st *store.Store, box *crypto.Box) (*stor
 	require.NoError(t, st.CreateChain(ctx, &store.Chain{
 		Name:       "mock-relay-exit",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, NodeID: &relayNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}))
 	return exitNode, relayNode
@@ -4586,9 +4588,9 @@ func TestClusterSyncerMock_RestartNodeAndSyncUsersLive(t *testing.T) {
 	exitChain := &store.Chain{
 		Name:       "mock-exit-direct",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, st.CreateChain(ctx, exitChain))
 
@@ -4782,9 +4784,9 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 		Name:       "direct-1",
 		Label:      "Exit Node",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
-		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exitNode.ID, TransitFamily: xray.TransitFamilyIPv4}},
+		Hops:       []store.ChainHop{{HopOrder: 0, NodeID: &exitNode.ID, TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, st.CreateChain(ctx, ch))
 	require.NoError(t, st.SetSubscriptionChains(ctx, subPhone.ID, []store.SubscriptionChain{
@@ -4815,8 +4817,8 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 	t.Cleanup(syncer.Close)
 	require.NoError(t, syncer.ReconcileCluster(ctx))
 
-	phoneEmail := xray.FormatChainUserEmail("alice/phone", ch.ID)
-	laptopEmail := xray.FormatChainUserEmail("alice/laptop", ch.ID)
+	phoneEmail := topology.FormatChainUserEmail("alice/phone", ch.ID)
+	laptopEmail := topology.FormatChainUserEmail("alice/laptop", ch.ID)
 	assert.Contains(t, exitAgent.syncer.Snapshot()["client-v4"], phoneEmail)
 	assert.Contains(t, exitAgent.syncer.Snapshot()["client-v4"], laptopEmail)
 
@@ -5163,10 +5165,10 @@ func TestClientTransportFlipRestartNodeAndSyncUsersLiveApplyFullConfig(t *testin
 		Name:                 "edge-1",
 		AgentAddr:            nodeAgent.addr,
 		PublicIPv4:           "198.51.100.40",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "edge.example.com",
 		CoverTLSPort:         9443,
-		ClientTransport:      xray.ClientTransportXHTTP,
+		ClientTransport:      topology.ClientTransportXHTTP,
 		RealityPrivateKeyEnc: privEnc,
 		RealityPublicKey:     pub,
 		RealityShortID:       sid,
@@ -5177,10 +5179,10 @@ func TestClientTransportFlipRestartNodeAndSyncUsersLiveApplyFullConfig(t *testin
 	chain := &store.Chain{
 		Name:       "edge-direct",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &node.ID, TransitFamily: xray.TransitFamilyIPv4},
+			{HopOrder: 0, NodeID: &node.ID, TransitFamily: topology.TransitFamilyIPv4},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, chain))
@@ -5220,7 +5222,7 @@ func TestClientTransportFlipRestartNodeAndSyncUsersLiveApplyFullConfig(t *testin
 	orderMu.Unlock()
 	restartsBefore := nodeAgent.runner.restartCount()
 
-	node.ClientTransport = xray.ClientTransportVision
+	node.ClientTransport = topology.ClientTransportVision
 	require.NoError(t, st.UpdateNode(ctx, node))
 
 	ver, err := syncer.RestartNode(ctx, node.ID)
@@ -5246,7 +5248,7 @@ func TestClientTransportFlipRestartNodeAndSyncUsersLiveApplyFullConfig(t *testin
 	orderMu.Unlock()
 	restartsBefore = nodeAgent.runner.restartCount()
 
-	node.ClientTransport = xray.ClientTransportXHTTP
+	node.ClientTransport = topology.ClientTransportXHTTP
 	require.NoError(t, st.UpdateNode(ctx, node))
 
 	require.NoError(t, syncer.SyncUsersLive(ctx))
@@ -5309,11 +5311,11 @@ func TestTransitTransportFlipStructuralDriftUpdatesTargetAndSender(t *testing.T)
 		Name:                 "relay-stand",
 		AgentAddr:            relayAgent.addr,
 		PublicIPv4:           "192.0.2.41",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "relay.example.com",
 		CoverTLSPort:         9443,
-		ClientTransport:      xray.ClientTransportXHTTP,
-		TransitTransport:     xray.TransitTransportXHTTP,
+		ClientTransport:      topology.ClientTransportXHTTP,
+		TransitTransport:     topology.TransitTransportXHTTP,
 		RealityPrivateKeyEnc: privREnc,
 		RealityPublicKey:     pubR,
 		RealityShortID:       sidR,
@@ -5325,11 +5327,11 @@ func TestTransitTransportFlipStructuralDriftUpdatesTargetAndSender(t *testing.T)
 		Name:                 "exit-stand",
 		AgentAddr:            exitAgent.addr,
 		PublicIPv4:           "198.51.100.42",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "exit.example.com",
 		CoverTLSPort:         9443,
-		ClientTransport:      xray.ClientTransportXHTTP,
-		TransitTransport:     xray.TransitTransportXHTTP,
+		ClientTransport:      topology.ClientTransportXHTTP,
+		TransitTransport:     topology.TransitTransportXHTTP,
 		RealityPrivateKeyEnc: privEEnc,
 		RealityPublicKey:     pubE,
 		RealityShortID:       sidE,
@@ -5340,11 +5342,11 @@ func TestTransitTransportFlipStructuralDriftUpdatesTargetAndSender(t *testing.T)
 	chain := &store.Chain{
 		Name:       "relay-to-exit",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, NodeID: &relay.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, NodeID: &exit.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, NodeID: &relay.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, NodeID: &exit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, chain))
@@ -5386,7 +5388,7 @@ func TestTransitTransportFlipStructuralDriftUpdatesTargetAndSender(t *testing.T)
 	applyOrder = nil
 	orderMu.Unlock()
 
-	exit.TransitTransport = xray.TransitTransportVision
+	exit.TransitTransport = topology.TransitTransportVision
 	require.NoError(t, st.UpdateNode(ctx, exit))
 
 	require.NoError(t, syncer.SyncUsersLive(ctx))
@@ -5420,7 +5422,7 @@ func TestTransitTransportFlipStructuralDriftUpdatesTargetAndSender(t *testing.T)
 	applyOrder = nil
 	orderMu.Unlock()
 
-	exit.TransitTransport = xray.TransitTransportXHTTP
+	exit.TransitTransport = topology.TransitTransportXHTTP
 	require.NoError(t, st.UpdateNode(ctx, exit))
 
 	require.NoError(t, syncer.ReconcileCluster(ctx))
@@ -5436,7 +5438,7 @@ func TestTransitTransportFlipStructuralDriftUpdatesTargetAndSender(t *testing.T)
 	applyOrder = nil
 	orderMu.Unlock()
 
-	exit.TransitTransport = xray.TransitTransportVision
+	exit.TransitTransport = topology.TransitTransportVision
 	require.NoError(t, st.UpdateNode(ctx, exit))
 
 	_, err = syncer.RestartNode(ctx, relay.ID)
@@ -5576,7 +5578,7 @@ func TestResolveNodeProbeTargetsWithCustomRegistry(t *testing.T) {
 		Name:             "alt-chain",
 		EntryPort:        8448,
 		ClientInboundTag: "alt-ws",
-		EgressMode:       xray.ChainModeDirect,
+		EgressMode:       topology.ChainModeDirect,
 		Enabled:          true,
 		Hops:             []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nodeID}},
 	}}

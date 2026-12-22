@@ -1,6 +1,10 @@
 package xray
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"github.com/prorok210/waygate/internal/topology"
+)
 
 // Config is the top-level Xray JSON configuration structure.
 type Config struct {
@@ -72,21 +76,21 @@ type DokodemoSettings struct {
 
 // VLESSInboundSettings configures a VLESS inbound listener.
 type VLESSInboundSettings struct {
-	Clients    []VLESSClient `json:"clients"`
-	Decryption string        `json:"decryption"`
+	Clients    []topology.VLESSClient `json:"clients"`
+	Decryption string                 `json:"decryption"`
 }
 
 // StreamSettings configures XHTTP/WS/gRPC/HTTPUpgrade + REALITY/TLS/none transport and socket options.
 type StreamSettings struct {
-	Network             string                 `json:"network"`
-	Security            string                 `json:"security"`
-	RealitySettings     *RealityServerSettings `json:"realitySettings,omitempty"`
-	TLSSettings         *TLSServerSettings     `json:"tlsSettings,omitempty"`
-	XHTTPSettings       *XHTTPSettings         `json:"xhttpSettings,omitempty"`
-	WSSettings          *WSSettings            `json:"wsSettings,omitempty"`
-	GRPCSettings        *GRPCSettings          `json:"grpcSettings,omitempty"`
-	HTTPUpgradeSettings *HTTPUpgradeSettings   `json:"httpupgradeSettings,omitempty"`
-	Sockopt             *SockoptSettings       `json:"sockopt,omitempty"`
+	Network             string                    `json:"network"`
+	Security            string                    `json:"security"`
+	RealitySettings     *RealityServerSettings    `json:"realitySettings,omitempty"`
+	TLSSettings         *TLSServerSettings        `json:"tlsSettings,omitempty"`
+	XHTTPSettings       *XHTTPSettings            `json:"xhttpSettings,omitempty"`
+	WSSettings          *WSSettings               `json:"wsSettings,omitempty"`
+	GRPCSettings        *GRPCSettings             `json:"grpcSettings,omitempty"`
+	HTTPUpgradeSettings *HTTPUpgradeSettings      `json:"httpupgradeSettings,omitempty"`
+	Sockopt             *topology.SockoptSettings `json:"sockopt,omitempty"`
 }
 
 // TLSCertificate configures an Xray inbound TLS certificate/key file pair.
@@ -123,15 +127,15 @@ type HTTPUpgradeSettings struct {
 
 // OutboundStreamSettings configures client-side transport and socket options for transit hops.
 type OutboundStreamSettings struct {
-	Network             string                 `json:"network"`
-	Security            string                 `json:"security"`
-	RealitySettings     *RealityClientSettings `json:"realitySettings,omitempty"`
-	TLSSettings         *TLSClientSettings     `json:"tlsSettings,omitempty"`
-	XHTTPSettings       *XHTTPSettings         `json:"xhttpSettings,omitempty"`
-	WSSettings          *WSSettings            `json:"wsSettings,omitempty"`
-	GRPCSettings        *GRPCSettings          `json:"grpcSettings,omitempty"`
-	HTTPUpgradeSettings *HTTPUpgradeSettings   `json:"httpupgradeSettings,omitempty"`
-	Sockopt             *SockoptSettings       `json:"sockopt,omitempty"`
+	Network             string                    `json:"network"`
+	Security            string                    `json:"security"`
+	RealitySettings     *RealityClientSettings    `json:"realitySettings,omitempty"`
+	TLSSettings         *TLSClientSettings        `json:"tlsSettings,omitempty"`
+	XHTTPSettings       *XHTTPSettings            `json:"xhttpSettings,omitempty"`
+	WSSettings          *WSSettings               `json:"wsSettings,omitempty"`
+	GRPCSettings        *GRPCSettings             `json:"grpcSettings,omitempty"`
+	HTTPUpgradeSettings *HTTPUpgradeSettings      `json:"httpupgradeSettings,omitempty"`
+	Sockopt             *topology.SockoptSettings `json:"sockopt,omitempty"`
 }
 
 // TLSClientSettings configures outbound TLS parameters for transit hops.
@@ -163,11 +167,11 @@ type RealityClientSettings struct {
 
 // XHTTPSettings configures Xray's XHTTP transport options.
 type XHTTPSettings struct {
-	Host          string             `json:"host,omitempty"`
-	Mode          string             `json:"mode"`
-	Path          string             `json:"path"`
-	XPaddingBytes string             `json:"xPaddingBytes"`
-	XMux          *XHTTPXMuxSettings `json:"xmux,omitempty"`
+	Host          string                      `json:"host,omitempty"`
+	Mode          string                      `json:"mode"`
+	Path          string                      `json:"path"`
+	XPaddingBytes string                      `json:"xPaddingBytes"`
+	XMux          *topology.XHTTPXMuxSettings `json:"xmux,omitempty"`
 }
 
 // SniffingConfig enables protocol sniffing for BitTorrent/private-IP blocking.

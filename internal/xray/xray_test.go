@@ -15,6 +15,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/prorok210/waygate/internal/topology"
+	"github.com/prorok210/waygate/internal/upstream"
 )
 
 func genUUID(t *testing.T) string {
@@ -35,7 +38,7 @@ func genRealityKey(t *testing.T) string {
 	return base64.RawURLEncoding.EncodeToString(b[:])
 }
 
-func requireVLESSClients(t *testing.T, inb InboundConfig) []VLESSClient {
+func requireVLESSClients(t *testing.T, inb InboundConfig) []topology.VLESSClient {
 	t.Helper()
 	settings, ok := inb.Settings.(VLESSInboundSettings)
 	require.Truef(t, ok, "inbound %q settings type = %T, want VLESSInboundSettings", inb.Tag, inb.Settings)
@@ -63,14 +66,14 @@ func requireString(t *testing.T, v any) string {
 	return s
 }
 
-func sampleCluster(t *testing.T) ClusterState {
+func sampleCluster(t *testing.T) topology.ClusterState {
 	t.Helper()
-	exitNode := NodeConfig{
+	exitNode := topology.NodeConfig{
 		ID:                1,
 		Name:              "node-exit-1",
 		PublicIPv4:        "198.51.100.10",
 		PublicIPv6:        "2001:db8::10",
-		RealityMode:       RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "exit.example.com",
 		CoverTLSPort:      9443,
 		ExitSNIMux:        true,
@@ -82,12 +85,12 @@ func sampleCluster(t *testing.T) ClusterState {
 		HostLabelBase:     "Exit",
 		Enabled:           true,
 	}
-	entryNode := NodeConfig{
+	entryNode := topology.NodeConfig{
 		ID:                2,
 		Name:              "node-entry-2",
 		PublicIPv4:        "192.0.2.10",
 		PublicIPv6:        "2001:db8::20",
-		RealityMode:       RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "entry.example.com",
 		CoverTLSPort:      9443,
 		DirectPort:        8443,
@@ -99,41 +102,41 @@ func sampleCluster(t *testing.T) ClusterState {
 		Enabled:           true,
 	}
 	transitUUID := genUUID(t)
-	return ClusterState{
-		Nodes: []NodeConfig{exitNode, entryNode},
-		Chains: []ChainConfig{
+	return topology.ClusterState{
+		Nodes: []topology.NodeConfig{exitNode, entryNode},
+		Chains: []topology.ChainConfig{
 			{
 				ID:         1,
 				Name:       "direct-1hop",
 				Label:      "Direct 1-Hop",
 				EntryPort:  0,
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, NodeID: exitNode.ID, TransitFamily: TransitFamilyIPv4},
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, NodeID: exitNode.ID, TransitFamily: topology.TransitFamilyIPv4},
 				},
 			},
 			{
-				ID:              2,
-				Name:            "gateway-2hop",
-				Label:           "EU Gateway 2-Hop",
-				EntryPort:       4443,
-				EgressMode:      ChainModeGateway,
-				GatewayID:       1,
-				GatewayOutbound: json.RawMessage(`{"tag":"ignored-tag","protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`),
-				Enabled:         true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, NodeID: entryNode.ID, TransitFamily: TransitFamilyIPv4},
-					{HopOrder: 1, NodeID: exitNode.ID, TransitFamily: TransitFamilyIPv4, TransitUUID: transitUUID},
+				ID:            2,
+				Name:          "gateway-2hop",
+				Label:         "EU Gateway 2-Hop",
+				EntryPort:     4443,
+				EgressMode:    topology.ChainModeGateway,
+				GatewayID:     1,
+				GatewayConfig: &upstream.NormalizedConfig{Version: 1, Protocol: upstream.ProtocolSOCKS, Host: "203.0.113.50", Port: 1080, SOCKS: &upstream.SOCKSSpec{}},
+				Enabled:       true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, NodeID: entryNode.ID, TransitFamily: topology.TransitFamilyIPv4},
+					{HopOrder: 1, NodeID: exitNode.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: transitUUID},
 				},
 			},
 		},
-		Bindings: []SubscriptionBinding{
-			{XrayEmail: "alice", SubToken: "tok-alice", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusActive, Enabled: true},
-			{XrayEmail: "bob", SubToken: "tok-bob", ChainID: 2, ClientUUID: genUUID(t), Status: UserStatusActive, Enabled: true},
-			{XrayEmail: "carol", SubToken: "tok-carol", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusDisabled, Enabled: true},
-			{XrayEmail: "dave", SubToken: "tok-dave", ChainID: 1, ClientUUID: genUUID(t), Status: UserStatusExpired, Enabled: true},
-			{XrayEmail: "erin", SubToken: "tok-erin", ChainID: 2, ClientUUID: genUUID(t), Status: UserStatusLimited, Enabled: true},
+		Bindings: []topology.SubscriptionBinding{
+			{XrayEmail: "alice", SubToken: "tok-alice", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusActive, Enabled: true},
+			{XrayEmail: "bob", SubToken: "tok-bob", ChainID: 2, ClientUUID: genUUID(t), Status: topology.UserStatusActive, Enabled: true},
+			{XrayEmail: "carol", SubToken: "tok-carol", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusDisabled, Enabled: true},
+			{XrayEmail: "dave", SubToken: "tok-dave", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusExpired, Enabled: true},
+			{XrayEmail: "erin", SubToken: "tok-erin", ChainID: 2, ClientUUID: genUUID(t), Status: topology.UserStatusLimited, Enabled: true},
 		},
 	}
 }
@@ -153,7 +156,7 @@ func TestValidateExternalDestStrictFailClosed(t *testing.T) {
 		"xn--example-9ua.com:443",
 	}
 	for _, dest := range valid {
-		require.NoErrorf(t, ValidateExternalDest(dest, clusterIPs), "ValidateExternalDest(%q)", dest)
+		require.NoErrorf(t, topology.ValidateExternalDest(dest, clusterIPs), "ValidateExternalDest(%q)", dest)
 	}
 
 	invalid := []struct {
@@ -217,15 +220,15 @@ func TestValidateExternalDestStrictFailClosed(t *testing.T) {
 		{"cluster ipv4-mapped", "[::ffff:198.51.100.10]:443"},
 	}
 	for _, tc := range invalid {
-		require.ErrorIsf(t, ValidateExternalDest(tc.dest, clusterIPs), ErrInvalidExternalDest, "%s (%q)", tc.name, tc.dest)
+		require.ErrorIsf(t, topology.ValidateExternalDest(tc.dest, clusterIPs), topology.ErrInvalidExternalDest, "%s (%q)", tc.name, tc.dest)
 	}
 
 	// Verify external mode inside BuildNodeConfig rejects cluster IP and accepts valid external dest.
 	state := sampleCluster(t)
-	state.Nodes[1].RealityMode = RealityModeExternal
+	state.Nodes[1].RealityMode = topology.RealityModeExternal
 	state.Nodes[1].RealityDest = "198.51.100.10:443" // other node's own IP!
 	_, err := BuildNodeConfig(state, "node-entry-2")
-	require.ErrorIs(t, err, ErrInvalidExternalDest, "external dest pointing to cluster node IP")
+	require.ErrorIs(t, err, topology.ErrInvalidExternalDest, "external dest pointing to cluster node IP")
 
 	state.Nodes[1].RealityDest = "www.example.com:443"
 	cfg, err := BuildNodeConfig(state, "node-entry-2")
@@ -243,7 +246,7 @@ func TestValidateExternalDestStrictFailClosed(t *testing.T) {
 func TestConfigSafetyRejections(t *testing.T) {
 	// Reject cover_tls_port == apiPort (would expose loopback gRPC API via REALITY fallback).
 	state := sampleCluster(t)
-	state.Nodes[1].CoverTLSPort = DefaultAPIPort
+	state.Nodes[1].CoverTLSPort = topology.DefaultAPIPort
 	_, err := BuildNodeConfig(state, "node-entry-2")
 	require.Error(t, err, "expected error when cover_tls_port == apiPort")
 
@@ -253,26 +256,27 @@ func TestConfigSafetyRejections(t *testing.T) {
 	_, err = BuildNodeConfig(state, "node-exit-1")
 	require.Error(t, err, "expected error when cover_tls_port == direct_port with exit_sni_mux")
 
-	// Reject gateway outbound with nested proxySettings or dialerProxy chains (case-insensitive).
-	chainPayloads := []struct {
+	// Reject invalid or forbidden core-agnostic gateway configs fail-closed.
+	badGateways := []struct {
 		name string
-		raw  string
+		cfg  *upstream.NormalizedConfig
 	}{
-		{"top-level proxySettings", `{"protocol":"socks","proxySettings":{"tag":"other"}}`},
-		{"streamSettings sockopt dialerProxy", `{"protocol":"vless","streamSettings":{"network":"tcp","sockopt":{"dialerProxy":"other"}}}`},
-		{"mixed-case nested DialerProxy", `{"protocol":"vless","streamSettings":{"sockopt":{"DialerProxy":"chain"}}}`},
-		{"array-nested proxySettings", `{"protocol":"socks","settings":{"servers":[{"ProxySettings":{"tag":"hop"}}]}}`},
+		{"nil gateway config", nil},
+		{"unsupported protocol", &upstream.NormalizedConfig{Version: 1, Protocol: "custom", Host: "203.0.113.50", Port: 1080}},
+		{"forbidden loopback target", &upstream.NormalizedConfig{Version: 1, Protocol: upstream.ProtocolSOCKS, Host: "127.0.0.1", Port: 1080, SOCKS: &upstream.SOCKSSpec{}}},
+		{"dual protocol settings", &upstream.NormalizedConfig{Version: 1, Protocol: upstream.ProtocolSOCKS, Host: "203.0.113.50", Port: 1080, SOCKS: &upstream.SOCKSSpec{}, HTTP: &upstream.HTTPSpec{}}},
+		{"unsupported version", &upstream.NormalizedConfig{Version: 99, Protocol: upstream.ProtocolSOCKS, Host: "203.0.113.50", Port: 1080, SOCKS: &upstream.SOCKSSpec{}}},
 	}
-	for _, tc := range chainPayloads {
+	for _, tc := range badGateways {
 		state = sampleCluster(t)
-		state.Chains[1].GatewayOutbound = json.RawMessage(tc.raw)
+		state.Chains[1].GatewayConfig = tc.cfg
 		_, err := BuildNodeConfig(state, "node-exit-1")
-		require.Errorf(t, err, "expected error for gateway outbound (%s)", tc.name)
+		require.Errorf(t, err, "expected error for gateway config (%s)", tc.name)
 	}
 
 	// Verify empty SubscriptionBinding.Status (with Enabled=false) fails closed: zero inbound clients.
 	state = sampleCluster(t)
-	state.Bindings = []SubscriptionBinding{
+	state.Bindings = []topology.SubscriptionBinding{
 		{XrayEmail: "unset-status", SubToken: "tok-unset", ChainID: 1, ClientUUID: genUUID(t), Status: "", Enabled: false},
 	}
 	exitCfg, err := BuildNodeConfig(state, "node-exit-1")
@@ -295,23 +299,23 @@ func TestDeterministicSerializationAndConfigHash(t *testing.T) {
 	s1 := sampleCluster(t)
 
 	// Build a second state with reversed nodes, chains, bindings, and differently-ordered gateway JSON keys.
-	s2 := ClusterState{
-		Nodes: []NodeConfig{s1.Nodes[1], s1.Nodes[0]},
-		Chains: []ChainConfig{
+	s2 := topology.ClusterState{
+		Nodes: []topology.NodeConfig{s1.Nodes[1], s1.Nodes[0]},
+		Chains: []topology.ChainConfig{
 			{
-				ID:              s1.Chains[1].ID,
-				Name:            s1.Chains[1].Name,
-				Label:           s1.Chains[1].Label,
-				EntryPort:       s1.Chains[1].EntryPort,
-				EgressMode:      s1.Chains[1].EgressMode,
-				GatewayID:       s1.Chains[1].GatewayID,
-				GatewayOutbound: json.RawMessage(`{ "settings": { "servers": [ { "port": 1080, "address": "203.0.113.50" } ] }, "protocol": "socks", "tag": "different" }`),
-				Enabled:         s1.Chains[1].Enabled,
-				Hops:            []ChainHopConfig{s1.Chains[1].Hops[1], s1.Chains[1].Hops[0]},
+				ID:            s1.Chains[1].ID,
+				Name:          s1.Chains[1].Name,
+				Label:         s1.Chains[1].Label,
+				EntryPort:     s1.Chains[1].EntryPort,
+				EgressMode:    s1.Chains[1].EgressMode,
+				GatewayID:     s1.Chains[1].GatewayID,
+				GatewayConfig: &upstream.NormalizedConfig{Protocol: upstream.ProtocolSOCKS, Host: "203.0.113.50", Port: 1080, SOCKS: &upstream.SOCKSSpec{}},
+				Enabled:       s1.Chains[1].Enabled,
+				Hops:          []topology.ChainHopConfig{s1.Chains[1].Hops[1], s1.Chains[1].Hops[0]},
 			},
 			s1.Chains[0],
 		},
-		Bindings: []SubscriptionBinding{s1.Bindings[4], s1.Bindings[3], s1.Bindings[2], s1.Bindings[1], s1.Bindings[0]},
+		Bindings: []topology.SubscriptionBinding{s1.Bindings[4], s1.Bindings[3], s1.Bindings[2], s1.Bindings[1], s1.Bindings[0]},
 	}
 
 	for _, name := range []string{"node-entry-2", "node-exit-1"} {
@@ -572,7 +576,7 @@ func TestValidateExternalDestWithResolver(t *testing.T) {
 			gotHost = host
 			return []netip.Addr{pubV4, pubV6}, nil
 		}
-		require.NoError(t, ValidateExternalDestWithResolver(context.Background(), "WWW.Example.COM:443", clusterIPs, resolver))
+		require.NoError(t, topology.ValidateExternalDestWithResolver(context.Background(), "WWW.Example.COM:443", clusterIPs, resolver))
 		assert.Equal(t, 1, calls)
 		assert.Equal(t, "www.example.com", gotHost)
 	})
@@ -584,7 +588,7 @@ func TestValidateExternalDestWithResolver(t *testing.T) {
 		resolver := func(_ context.Context, _ string) ([]netip.Addr, error) {
 			return []netip.Addr{mappedPub}, nil
 		}
-		require.NoError(t, ValidateExternalDestWithResolver(context.Background(), "cdn.example.com:443", clusterIPs, resolver))
+		require.NoError(t, topology.ValidateExternalDestWithResolver(context.Background(), "cdn.example.com:443", clusterIPs, resolver))
 	})
 
 	t.Run("literal public IP skips resolver", func(t *testing.T) {
@@ -594,7 +598,7 @@ func TestValidateExternalDestWithResolver(t *testing.T) {
 			return nil, errors.New("resolver must not be called for IP literal")
 		}
 		for _, dest := range []string{"203.0.113.50:443", "[2001:db8::50]:443"} {
-			require.NoErrorf(t, ValidateExternalDestWithResolver(context.Background(), dest, clusterIPs, resolver), "ValidateExternalDestWithResolver(%q)", dest)
+			require.NoErrorf(t, topology.ValidateExternalDestWithResolver(context.Background(), dest, clusterIPs, resolver), "ValidateExternalDestWithResolver(%q)", dest)
 		}
 		assert.Zero(t, calls, "resolver called for IP literals")
 	})
@@ -606,14 +610,14 @@ func TestValidateExternalDestWithResolver(t *testing.T) {
 			return []netip.Addr{pubV4}, nil
 		}
 		for _, dest := range []string{"localhost:443", "127.0.0.1:443", "metadata.google.internal:80", "bad"} {
-			require.ErrorIsf(t, ValidateExternalDestWithResolver(context.Background(), dest, clusterIPs, resolver), ErrInvalidExternalDest, "ValidateExternalDestWithResolver(%q)", dest)
+			require.ErrorIsf(t, topology.ValidateExternalDestWithResolver(context.Background(), dest, clusterIPs, resolver), topology.ErrInvalidExternalDest, "ValidateExternalDestWithResolver(%q)", dest)
 		}
 		assert.Zero(t, calls, "resolver called for syntactically invalid dests")
 	})
 
 	t.Run("nil resolver falls back to syntactic check", func(t *testing.T) {
-		require.NoError(t, ValidateExternalDestWithResolver(context.Background(), "www.example.com:443", clusterIPs, nil))
-		require.ErrorIs(t, ValidateExternalDestWithResolver(context.Background(), "127.0.0.1:443", clusterIPs, nil), ErrInvalidExternalDest)
+		require.NoError(t, topology.ValidateExternalDestWithResolver(context.Background(), "www.example.com:443", clusterIPs, nil))
+		require.ErrorIs(t, topology.ValidateExternalDestWithResolver(context.Background(), "127.0.0.1:443", clusterIPs, nil), topology.ErrInvalidExternalDest)
 	})
 
 	t.Run("nil context is handled safely", func(t *testing.T) {
@@ -624,7 +628,7 @@ func TestValidateExternalDestWithResolver(t *testing.T) {
 			return []netip.Addr{pubV4}, nil
 		}
 		var nilCtx context.Context
-		require.NoError(t, ValidateExternalDestWithResolver(nilCtx, "www.example.com:443", clusterIPs, resolver))
+		require.NoError(t, topology.ValidateExternalDestWithResolver(nilCtx, "www.example.com:443", clusterIPs, resolver))
 	})
 
 	t.Run("resolver error fails closed", func(t *testing.T) {
@@ -632,8 +636,8 @@ func TestValidateExternalDestWithResolver(t *testing.T) {
 		resolver := func(_ context.Context, _ string) ([]netip.Addr, error) {
 			return nil, dnsErr
 		}
-		err := ValidateExternalDestWithResolver(context.Background(), "www.example.com:443", clusterIPs, resolver)
-		require.ErrorIs(t, err, ErrInvalidExternalDest)
+		err := topology.ValidateExternalDestWithResolver(context.Background(), "www.example.com:443", clusterIPs, resolver)
+		require.ErrorIs(t, err, topology.ErrInvalidExternalDest)
 		require.ErrorIs(t, err, dnsErr)
 	})
 
@@ -642,7 +646,7 @@ func TestValidateExternalDestWithResolver(t *testing.T) {
 			resolver := func(_ context.Context, _ string) ([]netip.Addr, error) {
 				return empty, nil
 			}
-			require.ErrorIsf(t, ValidateExternalDestWithResolver(context.Background(), "www.example.com:443", clusterIPs, resolver), ErrInvalidExternalDest, "empty DNS result (%v)", empty)
+			require.ErrorIsf(t, topology.ValidateExternalDestWithResolver(context.Background(), "www.example.com:443", clusterIPs, resolver), topology.ErrInvalidExternalDest, "empty DNS result (%v)", empty)
 		}
 	})
 
@@ -654,8 +658,8 @@ func TestValidateExternalDestWithResolver(t *testing.T) {
 			calls++
 			return []netip.Addr{pubV4}, nil
 		}
-		err := ValidateExternalDestWithResolver(ctx, "www.example.com:443", clusterIPs, resolver)
-		require.ErrorIs(t, err, ErrInvalidExternalDest)
+		err := topology.ValidateExternalDestWithResolver(ctx, "www.example.com:443", clusterIPs, resolver)
+		require.ErrorIs(t, err, topology.ErrInvalidExternalDest)
 		require.ErrorIs(t, err, context.Canceled)
 		assert.Zero(t, calls, "resolver called on canceled context")
 	})
@@ -697,13 +701,13 @@ func TestValidateExternalDestWithResolver(t *testing.T) {
 			resolver := func(_ context.Context, _ string) ([]netip.Addr, error) {
 				return []netip.Addr{tc.addr}, nil
 			}
-			require.ErrorIsf(t, ValidateExternalDestWithResolver(context.Background(), "rebind.example.com:443", clusterIPs, resolver), ErrInvalidExternalDest, "solo %s (%v)", tc.name, tc.addr)
+			require.ErrorIsf(t, topology.ValidateExternalDestWithResolver(context.Background(), "rebind.example.com:443", clusterIPs, resolver), topology.ErrInvalidExternalDest, "solo %s (%v)", tc.name, tc.addr)
 		})
 		t.Run("rejects mixed public plus "+tc.name, func(t *testing.T) {
 			resolver := func(_ context.Context, _ string) ([]netip.Addr, error) {
 				return []netip.Addr{pubV4, tc.addr, pubV6}, nil
 			}
-			require.ErrorIsf(t, ValidateExternalDestWithResolver(context.Background(), "dual.example.com:443", clusterIPs, resolver), ErrInvalidExternalDest, "mixed %s (%v)", tc.name, tc.addr)
+			require.ErrorIsf(t, topology.ValidateExternalDestWithResolver(context.Background(), "dual.example.com:443", clusterIPs, resolver), topology.ErrInvalidExternalDest, "mixed %s (%v)", tc.name, tc.addr)
 		})
 	}
 }
@@ -712,7 +716,7 @@ func TestClientTransportVisionAndXHTTP(t *testing.T) {
 	// 1. Entry node in vision mode: client inbounds use tcp + reality + flow=xtls-rprx-vision (no xhttpSettings),
 	//    while hop0->hop1 transit outbounds stay strictly xhttp + reality with empty flow.
 	state := sampleCluster(t)
-	state.Nodes[1].ClientTransport = ClientTransportVision
+	state.Nodes[1].ClientTransport = topology.ClientTransportVision
 
 	entryCfg, err := BuildNodeConfig(state, "node-entry-2")
 	require.NoError(t, err, "BuildNodeConfig(entry, vision)")
@@ -734,7 +738,7 @@ func TestClientTransportVisionAndXHTTP(t *testing.T) {
 		clients := requireVLESSClients(t, inb)
 		assert.NotEmptyf(t, clients, "%s expected >= 1 client", tag)
 		for _, c := range clients {
-			assert.Equalf(t, VLESSFlowVision, c.Flow, "%s client %q", tag, c.Email)
+			assert.Equalf(t, topology.VLESSFlowVision, c.Flow, "%s client %q", tag, c.Email)
 		}
 	}
 
@@ -759,7 +763,7 @@ func TestClientTransportVisionAndXHTTP(t *testing.T) {
 
 	// 2. Exit node in vision mode: client-v4/v6 use tcp + reality + vision flow + preserved sockopt,
 	//    while transit-v4/v6 remain strictly xhttp + reality with empty client flow.
-	state.Nodes[0].ClientTransport = ClientTransportVision
+	state.Nodes[0].ClientTransport = topology.ClientTransportVision
 	exitCfg, err := BuildNodeConfig(state, "node-exit-1")
 	require.NoError(t, err, "BuildNodeConfig(exit, vision)")
 	exitInbounds := make(map[string]InboundConfig)
@@ -778,7 +782,7 @@ func TestClientTransportVisionAndXHTTP(t *testing.T) {
 		}
 		clients := requireVLESSClients(t, inb)
 		require.Len(t, clients, 1)
-		assert.Equal(t, VLESSFlowVision, clients[0].Flow)
+		assert.Equal(t, topology.VLESSFlowVision, clients[0].Flow)
 	}
 	for _, tag := range []string{"transit-v4"} {
 		inb, ok := exitInbounds[tag]
@@ -795,14 +799,14 @@ func TestClientTransportVisionAndXHTTP(t *testing.T) {
 	require.NoError(t, err, "BuildInboundUsers(node-entry-2, vision)")
 	for _, list := range visionEntryUsers {
 		for _, u := range list.Users {
-			assert.Equalf(t, VLESSFlowVision, u.Flow, "BuildInboundUsers entry %s user %q", list.Tag, u.Email)
+			assert.Equalf(t, topology.VLESSFlowVision, u.Flow, "BuildInboundUsers entry %s user %q", list.Tag, u.Email)
 		}
 	}
 	visionExitUsers, err := BuildInboundUsers(state, "node-exit-1")
 	require.NoError(t, err, "BuildInboundUsers(node-exit-1, vision)")
 	for _, list := range visionExitUsers {
 		for _, u := range list.Users {
-			assert.Equalf(t, VLESSFlowVision, u.Flow, "BuildInboundUsers exit %s user %q", list.Tag, u.Email)
+			assert.Equalf(t, topology.VLESSFlowVision, u.Flow, "BuildInboundUsers exit %s user %q", list.Tag, u.Email)
 		}
 	}
 
@@ -822,23 +826,23 @@ func TestClientTransportVisionAndXHTTP(t *testing.T) {
 
 	// 4. Subscription endpoints carry Transport="tcp", Flow="xtls-rprx-vision" for vision
 	//    and Transport="xhttp", Flow="" for xhttp/default.
-	eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], SubscriptionOptions{})
+	eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], topology.SubscriptionOptions{})
 	require.Len(t, eps, 2)
 	for _, ep := range eps {
 		assert.Equal(t, "tcp", ep.Transport)
-		assert.Equal(t, VLESSFlowVision, ep.Flow)
+		assert.Equal(t, topology.VLESSFlowVision, ep.Flow)
 		assert.Empty(t, ep.XHTTPPath)
 		assert.Empty(t, ep.XHTTPMode)
 		assert.Empty(t, ep.XPaddingBytes)
 	}
-	xhttpEps := BuildSubscriptionEndpointsFromChains(xhttpState.Nodes, xhttpState.Chains, xhttpState.Bindings[:2], SubscriptionOptions{})
+	xhttpEps := topology.BuildSubscriptionEndpointsFromChains(xhttpState.Nodes, xhttpState.Chains, xhttpState.Bindings[:2], topology.SubscriptionOptions{})
 	require.Len(t, xhttpEps, 2)
 	for _, ep := range xhttpEps {
-		assert.Equal(t, ClientTransportXHTTP, ep.Transport)
+		assert.Equal(t, topology.ClientTransportXHTTP, ep.Transport)
 		assert.Empty(t, ep.Flow)
-		assert.Equal(t, DefaultXHTTPPath, ep.XHTTPPath)
-		assert.Equal(t, DefaultXHTTPMode, ep.XHTTPMode)
-		assert.Equal(t, DefaultXPaddingBytes, ep.XPaddingBytes)
+		assert.Equal(t, topology.DefaultXHTTPPath, ep.XHTTPPath)
+		assert.Equal(t, topology.DefaultXHTTPMode, ep.XHTTPMode)
+		assert.Equal(t, topology.DefaultXPaddingBytes, ep.XPaddingBytes)
 	}
 
 	// 5. Invalid ClientTransport fails closed everywhere.
@@ -858,28 +862,28 @@ func TestClientTransportVisionAndXHTTP(t *testing.T) {
 		require.Errorf(t, err, "BuildInboundUsers(exit, %q)", bad)
 
 		// BuildSubscriptionEndpointsFromChains skips invalid transport nodes fail-closed.
-		filtered := BuildSubscriptionEndpointsFromChains(badState.Nodes, badState.Chains, badState.Bindings, SubscriptionOptions{})
+		filtered := topology.BuildSubscriptionEndpointsFromChains(badState.Nodes, badState.Chains, badState.Bindings, topology.SubscriptionOptions{})
 		for _, ep := range filtered {
 			assert.NotEqualf(t, "node-entry-2", ep.NodeName, "invalid transport node (%q) must not be published", bad)
 		}
 	}
 
 	// 6. ValidatePublicDomain accepts clean hostnames and rejects IPs, schemes, ports, and invalid labels.
-	normDom, err := ValidatePublicDomain("  Node.Example.COM ")
+	normDom, err := topology.ValidatePublicDomain("  Node.Example.COM ")
 	require.NoError(t, err)
 	assert.Equal(t, "node.example.com", normDom)
-	emptyDom, err := ValidatePublicDomain("   ")
+	emptyDom, err := topology.ValidatePublicDomain("   ")
 	require.NoError(t, err)
 	assert.Empty(t, emptyDom)
 	for _, bad := range []string{"198.51.100.10", "2001:db8::1", "https://node.example.com", "node.example.com:443", "localhost", "bad domain.example.com", "\r\nnode.example.com", "node.example.com\t"} {
-		_, err := ValidatePublicDomain(bad)
+		_, err := topology.ValidatePublicDomain(bad)
 		require.Errorf(t, err, "ValidatePublicDomain(%q)", bad)
 	}
 }
 
 func TestFingerprintAndSpiderXDefaultsAndOverrides(t *testing.T) {
-	assert.Equal(t, "firefox", DefaultFingerprint)
-	assert.Equal(t, "/", DefaultSpiderX)
+	assert.Equal(t, "firefox", topology.DefaultFingerprint)
+	assert.Equal(t, "/", topology.DefaultSpiderX)
 
 	// 1. Default fingerprint ("firefox") and spiderX ("/") in hop outbounds and subscription endpoints.
 	state := sampleCluster(t)
@@ -891,7 +895,7 @@ func TestFingerprintAndSpiderXDefaultsAndOverrides(t *testing.T) {
 	assert.Equal(t, "firefox", rs["fingerprint"])
 	assert.Equal(t, "/", rs["spiderX"])
 
-	eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], SubscriptionOptions{})
+	eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], topology.SubscriptionOptions{})
 	require.Len(t, eps, 2)
 	for _, ep := range eps {
 		assert.Equal(t, "firefox", ep.Fingerprint)
@@ -908,7 +912,7 @@ func TestFingerprintAndSpiderXDefaultsAndOverrides(t *testing.T) {
 	assert.Equal(t, "chrome", chromeRS["fingerprint"])
 	assert.Equal(t, "/cluster-spx", chromeRS["spiderX"])
 
-	chromeEps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], SubscriptionOptions{
+	chromeEps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], topology.SubscriptionOptions{
 		Fingerprint: "chrome",
 		SpiderX:     "/sub-spx",
 	})
@@ -931,7 +935,7 @@ func TestFingerprintAndSpiderXDefaultsAndOverrides(t *testing.T) {
 	assert.Equal(t, "safari", overrideRS["fingerprint"])
 	assert.Equal(t, "/entry-spx", overrideRS["spiderX"])
 
-	overrideEps := BuildSubscriptionEndpointsFromChains(nodeOverride.Nodes, nodeOverride.Chains, nodeOverride.Bindings[:2], SubscriptionOptions{
+	overrideEps := topology.BuildSubscriptionEndpointsFromChains(nodeOverride.Nodes, nodeOverride.Chains, nodeOverride.Bindings[:2], topology.SubscriptionOptions{
 		Fingerprint: "chrome",
 		SpiderX:     "/sub-spx",
 	})
@@ -953,7 +957,7 @@ func TestFingerprintAndSpiderXDefaultsAndOverrides(t *testing.T) {
 		_, err = BuildNodeConfig(badCluster, "node-entry-2")
 		require.Errorf(t, err, "BuildNodeConfig invalid cluster fingerprint %q", badFP)
 
-		assert.Empty(t, BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], SubscriptionOptions{Fingerprint: badFP}))
+		assert.Empty(t, topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], topology.SubscriptionOptions{Fingerprint: badFP}))
 	}
 	for _, badSpx := range []string{"no-leading-slash", " /space", "/tab\t", "/ctrl\n"} {
 		bad := sampleCluster(t)
@@ -966,19 +970,19 @@ func TestFingerprintAndSpiderXDefaultsAndOverrides(t *testing.T) {
 		_, err = BuildNodeConfig(badCluster, "node-entry-2")
 		require.Errorf(t, err, "BuildNodeConfig invalid cluster spiderX %q", badSpx)
 
-		assert.Empty(t, BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], SubscriptionOptions{SpiderX: badSpx}))
+		assert.Empty(t, topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], topology.SubscriptionOptions{SpiderX: badSpx}))
 	}
 }
 
 func TestRelayVsExitRoutingAndSniffingConfig(t *testing.T) {
 	// 1. Disabled direct chain must NOT turn a pure relay node into an egress node.
 	state := sampleCluster(t)
-	state.Chains = append(state.Chains, ChainConfig{
+	state.Chains = append(state.Chains, topology.ChainConfig{
 		ID:         3,
 		Name:       "disabled-direct-on-entry",
-		EgressMode: ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    false,
-		Hops:       []ChainHopConfig{{HopOrder: 0, NodeID: state.Nodes[1].ID}},
+		Hops:       []topology.ChainHopConfig{{HopOrder: 0, NodeID: state.Nodes[1].ID}},
 	})
 	relayCfg, err := BuildNodeConfig(state, "node-entry-2")
 	require.NoError(t, err)
@@ -1015,11 +1019,11 @@ func TestRelayVsExitRoutingAndSniffingConfig(t *testing.T) {
 
 	// 3. Explicit NodeConfig overrides on pure relay node.
 	overrideRelay := sampleCluster(t)
-	overrideRelay.Nodes[1].DomainStrategy = DomainStrategyIPIfNonMatch
-	overrideRelay.Nodes[1].SniffingMode = SniffingModeOn
+	overrideRelay.Nodes[1].DomainStrategy = topology.DomainStrategyIPIfNonMatch
+	overrideRelay.Nodes[1].SniffingMode = topology.SniffingModeOn
 	overrideRelay.Nodes[1].SniffingDestOverride = []string{"http", "tls", "fakedns", "http"}
 	overrideRelay.Nodes[1].SniffingRouteOnly = true
-	overrideRelay.Nodes[1].BlockPrivateIPs = BlockPrivateIPsTrue
+	overrideRelay.Nodes[1].BlockPrivateIPs = topology.BlockPrivateIPsTrue
 
 	ovrRelayCfg, err := BuildNodeConfig(overrideRelay, "node-entry-2")
 	require.NoError(t, err)
@@ -1035,9 +1039,9 @@ func TestRelayVsExitRoutingAndSniffingConfig(t *testing.T) {
 
 	// 4. Explicit NodeConfig overrides on exit node (disable sniffing, private-IP block, and set AsIs).
 	overrideExit := sampleCluster(t)
-	overrideExit.Nodes[0].DomainStrategy = DomainStrategyAsIs
-	overrideExit.Nodes[0].SniffingMode = SniffingModeFalse
-	overrideExit.Nodes[0].BlockPrivateIPs = BlockPrivateIPsOff
+	overrideExit.Nodes[0].DomainStrategy = topology.DomainStrategyAsIs
+	overrideExit.Nodes[0].SniffingMode = topology.SniffingModeFalse
+	overrideExit.Nodes[0].BlockPrivateIPs = topology.BlockPrivateIPsOff
 
 	ovrExitCfg, err := BuildNodeConfig(overrideExit, "node-exit-1")
 	require.NoError(t, err)
@@ -1055,12 +1059,12 @@ func TestRelayVsExitRoutingAndSniffingConfig(t *testing.T) {
 	// 5. Fail-closed validation on invalid DomainStrategy, SniffingMode, SniffingDestOverride, BlockPrivateIPs.
 	badCases := []struct {
 		name   string
-		mutate func(*NodeConfig)
+		mutate func(*topology.NodeConfig)
 	}{
-		{"invalid_domain_strategy", func(n *NodeConfig) { n.DomainStrategy = "UseIP" }},
-		{"invalid_sniffing_mode", func(n *NodeConfig) { n.SniffingMode = "enabled" }},
-		{"invalid_dest_override", func(n *NodeConfig) { n.SniffingDestOverride = []string{"http", "dns"} }},
-		{"invalid_block_private_ips", func(n *NodeConfig) { n.BlockPrivateIPs = "yes" }},
+		{"invalid_domain_strategy", func(n *topology.NodeConfig) { n.DomainStrategy = "UseIP" }},
+		{"invalid_sniffing_mode", func(n *topology.NodeConfig) { n.SniffingMode = "enabled" }},
+		{"invalid_dest_override", func(n *topology.NodeConfig) { n.SniffingDestOverride = []string{"http", "dns"} }},
+		{"invalid_block_private_ips", func(n *topology.NodeConfig) { n.BlockPrivateIPs = "yes" }},
 	}
 	for _, tc := range badCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1105,14 +1109,14 @@ func TestXHTTPTransitXMuxAndTCPKeepAlive(t *testing.T) {
 	wgEntry.WGIP = "10.250.0.1"
 	wgExit := makeUniversalNode(t, 2, "wg-exit", "198.51.100.20", "")
 	wgExit.WGIP = "10.250.0.2"
-	wgState := ClusterState{
-		Nodes: []NodeConfig{wgEntry, wgExit},
-		Chains: []ChainConfig{
+	wgState := topology.ClusterState{
+		Nodes: []topology.NodeConfig{wgEntry, wgExit},
+		Chains: []topology.ChainConfig{
 			{
-				ID: 1, Name: "wg-chain", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
+				ID: 1, Name: "wg-chain", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
 					{HopOrder: 0, NodeID: 1},
-					{HopOrder: 1, NodeID: 2, TransitFamily: TransitFamilyWG0, TransitUUID: genUUID(t)},
+					{HopOrder: 1, NodeID: 2, TransitFamily: topology.TransitFamilyWG0, TransitUUID: genUUID(t)},
 				},
 			},
 		},
@@ -1132,15 +1136,15 @@ func TestXHTTPTransitXMuxAndTCPKeepAlive(t *testing.T) {
 	assert.Equal(t, 30, wgTransit.StreamSettings.Sockopt.TCPKeepAliveInterval)
 
 	// 3. DialerProxy + XHTTP transit preserves both dialerProxy and tcpKeepAliveInterval.
-	gwState := ClusterState{
-		Nodes: []NodeConfig{wgEntry, wgExit},
-		Chains: []ChainConfig{
+	gwState := topology.ClusterState{
+		Nodes: []topology.NodeConfig{wgEntry, wgExit},
+		Chains: []topology.ChainConfig{
 			{
-				ID: 1, Name: "gw-xhttp-chain", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
-					{HopOrder: 1, Kind: ChainHopKindGateway, GatewayID: 10, GatewayOutbound: json.RawMessage(`{"protocol":"socks","settings":{"servers":[{"address":"203.0.113.50","port":1080}]}}`)},
-					{HopOrder: 2, Kind: ChainHopKindNode, NodeID: 2, TransitFamily: TransitFamilyIPv4, TransitUUID: genUUID(t)},
+				ID: 1, Name: "gw-xhttp-chain", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+					{HopOrder: 1, Kind: topology.ChainHopKindGateway, GatewayID: 10, GatewayConfig: &upstream.NormalizedConfig{Version: 1, Protocol: upstream.ProtocolSOCKS, Host: "203.0.113.50", Port: 1080, SOCKS: &upstream.SOCKSSpec{}}},
+					{HopOrder: 2, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: genUUID(t)},
 				},
 			},
 		},
@@ -1153,9 +1157,9 @@ func TestXHTTPTransitXMuxAndTCPKeepAlive(t *testing.T) {
 
 	// 4. Configurable ClusterState and NodeConfig overrides + explicit disable (&XHTTPXMuxSettings{}, ptrInt(0)).
 	customState := sampleCluster(t)
-	customState.TransitXHTTPXMux = &XHTTPXMuxSettings{MaxConcurrency: "16-32", HKeepAlivePeriod: 45}
+	customState.TransitXHTTPXMux = &topology.XHTTPXMuxSettings{MaxConcurrency: "16-32", HKeepAlivePeriod: 45}
 	customState.TransitTCPKeepAliveInterval = intPtr(45)
-	customState.Nodes[0].TransitXHTTPXMux = &XHTTPXMuxSettings{
+	customState.Nodes[0].TransitXHTTPXMux = &topology.XHTTPXMuxSettings{
 		MaxConcurrency:   "8-16",
 		HMaxReusableSecs: "1800-3000",
 		HKeepAlivePeriod: 60,
@@ -1182,9 +1186,9 @@ func TestXHTTPTransitXMuxAndTCPKeepAlive(t *testing.T) {
 
 	// Explicit disable omits xmux and tcpKeepAliveInterval.
 	disabledState := sampleCluster(t)
-	disabledState.Nodes[1].TransitXHTTPXMux = &XHTTPXMuxSettings{}
+	disabledState.Nodes[1].TransitXHTTPXMux = &topology.XHTTPXMuxSettings{}
 	disabledState.Nodes[1].TransitTCPKeepAliveInterval = intPtr(0)
-	disabledState.Nodes[0].TransitXHTTPXMux = &XHTTPXMuxSettings{}
+	disabledState.Nodes[0].TransitXHTTPXMux = &topology.XHTTPXMuxSettings{}
 	disabledState.Nodes[0].TransitTCPKeepAliveInterval = intPtr(0)
 
 	disEntryCfg, err := BuildNodeConfig(disabledState, "node-entry-2")
@@ -1200,7 +1204,7 @@ func TestXHTTPTransitXMuxAndTCPKeepAlive(t *testing.T) {
 	assert.Nil(t, disTransit.StreamSettings.Sockopt)
 
 	// 5. Fail-closed validation rejects invalid xmux and tcpKeepAliveInterval.
-	invalidXMuxCases := []*XHTTPXMuxSettings{
+	invalidXMuxCases := []*topology.XHTTPXMuxSettings{
 		{HKeepAlivePeriod: -1},
 		{HKeepAlivePeriod: 86401},
 		{MaxConcurrency: "32-16"},

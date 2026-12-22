@@ -26,15 +26,20 @@ var (
 )
 
 // ErrorEnvelope is the canonical JSON error format across all /api/v1/* endpoints.
-// Optional diagnostic fields (NodeID, NodeName, Stage, Reason) are populated only on
-// authenticated 502 reconcile_failed responses.
+// Optional diagnostic fields (NodeID, NodeName, Stage, Reason, AppliedNodes,
+// AppliedCount, FailedNodes, SkippedNodes) are populated only on authenticated
+// 502 reconcile_failed responses.
 type ErrorEnvelope struct {
-	Code     string `json:"code"`
-	Error    string `json:"error"`
-	NodeID   int64  `json:"node_id,omitempty"`
-	NodeName string `json:"node_name,omitempty"`
-	Stage    string `json:"stage,omitempty"`
-	Reason   string `json:"reason,omitempty"`
+	Code         string  `json:"code"`
+	Error        string  `json:"error"`
+	NodeID       int64   `json:"node_id,omitempty"`
+	NodeName     string  `json:"node_name,omitempty"`
+	Stage        string  `json:"stage,omitempty"`
+	Reason       string  `json:"reason,omitempty"`
+	AppliedNodes []int64 `json:"applied_nodes,omitempty"`
+	AppliedCount *int    `json:"applied_count,omitempty"`
+	FailedNodes  []int64 `json:"failed_nodes,omitempty"`
+	SkippedNodes []int64 `json:"skipped_nodes,omitempty"`
 }
 
 // ListEnvelope wraps every list response array in {"items": [...]}.

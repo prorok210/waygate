@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -35,8 +36,8 @@ func TestSingboxAnyTLSTransitInboundValidation(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, cfg.TransitInbounds, 1)
 		tin := cfg.TransitInbounds[0]
-		assert.Equal(t, xray.ClientProtocolAnyTLS, tin.EffectiveProtocol())
-		assert.Equal(t, xray.SecurityModeTLS, tin.EffectiveSecurityMode())
+		assert.Equal(t, topology.ClientProtocolAnyTLS, tin.EffectiveProtocol())
+		assert.Equal(t, topology.SecurityModeTLS, tin.EffectiveSecurityMode())
 		assert.Empty(t, tin.EffectiveTransport())
 		assert.Equal(t, []string{"stop=8", "0=30-30", "1=100-400"}, tin.PaddingScheme)
 		assert.Equal(t, "15s", tin.IdleSessionCheckInterval)
@@ -47,8 +48,8 @@ func TestSingboxAnyTLSTransitInboundValidation(t *testing.T) {
 	t.Run("defaults protocol to vless and rejects anytls fields on vless", func(t *testing.T) {
 		cfg, err := driversingbox.ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"vless-8445","port":8445}]}`)
 		require.NoError(t, err)
-		assert.Equal(t, xray.ClientProtocolVLESS, cfg.TransitInbounds[0].EffectiveProtocol())
-		assert.Equal(t, xray.TransitTransportVision, cfg.TransitInbounds[0].EffectiveTransport())
+		assert.Equal(t, topology.ClientProtocolVLESS, cfg.TransitInbounds[0].EffectiveProtocol())
+		assert.Equal(t, topology.TransitTransportVision, cfg.TransitInbounds[0].EffectiveTransport())
 
 		_, err = driversingbox.ParseSingboxCoreConfig(`{"transit_inbounds":[{"tag":"vless-8445","port":8445,"padding_scheme":["stop=4"]}]}`)
 		require.Error(t, err)
@@ -87,9 +88,9 @@ func TestSingboxAnyTLSTransitInboundValidation(t *testing.T) {
 	})
 
 	t.Run("compatible priority rejects anytls even with transport string", func(t *testing.T) {
-		_, ok := xray.CompatibleSingboxToXrayTransitInboundPriority(xray.ClientProtocolAnyTLS, xray.TransitTransportGRPC)
+		_, ok := topology.CompatibleSingboxToXrayTransitInboundPriority(topology.ClientProtocolAnyTLS, topology.TransitTransportGRPC)
 		assert.False(t, ok)
-		prio, ok := xray.CompatibleSingboxToXrayTransitInboundPriority(xray.ClientProtocolVLESS, xray.TransitTransportGRPC)
+		prio, ok := topology.CompatibleSingboxToXrayTransitInboundPriority(topology.ClientProtocolVLESS, topology.TransitTransportGRPC)
 		assert.True(t, ok)
 		assert.Equal(t, 0, prio)
 	})
@@ -101,12 +102,12 @@ func TestSingboxAnyTLSTransitCrossCoreAndPlan(t *testing.T) {
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 	priv, pub, sid := kp.PrivateKey, kp.PublicKey, "0123456789abcdef"
-	sbRelay := xray.NodeConfig{
+	sbRelay := topology.NodeConfig{
 		ID:                1,
 		Name:              "sb-relay",
-		CoreType:          xray.CoreTypeSingbox,
+		CoreType:          topology.CoreTypeSingbox,
 		PublicIPv4:        "198.51.100.1",
-		RealityMode:       xray.RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "relay.example.com",
 		CoverTLSPort:      9443,
 		RealityPrivateKey: priv,
@@ -117,14 +118,14 @@ func TestSingboxAnyTLSTransitCrossCoreAndPlan(t *testing.T) {
 	xrRelay := sbRelay
 	xrRelay.ID = 3
 	xrRelay.Name = "xr-relay"
-	xrRelay.CoreType = xray.CoreTypeXray
-	xrRelay.ClientTransport = xray.ClientTransportVision
-	xrRelay.TransitTransport = xray.TransitTransportVision
+	xrRelay.CoreType = topology.CoreTypeXray
+	xrRelay.ClientTransport = topology.ClientTransportVision
+	xrRelay.TransitTransport = topology.TransitTransportVision
 
-	sbExit := xray.NodeConfig{
+	sbExit := topology.NodeConfig{
 		ID:       2,
 		Name:     "sb-exit",
-		CoreType: xray.CoreTypeSingbox,
+		CoreType: topology.CoreTypeSingbox,
 		CoreConfigJSON: `{
 			"transit_inbounds": [
 				{
@@ -149,7 +150,7 @@ func TestSingboxAnyTLSTransitCrossCoreAndPlan(t *testing.T) {
 		}`,
 		PublicIPv4:        "198.51.100.2",
 		PublicDomain:      "exit.example.com",
-		RealityMode:       xray.RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "exit.example.com",
 		CoverTLSPort:      9443,
 		RealityPrivateKey: priv,
@@ -162,31 +163,31 @@ func TestSingboxAnyTLSTransitCrossCoreAndPlan(t *testing.T) {
 	uuidClient := "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 
 	t.Run("builds singbox -> singbox anytls plan with auth_user routing", func(t *testing.T) {
-		state := xray.ClusterState{
-			Nodes: []xray.NodeConfig{sbRelay, sbExit},
-			Chains: []xray.ChainConfig{{
+		state := topology.ClusterState{
+			Nodes: []topology.NodeConfig{sbRelay, sbExit},
+			Chains: []topology.ChainConfig{{
 				ID:         7,
 				Name:       "sb-anytls-chain",
-				EgressMode: xray.ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops: []xray.ChainHopConfig{
-					{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: sbRelay.ID, TransitFamily: xray.TransitFamilyIPv4},
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: sbRelay.ID, TransitFamily: topology.TransitFamilyIPv4},
 					{
 						HopOrder:          1,
-						Kind:              xray.ChainHopKindNode,
+						Kind:              topology.ChainHopKindNode,
 						NodeID:            sbExit.ID,
-						TransitFamily:     xray.TransitFamilyIPv4,
+						TransitFamily:     topology.TransitFamilyIPv4,
 						TransitInboundTag: "anytls-8445",
 						TransitUUID:       uuidHop,
 					},
 				},
 			}},
-			Bindings: []xray.SubscriptionBinding{{
+			Bindings: []topology.SubscriptionBinding{{
 				XrayEmail:  "alice@example.com",
 				SubToken:   "tok-1",
 				ChainID:    7,
 				ClientUUID: uuidClient,
-				Status:     xray.UserStatusActive,
+				Status:     topology.UserStatusActive,
 				Enabled:    true,
 			}},
 		}
@@ -195,7 +196,7 @@ func TestSingboxAnyTLSTransitCrossCoreAndPlan(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, relayPlan.NextHopOutbounds, 1)
 		nh := relayPlan.NextHopOutbounds[0]
-		assert.Equal(t, xray.ClientProtocolAnyTLS, nh.Protocol)
+		assert.Equal(t, topology.ClientProtocolAnyTLS, nh.Protocol)
 		assert.Equal(t, uuidHop, nh.UUID)
 		assert.Equal(t, "20s", nh.IdleSessionCheckInterval)
 		assert.Equal(t, "90s", nh.IdleSessionTimeout)
@@ -207,7 +208,7 @@ func TestSingboxAnyTLSTransitCrossCoreAndPlan(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, exitPlan.TransitInbounds, 1)
 		tin := exitPlan.TransitInbounds[0]
-		assert.Equal(t, xray.ClientProtocolAnyTLS, tin.Protocol)
+		assert.Equal(t, topology.ClientProtocolAnyTLS, tin.Protocol)
 		assert.Equal(t, []string{"stop=6", "0=30-30"}, tin.PaddingScheme)
 		assert.Empty(t, tin.Transport)
 		require.Len(t, tin.Users, 1)
@@ -218,20 +219,20 @@ func TestSingboxAnyTLSTransitCrossCoreAndPlan(t *testing.T) {
 	})
 
 	t.Run("rejects xray -> singbox with anytls primary or fallback", func(t *testing.T) {
-		primaryState := xray.ClusterState{
-			Nodes: []xray.NodeConfig{xrRelay, sbExit},
-			Chains: []xray.ChainConfig{{
+		primaryState := topology.ClusterState{
+			Nodes: []topology.NodeConfig{xrRelay, sbExit},
+			Chains: []topology.ChainConfig{{
 				ID:         8,
 				Name:       "xr-to-sb-anytls",
-				EgressMode: xray.ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops: []xray.ChainHopConfig{
-					{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: xrRelay.ID, TransitFamily: xray.TransitFamilyIPv4},
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: xrRelay.ID, TransitFamily: topology.TransitFamilyIPv4},
 					{
 						HopOrder:          1,
-						Kind:              xray.ChainHopKindNode,
+						Kind:              topology.ChainHopKindNode,
 						NodeID:            sbExit.ID,
-						TransitFamily:     xray.TransitFamilyIPv4,
+						TransitFamily:     topology.TransitFamilyIPv4,
 						TransitInboundTag: "anytls-8445",
 						TransitUUID:       uuidHop,
 					},
@@ -243,18 +244,18 @@ func TestSingboxAnyTLSTransitCrossCoreAndPlan(t *testing.T) {
 		assert.Contains(t, err.Error(), "anytls")
 
 		fallbackState := primaryState
-		fallbackState.Chains = []xray.ChainConfig{{
+		fallbackState.Chains = []topology.ChainConfig{{
 			ID:         9,
 			Name:       "xr-to-sb-anytls-fb",
-			EgressMode: xray.ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
-			Hops: []xray.ChainHopConfig{
-				{HopOrder: 0, Kind: xray.ChainHopKindNode, NodeID: xrRelay.ID, TransitFamily: xray.TransitFamilyIPv4},
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: xrRelay.ID, TransitFamily: topology.TransitFamilyIPv4},
 				{
 					HopOrder:                  1,
-					Kind:                      xray.ChainHopKindNode,
+					Kind:                      topology.ChainHopKindNode,
 					NodeID:                    sbExit.ID,
-					TransitFamily:             xray.TransitFamilyIPv4,
+					TransitFamily:             topology.TransitFamilyIPv4,
 					TransitInboundTag:         "vision-8446",
 					FallbackTransitInboundTag: "anytls-8445",
 					TransitUUID:               uuidHop,

@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestValidateTransitInboundTag(t *testing.T) {
@@ -15,7 +16,7 @@ func TestValidateTransitInboundTag(t *testing.T) {
 
 	valid := []string{"a", "sb-vision-8445", "grpc_tls_1", "edge2exit"}
 	for _, tag := range valid {
-		got, err := ValidateTransitInboundTag(tag)
+		got, err := topology.ValidateTransitInboundTag(tag)
 		require.NoError(t, err, "tag=%q", tag)
 		assert.Equal(t, tag, got)
 	}
@@ -51,7 +52,7 @@ func TestValidateTransitInboundTag(t *testing.T) {
 		"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 	}
 	for _, tag := range invalid {
-		_, err := ValidateTransitInboundTag(tag)
+		_, err := topology.ValidateTransitInboundTag(tag)
 		assert.Error(t, err, "expected tag %q to be rejected", tag)
 	}
 }
@@ -66,31 +67,31 @@ func TestMultiTransitInboundsCoexistenceAndIsolation(t *testing.T) {
 	kp3, err := GenerateRealityKeypair()
 	require.NoError(t, err)
 
-	xrayEntry := NodeConfig{
+	xrayEntry := topology.NodeConfig{
 		ID:                1,
 		Name:              "xray-entry",
-		CoreType:          CoreTypeXray,
+		CoreType:          topology.CoreTypeXray,
 		PublicIPv4:        "198.51.100.1",
 		PublicIPv6:        "2001:db8::1",
-		RealityMode:       RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "entry.example.com",
 		CoverTLSPort:      9443,
 		TransitPort:       8444,
-		ClientTransport:   ClientTransportXHTTP,
-		TransitTransport:  TransitTransportXHTTP,
+		ClientTransport:   topology.ClientTransportXHTTP,
+		TransitTransport:  topology.TransitTransportXHTTP,
 		RealityPrivateKey: kp1.PrivateKey,
 		RealityPublicKey:  kp1.PublicKey,
 		RealityShortID:    kp1.ShortID,
 		Enabled:           true,
 	}
 
-	sbEntry := NodeConfig{
+	sbEntry := topology.NodeConfig{
 		ID:                2,
 		Name:              "sb-entry",
-		CoreType:          CoreTypeSingbox,
+		CoreType:          topology.CoreTypeSingbox,
 		PublicIPv4:        "198.51.100.2",
 		PublicIPv6:        "2001:db8::2",
-		RealityMode:       RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "sb.example.com",
 		CoverTLSPort:      9443,
 		TransitPort:       8444,
@@ -105,19 +106,19 @@ func TestMultiTransitInboundsCoexistenceAndIsolation(t *testing.T) {
 		Enabled: true,
 	}
 
-	exitNode := NodeConfig{
+	exitNode := topology.NodeConfig{
 		ID:                3,
 		Name:              "xray-exit",
-		CoreType:          CoreTypeXray,
+		CoreType:          topology.CoreTypeXray,
 		PublicIPv4:        "198.51.100.3",
 		PublicIPv6:        "2001:db8::3",
 		PublicDomain:      "exit.example.com",
-		RealityMode:       RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		RealitySNI:        "exit.example.com",
 		CoverTLSPort:      9443,
 		TransitPort:       8444,
-		ClientTransport:   ClientTransportXHTTP,
-		TransitTransport:  TransitTransportXHTTP,
+		ClientTransport:   topology.ClientTransportXHTTP,
+		TransitTransport:  topology.TransitTransportXHTTP,
 		RealityPrivateKey: kp3.PrivateKey,
 		RealityPublicKey:  kp3.PublicKey,
 		RealityShortID:    kp3.ShortID,
@@ -153,55 +154,55 @@ func TestMultiTransitInboundsCoexistenceAndIsolation(t *testing.T) {
 		Enabled: true,
 	}
 
-	state := ClusterState{
-		Nodes: []NodeConfig{xrayEntry, sbEntry, exitNode},
-		Chains: []ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{xrayEntry, sbEntry, exitNode},
+		Chains: []topology.ChainConfig{
 			{
 				ID:         1,
 				Name:       "xray-to-exit-xhttp",
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: xrayEntry.ID},
-					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: exitNode.ID, TransitFamily: TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: xrayEntry.ID},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: exitNode.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
 				},
 			},
 			{
 				ID:         2,
 				Name:       "sb-to-exit-vision",
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: sbEntry.ID},
-					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: exitNode.ID, TransitFamily: TransitFamilyIPv4, TransitInboundTag: "sb-vision", TransitUUID: "22222222-2222-4222-8222-222222222222"},
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: sbEntry.ID},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: exitNode.ID, TransitFamily: topology.TransitFamilyIPv4, TransitInboundTag: "sb-vision", TransitUUID: "22222222-2222-4222-8222-222222222222"},
 				},
 			},
 			{
 				ID:         3,
 				Name:       "sb-to-exit-grpc",
-				EgressMode: ChainModeDirect,
+				EgressMode: topology.ChainModeDirect,
 				Enabled:    true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: sbEntry.ID},
-					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: exitNode.ID, TransitFamily: TransitFamilyIPv6, TransitInboundTag: "sb-grpc", TransitUUID: "33333333-3333-4333-8333-333333333333"},
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: sbEntry.ID},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: exitNode.ID, TransitFamily: topology.TransitFamilyIPv6, TransitInboundTag: "sb-grpc", TransitUUID: "33333333-3333-4333-8333-333333333333"},
 				},
 			},
 		},
-		Bindings: []SubscriptionBinding{
-			{XrayEmail: "alice@example.com", SubToken: "tok1", ChainID: 1, ClientUUID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Status: UserStatusActive, Enabled: true},
-			{XrayEmail: "alice@example.com", SubToken: "tok1", ChainID: 2, ClientUUID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", Status: UserStatusActive, Enabled: true},
+		Bindings: []topology.SubscriptionBinding{
+			{XrayEmail: "alice@example.com", SubToken: "tok1", ChainID: 1, ClientUUID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", Status: topology.UserStatusActive, Enabled: true},
+			{XrayEmail: "alice@example.com", SubToken: "tok1", ChainID: 2, ClientUUID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", Status: topology.UserStatusActive, Enabled: true},
 		},
 	}
 
 	// Managed ACME TLS specs include named transit inbound.
-	specs, err := ExtractNodeManagedTLSSpecs(exitNode)
+	specs, err := topology.ExtractNodeManagedTLSSpecs(exitNode)
 	require.NoError(t, err)
 	require.Len(t, specs, 1)
 	assert.Equal(t, "grpc-tr.example.com", specs[0].Domain)
-	assert.Equal(t, TLSACMEChallengeDNS01, specs[0].ChallengeType)
+	assert.Equal(t, topology.TLSACMEChallengeDNS01, specs[0].ChallengeType)
 
 	// External REALITY dests include named transit inbound.
-	assert.Contains(t, CollectNodeExternalRealityDests(exitNode), "vision.example.com:443")
+	assert.Contains(t, topology.CollectNodeExternalRealityDests(exitNode), "vision.example.com:443")
 
 	// Exit node renders 3 distinct transit listeners with isolated routing rules.
 	exitCfg, err := BuildNodeConfig(state, exitNode.Name)
@@ -254,20 +255,20 @@ func TestMultiTransitInboundsCoexistenceAndIsolation(t *testing.T) {
 	}
 	require.Contains(t, outByTag, "hop-c2-h1")
 	assert.Equal(t, 8445, outByTag["hop-c2-h1"].Port)
-	assert.Equal(t, TransitTransportVision, outByTag["hop-c2-h1"].Transport)
-	assert.Equal(t, SecurityModeReality, outByTag["hop-c2-h1"].SecurityMode)
+	assert.Equal(t, topology.TransitTransportVision, outByTag["hop-c2-h1"].Transport)
+	assert.Equal(t, topology.SecurityModeReality, outByTag["hop-c2-h1"].SecurityMode)
 	assert.Equal(t, "chrome", outByTag["hop-c2-h1"].Fingerprint)
 	assert.Equal(t, "vision.example.com", outByTag["hop-c2-h1"].RealitySNI)
 
 	require.Contains(t, outByTag, "hop-c3-h1")
 	assert.Equal(t, 8446, outByTag["hop-c3-h1"].Port)
-	assert.Equal(t, TransitTransportGRPC, outByTag["hop-c3-h1"].Transport)
-	assert.Equal(t, SecurityModeTLS, outByTag["hop-c3-h1"].SecurityMode)
+	assert.Equal(t, topology.TransitTransportGRPC, outByTag["hop-c3-h1"].Transport)
+	assert.Equal(t, topology.SecurityModeTLS, outByTag["hop-c3-h1"].SecurityMode)
 	assert.Equal(t, "grpc-tr.example.com", outByTag["hop-c3-h1"].TLSSNI)
 	assert.Equal(t, "2001:db8::3", outByTag["hop-c3-h1"].Address)
 
 	// Subscriptions strictly exclude transit inbounds (only entry node endpoints are published).
-	eps := BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, SubscriptionOptions{})
+	eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
 	for _, ep := range eps {
 		assert.NotEqual(t, exitNode.Name, ep.NodeName, "exit transit node must never leak into subscriptions")
 		assert.NotEqual(t, 8445, ep.Port)
@@ -290,10 +291,10 @@ func TestMultiTransitInboundsFailClosedValidation(t *testing.T) {
 	kp, err := GenerateRealityKeypair()
 	require.NoError(t, err)
 
-	sbNode := NodeConfig{
+	sbNode := topology.NodeConfig{
 		ID:                1,
 		Name:              "sb-entry",
-		CoreType:          CoreTypeSingbox,
+		CoreType:          topology.CoreTypeSingbox,
 		PublicIPv4:        "198.51.100.1",
 		RealitySNI:        "sb.example.com",
 		RealityPrivateKey: kp.PrivateKey,
@@ -301,17 +302,17 @@ func TestMultiTransitInboundsFailClosedValidation(t *testing.T) {
 		RealityShortID:    kp.ShortID,
 		Enabled:           true,
 	}
-	xrayExit := NodeConfig{
+	xrayExit := topology.NodeConfig{
 		ID:                2,
 		Name:              "xray-exit",
-		CoreType:          CoreTypeXray,
+		CoreType:          topology.CoreTypeXray,
 		PublicIPv4:        "198.51.100.2",
 		WGIP:              "10.250.0.2",
 		RealitySNI:        "exit.example.com",
 		RealityPrivateKey: kp.PrivateKey,
 		RealityPublicKey:  kp.PublicKey,
 		RealityShortID:    kp.ShortID,
-		TransitTransport:  TransitTransportXHTTP,
+		TransitTransport:  topology.TransitTransportXHTTP,
 		CoreConfigJSON: `{
 			"transit_transport": "xhttp",
 			"transit_inbounds": [
@@ -324,32 +325,32 @@ func TestMultiTransitInboundsFailClosedValidation(t *testing.T) {
 
 	cases := []struct {
 		name string
-		hop1 ChainHopConfig
+		hop1 topology.ChainHopConfig
 		want string
 	}{
 		{
 			name: "singbox to primary xhttp rejected",
-			hop1: ChainHopConfig{HopOrder: 1, Kind: ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+			hop1: topology.ChainHopConfig{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
 			want: "requires transit_transport vision, ws, or grpc",
 		},
 		{
 			name: "singbox to named xhttp rejected",
-			hop1: ChainHopConfig{HopOrder: 1, Kind: ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: TransitFamilyIPv4, TransitInboundTag: "alt-xhttp", TransitUUID: "11111111-1111-4111-8111-111111111111"},
+			hop1: topology.ChainHopConfig{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitInboundTag: "alt-xhttp", TransitUUID: "11111111-1111-4111-8111-111111111111"},
 			want: "alt-xhttp",
 		},
 		{
 			name: "disabled named transit inbound rejected",
-			hop1: ChainHopConfig{HopOrder: 1, Kind: ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: TransitFamilyIPv4, TransitInboundTag: "off-vision", TransitUUID: "11111111-1111-4111-8111-111111111111"},
+			hop1: topology.ChainHopConfig{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitInboundTag: "off-vision", TransitUUID: "11111111-1111-4111-8111-111111111111"},
 			want: "disabled",
 		},
 		{
 			name: "unknown named transit inbound rejected",
-			hop1: ChainHopConfig{HopOrder: 1, Kind: ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: TransitFamilyIPv4, TransitInboundTag: "missing", TransitUUID: "11111111-1111-4111-8111-111111111111"},
+			hop1: topology.ChainHopConfig{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitInboundTag: "missing", TransitUUID: "11111111-1111-4111-8111-111111111111"},
 			want: "has no transit_inbound",
 		},
 		{
 			name: "wg0 with non-empty transit inbound tag rejected",
-			hop1: ChainHopConfig{HopOrder: 1, Kind: ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: TransitFamilyWG0, TransitInboundTag: "alt-xhttp", TransitUUID: "11111111-1111-4111-8111-111111111111"},
+			hop1: topology.ChainHopConfig{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: topology.TransitFamilyWG0, TransitInboundTag: "alt-xhttp", TransitUUID: "11111111-1111-4111-8111-111111111111"},
 			want: "transit_inbound_tag",
 		},
 	}
@@ -357,15 +358,15 @@ func TestMultiTransitInboundsFailClosedValidation(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			state := ClusterState{
-				Nodes: []NodeConfig{sbNode, xrayExit},
-				Chains: []ChainConfig{{
+			state := topology.ClusterState{
+				Nodes: []topology.NodeConfig{sbNode, xrayExit},
+				Chains: []topology.ChainConfig{{
 					ID:         1,
 					Name:       "c1",
-					EgressMode: ChainModeDirect,
+					EgressMode: topology.ChainModeDirect,
 					Enabled:    true,
-					Hops: []ChainHopConfig{
-						{HopOrder: 0, Kind: ChainHopKindNode, NodeID: sbNode.ID},
+					Hops: []topology.ChainHopConfig{
+						{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: sbNode.ID},
 						tc.hop1,
 					},
 				}},
@@ -383,12 +384,12 @@ func TestSingboxToXrayAutoSelectsCompatibleTransitInbound(t *testing.T) {
 	kp, err := GenerateRealityKeypair()
 	require.NoError(t, err)
 
-	sbNode := NodeConfig{
+	sbNode := topology.NodeConfig{
 		ID:                1,
 		Name:              "sb-entry",
-		CoreType:          CoreTypeSingbox,
+		CoreType:          topology.CoreTypeSingbox,
 		PublicIPv4:        "198.51.100.1",
-		RealityMode:       RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		CoverTLSPort:      9443,
 		RealitySNI:        "sb.example.com",
 		RealityPrivateKey: kp.PrivateKey,
@@ -396,19 +397,19 @@ func TestSingboxToXrayAutoSelectsCompatibleTransitInbound(t *testing.T) {
 		RealityShortID:    kp.ShortID,
 		Enabled:           true,
 	}
-	xrayExit := NodeConfig{
+	xrayExit := topology.NodeConfig{
 		ID:                2,
 		Name:              "xray-exit",
-		CoreType:          CoreTypeXray,
+		CoreType:          topology.CoreTypeXray,
 		PublicIPv4:        "198.51.100.2",
-		RealityMode:       RealityModeSelfSteal,
+		RealityMode:       topology.RealityModeSelfSteal,
 		CoverTLSPort:      9443,
 		RealitySNI:        "exit.example.com",
 		RealityPrivateKey: kp.PrivateKey,
 		RealityPublicKey:  kp.PublicKey,
 		RealityShortID:    kp.ShortID,
 		TransitPort:       8444,
-		TransitTransport:  TransitTransportXHTTP,
+		TransitTransport:  topology.TransitTransportXHTTP,
 		CoreConfigJSON: `{
 			"transit_transport": "xhttp",
 			"transit_inbounds": [
@@ -419,16 +420,16 @@ func TestSingboxToXrayAutoSelectsCompatibleTransitInbound(t *testing.T) {
 		}`,
 		Enabled: true,
 	}
-	state := ClusterState{
-		Nodes: []NodeConfig{sbNode, xrayExit},
-		Chains: []ChainConfig{{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{sbNode, xrayExit},
+		Chains: []topology.ChainConfig{{
 			ID:         1,
 			Name:       "auto-sb-xray",
-			EgressMode: ChainModeDirect,
+			EgressMode: topology.ChainModeDirect,
 			Enabled:    true,
-			Hops: []ChainHopConfig{
-				{HopOrder: 0, Kind: ChainHopKindNode, NodeID: sbNode.ID},
-				{HopOrder: 1, Kind: ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: sbNode.ID},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: xrayExit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "11111111-1111-4111-8111-111111111111"},
 			},
 		}},
 	}
@@ -436,7 +437,7 @@ func TestSingboxToXrayAutoSelectsCompatibleTransitInbound(t *testing.T) {
 	plan, err := driversingbox.BuildSingboxNodePlan(state, sbNode.Name)
 	require.NoError(t, err)
 	require.Len(t, plan.NextHopOutbounds, 1)
-	assert.Equal(t, TransitTransportGRPC, plan.NextHopOutbounds[0].Transport)
+	assert.Equal(t, topology.TransitTransportGRPC, plan.NextHopOutbounds[0].Transport)
 	assert.Equal(t, 8447, plan.NextHopOutbounds[0].Port)
 
 	xrayCfg, err := BuildNodeConfig(state, xrayExit.Name)
@@ -517,10 +518,10 @@ func TestSingboxNamedTransitWSAndGRPCDefaultPathsMatchDialers(t *testing.T) {
 	kp, err := GenerateRealityKeypair()
 	require.NoError(t, err)
 
-	xrayEntry := NodeConfig{
+	xrayEntry := topology.NodeConfig{
 		ID:                1,
 		Name:              "xray-entry-sb-dial",
-		CoreType:          CoreTypeXray,
+		CoreType:          topology.CoreTypeXray,
 		PublicIPv4:        "198.51.100.81",
 		RealitySNI:        "entry.example.com",
 		RealityPrivateKey: kp.PrivateKey,
@@ -529,10 +530,10 @@ func TestSingboxNamedTransitWSAndGRPCDefaultPathsMatchDialers(t *testing.T) {
 		CoverTLSPort:      9443,
 		Enabled:           true,
 	}
-	sbEntry := NodeConfig{
+	sbEntry := topology.NodeConfig{
 		ID:                2,
 		Name:              "sb-entry-sb-dial",
-		CoreType:          CoreTypeSingbox,
+		CoreType:          topology.CoreTypeSingbox,
 		PublicIPv4:        "198.51.100.82",
 		RealitySNI:        "sb-entry.example.com",
 		RealityPrivateKey: kp.PrivateKey,
@@ -541,10 +542,10 @@ func TestSingboxNamedTransitWSAndGRPCDefaultPathsMatchDialers(t *testing.T) {
 		CoverTLSPort:      9443,
 		Enabled:           true,
 	}
-	sbExit := NodeConfig{
+	sbExit := topology.NodeConfig{
 		ID:                3,
 		Name:              "sb-exit-named-ws-grpc",
-		CoreType:          CoreTypeSingbox,
+		CoreType:          topology.CoreTypeSingbox,
 		PublicIPv4:        "198.51.100.83",
 		RealitySNI:        "sb-exit.example.com",
 		RealityPrivateKey: kp.PrivateKey,
@@ -562,21 +563,21 @@ func TestSingboxNamedTransitWSAndGRPCDefaultPathsMatchDialers(t *testing.T) {
 		Enabled: true,
 	}
 
-	state := ClusterState{
-		Nodes: []NodeConfig{xrayEntry, sbEntry, sbExit},
-		Chains: []ChainConfig{
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{xrayEntry, sbEntry, sbExit},
+		Chains: []topology.ChainConfig{
 			{
-				ID: 1, Name: "xray-to-sb-ws", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: xrayEntry.ID},
-					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: sbExit.ID, TransitFamily: TransitFamilyIPv4, TransitInboundTag: "sb-ws", TransitUUID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
+				ID: 1, Name: "xray-to-sb-ws", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: xrayEntry.ID},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: sbExit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitInboundTag: "sb-ws", TransitUUID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"},
 				},
 			},
 			{
-				ID: 2, Name: "sb-to-sb-grpc", EgressMode: ChainModeDirect, Enabled: true,
-				Hops: []ChainHopConfig{
-					{HopOrder: 0, Kind: ChainHopKindNode, NodeID: sbEntry.ID},
-					{HopOrder: 1, Kind: ChainHopKindNode, NodeID: sbExit.ID, TransitFamily: TransitFamilyIPv4, TransitInboundTag: "sb-grpc", TransitUUID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"},
+				ID: 2, Name: "sb-to-sb-grpc", EgressMode: topology.ChainModeDirect, Enabled: true,
+				Hops: []topology.ChainHopConfig{
+					{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: sbEntry.ID},
+					{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: sbExit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitInboundTag: "sb-grpc", TransitUUID: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"},
 				},
 			},
 		},
@@ -621,11 +622,11 @@ func TestSingboxNamedTransitWSAndGRPCDefaultPathsMatchDialers(t *testing.T) {
 	// Direct chain entry_port colliding with a configured enabled named transit_inbound fails closed.
 	xrayWithNamedTransit := xrayEntry
 	xrayWithNamedTransit.CoreConfigJSON = `{"transit_port":8444,"transit_inbounds":[{"tag":"sb-vis","port":8445,"transport":"vision","security_mode":"reality"}]}`
-	_, err = BuildNodeConfig(ClusterState{
-		Nodes: []NodeConfig{xrayWithNamedTransit},
-		Chains: []ChainConfig{{
-			ID: 9, Name: "c-port-hit", EntryPort: 8445, EgressMode: ChainModeDirect, Enabled: true,
-			Hops: []ChainHopConfig{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: xrayWithNamedTransit.ID}},
+	_, err = BuildNodeConfig(topology.ClusterState{
+		Nodes: []topology.NodeConfig{xrayWithNamedTransit},
+		Chains: []topology.ChainConfig{{
+			ID: 9, Name: "c-port-hit", EntryPort: 8445, EgressMode: topology.ChainModeDirect, Enabled: true,
+			Hops: []topology.ChainHopConfig{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: xrayWithNamedTransit.ID}},
 		}},
 	}, xrayWithNamedTransit.Name)
 	require.Error(t, err)

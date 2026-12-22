@@ -159,14 +159,23 @@ func (c *Collector) CollectOnce(ctx context.Context) ([]NodeSnapshot, error) {
 		return nil, err
 	}
 
-	nodes, err := c.fetcher.ListNodes(ctx)
+	cycleCtx := ctx
+	if prep, ok := c.fetcher.(CyclePreparer); ok {
+		var err error
+		cycleCtx, err = prep.PrepareCycle(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("prepare cycle: %w", err)
+		}
+	}
+
+	nodes, err := c.fetcher.ListNodes(cycleCtx)
 	if err != nil {
 		return nil, fmt.Errorf("list nodes: %w", err)
 	}
 	enabled := filterEnabledNodes(nodes)
 
 	nowUnix := c.cfg.Clock().UTC().Unix()
-	snapshots, errs := c.fetchEnabledSnapshots(ctx, enabled, nowUnix)
+	snapshots, errs := c.fetchEnabledSnapshots(cycleCtx, enabled, nowUnix)
 
 	if err := ctx.Err(); err != nil {
 		errs = append(errs, err)

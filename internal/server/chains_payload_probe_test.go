@@ -12,7 +12,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 type payloadProbeChainStub struct {
@@ -58,11 +58,11 @@ func TestRouteChainProbePayloadOptionsAndValidation(t *testing.T) {
 		Name:       "srv-payload-probe",
 		Label:      "Payload Probe",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: xray.TransitFamilyIPv4, TransitUUID: "66666666-6666-4666-8666-666666666666"},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: "66666666-6666-4666-8666-666666666666"},
 		},
 	}
 	require.NoError(t, env.st.CreateChain(ctx, ch))

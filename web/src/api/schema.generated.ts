@@ -2365,7 +2365,11 @@ export type components = {
              *     ]
              */
             applied_nodes: number[];
+            /** @example [] */
+            failed_nodes?: number[];
             pending: components["schemas"]["ClusterPendingChangesResponse"];
+            /** @example [] */
+            skipped_nodes?: number[];
         };
         ClusterPendingChangesResponse: {
             /** @example 1 */
@@ -2873,6 +2877,18 @@ export type components = {
         EmptyObject: Record<string, never>;
         ErrorEnvelope: {
             /**
+             * @description Optional count of nodes successfully applied before a partial cluster apply failure.
+             * @example 1
+             */
+            applied_count?: number;
+            /**
+             * @description Optional node IDs successfully applied before a partial cluster apply failure.
+             * @example [
+             *       2
+             *     ]
+             */
+            applied_nodes?: number[];
+            /**
              * @description Machine-readable error code.
              * @example bad_request
              */
@@ -2882,6 +2898,13 @@ export type components = {
              * @example invalid JSON request body
              */
             error: string;
+            /**
+             * @description Optional node IDs that failed during a partial cluster apply.
+             * @example [
+             *       3
+             *     ]
+             */
+            failed_nodes?: number[];
             /**
              * Format: int64
              * @description Optional failed node ID included in authenticated 502 `reconcile_failed` diagnostics.
@@ -2898,6 +2921,13 @@ export type components = {
              * @example xray service restart failed: address already in use
              */
             reason?: string;
+            /**
+             * @description Optional upstream node IDs skipped because a downstream hop failed during a partial cluster apply.
+             * @example [
+             *       4
+             *     ]
+             */
+            skipped_nodes?: number[];
             stage?: components["schemas"]["ReconcileStage"];
         };
         GatewayDTO: {
@@ -3732,6 +3762,8 @@ export type components = {
             last_xray_version: string;
             /** @example exit-1 */
             name: string;
+            /** @example  */
+            observed_config_hash?: string;
             /**
              * @description Optional public DNS hostname used as the subscription endpoint host instead of raw IP addresses when set.
              * @example exit.example.com
@@ -4072,6 +4104,7 @@ export type components = {
             /** Format: date-time */
             last_seen_at: string | null;
             last_xray_version: string;
+            observed_config_hash?: string;
             xray_up: boolean;
         };
         NotifyTestResponse: {

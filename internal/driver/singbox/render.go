@@ -3,14 +3,13 @@ package singbox
 import (
 	"encoding/json"
 	"fmt"
-	"net"
 	"sort"
-	"strconv"
 	"strings"
 
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/topology"
+	"github.com/prorok210/waygate/internal/upstream"
 )
 
 func buildSingboxWireConfig(plan *CompiledNodePlan, buildTags *proto.CoreBuildTags) (map[string]any, error) {
@@ -521,7 +520,7 @@ func buildSingboxOutboundsAndEndpoints(plan *CompiledNodePlan) ([]any, []any, er
 		outbounds = append(outbounds, renderSingboxNextHopOutbound(nh))
 	}
 	for _, gw := range plan.GatewayOutbounds {
-		item, isEndpoint, err := convertXrayGatewayToSingbox(gw.Tag, gw.GatewayOutbound)
+		item, isEndpoint, err := renderSingboxGatewayOutbound(gw.Tag, gw.GatewayConfig)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -644,190 +643,197 @@ func buildSingboxOutboundTransport(network, path, host, grpcSvc string) map[stri
 	}
 }
 
-func convertXrayGatewayToSingbox(tag string, raw json.RawMessage) (map[string]any, bool, error) {
-	var obj map[string]any
-	if err := json.Unmarshal(raw, &obj); err != nil || obj == nil {
-		return nil, false, fmt.Errorf("core: invalid gateway outbound JSON: %w", err)
+func renderSingboxGatewayOutbound(tag string, cfg *upstream.NormalizedConfig) (map[string]any, bool, error) {
+	if cfg == nil {
+		return nil, false, fmt.Errorf("core: missing normalized gateway config for %q", tag)
 	}
-	proto, _ := obj["protocol"].(string)
-	proto = strings.ToLower(strings.TrimSpace(proto))
-	settings := core.MapVal(obj["settings"])
-	ss := core.MapVal(obj["streamSettings"])
-
-	if proto == "wireguard" {
-		ep, err := convertWireGuardGatewayToSingbox(tag, settings)
-		return ep, true, err
+	spec, err := cfg.Validate(upstream.ValidateOptions{})
+	if err != nil {
+		return nil, false, fmt.Errorf("core: invalid gateway config for %q: %w", tag, err)
 	}
-	ob, err := convertProxyGatewayToSingbox(tag, proto, settings)
+	if spec.Protocol == upstream.ProtocolWireGuard {
+		ep, werr := renderSingboxWireGuardGateway(tag, spec)
+		return ep, true, werr
+	}
+	ob, stream, err := renderSingboxProxyGateway(tag, spec)
 	if err != nil {
 		return nil, false, err
 	}
-	if ss != nil {
-		if err := applyGatewayStreamToSingbox(ob, ss); err != nil {
+	if stream != nil {
+		if err := applySingboxGatewayStream(ob, *stream); err != nil {
 			return nil, false, err
 		}
 	}
 	return ob, false, nil
 }
 
-func convertProxyGatewayToSingbox(tag, proto string, settings map[string]any) (map[string]any, error) {
-	switch proto {
-	case "vless":
-		return convertVLESSGatewayToSingbox(tag, settings)
-	case "vmess":
-		return convertVMessGatewayToSingbox(tag, settings)
-	case "trojan", "shadowsocks", "socks", "http":
-		return convertServerGatewayToSingbox(tag, proto, settings)
+func renderSingboxProxyGateway(tag string, spec *upstream.NormalizedConfig) (map[string]any, *upstream.StreamSpec, error) {
+	switch spec.Protocol {
+	case upstream.ProtocolVLESS:
+		return renderSingboxVLESSGateway(tag, spec)
+	case upstream.ProtocolVMess:
+		return renderSingboxVMessGateway(tag, spec)
+	case upstream.ProtocolTrojan:
+		if spec.Trojan == nil {
+			return nil, nil, fmt.Errorf("core: trojan gateway missing settings")
+		}
+		st := spec.Trojan.Stream
+		return map[string]any{
+			"type":        "trojan",
+			"tag":         tag,
+			"server":      spec.Host,
+			"server_port": spec.Port,
+			"password":    spec.Trojan.Password,
+		}, &st, nil
+	case upstream.ProtocolShadowsocks:
+		if spec.SS == nil {
+			return nil, nil, fmt.Errorf("core: shadowsocks gateway missing settings")
+		}
+		return map[string]any{
+			"type":        "shadowsocks",
+			"tag":         tag,
+			"server":      spec.Host,
+			"server_port": spec.Port,
+			"method":      spec.SS.Method,
+			"password":    spec.SS.Password,
+		}, nil, nil
+	case upstream.ProtocolSOCKS, upstream.ProtocolHTTP:
+		return renderSingboxSimpleProxyGateway(tag, spec)
 	default:
-		return nil, fmt.Errorf("core: singbox does not support gateway protocol %q", proto)
+		return nil, nil, fmt.Errorf("core: singbox does not support gateway protocol %q", spec.Protocol)
 	}
 }
 
-func convertVLESSGatewayToSingbox(tag string, settings map[string]any) (map[string]any, error) {
-	vnext := core.SliceOfMaps(settings["vnext"])
-	if len(vnext) == 0 {
-		return nil, fmt.Errorf("core: vless gateway missing vnext")
-	}
-	users := core.SliceOfMaps(vnext[0]["users"])
-	if len(users) == 0 {
-		return nil, fmt.Errorf("core: vless gateway missing users")
+func renderSingboxVLESSGateway(tag string, spec *upstream.NormalizedConfig) (map[string]any, *upstream.StreamSpec, error) {
+	if spec.VLESS == nil {
+		return nil, nil, fmt.Errorf("core: vless gateway missing settings")
 	}
 	ob := map[string]any{
 		"type":            "vless",
 		"tag":             tag,
-		"server":          strVal(vnext[0]["address"]),
-		"server_port":     intVal(vnext[0]["port"]),
-		"uuid":            strVal(users[0]["id"]),
+		"server":          spec.Host,
+		"server_port":     spec.Port,
+		"uuid":            spec.VLESS.UUID,
 		"packet_encoding": "xudp",
 	}
-	if flow := strVal(users[0]["flow"]); flow != "" {
-		ob["flow"] = flow
+	if spec.VLESS.Flow != "" {
+		ob["flow"] = spec.VLESS.Flow
 	}
-	return ob, nil
+	st := spec.VLESS.Stream
+	return ob, &st, nil
 }
 
-func convertVMessGatewayToSingbox(tag string, settings map[string]any) (map[string]any, error) {
-	vnext := core.SliceOfMaps(settings["vnext"])
-	if len(vnext) == 0 {
-		return nil, fmt.Errorf("core: vmess gateway missing vnext")
+func renderSingboxVMessGateway(tag string, spec *upstream.NormalizedConfig) (map[string]any, *upstream.StreamSpec, error) {
+	if spec.VMess == nil {
+		return nil, nil, fmt.Errorf("core: vmess gateway missing settings")
 	}
-	users := core.SliceOfMaps(vnext[0]["users"])
-	if len(users) == 0 {
-		return nil, fmt.Errorf("core: vmess gateway missing users")
-	}
+	st := spec.VMess.Stream
 	return map[string]any{
 		"type":        "vmess",
 		"tag":         tag,
-		"server":      strVal(vnext[0]["address"]),
-		"server_port": intVal(vnext[0]["port"]),
-		"uuid":        strVal(users[0]["id"]),
-		"security":    core.FirstNonEmpty(strVal(users[0]["security"]), "auto"),
-		"alter_id":    intVal(users[0]["alterId"]),
-	}, nil
+		"server":      spec.Host,
+		"server_port": spec.Port,
+		"uuid":        spec.VMess.UUID,
+		"security":    core.FirstNonEmpty(spec.VMess.Security, "auto"),
+		"alter_id":    spec.VMess.AlterID,
+	}, &st, nil
 }
 
-func convertServerGatewayToSingbox(tag, proto string, settings map[string]any) (map[string]any, error) {
-	srvs := core.SliceOfMaps(settings["servers"])
-	if len(srvs) == 0 {
-		return nil, fmt.Errorf("core: %s gateway missing servers", proto)
-	}
-	srv := srvs[0]
+func renderSingboxSimpleProxyGateway(tag string, spec *upstream.NormalizedConfig) (map[string]any, *upstream.StreamSpec, error) {
 	ob := map[string]any{
-		"type":        proto,
+		"type":        spec.Protocol,
 		"tag":         tag,
-		"server":      strVal(srv["address"]),
-		"server_port": intVal(srv["port"]),
+		"server":      spec.Host,
+		"server_port": spec.Port,
 	}
-	switch proto {
-	case "trojan":
-		ob["password"] = strVal(srv["password"])
-	case "shadowsocks":
-		ob["method"] = strVal(srv["method"])
-		ob["password"] = strVal(srv["password"])
-	case "socks", "http":
-		if users := core.SliceOfMaps(srv["users"]); len(users) > 0 {
-			ob["username"] = strVal(users[0]["user"])
-			ob["password"] = strVal(users[0]["pass"])
+	if spec.Protocol == upstream.ProtocolSOCKS {
+		if spec.SOCKS != nil && spec.SOCKS.Username != "" {
+			ob["username"] = spec.SOCKS.Username
+			ob["password"] = spec.SOCKS.Password
 		}
+		return ob, nil, nil
 	}
-	return ob, nil
+	if spec.HTTP == nil {
+		return ob, nil, nil
+	}
+	if spec.HTTP.Username != "" {
+		ob["username"] = spec.HTTP.Username
+		ob["password"] = spec.HTTP.Password
+	}
+	if !spec.HTTP.TLS {
+		return ob, nil, nil
+	}
+	st := upstream.StreamSpec{Network: "tcp", Security: "tls"}
+	if spec.HTTP.Stream != nil {
+		st = *spec.HTTP.Stream
+	}
+	return ob, &st, nil
 }
 
-func convertWireGuardGatewayToSingbox(tag string, settings map[string]any) (map[string]any, error) {
-	peers := core.SliceOfMaps(settings["peers"])
-	if len(peers) == 0 {
-		return nil, fmt.Errorf("core: wireguard gateway missing peers")
+func renderSingboxWireGuardGateway(tag string, spec *upstream.NormalizedConfig) (map[string]any, error) {
+	if spec.WireGuard == nil {
+		return nil, fmt.Errorf("core: wireguard gateway missing settings")
 	}
-	peer := peers[0]
-	host, portStr, err := net.SplitHostPort(strVal(peer["endpoint"]))
-	if err != nil {
-		return nil, fmt.Errorf("core: wireguard gateway invalid endpoint %q: %w", strVal(peer["endpoint"]), err)
-	}
-	port, err := strconv.Atoi(portStr)
-	if err != nil {
-		return nil, fmt.Errorf("core: wireguard gateway invalid port %q", portStr)
-	}
+	wg := spec.WireGuard
 	wgPeer := map[string]any{
-		"address":     host,
-		"port":        port,
-		"public_key":  strVal(peer["publicKey"]),
-		"allowed_ips": peer["allowedIPs"],
+		"address":     spec.Host,
+		"port":        spec.Port,
+		"public_key":  wg.PublicKey,
+		"allowed_ips": append([]string(nil), wg.AllowedIPs...),
 	}
-	if psk := strVal(peer["preSharedKey"]); psk != "" {
-		wgPeer["pre_shared_key"] = psk
+	if wg.PresharedKey != "" {
+		wgPeer["pre_shared_key"] = wg.PresharedKey
 	}
-	if ka := intVal(peer["keepAlive"]); ka > 0 {
-		wgPeer["persistent_keepalive_interval"] = ka
+	if wg.KeepAlive > 0 {
+		wgPeer["persistent_keepalive_interval"] = wg.KeepAlive
 	}
-	if res := peer["reserved"]; res != nil {
-		wgPeer["reserved"] = res
+	if len(wg.Reserved) > 0 {
+		wgPeer["reserved"] = append([]int(nil), wg.Reserved...)
 	}
 	ep := map[string]any{
 		"type":        "wireguard",
 		"tag":         tag,
-		"address":     settings["address"],
-		"private_key": strVal(settings["secretKey"]),
+		"address":     append([]string(nil), wg.Addresses...),
+		"private_key": wg.PrivateKey,
 		"peers":       []any{wgPeer},
 	}
-	if mtu := intVal(settings["mtu"]); mtu > 0 {
-		ep["mtu"] = mtu
+	if wg.MTU > 0 {
+		ep["mtu"] = wg.MTU
 	}
 	return ep, nil
 }
 
-func applyGatewayStreamToSingbox(ob, ss map[string]any) error {
-	netName := strings.ToLower(strings.TrimSpace(strVal(ss["network"])))
+func applySingboxGatewayStream(ob map[string]any, st upstream.StreamSpec) error {
+	netName := strings.ToLower(strings.TrimSpace(st.Network))
 	if netName == topology.ClientTransportXHTTP {
 		return fmt.Errorf("core: singbox does not support gateway transport %q", topology.ClientTransportXHTTP)
 	}
-	sec := strings.ToLower(strings.TrimSpace(strVal(ss["security"])))
+	sec := strings.ToLower(strings.TrimSpace(st.Security))
 	switch sec {
 	case "tls":
-		tlsSettings := core.MapVal(ss["tlsSettings"])
 		tlsObj := map[string]any{"enabled": true}
-		if sni := strVal(tlsSettings["serverName"]); sni != "" {
-			tlsObj["server_name"] = sni
+		if st.SNI != "" {
+			tlsObj["server_name"] = st.SNI
 		}
-		if alpn, ok := tlsSettings["alpn"]; ok {
-			tlsObj["alpn"] = alpn
+		if len(st.ALPN) > 0 {
+			tlsObj["alpn"] = append([]string(nil), st.ALPN...)
 		}
-		if fp := strVal(tlsSettings["fingerprint"]); fp != "" {
-			tlsObj["utls"] = map[string]any{"enabled": true, "fingerprint": fp}
+		if st.Fingerprint != "" {
+			tlsObj["utls"] = map[string]any{"enabled": true, "fingerprint": st.Fingerprint}
 		}
 		ob["tls"] = tlsObj
 	case "reality":
-		rs := core.MapVal(ss["realitySettings"])
 		tlsObj := map[string]any{
 			"enabled":     true,
-			"server_name": strVal(rs["serverName"]),
+			"server_name": st.SNI,
 			"reality": map[string]any{
 				"enabled":    true,
-				"public_key": strVal(rs["publicKey"]),
-				"short_id":   strVal(rs["shortId"]),
+				"public_key": st.PublicKey,
+				"short_id":   st.ShortID,
 			},
 		}
-		if fp := strVal(rs["fingerprint"]); fp != "" {
-			tlsObj["utls"] = map[string]any{"enabled": true, "fingerprint": fp}
+		if st.Fingerprint != "" {
+			tlsObj["utls"] = map[string]any{"enabled": true, "fingerprint": st.Fingerprint}
 		}
 		ob["tls"] = tlsObj
 	}
@@ -835,16 +841,13 @@ func applyGatewayStreamToSingbox(ob, ss map[string]any) error {
 	switch netName {
 	case "", "tcp", "raw":
 	case "ws":
-		ws := core.MapVal(ss["wsSettings"])
-		ob["transport"] = buildSingboxOutboundTransport("ws", strVal(ws["path"]), strVal(ws["host"]), "")
+		ob["transport"] = buildSingboxOutboundTransport("ws", st.Path, st.Host, "")
 	case "grpc":
-		gs := core.MapVal(ss["grpcSettings"])
-		ob["transport"] = buildSingboxOutboundTransport("grpc", "", "", strVal(gs["serviceName"]))
+		ob["transport"] = buildSingboxOutboundTransport("grpc", "", "", st.ServiceName)
 	case "httpupgrade":
-		hu := core.MapVal(ss["httpupgradeSettings"])
-		tr := map[string]any{"type": "httpupgrade", "path": core.FirstNonEmpty(strVal(hu["path"]), "/")}
-		if host := strVal(hu["host"]); host != "" {
-			tr["host"] = host
+		tr := map[string]any{"type": "httpupgrade", "path": core.FirstNonEmpty(st.Path, "/")}
+		if st.Host != "" {
+			tr["host"] = st.Host
 		}
 		ob["transport"] = tr
 	default:

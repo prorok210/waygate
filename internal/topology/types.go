@@ -1,6 +1,6 @@
 package topology
 
-import "encoding/json"
+import "github.com/prorok210/waygate/internal/upstream"
 
 const (
 	TransitFamilyIPv4       = "ipv4"
@@ -181,7 +181,7 @@ type ChainHopConfig struct {
 	Kind                      string
 	NodeID                    int64
 	GatewayID                 int64
-	GatewayOutbound           json.RawMessage
+	GatewayConfig             *upstream.NormalizedConfig
 	TransitFamily             string
 	TransitInboundTag         string
 	FallbackTransitInboundTag string
@@ -197,7 +197,7 @@ type ChainConfig struct {
 	ClientInboundTag string
 	EgressMode       string
 	GatewayID        int64
-	GatewayOutbound  json.RawMessage
+	GatewayConfig    *upstream.NormalizedConfig
 	Enabled          bool
 	Hops             []ChainHopConfig
 }

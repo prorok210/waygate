@@ -4525,6 +4525,32 @@ components:
           type: string
           description: Optional sanitized concise failure reason from the node agent or transport layer for authenticated 502 `reconcile_failed` responses.
           example: "xray service restart failed: address already in use"
+        applied_nodes:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: Optional node IDs successfully applied before a partial cluster apply failure.
+          example: [2]
+        applied_count:
+          type: integer
+          minimum: 0
+          description: Optional count of nodes successfully applied before a partial cluster apply failure.
+          example: 1
+        failed_nodes:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: Optional node IDs that failed during a partial cluster apply.
+          example: [3]
+        skipped_nodes:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: Optional upstream node IDs skipped because a downstream hop failed during a partial cluster apply.
+          example: [4]
 
     OKResponse:
       type: object
@@ -5259,6 +5285,9 @@ components:
           type: string
           example: "25.1.1"
         last_config_hash:
+          type: string
+          example: ""
+        observed_config_hash:
           type: string
           example: ""
         last_error:
@@ -6191,6 +6220,8 @@ components:
         last_xray_version:
           type: string
         last_config_hash:
+          type: string
+        observed_config_hash:
           type: string
         last_error:
           type: string
@@ -7361,6 +7392,18 @@ components:
           type: integer
           minimum: 0
           example: 2
+        failed_nodes:
+          type: array
+          items:
+            type: integer
+            format: int64
+          example: []
+        skipped_nodes:
+          type: array
+          items:
+            type: integer
+            format: int64
+          example: []
         pending:
           $ref: "#/components/schemas/ClusterPendingChangesResponse"
 

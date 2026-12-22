@@ -22,7 +22,7 @@ import (
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 type inspectableSingboxRunner struct {
@@ -283,7 +283,7 @@ func TestSingboxCumulativeTrafficQuotasAndOnlineIPs(t *testing.T) {
 		ConfigMode:           core.ConfigModeManaged,
 		PublicIPv4:           "198.51.100.10",
 		WGIP:                 "10.250.0.10",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "entry.example.com",
 		CoverTLSPort:         9443,
 		DirectPort:           8443,
@@ -301,7 +301,7 @@ func TestSingboxCumulativeTrafficQuotasAndOnlineIPs(t *testing.T) {
 		ConfigMode:           core.ConfigModeManaged,
 		PublicIPv4:           "198.51.100.11",
 		WGIP:                 "10.250.0.11",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "exit.example.com",
 		CoverTLSPort:         9443,
 		DirectPort:           8443,
@@ -317,11 +317,11 @@ func TestSingboxCumulativeTrafficQuotasAndOnlineIPs(t *testing.T) {
 	chain := &store.Chain{
 		Name:       "sb-2hop",
 		EntryPort:  443,
-		EgressMode: xray.ChainModeDirect,
+		EgressMode: topology.ChainModeDirect,
 		Enabled:    true,
 		Hops: []store.ChainHop{
-			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64Ptr(entryNode.ID), TransitFamily: xray.TransitFamilyIPv4},
-			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: int64Ptr(exitNode.ID), TransitFamily: xray.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64Ptr(entryNode.ID), TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: int64Ptr(exitNode.ID), TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
 		},
 	}
 	require.NoError(t, st.CreateChain(ctx, chain))
@@ -330,7 +330,7 @@ func TestSingboxCumulativeTrafficQuotasAndOnlineIPs(t *testing.T) {
 		XrayEmail:            "alice/main",
 		VLESSUUID:            testUUID(t),
 		SubToken:             testSubToken(t),
-		Status:               xray.UserStatusActive,
+		Status:               topology.UserStatusActive,
 		TrafficLimitBytes:    5000,
 		TrafficResetStrategy: "none",
 		CreatedAt:            now,
@@ -397,7 +397,7 @@ func TestSingboxCumulativeTrafficQuotasAndOnlineIPs(t *testing.T) {
 	gotSub, err := st.GetSubscriptionByID(ctx, sub.ID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(3000), gotSub.TrafficUsedBytes)
-	assert.Equal(t, xray.UserStatusActive, gotSub.Status)
+	assert.Equal(t, topology.UserStatusActive, gotSub.Status)
 
 	persistedEntry, err := st.GetNodeByID(ctx, entryNode.ID)
 	require.NoError(t, err)
@@ -419,7 +419,7 @@ func TestSingboxCumulativeTrafficQuotasAndOnlineIPs(t *testing.T) {
 	gotSub, err = st.GetSubscriptionByID(ctx, sub.ID)
 	require.NoError(t, err)
 	assert.Equal(t, int64(5500), gotSub.TrafficUsedBytes)
-	assert.Equal(t, xray.UserStatusLimited, gotSub.Status)
+	assert.Equal(t, topology.UserStatusLimited, gotSub.Status)
 	assert.Equal(t, reloadsBefore, entryRunner.reloadCount(), "quota transition must not silently reload singbox")
 
 	pending, err := syncer.PendingChanges(ctx)
@@ -503,7 +503,7 @@ func TestSingboxOfficialBuildWithoutV2RayAPI(t *testing.T) {
 		ConfigMode:           core.ConfigModeManaged,
 		PublicIPv4:           "198.51.100.20",
 		WGIP:                 "10.250.0.20",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "official.example.com",
 		CoverTLSPort:         9443,
 		DirectPort:           8443,
@@ -521,7 +521,7 @@ func TestSingboxOfficialBuildWithoutV2RayAPI(t *testing.T) {
 		ConfigMode:           core.ConfigModeManaged,
 		PublicIPv4:           "198.51.100.21",
 		WGIP:                 "10.250.0.21",
-		RealityMode:          xray.RealityModeSelfSteal,
+		RealityMode:          topology.RealityModeSelfSteal,
 		RealitySNI:           "minimal.example.com",
 		CoverTLSPort:         9443,
 		DirectPort:           8443,
@@ -535,19 +535,19 @@ func TestSingboxOfficialBuildWithoutV2RayAPI(t *testing.T) {
 	require.NoError(t, st.CreateNode(ctx, minNode))
 
 	chainOff := &store.Chain{
-		Name: "sb-official-direct", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
-		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64Ptr(offNode.ID), TransitFamily: xray.TransitFamilyIPv4}},
+		Name: "sb-official-direct", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64Ptr(offNode.ID), TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	chainMin := &store.Chain{
-		Name: "sb-minimal-direct", EntryPort: 443, EgressMode: xray.ChainModeDirect, Enabled: true,
-		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64Ptr(minNode.ID), TransitFamily: xray.TransitFamilyIPv4}},
+		Name: "sb-minimal-direct", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: int64Ptr(minNode.ID), TransitFamily: topology.TransitFamilyIPv4}},
 	}
 	require.NoError(t, st.CreateChain(ctx, chainOff))
 	require.NoError(t, st.CreateChain(ctx, chainMin))
 
 	sub := createTestUserSub(t, st, &store.Subscription{
 		XrayEmail: "bob/main", VLESSUUID: testUUID(t), SubToken: testSubToken(t),
-		Status: xray.UserStatusActive, CreatedAt: now,
+		Status: topology.UserStatusActive, CreatedAt: now,
 	})
 	require.NoError(t, st.SetSubscriptionChains(ctx, sub.ID, []store.SubscriptionChain{
 		{SubscriptionID: sub.ID, ChainID: chainOff.ID, ClientUUID: sub.VLESSUUID},
@@ -591,12 +591,12 @@ func TestSingboxOfficialBuildWithoutV2RayAPI(t *testing.T) {
 	customOff := *persistedOff
 	customOff.InstalledCoresJSON = `[{"type":"singbox","available":true,"version":"1.11.4","build_tags":{"known":true,"has_v2ray_api":true,"has_clash_api":true}}]`
 	assert.Equal(t,
-		computeNodeStructuralSigWithMirrors(unknownOff, xray.ClusterState{}, "", core.HAProxyMirrorConfig{}),
-		computeNodeStructuralSigWithMirrors(*persistedOff, xray.ClusterState{}, "", core.HAProxyMirrorConfig{}),
+		computeNodeStructuralSigWithMirrors(unknownOff, topology.ClusterState{}, "", core.HAProxyMirrorConfig{}),
+		computeNodeStructuralSigWithMirrors(*persistedOff, topology.ClusterState{}, "", core.HAProxyMirrorConfig{}),
 	)
 	assert.NotEqual(t,
-		computeNodeStructuralSigWithMirrors(*persistedOff, xray.ClusterState{}, "", core.HAProxyMirrorConfig{}),
-		computeNodeStructuralSigWithMirrors(customOff, xray.ClusterState{}, "", core.HAProxyMirrorConfig{}),
+		computeNodeStructuralSigWithMirrors(*persistedOff, topology.ClusterState{}, "", core.HAProxyMirrorConfig{}),
+		computeNodeStructuralSigWithMirrors(customOff, topology.ClusterState{}, "", core.HAProxyMirrorConfig{}),
 	)
 
 	// CollectOnce uses clash_api /connections on official build (v2ray_api disabled) for both per-user

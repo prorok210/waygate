@@ -24,21 +24,28 @@ import (
 var _ server.GatewayService = (*GatewayService)(nil)
 
 type GatewayService struct {
-	Store            *store.Store
-	Cipher           auth.Cipher
-	Syncer           *clustersync.ClusterSyncer
-	Audit            *auth.AuditLogger
-	ResolveIPs       func(context.Context, string) ([]netip.Addr, error)
-	DefaultProbeURL  string
-	ProbeTimeout     time.Duration
-	Now              func() time.Time
-	ReconcileMu      *sync.Mutex
-	OnPendingChanged func()
+	Store             *store.Store
+	Cipher            auth.Cipher
+	Syncer            *clustersync.ClusterSyncer
+	Audit             *auth.AuditLogger
+	ResolveIPs        func(context.Context, string) ([]netip.Addr, error)
+	DefaultProbeURL   string
+	ProbeTimeout      time.Duration
+	Now               func() time.Time
+	ReconcileMu       *sync.Mutex
+	OnPendingChanged  func()
+	OnTopologyChanged func()
 }
 
 func (g *GatewayService) notifyPendingChanged() {
 	if g != nil && g.OnPendingChanged != nil {
 		g.OnPendingChanged()
+	}
+}
+
+func (g *GatewayService) notifyTopologyChanged() {
+	if g != nil && g.OnTopologyChanged != nil {
+		g.OnTopologyChanged()
 	}
 }
 
@@ -73,6 +80,7 @@ func (g *GatewayService) CreateGateway(ctx context.Context, actor, name, rawConf
 	if err := g.Store.CreateExternalGatewayWithSeal(ctx, gw, sealFn); err != nil {
 		return nil, err
 	}
+	g.notifyTopologyChanged()
 	g.recordAudit(ctx, actor, "gateway.create", gw.ID, gatewayAuditMeta(gw.Name, parsed.Summary))
 	return gw, nil
 }
@@ -125,16 +133,27 @@ func (g *GatewayService) UpdateGateway(ctx context.Context, actor string, id int
 		return nil, err
 	}
 
-	unlock := g.lockReconcile()
-	defer unlock()
-
-	savedGW, needReconcile, err := g.commitValidatedGatewayUpdate(ctx, id, req.RawConfig != nil, upd)
+	var (
+		savedGW       *store.ExternalGateway
+		needReconcile bool
+	)
+	err = runWithDNSCacheRetry(
+		func() error { return g.prevalidateGatewayUpdateDNS(ctx, id, req.RawConfig != nil, upd) },
+		func() error {
+			unlock := g.lockReconcile()
+			defer unlock()
+			var commitErr error
+			savedGW, needReconcile, commitErr = g.commitValidatedGatewayUpdate(ctx, id, req.RawConfig != nil, upd)
+			return commitErr
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
 	if needReconcile {
 		g.notifyPendingChanged()
 	}
+	g.notifyTopologyChanged()
 
 	meta := map[string]any{"name": savedGW.Name, "protocol": savedGW.Protocol}
 	if upd.parsed != nil {
@@ -144,6 +163,43 @@ func (g *GatewayService) UpdateGateway(ctx context.Context, actor string, id int
 	readCtx, cancelRead := detachedTimeoutContext(ctx, postCommitAuditTimeout)
 	defer cancelRead()
 	return g.Store.GetExternalGatewayByID(readCtx, id)
+}
+
+func applyParsedGatewayUpdate(gw *store.ExternalGateway, upd parsedGatewayUpdate) {
+	if upd.hasName {
+		gw.Name = upd.cleanName
+	}
+	if upd.parsed != nil {
+		gw.Protocol = upd.parsed.Protocol
+		gw.ConfigEnc = upd.enc
+		gw.SummaryJSON = upd.sumJSON
+	}
+}
+
+func (g *GatewayService) prevalidateGatewayUpdateDNS(
+	ctx context.Context,
+	id int64,
+	hasRawConfig bool,
+	upd parsedGatewayUpdate,
+) error {
+	if !hasRawConfig || g.Syncer == nil {
+		return nil
+	}
+	preSnap, err := g.Store.LoadClusterSnapshot(ctx)
+	if err != nil {
+		return err
+	}
+	gw, ok := findGatewayInSnapshot(preSnap.Gateways, id)
+	if !ok || !snapshotHasEnabledChainUsingGateway(preSnap.Chains, id) {
+		return nil
+	}
+	applyParsedGatewayUpdate(&gw, upd)
+	valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
+	defer cancelVal()
+	if valErr := g.Syncer.PrevalidateClusterSnapshotDNS(valCtx, cloneSnapshotWithGateway(preSnap, gw)); valErr != nil {
+		return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
+	}
+	return nil
 }
 
 func (g *GatewayService) commitValidatedGatewayUpdate(
@@ -165,19 +221,12 @@ func (g *GatewayService) commitValidatedGatewayUpdate(
 		if !ok {
 			return store.ErrNotFound
 		}
-		if upd.hasName {
-			gw.Name = upd.cleanName
-		}
-		if upd.parsed != nil {
-			gw.Protocol = upd.parsed.Protocol
-			gw.ConfigEnc = upd.enc
-			gw.SummaryJSON = upd.sumJSON
-		}
+		applyParsedGatewayUpdate(&gw, upd)
 		needReconcile = hasRawConfig && g.Syncer != nil && snapshotHasEnabledChainUsingGateway(snap.Chains, id)
 		if needReconcile {
 			candSnap := cloneSnapshotWithGateway(snap, gw)
 			valCtx, cancelVal := detachedTimeoutContext(txCtx, postCommitSyncTimeout)
-			valErr := g.Syncer.ValidateClusterSnapshot(valCtx, candSnap)
+			valErr := g.Syncer.ValidateClusterSnapshotInTx(valCtx, candSnap)
 			cancelVal()
 			if valErr != nil {
 				return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
@@ -236,6 +285,7 @@ func (g *GatewayService) DeleteGateway(ctx context.Context, actor string, id int
 	if err := g.Store.DeleteExternalGateway(ctx, id); err != nil {
 		return err
 	}
+	g.notifyTopologyChanged()
 	g.recordAudit(ctx, actor, "gateway.delete", id, nil)
 	return nil
 }

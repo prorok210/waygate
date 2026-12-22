@@ -25,7 +25,7 @@ func resolveNodeSniffing(vn topology.CompiledNode, hasFreedomEgress bool) *Sniff
 
 // BuildNodeConfigFromCompiled builds an Xray node Config from an already-compiled
 // ClusterState snapshot without recompiling the cluster graph.
-func BuildNodeConfigFromCompiled(state ClusterState, compiled *topology.CompiledCluster, nodeName string) (*Config, error) {
+func BuildNodeConfigFromCompiled(state topology.ClusterState, compiled *topology.CompiledCluster, nodeName string) (*Config, error) {
 	if compiled == nil {
 		return buildGraphNodeConfig(state, nodeName)
 	}
@@ -33,7 +33,7 @@ func BuildNodeConfigFromCompiled(state ClusterState, compiled *topology.Compiled
 	if !ok {
 		return nil, fmt.Errorf("xray: node %q not found", nodeName)
 	}
-	if vn.CoreType != CoreTypeXray {
+	if vn.CoreType != topology.CoreTypeXray {
 		return nil, fmt.Errorf("xray: node %q uses core_type %q (not xray)", vn.Cfg.Name, vn.CoreType)
 	}
 	if err := topology.ValidateNodeXHTTPDownload(vn, compiled.NodesByID, compiled.Defaults); err != nil {
@@ -79,7 +79,7 @@ func BuildNodeConfigFromCompiled(state ClusterState, compiled *topology.Compiled
 	return b.build()
 }
 
-func buildGraphNodeConfig(state ClusterState, nodeName string) (*Config, error) {
+func buildGraphNodeConfig(state topology.ClusterState, nodeName string) (*Config, error) {
 	if _, err := topology.FindNode(state.Nodes, nodeName); err != nil {
 		return nil, err
 	}
@@ -105,7 +105,7 @@ func buildMinimalFailClosedConfig(apiPort int, domainStrategy string) (*Config, 
 }
 
 type graphNodeBuilder struct {
-	state               ClusterState
+	state               topology.ClusterState
 	compiled            topology.CompiledCluster
 	vn                  topology.CompiledNode
 	clientGroups        []topology.ClientListenerGroup
@@ -122,7 +122,7 @@ type graphNodeBuilder struct {
 	seenBalTags         map[string]struct{}
 	domainStrategy      string
 	sniffing            *SniffingConfig
-	transitXMux         *XHTTPXMuxSettings
+	transitXMux         *topology.XHTTPXMuxSettings
 	transitKeepAlive    int
 }
 
@@ -148,7 +148,7 @@ func (b *graphNodeBuilder) registerPortBind(tag, listen string, port int, v6Only
 		Tag:     tag,
 		Listen:  listen,
 		Port:    port,
-		Sockopt: &SockoptSettings{V6Only: v6Only},
+		Sockopt: &topology.SockoptSettings{V6Only: v6Only},
 	}, addr)
 }
 
@@ -180,7 +180,7 @@ func (b *graphNodeBuilder) build() (*Config, error) {
 		return nil, err
 	}
 	b.outbounds = append(b.outbounds, blockRaw)
-	if err := ValidateDialerProxyGraph(b.outbounds); err != nil {
+	if err := topology.ValidateDialerProxyGraph(b.outbounds); err != nil {
 		return nil, err
 	}
 	b.rules = append(b.rules, RoutingRule{
@@ -212,8 +212,8 @@ func buildObservatoryConfig(rawSubjects []string) *ObservatoryConfig {
 	sort.Strings(subjects)
 	return &ObservatoryConfig{
 		SubjectSelector:   subjects,
-		ProbeURL:          DefaultObservatoryProbeURL,
-		ProbeInterval:     DefaultObservatoryProbeInterval,
+		ProbeURL:          topology.DefaultObservatoryProbeURL,
+		ProbeInterval:     topology.DefaultObservatoryProbeInterval,
 		EnableConcurrency: true,
 	}
 }
@@ -222,7 +222,7 @@ func (b *graphNodeBuilder) prepareRealityAndTransitPorts(transitPort int, needTr
 	var realityDest string
 	if needReality {
 		var err error
-		realityDest, err = topology.ResolveRealityDest(b.vn.Cfg, CollectClusterIPs(b.state.Nodes))
+		realityDest, err = topology.ResolveRealityDest(b.vn.Cfg, topology.CollectClusterIPs(b.state.Nodes))
 		if err != nil {
 			return "", err
 		}
@@ -250,7 +250,7 @@ func (b *graphNodeBuilder) prepareRealityAndTransitPorts(transitPort int, needTr
 
 func (b *graphNodeBuilder) checkSelfStealCoverPort(port int, label string) error {
 	mode := b.vn.Cfg.RealityMode
-	if mode != "" && mode != RealityModeSelfSteal {
+	if mode != "" && mode != topology.RealityModeSelfSteal {
 		return nil
 	}
 	if b.vn.Cfg.CoverTLSPort == port {
@@ -261,7 +261,7 @@ func (b *graphNodeBuilder) checkSelfStealCoverPort(port int, label string) error
 
 func (b *graphNodeBuilder) hasPrimaryRealityClientGroup() bool {
 	for _, g := range b.clientGroups {
-		if g.Inbound.Tag == "" && g.Inbound.SecurityMode == SecurityModeReality {
+		if g.Inbound.Tag == "" && g.Inbound.SecurityMode == topology.SecurityModeReality {
 			return true
 		}
 	}
@@ -269,7 +269,7 @@ func (b *graphNodeBuilder) hasPrimaryRealityClientGroup() bool {
 }
 
 func (b *graphNodeBuilder) appendClientSections(primaryRealityDest string, transitPort int, needPrimaryReality bool) error {
-	clusterIPs := CollectClusterIPs(b.state.Nodes)
+	clusterIPs := topology.CollectClusterIPs(b.state.Nodes)
 	apiPort := b.compiled.Defaults.APIPort
 
 	groupDests := make([]string, len(b.clientGroups))
@@ -318,7 +318,7 @@ func (b *graphNodeBuilder) validateAndResolveClientGroup(
 			return "", err
 		}
 	}
-	if g.Inbound.SecurityMode != SecurityModeReality {
+	if g.Inbound.SecurityMode != topology.SecurityModeReality {
 		return "", nil
 	}
 	if g.Inbound.Tag == "" {
@@ -341,7 +341,7 @@ func (b *graphNodeBuilder) validateAndResolveClientGroup(
 
 func (b *graphNodeBuilder) checkCrossGroupCoverPortCollisions() error {
 	for _, src := range b.clientGroups {
-		if src.Inbound.SecurityMode != SecurityModeReality {
+		if src.Inbound.SecurityMode != topology.SecurityModeReality {
 			continue
 		}
 		for _, dst := range b.clientGroups {
@@ -474,9 +474,12 @@ func (b *graphNodeBuilder) appendBalancerUnique(bal BalancerConfig) error {
 func (b *graphNodeBuilder) appendGatewaySegment(c topology.CompiledChain, startIdx int) (int, string, error) {
 	lastGWTag := ""
 	r := startIdx
-	for ; r < len(c.Hops) && c.Hops[r].Kind == ChainHopKindGateway; r++ {
+	for ; r < len(c.Hops) && c.Hops[r].Kind == topology.ChainHopKindGateway; r++ {
 		gwTag := fmt.Sprintf("gw-c%d-h%d", c.Cfg.ID, c.Hops[r].HopOrder)
-		raw, err := topology.CanonicalizeUpstreamOutbound(gwTag, c.Hops[r].GatewayOutbound)
+		if c.Hops[r].GatewayConfig == nil {
+			return 0, "", fmt.Errorf("xray: chain %d hop %d gateway config is required", c.Cfg.ID, c.Hops[r].HopOrder)
+		}
+		raw, err := c.Hops[r].GatewayConfig.BuildXrayOutbound(gwTag)
 		if err != nil {
 			return 0, "", fmt.Errorf("xray: chain %d hop %d gateway outbound: %w", c.Cfg.ID, c.Hops[r].HopOrder, err)
 		}
@@ -497,7 +500,7 @@ func (b *graphNodeBuilder) appendGatewaySegment(c topology.CompiledChain, startI
 func (b *graphNodeBuilder) appendChainEgressOutbound(c topology.CompiledChain, dialerTag string) error {
 	tag := fmt.Sprintf("egress-c%d", c.Cfg.ID)
 	switch c.Cfg.EgressMode {
-	case ChainModeDirect:
+	case topology.ChainModeDirect:
 		if dialerTag != "" {
 			return nil
 		}
@@ -506,8 +509,11 @@ func (b *graphNodeBuilder) appendChainEgressOutbound(c topology.CompiledChain, d
 			return err
 		}
 		return b.appendOutboundUnique(tag, raw)
-	case ChainModeGateway:
-		raw, err := topology.CanonicalizeUpstreamOutbound(tag, c.Cfg.GatewayOutbound)
+	case topology.ChainModeGateway:
+		if c.Cfg.GatewayConfig == nil {
+			return fmt.Errorf("xray: chain %d gateway config is required", c.Cfg.ID)
+		}
+		raw, err := c.Cfg.GatewayConfig.BuildXrayOutbound(tag)
 		if err != nil {
 			return err
 		}
@@ -531,7 +537,7 @@ func (b *graphNodeBuilder) appendChainTargetOutbound(c topology.CompiledChain, c
 	if nextIdx < len(c.Hops) {
 		nextHop := c.Hops[nextIdx]
 		nextVN := b.compiled.NodesByID[nextHop.NodeID]
-		if HopUsesBalancer(nextHop) {
+		if topology.HopUsesBalancer(nextHop) {
 			return b.appendBalancedNextHopOutbounds(c.Cfg.ID, nextHop, nextVN, lastGWTag)
 		}
 		tag := fmt.Sprintf("hop-c%d-h%d", c.Cfg.ID, nextHop.HopOrder)
@@ -544,9 +550,9 @@ func (b *graphNodeBuilder) appendChainTargetOutbound(c topology.CompiledChain, c
 	return b.appendChainEgressOutbound(c, lastGWTag)
 }
 
-func (b *graphNodeBuilder) appendBalancedNextHopOutbounds(chainID int64, nextHop ChainHopConfig, nextVN topology.CompiledNode, dialerTag string) error {
+func (b *graphNodeBuilder) appendBalancedNextHopOutbounds(chainID int64, nextHop topology.ChainHopConfig, nextVN topology.CompiledNode, dialerTag string) error {
 	fbTag := strings.TrimSpace(nextHop.FallbackTransitInboundTag)
-	if IsPreferTransitFamily(nextHop.TransitFamily) {
+	if topology.IsPreferTransitFamily(nextHop.TransitFamily) {
 		if fbTag == "" {
 			return b.appendPreferNextHopOutbounds(chainID, nextHop, nextVN, dialerTag)
 		}
@@ -555,7 +561,7 @@ func (b *graphNodeBuilder) appendBalancedNextHopOutbounds(chainID int64, nextHop
 	return b.appendFallbackInboundOutbounds(chainID, nextHop, nextVN, fbTag, dialerTag)
 }
 
-func (b *graphNodeBuilder) appendFallbackInboundOutbounds(chainID int64, nextHop ChainHopConfig, nextVN topology.CompiledNode, fbInboundTag, dialerTag string) error {
+func (b *graphNodeBuilder) appendFallbackInboundOutbounds(chainID int64, nextHop topology.ChainHopConfig, nextVN topology.CompiledNode, fbInboundTag, dialerTag string) error {
 	primaryTag := fmt.Sprintf("hop-c%d-h%d-pri", chainID, nextHop.HopOrder)
 	fallbackTag := fmt.Sprintf("hop-c%d-h%d-fb", chainID, nextHop.HopOrder)
 
@@ -586,9 +592,9 @@ func (b *graphNodeBuilder) appendFallbackInboundOutbounds(chainID int64, nextHop
 	return nil
 }
 
-func (b *graphNodeBuilder) appendPreferWithFallbackInboundOutbounds(chainID int64, nextHop ChainHopConfig, nextVN topology.CompiledNode, fbInboundTag, dialerTag string) error {
-	primaryFam := PrimaryTransitFamily(nextHop.TransitFamily)
-	secondaryFam := FallbackTransitFamily(nextHop.TransitFamily)
+func (b *graphNodeBuilder) appendPreferWithFallbackInboundOutbounds(chainID int64, nextHop topology.ChainHopConfig, nextVN topology.CompiledNode, fbInboundTag, dialerTag string) error {
+	primaryFam := topology.PrimaryTransitFamily(nextHop.TransitFamily)
+	secondaryFam := topology.FallbackTransitFamily(nextHop.TransitFamily)
 	primaryTag := fmt.Sprintf("hop-c%d-h%d-%s", chainID, nextHop.HopOrder, topology.TransitFamilyTagSuffix(primaryFam))
 	secondaryTag := fmt.Sprintf("hop-c%d-h%d-%s", chainID, nextHop.HopOrder, topology.TransitFamilyTagSuffix(secondaryFam))
 	fallbackTag := fmt.Sprintf("hop-c%d-h%d-fb", chainID, nextHop.HopOrder)
@@ -601,7 +607,7 @@ func (b *graphNodeBuilder) appendPreferWithFallbackInboundOutbounds(chainID int6
 	if err != nil {
 		return err
 	}
-	fallbackRaw, err := b.buildPublicNextHopOutboundForInbound(fallbackTag, nextHop, nextVN, fbInboundTag, TransitFamilyIPv4, dialerTag)
+	fallbackRaw, err := b.buildPublicNextHopOutboundForInbound(fallbackTag, nextHop, nextVN, fbInboundTag, topology.TransitFamilyIPv4, dialerTag)
 	if err != nil {
 		return err
 	}
@@ -627,9 +633,9 @@ func (b *graphNodeBuilder) appendPreferWithFallbackInboundOutbounds(chainID int6
 	return nil
 }
 
-func (b *graphNodeBuilder) appendPreferNextHopOutbounds(chainID int64, nextHop ChainHopConfig, nextVN topology.CompiledNode, dialerTag string) error {
-	primaryFam := PrimaryTransitFamily(nextHop.TransitFamily)
-	fallbackFam := FallbackTransitFamily(nextHop.TransitFamily)
+func (b *graphNodeBuilder) appendPreferNextHopOutbounds(chainID int64, nextHop topology.ChainHopConfig, nextVN topology.CompiledNode, dialerTag string) error {
+	primaryFam := topology.PrimaryTransitFamily(nextHop.TransitFamily)
+	fallbackFam := topology.FallbackTransitFamily(nextHop.TransitFamily)
 	primaryTag := fmt.Sprintf("hop-c%d-h%d-%s", chainID, nextHop.HopOrder, topology.TransitFamilyTagSuffix(primaryFam))
 	fallbackTag := fmt.Sprintf("hop-c%d-h%d-%s", chainID, nextHop.HopOrder, topology.TransitFamilyTagSuffix(fallbackFam))
 
@@ -660,11 +666,11 @@ func (b *graphNodeBuilder) appendPreferNextHopOutbounds(chainID int64, nextHop C
 	return nil
 }
 
-func (b *graphNodeBuilder) buildNextHopOutbound(tag string, nextHop ChainHopConfig, nextVN topology.CompiledNode, dialerTag string) (json.RawMessage, error) {
+func (b *graphNodeBuilder) buildNextHopOutbound(tag string, nextHop topology.ChainHopConfig, nextVN topology.CompiledNode, dialerTag string) (json.RawMessage, error) {
 	switch nextHop.TransitFamily {
-	case TransitFamilyIPv4, TransitFamilyIPv6:
+	case topology.TransitFamilyIPv4, topology.TransitFamilyIPv6:
 		return b.buildPublicNextHopOutbound(tag, nextHop, nextVN, nextHop.TransitFamily, dialerTag)
-	case TransitFamilyWG0:
+	case topology.TransitFamilyWG0:
 		if dialerTag != "" {
 			return nil, errors.New("xray: wg0 transit cannot use dialerProxy")
 		}
@@ -672,7 +678,7 @@ func (b *graphNodeBuilder) buildNextHopOutbound(tag string, nextHop ChainHopConf
 		if err != nil {
 			return nil, err
 		}
-		if nextVN.CoreType == CoreTypeSingbox {
+		if nextVN.CoreType == topology.CoreTypeSingbox {
 			return marshalWG0TCPTransitOutbound(tag, nextVN.Cfg.WGIP, nextPort, nextHop.TransitUUID, b.transitKeepAlive)
 		}
 		td := b.compiled.Defaults
@@ -685,11 +691,11 @@ func (b *graphNodeBuilder) buildNextHopOutbound(tag string, nextHop ChainHopConf
 	}
 }
 
-func (b *graphNodeBuilder) buildPublicNextHopOutbound(tag string, nextHop ChainHopConfig, nextVN topology.CompiledNode, concreteFamily, dialerTag string) (json.RawMessage, error) {
+func (b *graphNodeBuilder) buildPublicNextHopOutbound(tag string, nextHop topology.ChainHopConfig, nextVN topology.CompiledNode, concreteFamily, dialerTag string) (json.RawMessage, error) {
 	return b.buildPublicNextHopOutboundForInbound(tag, nextHop, nextVN, nextHop.TransitInboundTag, concreteFamily, dialerTag)
 }
 
-func (b *graphNodeBuilder) buildPublicNextHopOutboundForInbound(tag string, nextHop ChainHopConfig, nextVN topology.CompiledNode, inboundTag, concreteFamily, dialerTag string) (json.RawMessage, error) {
+func (b *graphNodeBuilder) buildPublicNextHopOutboundForInbound(tag string, nextHop topology.ChainHopConfig, nextVN topology.CompiledNode, inboundTag, concreteFamily, dialerTag string) (json.RawMessage, error) {
 	td := b.compiled.Defaults
 	tin, err := topology.ResolveNodeTransitInbound(nextVN, inboundTag, td)
 	if err != nil {
@@ -743,18 +749,18 @@ func (b *graphNodeBuilder) buildPublicNextHopOutboundForInbound(tag string, next
 func buildWG0TransitInbound(
 	tag, listen string,
 	port int,
-	clients []VLESSClient,
+	clients []topology.VLESSClient,
 	xhttpMode, xhttpPath, xPadding string,
-	xmux *XHTTPXMuxSettings,
+	xmux *topology.XHTTPXMuxSettings,
 	tcpKeepAlive int,
 	sniffing *SniffingConfig,
 ) InboundConfig {
 	if clients == nil {
-		clients = []VLESSClient{}
+		clients = []topology.VLESSClient{}
 	}
-	var baseSockopt *SockoptSettings
+	var baseSockopt *topology.SockoptSettings
 	if addr, err := netip.ParseAddr(listen); err == nil && addr.Is6() {
-		baseSockopt = &SockoptSettings{V6Only: true}
+		baseSockopt = &topology.SockoptSettings{V6Only: true}
 	}
 	return InboundConfig{
 		Tag:      tag,
@@ -785,7 +791,7 @@ func marshalWG0TransitOutbound(
 	port int,
 	transitUUID string,
 	xhttpMode, xhttpPath, xPadding string,
-	xmux *XHTTPXMuxSettings,
+	xmux *topology.XHTTPXMuxSettings,
 	tcpKeepAlive int,
 ) (json.RawMessage, error) {
 	type vnextUser struct {
@@ -840,7 +846,7 @@ func marshalWG0TransitOutbound(
 func (b *graphNodeBuilder) appendWG0TransitInbounds(
 	spec topology.TransitListenerSpec,
 	transitPort int,
-	wgXHTTPClients, wgTCPClients []VLESSClient,
+	wgXHTTPClients, wgTCPClients []topology.VLESSClient,
 ) ([]string, error) {
 	td := b.compiled.Defaults
 	switch {
@@ -887,16 +893,16 @@ func (b *graphNodeBuilder) appendWG0TransitInbounds(
 func buildWG0TCPTransitInbound(
 	tag, listen string,
 	port int,
-	clients []VLESSClient,
+	clients []topology.VLESSClient,
 	tcpKeepAlive int,
 	sniffing *SniffingConfig,
 ) InboundConfig {
 	if clients == nil {
-		clients = []VLESSClient{}
+		clients = []topology.VLESSClient{}
 	}
-	var baseSockopt *SockoptSettings
+	var baseSockopt *topology.SockoptSettings
 	if addr, err := netip.ParseAddr(listen); err == nil && addr.Is6() {
-		baseSockopt = &SockoptSettings{V6Only: true}
+		baseSockopt = &topology.SockoptSettings{V6Only: true}
 	}
 	return InboundConfig{
 		Tag:      tag,

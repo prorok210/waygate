@@ -10,7 +10,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/store"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 const defaultNodeTLSIssueTimeout = 150 * time.Second
@@ -132,8 +132,8 @@ func NewNodeTLSCertManager(cfg NodeTLSCertManagerConfig) (*NodeTLSCertManager, e
 	return &NodeTLSCertManager{inner: inner}, nil
 }
 
-func storeNodeToXrayNodeConfig(n store.Node) xray.NodeConfig {
-	return xray.NodeConfig{
+func storeNodeToXrayNodeConfig(n store.Node) topology.NodeConfig {
+	return topology.NodeConfig{
 		ID:               n.ID,
 		Name:             n.Name,
 		CoreType:         normalizeNodeCoreType(n.CoreType),
@@ -160,7 +160,7 @@ func storeNodeToXrayNodeConfig(n store.Node) xray.NodeConfig {
 	}
 }
 
-func minimalXrayNodeConfig(n store.Node) xray.NodeConfig {
+func minimalXrayNodeConfig(n store.Node) topology.NodeConfig {
 	return storeNodeToXrayNodeConfig(n)
 }
 

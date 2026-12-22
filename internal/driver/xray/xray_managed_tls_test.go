@@ -6,10 +6,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/xray"
-
 	"github.com/prorok210/waygate/internal/core"
 	_ "github.com/prorok210/waygate/internal/driver"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestXrayDriverManagedACMETLSValidationAndDescriptors(t *testing.T) {
@@ -39,7 +38,7 @@ func TestXrayDriverManagedACMETLSValidationAndDescriptors(t *testing.T) {
 	assert.Contains(t, norm, `"tls_acme_challenge":"tls_alpn01"`)
 	assert.Contains(t, norm, `"tls_sni":"origin.example.com"`)
 
-	nc := core.NodeContextFromNode(xray.NodeConfig{
+	nc := core.NodeContextFromNode(topology.NodeConfig{
 		ID:             1,
 		Name:           "edge-1",
 		PublicIPv4:     "192.0.2.10",
@@ -55,18 +54,18 @@ func TestXrayDriverManagedACMETLSValidationAndDescriptors(t *testing.T) {
 	specs, err := core.ResolveNodeManagedTLSSpecs(reg, nc)
 	require.NoError(t, err)
 	require.Len(t, specs, 2)
-	assert.Equal(t, core.ManagedTLSCertSpec{Domain: "origin.example.com", ChallengeType: xray.TLSACMEChallengeTLSALPN01}, specs[0])
-	assert.Equal(t, core.ManagedTLSCertSpec{Domain: "cdn.example.com", ChallengeType: xray.TLSACMEChallengeTLSALPN01}, specs[1])
+	assert.Equal(t, core.ManagedTLSCertSpec{Domain: "origin.example.com", ChallengeType: topology.TLSACMEChallengeTLSALPN01}, specs[0])
+	assert.Equal(t, core.ManagedTLSCertSpec{Domain: "cdn.example.com", ChallengeType: topology.TLSACMEChallengeTLSALPN01}, specs[1])
 
 	descs, err := core.ResolveNodeClientInbounds(reg, nc)
 	require.NoError(t, err)
 	require.Len(t, descs, 2)
-	assert.Equal(t, xray.TLSCertSourceManagedACME, descs[0].TLSCertSource)
-	assert.Equal(t, xray.TLSACMEChallengeTLSALPN01, descs[0].TLSACMEChallenge)
-	assert.Equal(t, xray.TLSCertSourceManagedACME, descs[1].TLSCertSource)
+	assert.Equal(t, topology.TLSCertSourceManagedACME, descs[0].TLSCertSource)
+	assert.Equal(t, topology.TLSACMEChallengeTLSALPN01, descs[0].TLSACMEChallenge)
+	assert.Equal(t, topology.TLSCertSourceManagedACME, descs[1].TLSCertSource)
 
 	// ValidateNode rejects managed_acme without any domain (empty tls_sni + empty public_domain).
-	ncNoDomain := core.NodeContextFromNode(xray.NodeConfig{
+	ncNoDomain := core.NodeContextFromNode(topology.NodeConfig{
 		ID:             2,
 		Name:           "edge-no-domain",
 		PublicIPv4:     "192.0.2.11",

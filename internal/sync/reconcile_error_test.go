@@ -19,7 +19,7 @@ import (
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/store/storetest"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestSanitizeReconcileText(t *testing.T) {
@@ -444,7 +444,7 @@ func TestReconcileCluster_PrePushValidationErrorPreservesNodeAndSentinel(t *test
 		PublicIPv4:           "198.51.100.30",
 		PublicDomain:         "ext.example.com",
 		WGIP:                 "10.250.0.3",
-		RealityMode:          xray.RealityModeExternal,
+		RealityMode:          topology.RealityModeExternal,
 		RealitySNI:           "dest.example.com",
 		RealityDest:          "dest.example.com:443",
 		RealityPrivateKeyEnc: encPriv,
@@ -469,7 +469,7 @@ func TestReconcileCluster_PrePushValidationErrorPreservesNodeAndSentinel(t *test
 
 	err = syncer.ReconcileCluster(ctx)
 	require.Error(t, err)
-	require.ErrorIs(t, err, xray.ErrInvalidExternalDest)
+	require.ErrorIs(t, err, topology.ErrInvalidExternalDest)
 
 	var recErr *ReconcileError
 	require.ErrorAs(t, err, &recErr)
@@ -556,7 +556,7 @@ func TestReconcileCluster_DBAndDecryptErrorsUseStaticReasonAndLogDetails(t *test
 		chain := &store.Chain{
 			Name:       "gw-chain",
 			EntryPort:  443,
-			EgressMode: xray.ChainModeGateway,
+			EgressMode: topology.ChainModeGateway,
 			GatewayID:  &gw.ID,
 			Enabled:    true,
 			Hops: []store.ChainHop{

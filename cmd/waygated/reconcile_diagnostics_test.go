@@ -25,6 +25,7 @@ import (
 	"github.com/prorok210/waygate/internal/service/chains"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/xray"
 )
 
@@ -178,7 +179,7 @@ func TestAppEndToEnd_ChainReconcileFailureLogsAndReturnsDiagnostics(t *testing.T
 	rec := doAdminPOST("/api/v1/chains", map[string]any{
 		"name":        "failing-chain",
 		"entry_port":  443,
-		"egress_mode": xray.ChainModeDirect,
+		"egress_mode": topology.ChainModeDirect,
 		"enabled":     true,
 		"hops": []map[string]any{
 			{"hop_order": 0, "kind": "node", "node_id": node.ID},

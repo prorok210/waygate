@@ -16,8 +16,8 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 type chainHopInput struct {
@@ -332,7 +332,7 @@ func buildChainFromCreateRequest(req createChainRequest) (*store.Chain, error) {
 	}
 	mode := strings.ToLower(strings.TrimSpace(req.EgressMode))
 	if mode == "" {
-		mode = xray.ChainModeDirect
+		mode = topology.ChainModeDirect
 	}
 	if err := validateChainEgressInput(mode, req.GatewayID); err != nil {
 		return nil, err
@@ -369,7 +369,7 @@ func applyPatchChainRequest(c *store.Chain, req patchChainRequest) error {
 		c.Hops = hops
 		return nil
 	}
-	if c.EgressMode == xray.ChainModeGateway && c.GatewayID != nil {
+	if c.EgressMode == topology.ChainModeGateway && c.GatewayID != nil {
 		for _, h := range c.Hops {
 			if h.IsGateway() && h.GatewayID != nil && *h.GatewayID == *c.GatewayID {
 				return errors.New("hop gateway_id duplicates chain gateway_id")
@@ -418,7 +418,7 @@ func validateOptionalChainClientInboundTag(raw string) (string, error) {
 	if trimmed == "" {
 		return "", nil
 	}
-	return xray.ValidateClientInboundTag(trimmed)
+	return topology.ValidateClientInboundTag(trimmed)
 }
 
 func (s *Server) terminatingNodeChanged(ctx context.Context, prevHops, nextHops []store.ChainHop) (bool, error) {
@@ -463,7 +463,7 @@ func resolveChainTerminatingNodeID(hops []store.ChainHop, nodeByID map[int64]sto
 func applyPatchChainEgress(c *store.Chain, req patchChainRequest) error {
 	if req.EgressMode != nil {
 		c.EgressMode = strings.ToLower(strings.TrimSpace(*req.EgressMode))
-		if c.EgressMode != xray.ChainModeGateway && !req.GatewayID.Set {
+		if c.EgressMode != topology.ChainModeGateway && !req.GatewayID.Set {
 			c.GatewayID = nil
 		}
 	}
@@ -483,12 +483,12 @@ func validateChainLabel(raw string) (string, error) {
 
 func validateChainEgressInput(mode string, gatewayID *int64) error {
 	switch mode {
-	case xray.ChainModeDirect, xray.ChainModeBlackhole:
+	case topology.ChainModeDirect, topology.ChainModeBlackhole:
 		if gatewayID != nil {
 			return errors.New("gateway_id is only allowed when egress_mode is 'gateway'")
 		}
 		return nil
-	case xray.ChainModeGateway:
+	case topology.ChainModeGateway:
 		if gatewayID == nil || *gatewayID <= 0 {
 			return errors.New("gateway_id > 0 is required when egress_mode is 'gateway'")
 		}
@@ -599,13 +599,13 @@ func parseGatewayHopInput(
 	if seenGateways[gwID] {
 		return store.ChainHop{}, errors.New("chain hops must not contain duplicate gateway_id values")
 	}
-	if egressMode == xray.ChainModeGateway && chainGatewayID != nil && *chainGatewayID == gwID {
+	if egressMode == topology.ChainModeGateway && chainGatewayID != nil && *chainGatewayID == gwID {
 		return store.ChainHop{}, errors.New("hop gateway_id duplicates chain gateway_id")
 	}
 	seenGateways[gwID] = true
 
 	tf := strings.ToLower(strings.TrimSpace(in.TransitFamily))
-	if tf != "" && tf != xray.TransitFamilyAuto {
+	if tf != "" && tf != topology.TransitFamilyAuto {
 		return store.ChainHop{}, errors.New("gateway hop transit_family must be 'auto'")
 	}
 	if strings.TrimSpace(in.TransitUUID) != "" {
@@ -621,7 +621,7 @@ func parseGatewayHopInput(
 		HopOrder:                  idx,
 		Kind:                      store.ChainHopKindGateway,
 		GatewayID:                 cloneInt64Ptr(in.GatewayID),
-		TransitFamily:             xray.TransitFamilyAuto,
+		TransitFamily:             topology.TransitFamilyAuto,
 		TransitInboundTag:         "",
 		FallbackTransitInboundTag: "",
 		TransitUUID:               "",
@@ -652,7 +652,7 @@ func parseNodeHopInput(
 	if err != nil {
 		return store.ChainHop{}, err
 	}
-	if prevIsGateway && tf == xray.TransitFamilyWG0 {
+	if prevIsGateway && tf == topology.TransitFamilyWG0 {
 		return store.ChainHop{}, errors.New("wg0 transit cannot immediately follow a gateway hop")
 	}
 	transitTag, err := parseChainHopTransitInboundTag(idx, tf, in.TransitInboundTag, "transit_inbound_tag")
@@ -689,10 +689,10 @@ func parseChainHopTransitInboundTag(idx int, tf, raw, field string) (string, err
 	if idx == 0 {
 		return "", fmt.Errorf("hop 0 must not set %s", field)
 	}
-	if tf == xray.TransitFamilyWG0 {
+	if tf == topology.TransitFamilyWG0 {
 		return "", fmt.Errorf("%s must be empty when transit_family is 'wg0'", field)
 	}
-	return xray.ValidateTransitInboundTag(trimmed)
+	return topology.ValidateTransitInboundTag(trimmed)
 }
 
 func parseChainHopTransitFamily(idx int, raw string) (string, error) {
@@ -704,14 +704,14 @@ func parseChainHopTransitFamily(idx int, raw string) (string, error) {
 		return "", nil
 	}
 	if tf == "" {
-		return xray.TransitFamilyIPv4, nil
+		return topology.TransitFamilyIPv4, nil
 	}
 	switch tf {
-	case xray.TransitFamilyIPv4,
-		xray.TransitFamilyIPv6,
-		xray.TransitFamilyIPv6Prefer,
-		xray.TransitFamilyIPv4Prefer,
-		xray.TransitFamilyWG0:
+	case topology.TransitFamilyIPv4,
+		topology.TransitFamilyIPv6,
+		topology.TransitFamilyIPv6Prefer,
+		topology.TransitFamilyIPv4Prefer,
+		topology.TransitFamilyWG0:
 		return tf, nil
 	default:
 		return "", errors.New("transit_family must be 'ipv4', 'ipv6', 'ipv6_prefer', 'ipv4_prefer', or 'wg0'")

@@ -172,12 +172,11 @@ type HAProxyMirrorConfig struct {
 	BackendPort int      `json:"backend_port,omitempty"`
 }
 
-// RenderContext provides cluster state, resolved graph, pre-compiled cluster IR, and target node name to CoreDriver.Render.
+// RenderContext provides cluster state, pre-compiled cluster IR, and target node name to CoreDriver.Render.
 type RenderContext struct {
 	State                  topology.ClusterState         `json:"state"`
 	NodeName               string                        `json:"node_name"`
 	Nodes                  map[int64]NodeContext         `json:"nodes,omitempty"`
-	Graph                  *ChainGraph                   `json:"graph,omitempty"`
 	Compiled               *topology.CompiledCluster     `json:"-"`
 	HAProxyMirrorsByNodeID map[int64]HAProxyMirrorConfig `json:"haproxy_mirrors_by_node_id,omitempty"`
 	Registry               *Registry                     `json:"-"`
@@ -485,6 +484,72 @@ func SyncNodeConfig(reg *Registry, n *topology.NodeConfig) error {
 	}
 	if syncer, ok := drv.(NodeConfigSynchronizer); ok {
 		return syncer.SyncNodeConfig(n)
+	}
+	return nil
+}
+
+// SubmittedNodeConfigSynchronizer is an optional interface implemented by CoreDriver
+// implementations whose node config sync needs to honor explicitly submitted JSON keys
+// (e.g. clearing optional REALITY fields during partial PATCH updates).
+type SubmittedNodeConfigSynchronizer interface {
+	SyncNodeConfigWithSubmitted(n *topology.NodeConfig, rawSubmittedJSON string) error
+}
+
+// SyncNodeConfigWithSubmitted synchronizes n with an optional rawSubmittedJSON override via
+// the driver registered for n.CoreType, falling back to SyncNodeConfig when not implemented.
+func SyncNodeConfigWithSubmitted(reg *Registry, n *topology.NodeConfig, rawSubmittedJSON string) error {
+	if n == nil {
+		return nil
+	}
+	ct := strings.ToLower(strings.TrimSpace(n.CoreType))
+	if ct == CoreTypeNone {
+		return nil
+	}
+	if reg == nil {
+		reg = DefaultRegistry()
+	}
+	drv, err := reg.Resolve(ct)
+	if err != nil {
+		return err
+	}
+	if syncer, ok := drv.(SubmittedNodeConfigSynchronizer); ok {
+		return syncer.SyncNodeConfigWithSubmitted(n, rawSubmittedJSON)
+	}
+	if syncer, ok := drv.(NodeConfigSynchronizer); ok {
+		return syncer.SyncNodeConfig(n)
+	}
+	return nil
+}
+
+// StructuralSigField represents an additional deterministic key/value pair contributed by a
+// CoreDriver to a node's structural restart-detection signature.
+type StructuralSigField struct {
+	Key   string
+	Value string
+}
+
+// StructuralSigExtrasProvider is an optional interface implemented by CoreDriver implementations
+// that contribute driver-specific metadata (e.g. sing-box build tags) to a node's structural signature.
+type StructuralSigExtrasProvider interface {
+	StructuralSigExtras(nc NodeContext) []StructuralSigField
+}
+
+// ResolveStructuralSigExtras returns additional structural signature fields from the driver
+// registered for nc.EffectiveCoreType(), or nil when unsupported.
+func ResolveStructuralSigExtras(reg *Registry, nc NodeContext) []StructuralSigField {
+	ct := nc.EffectiveCoreType()
+	if ct == CoreTypeNone {
+		return nil
+	}
+	if reg == nil {
+		reg = DefaultRegistry()
+	}
+	drv, err := reg.Resolve(ct)
+	if err != nil {
+		return nil
+	}
+	if provider, ok := drv.(StructuralSigExtrasProvider); ok {
+		return provider.StructuralSigExtras(nc)
 	}
 	return nil
 }
