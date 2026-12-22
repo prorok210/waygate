@@ -92,9 +92,21 @@ func TestNodeConfigPreviewSubscriptionPreviewsAndLiveSubTLSCDNSplit(t *testing.T
 	assert.Contains(t, preview.SubscriptionPreviews.VLESS, "vless://00000000-0000-4000-8000-000000000001@203.0.113.88:443")
 	assert.Contains(t, preview.SubscriptionPreviews.VLESS, "security=tls")
 	assert.Contains(t, preview.SubscriptionPreviews.VLESS, "downloadSettings")
+	assert.Contains(t, preview.SubscriptionPreviews.Clash, "203.0.113.88")
 	assert.Contains(t, preview.SubscriptionPreviews.Clash, "download-settings:")
 	assert.Contains(t, preview.SubscriptionPreviews.Clash, "203.0.113.31")
-	assert.Contains(t, preview.SubscriptionPreviews.SingBox, `"server": "203.0.113.88"`)
+	var sbDoc map[string]any
+	require.NoError(t, json.Unmarshal([]byte(preview.SubscriptionPreviews.SingBox), &sbDoc))
+	sbOutbounds, ok := sbDoc["outbounds"].([]any)
+	require.True(t, ok, "sing-box outbounds must be an array")
+	require.NotEmpty(t, sbOutbounds, "sing-box outbounds must include fallback groups/direct")
+	for _, rawOB := range sbOutbounds {
+		ob, ok := rawOB.(map[string]any)
+		require.True(t, ok, "sing-box outbound must be an object")
+		assert.NotEqual(t, "vless", ob["type"], "XHTTP endpoint must not be emitted in sing-box JSON")
+	}
+	assert.NotContains(t, preview.SubscriptionPreviews.SingBox, "203.0.113.88")
+	assert.Contains(t, preview.SubscriptionPreviews.Xray, `"address": "203.0.113.88"`)
 	assert.Contains(t, preview.SubscriptionPreviews.Xray, `"downloadSettings"`)
 
 	// 2. Preview security_mode "none" with no cdn_host and no public_domain returns 0 preview endpoints fail-closed.
