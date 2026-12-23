@@ -1013,7 +1013,7 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     renderChainDetail('/chains/new');
     await screen.findByRole('heading', { name: 'Create Chain' });
 
-    await user.click(screen.getByRole('button', { name: 'Gateway' }));
+    await user.click(screen.getByRole('radio', { name: 'Gateway' }));
     const gwSelect = document.querySelector('#chain-egress-gateway-select') as HTMLElement;
     const opts = await getRadixSelectOptions(user, gwSelect);
     const v6Opt = opts.find((o) => o.value === '19');

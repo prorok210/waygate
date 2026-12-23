@@ -363,7 +363,8 @@ type XrayCoreConfig struct {
 	RealitySNI              string   `json:"reality_sni,omitempty"`
 	RealityDest             string   `json:"reality_dest,omitempty"`
 	CoverTLSPort            int      `json:"cover_tls_port,omitempty"`
-	// ExitSNIMux is legacy/deprecated in favor of the managed SNI-mux sidecar supervised by DualProcessSupervisor.
+	// ExitSNIMux places the primary client listener on DirectPort instead of port 443
+	// so it can run behind an external SNI multiplexer.
 	ExitSNIMux            *bool                      `json:"exit_sni_mux,omitempty"`
 	DirectPort            int                        `json:"direct_port,omitempty"`
 	TransitPort           int                        `json:"transit_port,omitempty"`

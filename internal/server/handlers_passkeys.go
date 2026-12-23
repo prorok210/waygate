@@ -302,7 +302,7 @@ func (s *Server) routePasskeyStepUpFinish(w http.ResponseWriter, r *http.Request
 		if s.handlePasskeyStepUpError(w, r, ac.Session.ID, failErr) {
 			return
 		}
-		writeError(w, http.StatusBadRequest, "passkey_failed", "malformed passkey assertion response")
+		writeError(w, http.StatusBadRequest, "passkey_failed", formatStepUpFailureMsg("malformed passkey assertion response", failErr))
 		return
 	}
 	expiresAt, err := s.auth.FinishPasskeyStepUp(
@@ -345,6 +345,14 @@ func (s *Server) handlePasskeyStepUpError(w http.ResponseWriter, r *http.Request
 		writeRateLimitError(w, backoffErr.RetryAfter, "too many authentication attempts")
 		return true
 	}
+	switch {
+	case errors.Is(err, auth.ErrPasskeyCloneDetected):
+		writeError(w, http.StatusBadRequest, "passkey_clone_detected", formatStepUpFailureMsg("passkey signature counter check failed", err))
+		return true
+	case errors.Is(err, auth.ErrPasskeyVerificationFailed):
+		writeError(w, http.StatusBadRequest, "passkey_failed", formatStepUpFailureMsg("passkey verification failed", err))
+		return true
+	}
 	return false
 }
 
@@ -362,6 +370,8 @@ func (s *Server) handlePasskeyAuthError(w http.ResponseWriter, err error, isLogi
 		writeError(w, http.StatusConflict, "passkey_limit_reached", "maximum number of passkeys reached for this account")
 	case errors.Is(err, auth.ErrNoPasskeysRegistered):
 		writeError(w, http.StatusBadRequest, "no_passkeys", "no passkeys are registered for this account")
+	case errors.Is(err, auth.ErrPasskeyChallengeLimitReached):
+		writeError(w, http.StatusTooManyRequests, "too_many_challenges", "too many active passkey challenges; try again shortly")
 	case errors.Is(err, auth.ErrInvalidPasskeyChallenge):
 		writeError(w, failStatus, "invalid_challenge", "passkey challenge is invalid or expired")
 	case errors.Is(err, auth.ErrPasskeyCloneDetected):

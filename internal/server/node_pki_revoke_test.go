@@ -137,4 +137,56 @@ func TestNodePKIRevokeEndpointRBACStepUpAndLiveDrop(t *testing.T) {
 	require.NoError(t, json.Unmarshal(explicitRec.Body.Bytes(), &resp2))
 	assert.Equal(t, "aabbccdd", resp2.SerialHex)
 	assert.Equal(t, 0, resp2.SessionsClosed)
+
+	// 6. Node-level revoke without serial_hex revokes ALL non-revoked serials in node_certificates.
+	multiNode := &store.Node{
+		Name:           "rev-multi-node",
+		ConnectionMode: store.NodeConnectionModeReverse,
+		AgentID:        "agent-multi-rev-01",
+		CoreType:       "none",
+		Enabled:        true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, multiNode))
+	exp1 := env.now.UTC().Add(15 * 24 * time.Hour)
+	exp2 := env.now.UTC().Add(90 * 24 * time.Hour)
+	require.NoError(t, env.st.UpdateNodeCertMetadata(ctx, multiNode.ID, "112233", &exp1))
+	require.NoError(t, env.st.UpdateNodeCertMetadata(ctx, multiNode.ID, "445566", &exp2))
+	tunnelStub.snaps[multiNode.ID] = TunnelSessionSnapshot{
+		Connected:      true,
+		Transport:      "mtls",
+		RemoteAddr:     "198.51.100.45:40001",
+		PeerCertSerial: "112233",
+	}
+
+	multiRec := env.doReq(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(multiNode.ID, 10)+"/pki/revoke", map[string]any{
+		"reason": "compromised multi-cert node",
+	}, ownerSess)
+	require.Equal(t, http.StatusOK, multiRec.Code, multiRec.Body.String())
+	for _, s := range []string{"112233", "445566"} {
+		isRev, rerr := env.st.IsCertSerialRevoked(ctx, s)
+		require.NoError(t, rerr)
+		assert.True(t, isRev, "expected serial %s to be revoked", s)
+	}
+	activeLeft, err := env.st.ListActiveNodeCertificates(ctx, multiNode.ID)
+	require.NoError(t, err)
+	assert.Empty(t, activeLeft)
+
+	// 7. Explicit serial_hex belonging to another node is rejected with 409 Conflict.
+	otherNode := &store.Node{
+		Name:           "rev-other-node",
+		ConnectionMode: store.NodeConnectionModeReverse,
+		AgentID:        "agent-other-rev-01",
+		CoreType:       "none",
+		Enabled:        true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, otherNode))
+	require.NoError(t, env.st.UpdateNodeCertMetadata(ctx, otherNode.ID, "778899", &exp2))
+	crossRec := env.doReq(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(multiNode.ID, 10)+"/pki/revoke", map[string]any{
+		"serial_hex": "778899",
+		"reason":     "cross-node attempt",
+	}, ownerSess)
+	assert.Equal(t, http.StatusConflict, crossRec.Code, crossRec.Body.String())
+	stillActive, err := env.st.IsCertSerialRevoked(ctx, "778899")
+	require.NoError(t, err)
+	assert.False(t, stillActive)
 }

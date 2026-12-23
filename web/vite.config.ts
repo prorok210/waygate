@@ -87,9 +87,27 @@ function rewriteFontPreloadsPlugin(): Plugin {
   };
 }
 
+function copyThemeInitPlugin(): Plugin {
+  const srcPath = path.resolve(__dirname, 'public/theme-init.js');
+  return {
+    name: 'waygate-copy-theme-init',
+    apply: 'build',
+    async generateBundle() {
+      const source = await fs.readFile(srcPath, 'utf8');
+      this.emitFile({ type: 'asset', fileName: 'theme-init.js', source });
+    },
+  };
+}
+
 export default defineConfig({
   cacheDir: path.resolve(__dirname, 'node_modules/.vite'),
-  plugins: [react(), tailwindcss(), rewriteFontPreloadsPlugin(), precompressBrotliPlugin()],
+  plugins: [
+    react(),
+    tailwindcss(),
+    rewriteFontPreloadsPlugin(),
+    copyThemeInitPlugin(),
+    precompressBrotliPlugin(),
+  ],
   base: basePath,
   resolve: {
     alias: {
@@ -125,7 +143,7 @@ export default defineConfig({
     assetsDir: 'assets',
     emptyOutDir: true,
     sourcemap: false,
-    // public/ only holds dev-only MSW mockServiceWorker.js; exclude it from production go:embed builds.
+    // public/ holds dev-only MSW mockServiceWorker.js; theme-init.js is emitted explicitly via copyThemeInitPlugin.
     copyPublicDir: process.env.VITE_API_MOCKS === 'on',
     assetsInlineLimit: 0, // Keep .woff2 fonts as /assets/*.woff2 files (CSP font-src 'self')
     rolldownOptions: {

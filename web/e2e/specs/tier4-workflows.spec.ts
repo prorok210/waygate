@@ -8,7 +8,13 @@ import {
   expect,
   test,
 } from '../fixtures/waygated-harness';
-import { confirmStepUpDialog, expectToast, generateTotpCode, waitForSafeTotpWindow } from '../fixtures/auth';
+import {
+  confirmStepUpDialog,
+  dismissAllToasts,
+  expectToast,
+  generateTotpCode,
+  waitForSafeTotpWindow,
+} from '../fixtures/auth';
 import {
   expectRadixSelectValue,
   findRadixOptionValueByText,
@@ -162,6 +168,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await page.locator('#gw-raw-config').fill(buildGatewayRawConfig('socks'));
     await page.getByRole('button', { name: 'Create Gateway' }).click();
     await expectToast(page, `Gateway ${gwName} created`);
+    await dismissAllToasts(page);
 
     // 4. Compose 2-hop chain (S06b) and probe (S06)
     const chainName = uniqueSuffix('boot-chain');
@@ -170,7 +177,10 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     await expect(page).toHaveURL(/\/chains\/new$/);
     await page.locator('#chain-name-input').fill(chainName);
     await page.locator('#chain-entry-port-input').fill('10443');
-    await page.getByRole('group', { name: 'Egress Mode' }).getByRole('button', { name: 'Gateway' }).click();
+    await page
+      .getByRole('radiogroup', { name: 'Egress Mode' })
+      .getByRole('radio', { name: 'Gateway' })
+      .click();
     const gwOptVal = await findRadixOptionValueByText(
       page,
       page.locator('#chain-egress-gateway-select'),

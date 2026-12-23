@@ -39,7 +39,23 @@ func runHelperMode(mode string) {
 		fmt.Fprintln(os.Stderr, "new-run-boom")
 		os.Exit(2)
 	case "crash-after-start":
-		time.Sleep(180 * time.Millisecond)
+		triggerPath := ""
+		for _, arg := range os.Args {
+			if val, ok := strings.CutPrefix(arg, "--crash-trigger="); ok {
+				triggerPath = val
+			}
+		}
+		if triggerPath != "" {
+			deadline := time.Now().Add(30 * time.Second)
+			for time.Now().Before(deadline) {
+				if _, err := os.Stat(triggerPath); err == nil {
+					break
+				}
+				time.Sleep(10 * time.Millisecond)
+			}
+		} else {
+			time.Sleep(180 * time.Millisecond)
+		}
 		fmt.Fprintln(os.Stderr, "late-crash")
 		os.Exit(3)
 	case "crash-on-hup":
@@ -222,11 +238,14 @@ func TestSupervisorCrashBackoffAndCancelByStop(t *testing.T) {
 		c.InitialBackoff = 250 * time.Millisecond
 	})
 
+	triggerPath := filepath.Join(rtDir, "crash.trigger")
 	spec := helperSpec(t, rtDir, CoreTypeXray, "crash-after-start", 0)
+	spec.Args = append(spec.Args, "--crash-trigger="+triggerPath)
 	require.NoError(t, sup.Start(ctx, spec))
 	assert.True(t, sup.IsRunning(CoreTypeXray))
 
-	// Wait until the helper crashes and enters backoff (process exited at ~180ms).
+	// Trigger the crash deterministically after verifying the core survived startup grace.
+	require.NoError(t, os.WriteFile(triggerPath, []byte("crash"), 0o600))
 	require.Eventually(t, func() bool {
 		return !sup.IsRunning(CoreTypeXray)
 	}, 2*time.Second, 20*time.Millisecond)

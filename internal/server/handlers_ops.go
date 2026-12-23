@@ -268,6 +268,14 @@ func (s *Server) routeMetricsTimeseries(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
+func activeRuleMutedUntil(mutedUntil *time.Time, now time.Time) *time.Time {
+	if mutedUntil == nil || !now.Before(*mutedUntil) {
+		return nil
+	}
+	ts := mutedUntil.UTC()
+	return &ts
+}
+
 func (s *Server) routeAlertRules(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requireAuth(w, r)
 	if !ok {
@@ -280,8 +288,10 @@ func (s *Server) routeAlertRules(w http.ResponseWriter, r *http.Request) {
 			writeStoreError(w, err, "", "")
 			return
 		}
+		now := s.now().UTC()
 		items := make([]AlertRuleDTO, 0, len(rules))
 		for _, rule := range rules {
+			rule.MutedUntil = activeRuleMutedUntil(rule.MutedUntil, now)
 			items = append(items, alertRuleToDTO(rule))
 		}
 		writeList(w, items)
@@ -333,6 +343,7 @@ func (s *Server) handleCreateAlertRule(w http.ResponseWriter, r *http.Request, a
 		"metric":   rule.Metric,
 		"severity": rule.Severity,
 	})
+	rule.MutedUntil = activeRuleMutedUntil(rule.MutedUntil, s.now().UTC())
 	writeJSON(w, http.StatusCreated, alertRuleToDTO(*rule))
 }
 
@@ -381,20 +392,15 @@ func (s *Server) handlePatchAlertRule(w http.ResponseWriter, r *http.Request, ac
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	if err := s.store.UpdateAlertRule(r.Context(), rule); err != nil {
+	if err := s.store.UpdateAlertRuleWithMute(r.Context(), rule, req.MutedUntil.Set, req.MutedUntil.Value); err != nil {
 		writeStoreError(w, err, "alert rule not found", "alert rule with this name already exists")
 		return
-	}
-	if req.MutedUntil.Set && req.MutedUntil.Value == nil {
-		if err := s.store.DeleteRuleWideAlertMutes(r.Context(), rule.ID); err != nil {
-			writeStoreError(w, err, "", "")
-			return
-		}
 	}
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "alert_rule.update", "alert_rule", strconv.FormatInt(rule.ID, 10), map[string]any{
 		"name":    rule.Name,
 		"enabled": rule.Enabled,
 	})
+	rule.MutedUntil = activeRuleMutedUntil(rule.MutedUntil, s.now().UTC())
 	writeJSON(w, http.StatusOK, alertRuleToDTO(*rule))
 }
 
@@ -1661,9 +1667,6 @@ func (s *Server) persistProviderTestStatus(ctx context.Context, providerID int64
 func (s *Server) routeProviderTestByID(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requirePostAuth(w, r)
 	if !ok {
-		return
-	}
-	if !s.requireStepUp(w, ac) {
 		return
 	}
 	id, err := parsePositiveID(r.PathValue("id"))

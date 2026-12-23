@@ -137,7 +137,7 @@ export function KPICard({
         <div
           className={cn(
             'mt-auto flex flex-col gap-1.5 border-t pt-2.5',
-            inChart ? 'border-white/15' : 'border-line-divider',
+            inChart ? 'border-fg-on-kpi/20' : 'border-line-divider',
           )}
         >
           {breakdownRows.map((row) => (
@@ -152,7 +152,7 @@ export function KPICard({
                 className={cn(
                   'type-mono-sm shrink-0 whitespace-nowrap',
                   inChart && (!row.tone || row.tone === 'default')
-                    ? 'text-btn-primary-text'
+                    ? 'text-fg-on-kpi'
                     : ROW_TONE_CLASSES[row.tone ?? 'default'],
                 )}
               >

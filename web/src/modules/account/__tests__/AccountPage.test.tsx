@@ -551,4 +551,68 @@ describe('AccountPage (S15)', () => {
 
     expect(screen.getByTestId('account-role-badge')).toHaveTextContent('Viewer');
   });
+
+  it('dismisses Disable 2FA confirmation modal on Escape and resets entered inputs', async () => {
+    const user = userEvent.setup({ delay: null });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async () => jsonResponse({ items: [] }));
+
+    renderAccountPage({
+      admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Disable 2FA' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Disable Two-Factor Authentication',
+    });
+
+    await user.type(within(dialog).getByLabelText(/Current Password/i), 'typed-secret');
+    await user.type(within(dialog).getByLabelText(/Authenticator or Recovery Code/i), '123456');
+
+    await user.keyboard('{Escape}');
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Disable 2FA' }));
+    const reopened = await screen.findByRole('alertdialog', {
+      name: 'Disable Two-Factor Authentication',
+    });
+    expect(within(reopened).getByLabelText(/Current Password/i)).toHaveValue('');
+    expect(within(reopened).getByLabelText(/Authenticator or Recovery Code/i)).toHaveValue('');
+  });
+
+  it('blocks Escape dismissal on Disable 2FA modal while disable request is pending', async () => {
+    const user = userEvent.setup({ delay: null });
+    let resolveDisable!: (res: Response) => void;
+    vi.spyOn(globalThis, 'fetch').mockImplementation((input) => {
+      if (String(input).includes('/totp/disable')) {
+        return new Promise<Response>((resolve) => {
+          resolveDisable = resolve;
+        });
+      }
+      return Promise.resolve(jsonResponse({ items: [] }));
+    });
+
+    renderAccountPage({
+      admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Disable 2FA' }));
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Disable Two-Factor Authentication',
+    });
+    await user.type(within(dialog).getByLabelText(/Current Password/i), 'typed-secret');
+    await user.type(within(dialog).getByLabelText(/Authenticator or Recovery Code/i), '123456');
+    await user.click(within(dialog).getByRole('button', { name: 'Disable 2FA' }));
+
+    await user.keyboard('{Escape}');
+    expect(
+      screen.getByRole('alertdialog', { name: 'Disable Two-Factor Authentication' }),
+    ).toBeInTheDocument();
+
+    resolveDisable(jsonResponse({ ok: true }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+  });
 });

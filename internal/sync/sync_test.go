@@ -971,8 +971,11 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	assert.Equal(t, int64(600), snap.UserTraffic[0].UploadBytes)
 	assert.Equal(t, int64(500), snap.UserTraffic[0].DownloadBytes)
 
-	// === 7. ApplyTrafficAndQuotas: auto-limits alice & live-removes from agents, expires eve, resets next day ===
-	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, snap.UserTraffic, clock()))
+	// === 7. ApplyNodeTraffic: auto-limits alice & live-removes from agents, expires eve, resets next day ===
+	require.NoError(t, syncer.ApplyNodeTraffic(ctx, clock().Unix(), []metrics.NodeTrafficSnapshot{{
+		Mode:     metrics.TrafficAccountingModeLegacy,
+		Counters: snap.UserTraffic,
+	}}))
 
 	aliceAfterLimit, err := st.GetSubscriptionByID(ctx, alice.ID)
 	require.NoError(t, err)
@@ -985,7 +988,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 
 	// Advance clock past eve's expiry -> eve auto-marked expired & live-removed.
 	setClock(eveExpire.Add(time.Minute))
-	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, clock()))
+	require.NoError(t, syncer.ApplyNodeTraffic(ctx, clock().Unix(), nil))
 	eveExpired, err := st.GetSubscriptionByID(ctx, eve.ID)
 	require.NoError(t, err)
 	assert.Equal(t, "expired", eveExpired.Status)
@@ -995,7 +998,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	// Manually disabled dave and expired eve MUST remain disabled/expired.
 	nextDay := time.Date(2026, 11, 26, 0, 5, 0, 0, time.UTC)
 	setClock(nextDay)
-	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, nextDay))
+	require.NoError(t, syncer.ApplyNodeTraffic(ctx, nextDay.Unix(), nil))
 	aliceReset, err := st.GetSubscriptionByID(ctx, alice.ID)
 	require.NoError(t, err)
 	assert.Zero(t, aliceReset.TrafficUsedBytes)
@@ -1231,7 +1234,7 @@ func TestQuotaResetStrategiesWeekMonthAndNone(t *testing.T) {
 
 	// Sunday 2026-11-29 23:00 UTC: still same ISO week and same month -> none should reset.
 	sameWeek := time.Date(2026, 11, 29, 23, 0, 0, 0, time.UTC)
-	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, sameWeek))
+	require.NoError(t, syncer.ApplyNodeTraffic(ctx, sameWeek.Unix(), nil))
 	for _, id := range []int64{uWeek.ID, uMonth.ID, uNone.ID} {
 		u, err := st.GetSubscriptionByID(ctx, id)
 		require.NoError(t, err)
@@ -1241,7 +1244,7 @@ func TestQuotaResetStrategiesWeekMonthAndNone(t *testing.T) {
 
 	// Monday 2026-11-30 00:01 UTC: new ISO week, still November -> only weekly-user resets!
 	nextMonday := time.Date(2026, 11, 30, 0, 1, 0, 0, time.UTC)
-	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, nextMonday))
+	require.NoError(t, syncer.ApplyNodeTraffic(ctx, nextMonday.Unix(), nil))
 	gotWeek, err := st.GetSubscriptionByID(ctx, uWeek.ID)
 	require.NoError(t, err)
 	gotMonth, err := st.GetSubscriptionByID(ctx, uMonth.ID)
@@ -1257,7 +1260,7 @@ func TestQuotaResetStrategiesWeekMonthAndNone(t *testing.T) {
 
 	// Tuesday 2026-12-01 00:01 UTC: new month -> monthly-user resets, none-user stays limited!
 	nextMonth := time.Date(2026, 12, 1, 0, 1, 0, 0, time.UTC)
-	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, nextMonth))
+	require.NoError(t, syncer.ApplyNodeTraffic(ctx, nextMonth.Unix(), nil))
 	gotMonth, err = st.GetSubscriptionByID(ctx, uMonth.ID)
 	require.NoError(t, err)
 	gotNone, err = st.GetSubscriptionByID(ctx, uNone.ID)
@@ -2388,26 +2391,41 @@ func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
 		CreatedAt:            day1,
 	})
 
-	// Simulate concurrent admin edits happening right before status reload in applyTrafficAndQuotasLocked.
-	syncer.beforeStatusReloadHook = func(subID int64) {
-		fresh, err := st.GetSubscriptionByID(ctx, subID)
-		if err != nil {
-			return
-		}
-		switch subID {
-		case alice.ID, bob.ID:
-			fresh.Status = topology.UserStatusDisabled
-			_ = st.UpdateSubscription(ctx, fresh)
-		case charlie.ID:
-			fresh.TrafficLimitBytes = 5000
-			_ = st.UpdateSubscription(ctx, fresh)
-		}
-	}
+	// Hold row-level locks via an uncommitted admin transaction so ApplyNodeTraffic blocks
+	// on SELECT ... FOR UPDATE and observes the committed disabled/raised-limit edits atomically.
+	adminTx, err := st.Pool().Begin(ctx)
+	require.NoError(t, err)
+	defer func() { _ = adminTx.Rollback(ctx) }()
+	var adminPID int32
+	require.NoError(t, adminTx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&adminPID))
+	_, err = adminTx.Exec(ctx, `UPDATE subscriptions SET status = $1 WHERE id = ANY($2::bigint[])`,
+		topology.UserStatusDisabled, []int64{alice.ID, bob.ID})
+	require.NoError(t, err)
+	_, err = adminTx.Exec(ctx, `UPDATE subscriptions SET traffic_limit_bytes = $1 WHERE id = $2`,
+		int64(5000), charlie.ID)
+	require.NoError(t, err)
 
-	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, []metrics.TrafficDelta{
-		{Username: bob.XrayEmail, UploadBytes: 900},
-		{Username: charlie.XrayEmail, UploadBytes: 900},
-	}, day2))
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- syncer.ApplyNodeTraffic(ctx, day2.Unix(), []metrics.NodeTrafficSnapshot{{
+			Mode: metrics.TrafficAccountingModeLegacy,
+			Counters: []metrics.TrafficDelta{
+				{Username: bob.XrayEmail, UploadBytes: 900},
+				{Username: charlie.XrayEmail, UploadBytes: 900},
+			},
+		}})
+	}()
+
+	require.Eventually(t, func() bool {
+		var blocked int
+		qErr := st.Pool().QueryRow(ctx, `
+			SELECT count(*) FROM pg_stat_activity
+			WHERE $1 = ANY(pg_blocking_pids(pid))`, adminPID).Scan(&blocked)
+		return qErr == nil && blocked > 0
+	}, 2*time.Second, 10*time.Millisecond)
+
+	require.NoError(t, adminTx.Commit(ctx))
+	require.NoError(t, <-errCh)
 
 	gotAlice, err := st.GetSubscriptionByID(ctx, alice.ID)
 	require.NoError(t, err)
@@ -4002,7 +4020,7 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 	assertRelayChainRule(t, topology.FormatChainUserEmail("carol", cSecondary.ID), "")
 	relayRestarts = relayAgent.runner.restartCount()
 
-	// 5. Quota re-activation of a limited user on cSecondary via ApplyTrafficAndQuotas queues relay pending (no silent restart),
+	// 5. Quota re-activation of a limited user on cSecondary via ApplyNodeTraffic queues relay pending (no silent restart),
 	//    and explicit ApplyPendingChanges applies the rule!
 	quotaUser := createTestUserSub(t, st, &store.Subscription{
 		XrayEmail:            "quotasecondary",
@@ -4021,7 +4039,7 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 	nowMu.Lock()
 	curNow = nextDay
 	nowMu.Unlock()
-	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, nil, nextDay))
+	require.NoError(t, syncer.ApplyNodeTraffic(ctx, nextDay.Unix(), nil))
 	assert.Equal(t, relayRestarts, relayAgent.runner.restartCount())
 	_, err = syncer.ApplyPendingChanges(ctx)
 	require.NoError(t, err)
@@ -4823,9 +4841,12 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 	assert.Contains(t, exitAgent.syncer.Snapshot()["client-v4"], laptopEmail)
 
 	// Per-subscription traffic only hits alice/phone, leaving alice/laptop untouched.
-	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, []metrics.TrafficDelta{
-		{Username: phoneEmail, UploadBytes: 1200},
-	}, now))
+	require.NoError(t, syncer.ApplyNodeTraffic(ctx, now.Unix(), []metrics.NodeTrafficSnapshot{{
+		Mode: metrics.TrafficAccountingModeLegacy,
+		Counters: []metrics.TrafficDelta{
+			{Username: phoneEmail, UploadBytes: 1200},
+		},
+	}}))
 	gotPhone, err := st.GetSubscriptionByID(ctx, subPhone.ID)
 	require.NoError(t, err)
 	gotLaptop, err := st.GetSubscriptionByID(ctx, subLaptop.ID)

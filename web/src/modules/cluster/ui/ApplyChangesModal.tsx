@@ -3,7 +3,7 @@ import { QueryClientContext } from '@tanstack/react-query';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { Button, Chevron, Dialog, InlineAlertBanner, Pill, Skeleton, StatusBadge } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { type TranslateFn, useI18n } from '@/i18n';
 import { PendingNodeDiffPreview } from './PendingNodeDiffPreview';
 
 export interface ApplyChangesModalProps {
@@ -35,6 +35,21 @@ function getReasonLabelKey(reason: Schemas['ClusterPendingNodeDTO']['reason']) {
       return 'cluster.applyModal.reason.observed_drift' as const;
     case 'config_changed':
       return 'cluster.applyModal.reason.config_changed' as const;
+  }
+}
+
+function getCoreTypeLabel(coreType: string, t: TranslateFn) {
+  switch (coreType) {
+    case 'xray':
+      return t('nodes.coreStatus.xrayName');
+    case 'haproxy':
+      return t('nodes.coreStatus.haproxyShort');
+    case 'singbox':
+      return t('nodes.coreStatus.singboxName');
+    case 'none':
+      return t('nodes.coreStatus.noneName');
+    default:
+      return coreType || t('common.unknown');
   }
 }
 
@@ -149,7 +164,17 @@ export function ApplyChangesModal({
                         <span translate="no" className="type-table font-semibold text-fg">
                           {node.node_name}
                         </span>
-                        <StatusBadge variant={node.core_type} size="sm" />
+                        <StatusBadge
+                          variant={
+                            node.core_type === 'xray' ||
+                            node.core_type === 'haproxy' ||
+                            node.core_type === 'singbox'
+                              ? node.core_type
+                              : 'muted'
+                          }
+                          size="sm"
+                          label={getCoreTypeLabel(node.core_type, t)}
+                        />
                       </div>
                       <StatusBadge
                         variant={node.disruptive ? 'drifted' : 'in_sync'}

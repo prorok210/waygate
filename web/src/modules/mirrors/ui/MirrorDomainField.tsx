@@ -112,7 +112,7 @@ export function MirrorDomainField({
           ) : (
             <div
               translate="no"
-              className="type-mono-sm flex h-11 items-center rounded-md border border-line-hairline bg-surface-2 px-3 text-fg-secondary md:h-10"
+              className="type-mono-sm flex h-11 items-center rounded-md border border-line-hairline bg-capsule px-3 text-fg-secondary md:h-10"
             >
               .{values.dns_zone_name}
             </div>

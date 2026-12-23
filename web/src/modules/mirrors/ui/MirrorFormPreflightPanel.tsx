@@ -172,7 +172,7 @@ function PreflightDropInBox({
   return (
     <div
       data-testid="mirror-preflight-cap-dropin"
-      className="flex flex-col gap-2 rounded-md border border-line-hairline bg-surface-2 p-2.5"
+      className="flex flex-col gap-2 rounded-md border border-line-hairline bg-capsule p-2.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="type-label font-semibold text-fg">{t('mirrors.form.preflightCapDropInTitle')}</span>
@@ -183,7 +183,7 @@ function PreflightDropInBox({
       <span className="type-meta text-fg-secondary">{t('mirrors.form.preflightCapDropInBody')}</span>
       <pre
         translate="no"
-        className="type-mono-sm overflow-x-auto rounded-sm border border-line-hairline bg-surface-1 p-2 text-fg"
+        className="type-mono-sm overflow-x-auto rounded-sm border border-line-hairline bg-input p-2 text-fg"
       >
         {snippet}
       </pre>

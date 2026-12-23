@@ -141,7 +141,10 @@ describe('SoftLockDialog and StepUpDialog passkey flows', () => {
       </I18nProvider>,
     );
 
-    await user.click(screen.getByRole('button', { name: /Verify with Passkey/i }));
+    const passkeyBtn = screen.getByRole('button', { name: /Verify with Passkey/i });
+    const divider = screen.getByText('or use password');
+    expect(passkeyBtn.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(passkeyBtn);
     await waitFor(() => {
       expect(onPasskeyVerify).toHaveBeenCalledTimes(1);
       expect(onSuccess).toHaveBeenCalledWith('2026-12-23T12:00:00Z');
@@ -214,7 +217,10 @@ describe('SoftLockDialog and StepUpDialog passkey flows', () => {
         </QueryClientProvider>,
       );
 
-      await user.click(screen.getByRole('button', { name: /Verify with Passkey/i }));
+      const passkeyBtn = screen.getByRole('button', { name: /Verify with Passkey/i });
+      const divider = screen.getByText('or use password');
+      expect(passkeyBtn.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      await user.click(passkeyBtn);
       expect(await screen.findByText(/Passkey request was cancelled or timed out/i)).toBeInTheDocument();
       expect(onUnlock).not.toHaveBeenCalled();
 

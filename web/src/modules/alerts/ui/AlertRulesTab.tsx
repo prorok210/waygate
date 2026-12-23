@@ -62,7 +62,7 @@ export function AlertRulesTab({
       key: 'condition',
       header: t('alerts.rules.colCondition'),
       renderCell: (rule) => (
-        <span translate="no" className="type-mono-sm text-fg-code">
+        <span translate="no" className="type-mono-sm text-fg">
           {rule.metric} {rule.operator} {rule.threshold}
         </span>
       ),
@@ -166,7 +166,7 @@ export function AlertRulesTab({
               <p translate="no" className="type-table truncate text-fg">
                 {rule.name}
               </p>
-              <p translate="no" className="type-mono-sm text-fg-code">
+              <p translate="no" className="type-mono-sm text-fg">
                 {rule.metric} {rule.operator} {rule.threshold} · {rule.duration_sec}s
               </p>
             </div>
