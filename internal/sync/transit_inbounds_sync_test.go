@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
 )
@@ -113,19 +114,19 @@ func TestValidateCandidateTransitInboundRefsAndMirrorCollision(t *testing.T) {
 	// Removing referenced transit inbound fails fail-closed with ErrConfigConflict.
 	candRemoved := *exitNode
 	candRemoved.CoreConfigJSON = `{"transit_transport":"xhttp","transit_port":8444}`
-	err = validateCandidateTransitInboundRefs(core.DefaultRegistry(), candRemoved, core.NodeContextFromNode(storeNodeToXrayNodeConfig(candRemoved)), []store.Chain{*ch})
+	err = validateCandidateTransitInboundRefs(driver.DefaultRegistry(), candRemoved, core.NodeContextFromNode(storeNodeToXrayNodeConfig(candRemoved)), []store.Chain{*ch})
 	require.ErrorIs(t, err, ErrConfigConflict)
 
 	// Disabling referenced transit inbound fails fail-closed with ErrConfigConflict (even for disabled/blackhole chains).
 	candDisabled := *exitNode
 	candDisabled.CoreConfigJSON = `{"transit_transport":"xhttp","transit_port":8444,"transit_inbounds":[{"tag":"sb-vision","port":8445,"transport":"vision","security_mode":"reality","enabled":false}]}`
-	err = validateCandidateTransitInboundRefs(core.DefaultRegistry(), candDisabled, core.NodeContextFromNode(storeNodeToXrayNodeConfig(candDisabled)), []store.Chain{*ch})
+	err = validateCandidateTransitInboundRefs(driver.DefaultRegistry(), candDisabled, core.NodeContextFromNode(storeNodeToXrayNodeConfig(candDisabled)), []store.Chain{*ch})
 	require.ErrorIs(t, err, ErrConfigConflict)
 
 	disabledCh := *ch
 	disabledCh.Enabled = false
 	disabledCh.EgressMode = topology.ChainModeBlackhole
-	err = validateCandidateTransitInboundRefs(core.DefaultRegistry(), candDisabled, core.NodeContextFromNode(storeNodeToXrayNodeConfig(candDisabled)), []store.Chain{disabledCh})
+	err = validateCandidateTransitInboundRefs(driver.DefaultRegistry(), candDisabled, core.NodeContextFromNode(storeNodeToXrayNodeConfig(candDisabled)), []store.Chain{disabledCh})
 	require.ErrorIs(t, err, ErrConfigConflict)
 
 	// Mirror static collision check detects named transit inbound port.

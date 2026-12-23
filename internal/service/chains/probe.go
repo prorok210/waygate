@@ -15,6 +15,7 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
@@ -885,7 +886,7 @@ func resolveNodeTransitInboundDescriptor(n store.Node, tag string) (core.Transit
 }
 
 func resolveEffectiveTransitInboundDescriptor(from *store.Node, to store.Node, tf, tag string) (core.TransitInboundDescriptor, bool) {
-	descs, err := core.ResolveNodeTransitInbounds(core.DefaultRegistry(), core.NodeContextFromNode(storeNodeToGraphNodeConfig(to)))
+	descs, err := core.ResolveNodeTransitInbounds(driver.DefaultRegistry(), core.NodeContextFromNode(storeNodeToGraphNodeConfig(to)))
 	if err != nil {
 		return core.TransitInboundDescriptor{}, false
 	}

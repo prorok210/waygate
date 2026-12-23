@@ -73,7 +73,7 @@ func TestSingboxManagedACMETLSValidationAndSpecs(t *testing.T) {
 		Enabled: true,
 	}
 
-	specs, err := topology.ExtractNodeManagedTLSSpecs(node)
+	specs, err := topology.ExtractNodeManagedTLSSpecsWithResolver(node, driversingbox.NewParserResolver())
 	require.NoError(t, err)
 	require.Len(t, specs, 3)
 	assert.Equal(t, topology.ManagedTLSSpec{Domain: "edge.example.com", ChallengeType: topology.TLSACMEChallengeDNS01}, specs[0])
@@ -159,23 +159,23 @@ func TestSingboxManagedACMETLSFailClosedAndLegacyCompat(t *testing.T) {
 	}
 
 	// Missing both tls_sni and public_domain fails ExtractNodeManagedTLSSpecs.
-	_, err = topology.ExtractNodeManagedTLSSpecs(topology.NodeConfig{
+	_, err = topology.ExtractNodeManagedTLSSpecsWithResolver(topology.NodeConfig{
 		ID:             1,
 		Name:           "sb-nodomain",
 		CoreType:       topology.CoreTypeSingbox,
 		CoreConfigJSON: `{"client_inbounds":[{"tag":"hy2","protocol":"hysteria2","port":443,"tls_cert_source":"managed_acme"}]}`,
 		Enabled:        true,
-	})
+	}, driversingbox.NewParserResolver())
 	require.Error(t, err)
 
 	// IP literal public_domain with empty tls_sni fails ExtractNodeManagedTLSSpecs.
-	_, err = topology.ExtractNodeManagedTLSSpecs(topology.NodeConfig{
+	_, err = topology.ExtractNodeManagedTLSSpecsWithResolver(topology.NodeConfig{
 		ID:             2,
 		Name:           "sb-ipdomain",
 		PublicDomain:   "192.0.2.10",
 		CoreType:       topology.CoreTypeSingbox,
 		CoreConfigJSON: `{"client_inbounds":[{"tag":"tuic","protocol":"tuic","port":8443,"tls_cert_source":"managed_acme"}]}`,
 		Enabled:        true,
-	})
+	}, driversingbox.NewParserResolver())
 	require.Error(t, err)
 }

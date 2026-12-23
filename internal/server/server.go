@@ -17,7 +17,7 @@ import (
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
-	_ "github.com/prorok210/waygate/internal/driver" // register default core drivers
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/store"
@@ -355,7 +355,14 @@ func resolveCoreRegistry(reg *core.Registry) *core.Registry {
 	if reg != nil {
 		return reg
 	}
-	return core.DefaultRegistry()
+	return driver.DefaultRegistry()
+}
+
+func (s *Server) effectiveCoreRegistry() *core.Registry {
+	if s != nil && s.coreRegistry != nil {
+		return s.coreRegistry
+	}
+	return driver.DefaultRegistry()
 }
 
 func resolveServerProviderResolver(cfg Config, catalog ProviderCatalog) ProviderResolver {

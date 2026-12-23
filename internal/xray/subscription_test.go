@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	"github.com/prorok210/waygate/internal/topology"
 )
 
@@ -73,7 +74,9 @@ func TestBuildSubscriptionEndpointsSingboxQUICOmitsFingerprint(t *testing.T) {
 		{XrayEmail: "u1@example.com", SubToken: "tok1", ChainID: 4, ClientUUID: "44444444-4444-4444-8444-444444444444", Status: topology.UserStatusActive, Enabled: true},
 	}
 
-	eps := topology.BuildSubscriptionEndpointsFromChains([]topology.NodeConfig{node}, chains, bindings, topology.SubscriptionOptions{Fingerprint: "chrome"})
+	eps := topology.BuildSubscriptionEndpointsFromChainsWithResolver([]topology.NodeConfig{node}, chains, bindings, topology.SubscriptionOptions{
+		Fingerprint: "chrome",
+	}, driversingbox.NewParserResolver())
 	require.Len(t, eps, 4)
 
 	byProto := make(map[string]topology.SubscriptionEndpoint, len(eps))

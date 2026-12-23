@@ -236,6 +236,23 @@ func (topologyNodeParser) ValidateNode(vn topology.CompiledNode) (topology.Compi
 	return validateSingboxNodeFields(vn)
 }
 
-func init() {
-	topology.RegisterCoreNodeParser(topology.CoreTypeSingbox, topologyNodeParser{})
+// NewTopologyNodeParser returns the sing-box CoreNodeParser for explicit injection
+// into topology compilation without package init() registration.
+func NewTopologyNodeParser() topology.CoreNodeParser {
+	return topologyNodeParser{}
+}
+
+// NewParserResolver returns a topology.CoreNodeParserResolver resolving only CoreTypeSingbox.
+func NewParserResolver() topology.CoreNodeParserResolver {
+	return func(coreType string) (topology.CoreNodeParser, bool) {
+		if strings.EqualFold(strings.TrimSpace(coreType), topology.CoreTypeSingbox) {
+			return topologyNodeParser{}, true
+		}
+		return nil, false
+	}
+}
+
+// TopologyNodeParser supplies the sing-box CoreNodeParser via core.TopologyNodeParserProvider.
+func (d *Driver) TopologyNodeParser() topology.CoreNodeParser {
+	return topologyNodeParser{}
 }

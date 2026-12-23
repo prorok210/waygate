@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
@@ -255,7 +256,7 @@ func validateCandidateChainGraphInSnapshot(allNodes []store.Node, allChains []st
 		return nil
 	}
 
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	nodeConfigs := buildValidationNodeConfigs(allNodes, chain.Enabled)
 	candID := nextCandidateChainID(chain.ID, allChains)
 
@@ -427,10 +428,10 @@ func effectiveL4TargetPortForInbound(entryPort int, clientInboundTag string, to 
 	if strings.EqualFold(strings.TrimSpace(to.CoreType), core.CoreTypeHAProxy) {
 		return effectiveL4TargetPort(entryPort, to)
 	}
-	if port, err := topology.EffectiveChainL4TargetPort(storeNodeToGraphNodeConfig(to), topology.ChainConfig{
+	if port, err := topology.EffectiveChainL4TargetPortWithResolver(storeNodeToGraphNodeConfig(to), topology.ChainConfig{
 		EntryPort:        entryPort,
 		ClientInboundTag: clientInboundTag,
-	}); err == nil && port > 0 {
+	}, driver.DefaultRegistry().NodeParserResolver()); err == nil && port > 0 {
 		return port
 	}
 	return effectiveL4TargetPort(entryPort, to)

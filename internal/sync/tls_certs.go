@@ -9,6 +9,7 @@ import (
 	"github.com/prorok210/waygate/internal/certs"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
 )
@@ -84,7 +85,7 @@ func NewNodeTLSCertManager(cfg NodeTLSCertManagerConfig) (*NodeTLSCertManager, e
 	}
 	reg := cfg.Registry
 	if reg == nil {
-		reg = core.DefaultRegistry()
+		reg = driver.DefaultRegistry()
 	}
 
 	var agentResolver certs.NodeAgentResolver

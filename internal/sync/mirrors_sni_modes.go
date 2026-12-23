@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
@@ -195,7 +196,7 @@ func checkStaticNodePortCollision(node store.Node, cfg nodeMirrorPorts, listenPo
 }
 
 func checkSingboxStaticPortCollision(node store.Node, listenPort int) *nodePortCollision {
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	nc := core.NodeContextFromNode(storeNodeToXrayNodeConfig(node))
 	if clientInbs, err := core.ResolveNodeClientInbounds(reg, nc); err == nil {
 		for _, inb := range clientInbs {
@@ -560,10 +561,10 @@ func chainTouchesNodeID(hops []store.ChainHop, nodeID int64) bool {
 }
 
 func resolveXrayL4TargetPortBestEffort(node store.Node, entryPort int, clientInboundTag string) int {
-	port, err := topology.EffectiveChainL4TargetPort(storeNodeToXrayNodeConfig(node), topology.ChainConfig{
+	port, err := topology.EffectiveChainL4TargetPortWithResolver(storeNodeToXrayNodeConfig(node), topology.ChainConfig{
 		EntryPort:        entryPort,
 		ClientInboundTag: clientInboundTag,
-	})
+	}, driver.DefaultRegistry().NodeParserResolver())
 	if err == nil && port > 0 {
 		return port
 	}
@@ -605,7 +606,7 @@ func chainTerminatingDownstreamSNIs(c store.Chain, nodeID int64, nodeByID map[in
 	if !ok {
 		return nil
 	}
-	if inbounds, err := core.ResolveNodeClientInbounds(core.DefaultRegistry(), core.NodeContextFromNode(storeNodeToXrayNodeConfig(termNode))); err == nil {
+	if inbounds, err := core.ResolveNodeClientInbounds(driver.DefaultRegistry(), core.NodeContextFromNode(storeNodeToXrayNodeConfig(termNode))); err == nil {
 		if desc, found := core.FindClientInbound(inbounds, c.ClientInboundTag); found {
 			if normSNI := normalizeMirrorDomainInput(desc.SNI); normSNI != "" {
 				return []string{normSNI}

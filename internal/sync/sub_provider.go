@@ -12,6 +12,7 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/topology"
@@ -466,7 +467,7 @@ func (p *SubProvider) fetchAndCompileTopology(
 
 	var compiled *topology.CompiledSubscriptionTopology
 	if len(chainConfigs) > 0 {
-		if c, ok := topology.CompileSubscriptionTopology(nodeConfigs, chainConfigs, xrayOpts); ok {
+		if c, ok := topology.CompileSubscriptionTopologyWithResolver(nodeConfigs, chainConfigs, xrayOpts, driver.DefaultRegistry().NodeParserResolver()); ok {
 			compiled = c
 		}
 		p.topoCompiles.Add(1)

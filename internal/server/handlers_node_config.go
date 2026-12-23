@@ -79,10 +79,7 @@ func (s *Server) routeCores(w http.ResponseWriter, r *http.Request) {
 		writeMethodNotAllowed(w, http.MethodGet)
 		return
 	}
-	reg := s.coreRegistry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := s.effectiveCoreRegistry()
 	specs := reg.List()
 	items := make([]CoreSpecDTO, 0, len(specs))
 	for _, spec := range specs {
@@ -618,10 +615,7 @@ func (s *Server) validateSwitchCoreType(raw string) (string, error) {
 	if targetCore == core.CoreTypeNone {
 		return core.CoreTypeNone, nil
 	}
-	reg := s.coreRegistry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := s.effectiveCoreRegistry()
 	if _, ok := reg.Get(targetCore); !ok {
 		return "", fmt.Errorf("unsupported core_type %q", targetCore)
 	}

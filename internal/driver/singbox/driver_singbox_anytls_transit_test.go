@@ -10,7 +10,7 @@ import (
 	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/prorok210/waygate/internal/core"
-	_ "github.com/prorok210/waygate/internal/driver"
+	"github.com/prorok210/waygate/internal/driver"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	"github.com/prorok210/waygate/internal/topology"
 )
@@ -131,7 +131,7 @@ func TestSingboxAnyTLSTransitDescriptorsGraphAndRender(t *testing.T) {
 		}},
 	}
 
-	compiled, err := core.CompileCluster(core.DefaultRegistry(), state, false)
+	compiled, err := core.CompileCluster(driver.DefaultRegistry(), state, false)
 	require.NoError(t, err)
 	require.Len(t, compiled.Chains, 1)
 
@@ -212,13 +212,13 @@ func TestSingboxAnyTLSTransitDescriptorsGraphAndRender(t *testing.T) {
 			},
 		},
 	}}
-	_, err = core.CompileCluster(core.DefaultRegistry(), badState, false)
+	_, err = core.CompileCluster(driver.DefaultRegistry(), badState, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "anytls")
 
 	badState.Chains[0].Hops[1].TransitInboundTag = "grpc-8446"
 	badState.Chains[0].Hops[1].FallbackTransitInboundTag = "anytls-8445"
-	_, err = core.CompileCluster(core.DefaultRegistry(), badState, false)
+	_, err = core.CompileCluster(driver.DefaultRegistry(), badState, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "anytls")
 

@@ -34,7 +34,7 @@ func CompileCluster(reg *Registry, state topology.ClusterState, requireGateways 
 // and compiles the cluster topology with explicit CompileOptions.
 func CompileClusterWithOptions(reg *Registry, state topology.ClusterState, opts CompileOptions) (*topology.CompiledCluster, error) {
 	if reg == nil {
-		reg = DefaultRegistry()
+		return nil, fmt.Errorf("%w: driver registry is required", ErrUnknownCoreType)
 	}
 
 	nodesByID, driversByNodeID, err := validateRegisteredNodes(reg, state.Nodes)
@@ -60,6 +60,7 @@ func CompileClusterWithOptions(reg *Registry, state topology.ClusterState, opts 
 	compiled, err := topology.CompileClusterWithOptions(state, topology.CompileOptions{
 		RequireGatewayConfig: opts.RequireGateways,
 		ResolveCapabilities:  resolveCaps,
+		ResolveNodeParser:    reg.NodeParserResolver(),
 	})
 	if err != nil {
 		return nil, err

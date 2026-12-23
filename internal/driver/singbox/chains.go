@@ -143,7 +143,10 @@ func BuildSingboxNodePlan(state topology.ClusterState, nodeName string) (*Compil
 	if _, err := topology.FindNode(state.Nodes, nodeName); err != nil {
 		return nil, err
 	}
-	compiled, err := topology.CompileCluster(state, true)
+	compiled, err := topology.CompileClusterWithOptions(state, topology.CompileOptions{
+		RequireGatewayConfig: true,
+		ResolveNodeParser:    NewParserResolver(),
+	})
 	if err != nil {
 		return nil, err
 	}

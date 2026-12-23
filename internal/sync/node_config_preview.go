@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/topology"
 )
@@ -42,7 +43,7 @@ func buildNodeSubscriptionPreviews(prep *preparedCandidate) *NodeSubscriptionPre
 		Fingerprint:   state.Fingerprint,
 		SpiderX:       state.SpiderX,
 	}
-	compiled, ok := topology.CompileSubscriptionTopology(previewNodes, matchingChains, xrayOpts)
+	compiled, ok := topology.CompileSubscriptionTopologyWithResolver(previewNodes, matchingChains, xrayOpts, driver.DefaultRegistry().NodeParserResolver())
 	if !ok {
 		return &NodeSubscriptionPreviews{
 			EndpointsCount:    0,
@@ -109,7 +110,7 @@ func maxChainIDInSlice(chains []topology.ChainConfig) int64 {
 
 func resolveEnabledPreviewInbounds(prep *preparedCandidate, nodeID int64) []core.ClientInboundDescriptor {
 	if nc, ok := prep.loaded.nodeContexts[nodeID]; ok {
-		if descs, err := core.ResolveNodeClientInbounds(core.DefaultRegistry(), nc); err == nil {
+		if descs, err := core.ResolveNodeClientInbounds(driver.DefaultRegistry(), nc); err == nil {
 			var enabled []core.ClientInboundDescriptor
 			for _, d := range descs {
 				if d.Enabled {

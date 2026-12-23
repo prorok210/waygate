@@ -8,7 +8,6 @@ import (
 	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/prorok210/waygate/internal/core"
-	_ "github.com/prorok210/waygate/internal/driver"
 	driverhaproxy "github.com/prorok210/waygate/internal/driver/haproxy"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"

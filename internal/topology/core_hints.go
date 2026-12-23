@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"sync"
 )
 
 const (
@@ -219,6 +218,10 @@ type NodeHints struct {
 }
 
 func ParseNodeCoreHints(n NodeConfig) (NodeHints, error) {
+	return ParseNodeCoreHintsWithResolver(n, nil)
+}
+
+func ParseNodeCoreHintsWithResolver(n NodeConfig, resolve CoreNodeParserResolver) (NodeHints, error) {
 	ct, err := NormalizeCoreType(n.CoreType)
 	if err != nil {
 		return NodeHints{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
@@ -238,8 +241,10 @@ func ParseNodeCoreHints(n NodeConfig) (NodeHints, error) {
 	if ct == CoreTypeHAProxy {
 		return parseHAProxyCoreHints(raw, n.Name, hints)
 	}
-	if parser, ok := getCoreNodeParser(ct); ok {
-		return parser.ParseHints(n)
+	if resolve != nil {
+		if parser, ok := resolve(ct); ok && parser != nil {
+			return parser.ParseHints(n)
+		}
 	}
 	if raw == "" || raw == "{}" {
 		return hints, nil
@@ -847,35 +852,13 @@ func applyXrayCoreTuningHints(hints *NodeHints, xh rawXrayCoreHints, nodeName st
 }
 
 // CoreNodeParser parses core-specific JSON hints and validates core-specific node fields
-// during single-pass cluster topology compilation. Core drivers register their parser so
-// internal/topology remains completely decoupled from driver packages.
+// during single-pass cluster topology compilation. Callers inject a CoreNodeParserResolver
+// explicitly (typically backed by core.Registry) so internal/topology remains decoupled
+// from driver packages and free of global registration state.
 type CoreNodeParser interface {
 	ParseHints(n NodeConfig) (NodeHints, error)
 	ValidateNode(vn CompiledNode) (CompiledNode, error)
 }
 
-var (
-	coreNodeParsersMu sync.RWMutex
-	coreNodeParsers   = map[string]CoreNodeParser{}
-)
-
-// RegisterCoreNodeParser registers a core-specific topology node parser (e.g. "singbox").
-func RegisterCoreNodeParser(coreType string, parser CoreNodeParser) {
-	if parser == nil {
-		return
-	}
-	ct := strings.ToLower(strings.TrimSpace(coreType))
-	if ct == "" {
-		return
-	}
-	coreNodeParsersMu.Lock()
-	coreNodeParsers[ct] = parser
-	coreNodeParsersMu.Unlock()
-}
-
-func getCoreNodeParser(coreType string) (CoreNodeParser, bool) {
-	coreNodeParsersMu.RLock()
-	p, ok := coreNodeParsers[strings.ToLower(strings.TrimSpace(coreType))]
-	coreNodeParsersMu.RUnlock()
-	return p, ok
-}
+// CoreNodeParserResolver resolves a core-specific topology node parser for coreType.
+type CoreNodeParserResolver func(coreType string) (CoreNodeParser, bool)

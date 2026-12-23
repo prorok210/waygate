@@ -557,10 +557,7 @@ func (s *ClusterSyncer) buildDryRunWireConfig(prep *preparedCandidate) (string, 
 	if len(syntheticInbounds) == 0 {
 		return string(prep.rendered.WireConfig), nil
 	}
-	reg := s.registry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := s.effectiveRegistry()
 	synthState := prep.loaded.state
 	synthState.Nodes = previewNodes
 	// Merge real chains + synthetic direct chains for unbound inbounds.
@@ -635,10 +632,7 @@ func (s *ClusterSyncer) prepareAndRenderCandidate(
 	cand *NodeConfigCandidate,
 	validateChainGraph bool,
 ) (*preparedCandidate, error) {
-	reg := s.registry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := s.effectiveRegistry()
 
 	allNodes, subs, chains, err := s.loadCandidateStoreInputs(ctx)
 	if err != nil {
@@ -1012,7 +1006,7 @@ func (s *ClusterSyncer) validateCandidatePostDriverChecks(
 	if s.resolveIPs != nil && (candidateNode.CoreType == core.CoreTypeXray || candidateNode.CoreType == core.CoreTypeSingbox) {
 		clusterIPs := topology.CollectClusterIPs(nodeConfigs)
 		candXrayNode := candidateCtx.NormalizedNode()
-		for _, dest := range topology.CollectNodeExternalRealityDests(candXrayNode) {
+		for _, dest := range topology.CollectNodeExternalRealityDestsWithResolver(candXrayNode, s.effectiveRegistry().NodeParserResolver()) {
 			if err := topology.ValidateExternalDestWithResolver(ctx, dest, clusterIPs, s.resolveIPs); err != nil {
 				return fmt.Errorf("%w: external reality_dest %q: %w", ErrConfigValidation, dest, err)
 			}

@@ -742,7 +742,12 @@ func CheckInboundCoverPortConflict(nodeName string, inb ResolvedClientInbound, p
 // NodeHasEnabledRealityInbound reports whether n's primary profile, any enabled named client inbound,
 // or any enabled named transit inbound uses REALITY.
 func NodeHasEnabledRealityInbound(n NodeConfig) bool {
-	hints, err := ParseNodeCoreHints(n)
+	return NodeHasEnabledRealityInboundWithResolver(n, nil)
+}
+
+// NodeHasEnabledRealityInboundWithResolver is like NodeHasEnabledRealityInbound using an explicit CoreNodeParserResolver.
+func NodeHasEnabledRealityInboundWithResolver(n NodeConfig, resolve CoreNodeParserResolver) bool {
+	hints, err := ParseNodeCoreHintsWithResolver(n, resolve)
 	if err != nil {
 		return true
 	}
@@ -781,11 +786,16 @@ func hasEnabledRealityInboundList(inbounds []ParsedClientInbound, strict bool) b
 
 // CollectNodeExternalRealityDests returns all non-empty external reality_dest values across primary, client_inbounds, and transit_inbounds.
 func CollectNodeExternalRealityDests(n NodeConfig) []string {
+	return CollectNodeExternalRealityDestsWithResolver(n, nil)
+}
+
+// CollectNodeExternalRealityDestsWithResolver is like CollectNodeExternalRealityDests using an explicit CoreNodeParserResolver.
+func CollectNodeExternalRealityDestsWithResolver(n NodeConfig, resolve CoreNodeParserResolver) []string {
 	var out []string
 	if strings.TrimSpace(n.RealityMode) == RealityModeExternal && strings.TrimSpace(n.RealityDest) != "" {
 		out = append(out, strings.TrimSpace(n.RealityDest))
 	}
-	hints, err := ParseNodeCoreHints(n)
+	hints, err := ParseNodeCoreHintsWithResolver(n, resolve)
 	if err != nil {
 		return out
 	}
@@ -814,8 +824,13 @@ func CollectNodeExternalRealityDests(n NodeConfig) []string {
 
 // EffectiveChainL4TargetPort returns the terminating node listen port for an L4 (HAProxy -> terminating core) chain edge.
 func EffectiveChainL4TargetPort(termNode NodeConfig, chain ChainConfig) (int, error) {
+	return EffectiveChainL4TargetPortWithResolver(termNode, chain, nil)
+}
+
+// EffectiveChainL4TargetPortWithResolver is like EffectiveChainL4TargetPort using an explicit CoreNodeParserResolver.
+func EffectiveChainL4TargetPortWithResolver(termNode NodeConfig, chain ChainConfig, resolve CoreNodeParserResolver) (int, error) {
 	tag := strings.TrimSpace(chain.ClientInboundTag)
-	hints, err := ParseNodeCoreHints(termNode)
+	hints, err := ParseNodeCoreHintsWithResolver(termNode, resolve)
 	if err != nil {
 		return 0, err
 	}

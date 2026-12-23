@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/topology"
 )
@@ -80,7 +81,7 @@ func TestBuildSubEndpointsFromXray_SingboxMultiprotocol(t *testing.T) {
 		{XrayEmail: "u1@waygate.local", SubToken: "tok1", ChainID: 2, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: topology.UserStatusActive, Enabled: true},
 	}
 
-	compiled, ok := topology.CompileSubscriptionTopology(nodeConfigs, chainConfigs, topology.SubscriptionOptions{})
+	compiled, ok := topology.CompileSubscriptionTopologyWithResolver(nodeConfigs, chainConfigs, topology.SubscriptionOptions{}, driver.DefaultRegistry().NodeParserResolver())
 	require.True(t, ok)
 	xrayEps := compiled.BuildEndpoints(bindings)
 	subEps := buildSubEndpointsFromCompiled(xrayEps, compiled, topology.SubscriptionOptions{})

@@ -10,7 +10,7 @@ import (
 	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/prorok210/waygate/internal/core"
-	_ "github.com/prorok210/waygate/internal/driver"
+	"github.com/prorok210/waygate/internal/driver"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	"github.com/prorok210/waygate/internal/topology"
 )
@@ -50,7 +50,7 @@ func TestCompileClusterFallbackTransitInboundValidation(t *testing.T) {
 		RealityPrivateKey: kp.PrivateKey, RealityPublicKey: kp.PublicKey, RealityShortID: kp.ShortID,
 	}
 
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 
 	// Valid sing-box -> xray: auto primary resolves to sb-grpc, fallback is ws-cdn.
 	compiled, err := core.CompileCluster(reg, topology.ClusterState{
@@ -184,7 +184,7 @@ func TestSingboxDriverRenderFallbackTransitInboundURLTestAndDedup(t *testing.T) 
 		},
 	}
 
-	res, err := drv.Render(core.RenderContext{State: state, NodeName: sbEntry.Name})
+	res, err := drv.Render(core.RenderContext{State: state, NodeName: sbEntry.Name, Registry: driver.DefaultRegistry()})
 	require.NoError(t, err)
 
 	var doc map[string]any

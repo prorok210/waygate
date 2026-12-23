@@ -22,7 +22,9 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/certs"
 	"github.com/prorok210/waygate/internal/config"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/notify"
@@ -209,6 +211,7 @@ type App struct {
 	store              *store.Store
 	box                *crypto.Box
 	authMgr            *auth.Manager
+	coreRegistry       *core.Registry
 	pkiFactory         *cluster.ReloadableAgentClientFactory
 	hybridFactory      *clustersync.HybridClientFactory
 	agentClientFactory clustersync.AgentClientFactory
@@ -347,6 +350,7 @@ func newBaseApp(cfgCopy config.Config, o *appOptions, defaults appDefaults) *App
 		cfg:                     cfgCopy,
 		logger:                  defaults.logger,
 		clock:                   defaults.clock,
+		coreRegistry:            driver.DefaultRegistry(),
 		sseHub:                  server.NewSSEHub(server.SSEHubConfig{Now: defaults.clock}),
 		connectedIPs:            server.NewConnectedIPTracker(),
 		reconcileMu:             &sync.Mutex{},
@@ -568,6 +572,7 @@ func (a *App) initSyncAndUpstreams(o *appOptions, resolveIPs func(context.Contex
 		Store:                       a.store,
 		Box:                         a.box,
 		ClientFactory:               clientFactory,
+		Registry:                    a.coreRegistry,
 		DefaultProbeURL:             a.cfg.ProbeURL,
 		TransitPayloadProbeInterval: a.cfg.TransitPayloadProbeInterval(),
 		TransitPayloadProbeBytes:    a.cfg.TransitPayloadProbeBytes,
@@ -930,6 +935,7 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 		Settings:             a.settingsMgr,
 		ProviderCatalog:      a.providerRegistry,
 		ProviderResolver:     &serverProviderResolverAdapter{inner: a.providerResolver},
+		CoreRegistry:         a.coreRegistry,
 		PKIDir:               a.cfg.PKIDir,
 		TunnelStatus:         tunnelStatusAdapter{reg: a.tunnelRegistry},
 		EvictNodeMTLSClient:  a.evictNodeMTLSClient,

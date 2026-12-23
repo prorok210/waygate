@@ -23,6 +23,7 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/driver"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/ipmgmt"
@@ -267,7 +268,7 @@ func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
 		Enabled:             defaultBoolPtr(req.Enabled, true),
 	}
 	legacyMask := legacyNodeMaskFromCreate(req)
-	if err := syncNodeCoreAndLegacy(core.DefaultRegistry(), n, req.CoreConfig != nil, legacyMask); err != nil {
+	if err := syncNodeCoreAndLegacy(driver.DefaultRegistry(), n, req.CoreConfig != nil, legacyMask); err != nil {
 		return nil, err
 	}
 	return n, nil
@@ -475,7 +476,7 @@ func applyPatchNodeFields(node *store.Node, req patchNodeRequest) error {
 		return err
 	}
 	legacyMask := legacyNodeMaskFromPatch(req)
-	return syncNodeCoreAndLegacy(core.DefaultRegistry(), node, req.CoreConfig != nil, legacyMask)
+	return syncNodeCoreAndLegacy(driver.DefaultRegistry(), node, req.CoreConfig != nil, legacyMask)
 }
 
 func applyPatchNodeConnectionMode(node *store.Node, raw *string) error {
@@ -1194,10 +1195,7 @@ func (s *Server) ensureNodeMirrorPortsCompatible(w http.ResponseWriter, r *http.
 	if len(mirrors) == 0 {
 		return true
 	}
-	reg := s.coreRegistry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := s.effectiveCoreRegistry()
 	inbounds, err := core.ResolveNodeClientInbounds(reg, core.NodeContextFromNode(storeNodeToGraphConfig(*candidate)))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -1249,10 +1247,7 @@ func findTransitInboundPortOwner(inbounds []core.TransitInboundDescriptor, port 
 }
 
 func (s *Server) checkNodeTransitInboundRefs(candidate *store.Node, chains []store.Chain) (string, error) {
-	reg := s.coreRegistry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := s.effectiveCoreRegistry()
 	inbounds, err := core.ResolveNodeTransitInbounds(reg, core.NodeContextFromNode(storeNodeToGraphConfig(*candidate)))
 	if err != nil {
 		return "", err
@@ -1320,10 +1315,7 @@ func (s *Server) checkNodeClientInboundRefs(ctx context.Context, candidate *stor
 	}
 	candByID[candidate.ID] = *candidate
 
-	reg := s.coreRegistry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := s.effectiveCoreRegistry()
 	inbounds, err := core.ResolveNodeClientInbounds(reg, core.NodeContextFromNode(storeNodeToGraphConfig(*candidate)))
 	if err != nil {
 		return "", err
@@ -1363,10 +1355,7 @@ func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *s
 	if err != nil {
 		return fmt.Errorf("failed to load cluster chains: %w", err)
 	}
-	reg := s.coreRegistry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := s.effectiveCoreRegistry()
 	nodeConfigs := buildCandidateGraphNodes(allNodes, *candidate)
 
 	chainConfigs := make([]topology.ChainConfig, 0, len(allChains))
@@ -1495,7 +1484,7 @@ func nodeAllowsLoopbackOnlyHop0(node *store.Node, clientInboundTag string) bool 
 	if coreType != "" && coreType != core.CoreTypeXray {
 		return false
 	}
-	inbounds, err := core.ResolveNodeClientInbounds(core.DefaultRegistry(), core.NodeContextFromNode(storeNodeToGraphConfig(*node)))
+	inbounds, err := core.ResolveNodeClientInbounds(driver.DefaultRegistry(), core.NodeContextFromNode(storeNodeToGraphConfig(*node)))
 	if err == nil {
 		if desc, found := core.FindClientInbound(inbounds, clientInboundTag); found {
 			if !strings.EqualFold(strings.TrimSpace(desc.SecurityMode), topology.SecurityModeNone) {
@@ -2429,10 +2418,7 @@ func (s *Server) validateNodeCoreAndMode(n *store.Node) (core.CoreDriver, error)
 		return nil, nil
 	}
 
-	reg := s.coreRegistry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := s.effectiveCoreRegistry()
 	drv, ok := reg.Get(coreType)
 	if !ok {
 		return nil, fmt.Errorf("unsupported core_type %q", coreType)
@@ -2528,7 +2514,7 @@ func (s *Server) validateNodeReality(ctx context.Context, n *store.Node) error {
 	if n.RealityMode == topology.RealityModeExternal && n.RealityDest == "" {
 		return errors.New("reality_dest is required when reality_mode is 'external'")
 	}
-	dests := topology.CollectNodeExternalRealityDests(storeNodeToGraphConfig(*n))
+	dests := topology.CollectNodeExternalRealityDestsWithResolver(storeNodeToGraphConfig(*n), s.effectiveCoreRegistry().NodeParserResolver())
 	if len(dests) == 0 {
 		return nil
 	}
@@ -2896,7 +2882,7 @@ func syncNodeCoreAndLegacy(reg *core.Registry, node *store.Node, coreConfigExpli
 		return nil
 	}
 	if reg == nil {
-		reg = core.DefaultRegistry()
+		reg = driver.DefaultRegistry()
 	}
 	coreType := normalizeCoreTypeForDiff(node.CoreType)
 	node.CoreType = coreType

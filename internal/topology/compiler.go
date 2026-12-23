@@ -123,6 +123,7 @@ type CoreCapabilityResolver func(coreType string) (CoreCapabilities, bool)
 type CompileOptions struct {
 	RequireGatewayConfig bool
 	ResolveCapabilities  CoreCapabilityResolver
+	ResolveNodeParser    CoreNodeParserResolver
 }
 
 func coreSupportsClientTerminationWithOpts(coreType string, opts CompileOptions) bool {
@@ -143,13 +144,16 @@ func coreSupportsL4PassthroughWithOpts(coreType string, opts CompileOptions) boo
 	return CoreSupportsL4Passthrough(coreType)
 }
 
-func isBuiltInOrParsedCore(coreType string) bool {
+func isBuiltInOrParsedCore(coreType string, resolve CoreNodeParserResolver) bool {
 	switch coreType {
 	case "", CoreTypeNone, CoreTypeXray, CoreTypeHAProxy, CoreTypeSingbox:
 		return true
 	}
-	_, hasParser := getCoreNodeParser(coreType)
-	return hasParser
+	if resolve == nil {
+		return false
+	}
+	parser, hasParser := resolve(coreType)
+	return hasParser && parser != nil
 }
 
 type CompiledChain struct {
@@ -260,7 +264,7 @@ func validateNodeRecordWithOptions(n NodeConfig, opts CompileOptions) (CompiledN
 	if err := ValidateWGIP(n.WGIP); err != nil {
 		return CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
 	}
-	if !isBuiltInOrParsedCore(coreType) {
+	if !isBuiltInOrParsedCore(coreType, opts.ResolveNodeParser) {
 		return CompiledNode{
 			Cfg:      n,
 			CoreType: coreType,
@@ -275,7 +279,7 @@ func validateNodeRecordWithOptions(n NodeConfig, opts CompileOptions) (CompiledN
 			SecurityMode: SecurityModeReality,
 		}, nil
 	}
-	hints, err := ParseNodeCoreHints(n)
+	hints, err := ParseNodeCoreHintsWithResolver(n, opts.ResolveNodeParser)
 	if err != nil {
 		return CompiledNode{}, err
 	}
@@ -289,8 +293,10 @@ func validateNodeRecordWithOptions(n NodeConfig, opts CompileOptions) (CompiledN
 	if coreType == CoreTypeHAProxy {
 		return vn, nil
 	}
-	if parser, ok := getCoreNodeParser(coreType); ok {
-		return parser.ValidateNode(vn)
+	if opts.ResolveNodeParser != nil {
+		if parser, ok := opts.ResolveNodeParser(coreType); ok && parser != nil {
+			return parser.ValidateNode(vn)
+		}
 	}
 	return validateXrayNodeFields(vn)
 }
@@ -612,7 +618,7 @@ func resolveAndValidateChainTopology(
 		return -1, ResolvedClientInbound{}, nil, nil, fmt.Errorf("xray: chain %d has no client-terminating hop", c.ID)
 	}
 	termVN := nodesByID[hops[terminatingIdx].NodeID]
-	if !isBuiltInOrParsedCore(termVN.CoreType) && strings.TrimSpace(c.ClientInboundTag) != "" {
+	if !isBuiltInOrParsedCore(termVN.CoreType, opts.ResolveNodeParser) && strings.TrimSpace(c.ClientInboundTag) != "" {
 		return -1, ResolvedClientInbound{}, nil, nil, fmt.Errorf("xray: chain %d cannot select client_inbound_tag %q on core_type %q", c.ID, c.ClientInboundTag, termVN.CoreType)
 	}
 	inb, err := ResolveNodeClientInbound(termVN, c.ClientInboundTag, td)
@@ -774,7 +780,7 @@ func validateL4TerminatingHop(
 	return validateL4ToXrayProxyProtocol(chainID, prevVN, vn, inb)
 }
 
-func validatePostTerminationTransitTags(chainID int64, h ChainHopConfig, vn CompiledNode) error {
+func validatePostTerminationTransitTags(chainID int64, h ChainHopConfig, vn CompiledNode, resolve CoreNodeParserResolver) error {
 	if h.TransitFamily == TransitFamilyWG0 {
 		if h.TransitInboundTag != "" {
 			return fmt.Errorf("xray: chain %d hop %d cannot specify transit_inbound_tag when transit_family is %q", chainID, h.HopOrder, TransitFamilyWG0)
@@ -783,7 +789,7 @@ func validatePostTerminationTransitTags(chainID int64, h ChainHopConfig, vn Comp
 			return fmt.Errorf("xray: chain %d hop %d cannot specify fallback_transit_inbound_tag when transit_family is %q", chainID, h.HopOrder, TransitFamilyWG0)
 		}
 	}
-	if !isBuiltInOrParsedCore(vn.CoreType) {
+	if !isBuiltInOrParsedCore(vn.CoreType, resolve) {
 		if h.TransitInboundTag != "" {
 			return fmt.Errorf("xray: chain %d hop %d cannot select transit_inbound_tag %q on core_type %q", chainID, h.HopOrder, h.TransitInboundTag, vn.CoreType)
 		}
@@ -825,10 +831,10 @@ func validatePostTerminationTransitHop(
 	if err != nil {
 		return err
 	}
-	if err := validatePostTerminationTransitTags(chainID, *h, vn); err != nil {
+	if err := validatePostTerminationTransitTags(chainID, *h, vn, opts.ResolveNodeParser); err != nil {
 		return err
 	}
-	if !isBuiltInOrParsedCore(vn.CoreType) {
+	if !isBuiltInOrParsedCore(vn.CoreType, opts.ResolveNodeParser) {
 		return validateStandardIPTransitFamily(chainID, *h, prevNode, vn.Cfg)
 	}
 	tin, err := resolveEffectiveNodeTransitInbound(prevCoreType, vn, h.TransitFamily, h.TransitInboundTag, td)

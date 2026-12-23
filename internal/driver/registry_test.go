@@ -107,7 +107,7 @@ func TestSinglePassCompiledRenderParity(t *testing.T) {
 	for i := range state.Nodes {
 		require.NoError(t, core.SyncNodeConfig(reg, &state.Nodes[i]))
 	}
-	compiled, err := topology.CompileCluster(state, true)
+	compiled, err := core.CompileCluster(reg, state, true)
 	require.NoError(t, err)
 
 	// Xray render parity + ExpectedInboundTags + RedactCoreConfig.
@@ -115,7 +115,7 @@ func TestSinglePassCompiledRenderParity(t *testing.T) {
 	require.NoError(t, err)
 	xrFresh, err := xrDrv.Render(core.RenderContext{State: state, NodeName: "xr-entry", Registry: reg})
 	require.NoError(t, err)
-	xrCompiled, err := xrDrv.Render(core.RenderContext{State: state, NodeName: "xr-entry", Compiled: &compiled, Registry: reg})
+	xrCompiled, err := xrDrv.Render(core.RenderContext{State: state, NodeName: "xr-entry", Compiled: compiled, Registry: reg})
 	require.NoError(t, err)
 	assert.Equal(t, xrFresh.WireConfig, xrCompiled.WireConfig)
 	assert.Equal(t, xrFresh.FullHash, xrCompiled.FullHash)
@@ -135,7 +135,7 @@ func TestSinglePassCompiledRenderParity(t *testing.T) {
 	require.NoError(t, err)
 	sbFresh, err := sbDrv.Render(core.RenderContext{State: state, NodeName: "sb-exit", Registry: reg})
 	require.NoError(t, err)
-	sbCompiled, err := sbDrv.Render(core.RenderContext{State: state, NodeName: "sb-exit", Compiled: &compiled, Registry: reg})
+	sbCompiled, err := sbDrv.Render(core.RenderContext{State: state, NodeName: "sb-exit", Compiled: compiled, Registry: reg})
 	require.NoError(t, err)
 	assert.Equal(t, sbFresh.WireConfig, sbCompiled.WireConfig)
 	assert.Equal(t, sbFresh.FullHash, sbCompiled.FullHash)

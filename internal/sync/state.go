@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
@@ -152,10 +153,7 @@ func (s *ClusterSyncer) compileLoadedClusterOnce(
 	nodeContexts map[int64]core.NodeContext,
 	opts loadClusterOpts,
 ) (*topology.CompiledCluster, error) {
-	reg := s.registry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := s.effectiveRegistry()
 	// Sync structured core_config_json into legacy NodeConfig fields ONCE per cluster snapshot
 	// so every node render hits the O(1) CompiledCluster fast-path without O(N^2) JSON re-marshaling.
 	syncedNodes := make([]topology.NodeConfig, len(state.Nodes))
@@ -600,10 +598,10 @@ func (s *ClusterSyncer) maybeDecryptNodeKey(
 }
 
 func nodeRequiresRealityPrivateKeyForCore(coreType, coreConfigJSON string) bool {
-	return topology.NodeHasEnabledRealityInbound(topology.NodeConfig{
+	return topology.NodeHasEnabledRealityInboundWithResolver(topology.NodeConfig{
 		CoreType:       coreType,
 		CoreConfigJSON: coreConfigJSON,
-	})
+	}, driver.DefaultRegistry().NodeParserResolver())
 }
 
 func (s *ClusterSyncer) maybeDecryptNodeTemplate(n store.Node, decryptSecrets bool, onlyNodeID int64) (string, bool, error) {
@@ -637,7 +635,7 @@ func (s *ClusterSyncer) validateExternalRealityDests(
 		if !needValidate {
 			continue
 		}
-		for _, dest := range topology.CollectNodeExternalRealityDests(nc) {
+		for _, dest := range topology.CollectNodeExternalRealityDestsWithResolver(nc, s.effectiveRegistry().NodeParserResolver()) {
 			resolver, err := s.externalDestResolver(dest, dnsMode)
 			if err == nil {
 				err = topology.ValidateExternalDestWithResolver(ctx, dest, clusterIPs, resolver)

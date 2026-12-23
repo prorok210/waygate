@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/certs"
-	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
@@ -255,7 +254,7 @@ func (a *App) initNodeTLSCerts(providerResolver clustersync.MirrorProviderResolv
 		Clients:   a.agentClientFactory,
 		Providers: providerResolver,
 		ACME:      acmeMgr,
-		Registry:  core.DefaultRegistry(),
+		Registry:  a.coreRegistry,
 		OnCertsUpdated: func(nodeID int64) {
 			if a.sseHub != nil {
 				a.sseHub.PublishNodeTLSCertsUpdated(nodeID, a.clock().Unix())

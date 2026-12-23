@@ -139,7 +139,14 @@ func (d *Driver) Render(ctx core.RenderContext) (core.RenderedConfig, error) {
 	if err != nil {
 		return core.RenderedConfig{}, err
 	}
-	return d.renderResolved(state, nil, nc)
+	var compiled *topology.CompiledCluster
+	if ctx.Registry != nil {
+		compiled, err = core.CompileCluster(ctx.Registry, state, true)
+		if err != nil {
+			return core.RenderedConfig{}, err
+		}
+	}
+	return d.renderResolved(state, compiled, nc)
 }
 
 func (d *Driver) renderResolved(state topology.ClusterState, compiled *topology.CompiledCluster, nc core.NodeContext) (core.RenderedConfig, error) {

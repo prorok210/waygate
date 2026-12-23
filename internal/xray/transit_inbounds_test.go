@@ -440,7 +440,10 @@ func TestSingboxToXrayAutoSelectsCompatibleTransitInbound(t *testing.T) {
 	assert.Equal(t, topology.TransitTransportGRPC, plan.NextHopOutbounds[0].Transport)
 	assert.Equal(t, 8447, plan.NextHopOutbounds[0].Port)
 
-	xrayCfg, err := BuildNodeConfig(state, xrayExit.Name)
+	xrayCfg, err := BuildNodeConfigWithOptions(state, xrayExit.Name, topology.CompileOptions{
+		RequireGatewayConfig: true,
+		ResolveNodeParser:    driversingbox.NewParserResolver(),
+	})
 	require.NoError(t, err)
 	var found bool
 	for _, inb := range xrayCfg.Inbounds {
@@ -594,7 +597,10 @@ func TestSingboxNamedTransitWSAndGRPCDefaultPathsMatchDialers(t *testing.T) {
 	assert.Equal(t, driversingbox.SingboxDefaultTransitWSPath, inbByTag["transit-sb-ws-v4"].WSPath)
 	assert.Equal(t, driversingbox.SingboxDefaultTransitGRPC, inbByTag["transit-sb-grpc-v4"].GRPCServiceName)
 
-	xrayCfg, err := BuildNodeConfig(state, xrayEntry.Name)
+	xrayCfg, err := BuildNodeConfigWithOptions(state, xrayEntry.Name, topology.CompileOptions{
+		RequireGatewayConfig: true,
+		ResolveNodeParser:    driversingbox.NewParserResolver(),
+	})
 	require.NoError(t, err)
 	var hopWSPath string
 	for _, raw := range xrayCfg.Outbounds {

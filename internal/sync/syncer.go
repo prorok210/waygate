@@ -23,7 +23,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
-	_ "github.com/prorok210/waygate/internal/driver" // register default core drivers
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/proto"
@@ -260,7 +260,7 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 	}
 	reg := cfg.Registry
 	if reg == nil {
-		reg = core.DefaultRegistry()
+		reg = driver.DefaultRegistry()
 	}
 	timeout := cfg.AgentTimeout
 	if timeout <= 0 {
@@ -763,10 +763,7 @@ func (s *ClusterSyncer) effectiveCoreDefaults() CoreDefaults {
 }
 
 func (s *ClusterSyncer) resolveNodeDriver(node store.Node) (core.CoreDriver, core.CoreSpec, error) {
-	reg := s.registry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := s.effectiveRegistry()
 	coreType := normalizeNodeCoreType(node.CoreType)
 	drv, ok := reg.Get(coreType)
 	if !ok {
@@ -780,10 +777,7 @@ func (s *ClusterSyncer) renderClusterNodeConfig(loaded *loadedCluster, node stor
 	if err != nil {
 		return renderedNodeConfig{}, err
 	}
-	reg := s.registry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := s.effectiveRegistry()
 	rctx := core.RenderContext{
 		State:                  loaded.state,
 		NodeName:               node.Name,
@@ -1091,7 +1085,7 @@ func (s *ClusterSyncer) effectiveRegistry() *core.Registry {
 	if s != nil && s.registry != nil {
 		return s.registry
 	}
-	return core.DefaultRegistry()
+	return driver.DefaultRegistry()
 }
 
 func (s *ClusterSyncer) reconcileHealthyTopoNodeLocked(
@@ -3506,15 +3500,22 @@ func checkGraphNodeInboundsForCore(node *store.Node, chains []store.Chain, allNo
 	return checkGraphNodeInboundsForCoreWithRegistry(nil, node, chains, allNodes, activeInbounds)
 }
 
-func checkGraphNodeInboundsForCoreWithRegistry(_ *core.Registry, node *store.Node, chains []store.Chain, allNodes []store.Node, activeInbounds []string) bool {
+func checkGraphNodeInboundsForCoreWithRegistry(reg *core.Registry, node *store.Node, chains []store.Chain, allNodes []store.Node, activeInbounds []string) bool {
 	if node == nil {
 		return false
 	}
-	return topology.CheckNodeActiveInbounds(
+	var resolve topology.CoreNodeParserResolver
+	if reg != nil {
+		resolve = reg.NodeParserResolver()
+	} else {
+		resolve = driver.DefaultRegistry().NodeParserResolver()
+	}
+	return topology.CheckNodeActiveInboundsWithResolver(
 		storeNodeToXrayNodeConfig(*node),
 		storeChainsToTopology(chains),
 		storeNodesToTopology(allNodes),
 		activeInbounds,
+		resolve,
 	)
 }
 
@@ -3599,13 +3600,19 @@ func collectGraphOutgoingProbeTargetsWithDialers(
 }
 
 func collectGraphOutgoingProbeTargetsWithRegistry(
-	_ *core.Registry,
+	reg *core.Registry,
 	nodeID int64,
 	chains []store.Chain,
 	allNodes []store.Node,
 	resolveDialer dialerOutboundResolver,
 ) ([]transitProbeTarget, bool) {
-	rawTargets, ok := topology.CollectOutgoingProbeTargets(nodeID, storeChainsToTopology(chains), storeNodesToTopology(allNodes))
+	var resolve topology.CoreNodeParserResolver
+	if reg != nil {
+		resolve = reg.NodeParserResolver()
+	} else {
+		resolve = driver.DefaultRegistry().NodeParserResolver()
+	}
+	rawTargets, ok := topology.CollectOutgoingProbeTargetsWithResolver(nodeID, storeChainsToTopology(chains), storeNodesToTopology(allNodes), resolve)
 	if !ok {
 		return nil, false
 	}
@@ -3687,7 +3694,7 @@ func resolveTopologyHopDialerChain(chainID int64, gwHops []topology.ChainHopConf
 }
 
 func resolveEffectiveTransitTagForSync(prevCoreType string, nextNode store.Node, family, rawTag string) string {
-	return topology.ResolveEffectiveTransitTag(prevCoreType, storeNodeToXrayNodeConfig(nextNode), family, rawTag)
+	return topology.ResolveEffectiveTransitTagWithResolver(prevCoreType, storeNodeToXrayNodeConfig(nextNode), family, rawTag, driver.DefaultRegistry().NodeParserResolver())
 }
 
 func resolveHopProbePortForKey(nextNode store.Node, transitInboundTag, family string) int {
@@ -3699,7 +3706,7 @@ func buildHopProbeTarget(nextNode store.Node, family string) (transitProbeTarget
 }
 
 func buildHopProbeTargetForInbound(nextNode store.Node, transitInboundTag, family string) (transitProbeTarget, bool, bool) {
-	ep, need, ok := topology.ResolveHopProbeEndpoint(storeNodeToXrayNodeConfig(nextNode), transitInboundTag, family)
+	ep, need, ok := topology.ResolveHopProbeEndpointWithResolver(storeNodeToXrayNodeConfig(nextNode), transitInboundTag, family, driver.DefaultRegistry().NodeParserResolver())
 	if !ok || !need {
 		return transitProbeTarget{}, need, ok
 	}
@@ -3985,13 +3992,13 @@ type NodeProbeTarget struct {
 // (port + SNI) that node exposes across enabled, non-blackhole chains where it serves
 // as hop 0. Loopback-only (security_mode="none") and UDP-only inbounds are skipped.
 func ResolveNodeProbeTargets(node store.Node, chains []store.Chain, allNodes []store.Node) []NodeProbeTarget {
-	return ResolveNodeProbeTargetsWithRegistry(core.DefaultRegistry(), node, chains, allNodes)
+	return ResolveNodeProbeTargetsWithRegistry(driver.DefaultRegistry(), node, chains, allNodes)
 }
 
 // ResolveNodeProbeTargetsWithRegistry behaves like ResolveNodeProbeTargets using reg.
 func ResolveNodeProbeTargetsWithRegistry(reg *core.Registry, node store.Node, chains []store.Chain, allNodes []store.Node) []NodeProbeTarget {
 	if reg == nil {
-		reg = core.DefaultRegistry()
+		reg = driver.DefaultRegistry()
 	}
 	coreType := normalizeNodeCoreType(node.CoreType)
 	if node.ID <= 0 || len(chains) == 0 || coreType == core.CoreTypeNone {
@@ -4158,7 +4165,7 @@ func IsNodeIPHealthy(ctx context.Context, st *store.Store, node *store.Node) boo
 	if st == nil {
 		return true
 	}
-	return evaluateIPHealthyWithStoreAndRegistry(ctx, st, core.DefaultRegistry(), node)
+	return evaluateIPHealthyWithStoreAndRegistry(ctx, st, driver.DefaultRegistry(), node)
 }
 
 func (s *ClusterSyncer) evaluateIPHealthy(ctx context.Context, node *store.Node) bool {
@@ -4169,7 +4176,7 @@ func (s *ClusterSyncer) evaluateIPHealthy(ctx context.Context, node *store.Node)
 }
 
 func evaluateIPHealthyWithStore(ctx context.Context, st ipHealthStore, node *store.Node) bool {
-	return evaluateIPHealthyWithStoreAndRegistry(ctx, st, core.DefaultRegistry(), node)
+	return evaluateIPHealthyWithStoreAndRegistry(ctx, st, driver.DefaultRegistry(), node)
 }
 
 func evaluateIPHealthyWithStoreAndRegistry(ctx context.Context, st ipHealthStore, reg *core.Registry, node *store.Node) bool {

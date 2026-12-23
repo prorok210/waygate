@@ -10,6 +10,7 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/driver"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/pki"
@@ -971,7 +972,7 @@ func resolveNodeClientInboundsDTO(n store.Node, coreType string) []core.ClientIn
 	}
 	nc := storeNodeToGraphConfig(n)
 	nc.CoreType = coreType
-	descs, err := core.ResolveNodeClientInbounds(core.DefaultRegistry(), core.NodeContextFromNode(nc))
+	descs, err := core.ResolveNodeClientInbounds(driver.DefaultRegistry(), core.NodeContextFromNode(nc))
 	if err != nil || len(descs) == 0 {
 		return []core.ClientInboundDescriptor{}
 	}
@@ -984,7 +985,7 @@ func resolveNodeTransitInboundsDTO(n store.Node, coreType string) []core.Transit
 	}
 	nc := storeNodeToGraphConfig(n)
 	nc.CoreType = coreType
-	descs, err := core.ResolveNodeTransitInbounds(core.DefaultRegistry(), core.NodeContextFromNode(nc))
+	descs, err := core.ResolveNodeTransitInbounds(driver.DefaultRegistry(), core.NodeContextFromNode(nc))
 	if err != nil || len(descs) == 0 {
 		return []core.TransitInboundDescriptor{}
 	}

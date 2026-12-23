@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/core"
-	_ "github.com/prorok210/waygate/internal/driver"
+	"github.com/prorok210/waygate/internal/driver"
 	driverhaproxy "github.com/prorok210/waygate/internal/driver/haproxy"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/topology"
@@ -42,7 +42,7 @@ func TestHAProxyDriverPreferBackupFailoverRendering(t *testing.T) {
 		},
 	}
 
-	res, err := drv.Render(core.RenderContext{State: state, NodeName: ha.Name})
+	res, err := drv.Render(core.RenderContext{State: state, NodeName: ha.Name, Registry: driver.DefaultRegistry()})
 	require.NoError(t, err)
 	cfg := string(res.WireConfig)
 
@@ -56,6 +56,7 @@ func TestHAProxyDriverPreferBackupFailoverRendering(t *testing.T) {
 	resTmpl, err := drv.Render(core.RenderContext{
 		State:    topology.ClusterState{Nodes: []topology.NodeConfig{haTmpl, xr1}, Chains: state.Chains[:1]},
 		NodeName: haTmpl.Name,
+		Registry: driver.DefaultRegistry(),
 	})
 	require.NoError(t, err)
 	cfgTmpl := string(resTmpl.WireConfig)
@@ -142,7 +143,7 @@ func TestCompileClusterRejectsPreferWithoutDualStack(t *testing.T) {
 	ha := testHAProxyNode(1, "ha-ru", "192.0.2.10", "", "", "")
 	xr := testXrayNode(t, 2, "xr-nl", "198.51.100.20", "2001:db8::20", "")
 
-	_, err := core.CompileCluster(core.DefaultRegistry(), topology.ClusterState{
+	_, err := core.CompileCluster(driver.DefaultRegistry(), topology.ClusterState{
 		Nodes: []topology.NodeConfig{ha, xr},
 		Chains: []topology.ChainConfig{{
 			ID: 1, Name: "bad-pref", EgressMode: topology.ChainModeDirect, Enabled: true,

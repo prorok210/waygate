@@ -10,7 +10,7 @@ import (
 	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/prorok210/waygate/internal/core"
-	_ "github.com/prorok210/waygate/internal/driver"
+	"github.com/prorok210/waygate/internal/driver"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/topology"
 )
@@ -177,7 +177,7 @@ func TestXrayDriverPlaintextLoopbackAndInlineKeyRedaction(t *testing.T) {
 }
 
 func TestCompileClusterHAProxyToTLSAndNone(t *testing.T) {
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 
 	haNode := topology.NodeConfig{
 		ID:         1,
