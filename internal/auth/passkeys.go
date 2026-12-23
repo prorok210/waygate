@@ -724,10 +724,7 @@ func (m *Manager) handlePasskeyStepUpFailure(
 	if revErr != nil {
 		return revErr
 	}
-	if sessionID > 0 {
-		return &StepUpFailureError{Err: retErr, AttemptsRemaining: remaining, RetryAfter: alertDelay}
-	}
-	return retErr
+	return wrapStepUpFailure(sessionID, retErr, remaining, alertDelay)
 }
 
 func (m *Manager) recordPasskeyAssertionUse(

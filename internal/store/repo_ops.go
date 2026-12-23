@@ -254,6 +254,7 @@ const alertRuleSelectColumns = `
 		WHERE am.rule_id = r.id
 		  AND am.node_id IS NULL
 		  AND am.mode = 'duration'
+		  AND am.muted_until > NOW()
 	) AS muted_until`
 
 // CreateAlertRule inserts a new alert rule and, when MutedUntil is set, records
