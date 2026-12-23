@@ -44,6 +44,15 @@ export function resolveCoreQuickPreset(raw: string | null): CoreQuickPresetId | 
   return undefined;
 }
 
+export function resolveMatchingCoreQuickPreset(
+  preset: CoreQuickPresetId | undefined,
+  driver: string,
+): CoreQuickPresetId | undefined {
+  if (!preset) return undefined;
+  const spec = CORE_QUICK_PRESETS.find((p) => p.id === preset);
+  return spec?.driver === driver ? preset : undefined;
+}
+
 export function buildCoreQuickPresetConfig(
   preset: CoreQuickPresetId,
   baseConfig?: Record<string, unknown>,
@@ -53,7 +62,7 @@ export function buildCoreQuickPresetConfig(
     case 'xray-reality':
       return {
         ...base,
-        listen_port: typeof base.listen_port === 'number' && base.listen_port > 0 ? base.listen_port : 443,
+        direct_port: 443,
         security_mode: 'reality',
         reality_mode: base.reality_mode === 'external' ? 'external' : 'self_steal',
         client_transport:

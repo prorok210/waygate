@@ -20,7 +20,11 @@ import {
 import { resolveChainEntryPort } from '../model/chainEntryPort';
 import { buildCatalogInsertedHop, validateCatalogInsert } from '../model/dragHelpers';
 import { formatLocalizedChainIssue } from '../model/graphSummary';
-import { type ChainQuickPresetId, buildChainQuickPresetDraft } from '../model/chainQuickPresets';
+import {
+  CHAIN_QUICK_PRESETS,
+  type ChainQuickPresetId,
+  buildChainQuickPresetDraft,
+} from '../model/chainQuickPresets';
 import { formatEntryPortInput, parseChainEntryPortInput } from '../model/metadataValidation';
 import {
   analyzeChainDraft,
@@ -386,7 +390,8 @@ export function useChainBuilder({
     (preset: ChainQuickPresetId) => {
       const seq = hopSeqRef.current + 1;
       hopSeqRef.current = seq;
-      const presetDraft = buildChainQuickPresetDraft(preset, nodes, seq);
+      const spec = CHAIN_QUICK_PRESETS.find((p) => p.id === preset);
+      const presetDraft = buildChainQuickPresetDraft(preset, nodes, seq, spec ? t(spec.labelId) : undefined);
       setSubmitError(null);
       setNameTouchedState(false);
       setHasInteracted(true);
@@ -394,7 +399,7 @@ export function useChainBuilder({
       updateDraft(presetDraft);
       resetDragState();
     },
-    [nodes, resetDragState, updateDraft],
+    [nodes, resetDragState, t, updateDraft],
   );
 
   return {

@@ -68,7 +68,11 @@ export function useClusterOverview() {
 
   const summaryQuery = useQuery(metricsQueries.summary());
   const nodesQuery = useQuery(nodesQueries.list());
-  const chainsQuery = useQuery({ ...chainsQueries.list(), enabled: !onboardingDismissed });
+  const hasNodesFromCache = (nodesQuery.data?.items.length ?? 0) > 0;
+  const chainsQuery = useQuery({
+    ...chainsQueries.list(),
+    enabled: !onboardingDismissed || (nodesQuery.isSuccess && !hasNodesFromCache),
+  });
   // C4: omit state=firing so both firing and recently resolved alerts appear in RecentAlertsCard
   const alertsQuery = useQuery(alertsQueries.events({ limit: 15 }));
   const mutesQuery = useQuery(alertsQueries.mutes());

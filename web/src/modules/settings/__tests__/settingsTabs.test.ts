@@ -15,6 +15,12 @@ describe('settingsTabs (5-tab IA & legacy redirects)', () => {
     expect(resolveLegacySettingsRedirect('dns', new URLSearchParams('tab=dns&action=new'))).toBe(
       '/settings?tab=infrastructure&section=dns&action=new',
     );
+    expect(resolveLegacySettingsRedirect('mirrors', new URLSearchParams('tab=mirrors&action=new'))).toBe(
+      '/subscriptions?tab=mirrors&section=defaults&action=new',
+    );
+    expect(resolveLegacySettingsRedirect('admins', new URLSearchParams('tab=admins&action=invite'))).toBe(
+      '/settings?tab=access&section=admins&action=invite',
+    );
     expect(resolveLegacySettingsRedirect('routing')).toBe('/settings?tab=infrastructure&section=routing');
     expect(resolveLegacySettingsRedirect('telegram')).toBe('/settings?tab=integrations');
     expect(resolveLegacySettingsRedirect('admins')).toBe('/settings?tab=access&section=admins');

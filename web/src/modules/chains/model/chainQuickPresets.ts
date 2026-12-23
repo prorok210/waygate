@@ -68,6 +68,7 @@ export function buildChainQuickPresetDraft(
   preset: ChainQuickPresetId,
   nodes: readonly Schemas['NodeDTO'][],
   seq = 1,
+  localizedLabel?: string,
 ): ChainDraft {
   const xrayNode = pickNodeByCore(nodes, 'xray');
   const haproxyNode = pickNodeByCore(nodes, 'haproxy');
@@ -77,7 +78,7 @@ export function buildChainQuickPresetDraft(
     case 'xray-reality':
       return {
         name: 'xray-reality-direct',
-        label: '1-Hop Xray REALITY',
+        label: localizedLabel ?? '1-Hop Xray REALITY',
         entryPort: 0,
         clientInboundTag: '',
         enabled: true,
@@ -88,7 +89,7 @@ export function buildChainQuickPresetDraft(
     case 'haproxy-xray-relay':
       return {
         name: 'haproxy-xray-relay',
-        label: '2-Hop HAProxy → Xray',
+        label: localizedLabel ?? '2-Hop HAProxy → Xray',
         entryPort: 0,
         clientInboundTag: '',
         enabled: true,
@@ -102,7 +103,7 @@ export function buildChainQuickPresetDraft(
     case 'singbox-hy2-anytls':
       return {
         name: 'singbox-hy2-anytls',
-        label: 'sing-box Hysteria2 + AnyTLS',
+        label: localizedLabel ?? 'sing-box Hysteria2 + AnyTLS',
         entryPort: 0,
         clientInboundTag: '',
         enabled: true,

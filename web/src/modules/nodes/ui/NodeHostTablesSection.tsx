@@ -31,7 +31,7 @@ export function NodeHostTablesSection({
         <div className="flex flex-col gap-0.5">
           <span translate="no" className="type-mono-sm text-fg">
             {d.mountpoint}
-          </span>{' '}
+          </span>
           <span translate="no" className="type-mono-sm text-fg-muted">
             {d.device} ({d.fs_type})
           </span>

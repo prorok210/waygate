@@ -17,6 +17,7 @@ export interface UseShellLiveDataOptions {
 
 export interface ShellLiveDataResult {
   firingAlerts: Schemas['AlertEventDTO'][];
+  firingAlertsLoaded: boolean;
   activeMutes: Schemas['AlertMuteDTO'][];
   mutingAlertIds: ReadonlySet<number>;
   mutedAlertIds: ReadonlySet<number>;
@@ -92,6 +93,7 @@ export function useShellLiveData({
     });
   }, [hasFiringAlertsOverride, queryClient, pruneMutedAlertIds]);
 
+  const firingAlertsLoaded = hasFiringAlertsOverride || firingAlertsQuery.data !== undefined;
   const firingAlerts = useMemo(
     () => firingAlertsOverride ?? firingAlertsQuery.data?.items ?? [],
     [firingAlertsOverride, firingAlertsQuery.data],
@@ -175,6 +177,7 @@ export function useShellLiveData({
 
   return {
     firingAlerts,
+    firingAlertsLoaded,
     activeMutes,
     mutingAlertIds,
     mutedAlertIds,

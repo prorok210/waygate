@@ -80,9 +80,23 @@ export function SettingsPage() {
     updateParams({ tab: target.tab, section: target.section, action: null }, { replace: false });
   };
 
+  const resolveCurrentSection = (tab: SettingsTabId): string | null => {
+    if (tab === 'clients') return clientsSection;
+    if (tab === 'infrastructure') return infraSection;
+    if (tab === 'access') return accessSection;
+    return null;
+  };
+
+  const resolveTargetSection = (target: PendingNav): string | null => {
+    if (target.tab === 'clients') return resolveClientsSection(target.section);
+    if (target.tab === 'infrastructure') return resolveInfrastructureSection(target.section);
+    if (target.tab === 'access') return resolveAccessSection(target.section, isOwner);
+    return null;
+  };
+
   const requestNav = (target: PendingNav) => {
     const sameTab = target.tab === activeTab;
-    const sameSection = target.section === rawSection;
+    const sameSection = resolveTargetSection(target) === resolveCurrentSection(activeTab);
     if (sameTab && sameSection) return;
     if (tabTracksDirty && tabDirty) {
       setPendingNav(target);

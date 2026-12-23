@@ -124,6 +124,7 @@ export function EmptyClusterOnboarding({
           <li
             key={step.id}
             data-testid={`onboarding-step-${step.id}`}
+            data-done={step.done ? 'true' : 'false'}
             className={cn(
               'flex h-full flex-col justify-between gap-3 rounded-md border p-3.5',
               step.done ? 'border-ok/35 bg-ok-tint/20' : 'border-line-hairline bg-elevated/45',

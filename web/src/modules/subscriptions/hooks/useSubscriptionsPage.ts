@@ -90,6 +90,12 @@ export function useSubscriptionsPage() {
     setPrevUrlSearch(urlSearch);
     setSearchText(urlSearch);
   }
+  useEffect(() => {
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
+  }, [urlSearch]);
   const pageSize = parseListPageSize(searchParams.get('limit'));
   const offset = parseListOffset(searchParams.get('offset'));
   const page = Math.floor(offset / pageSize);
@@ -186,7 +192,15 @@ export function useSubscriptionsPage() {
       : t('subscriptions.loadError')
     : null;
 
+  const clearPendingSearchDebounce = () => {
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
+  };
+
   const commitTab = (next: SubscriptionsTab) => {
+    clearPendingSearchDebounce();
     setMirrorDefaultsDirty(false);
     updateSearchParams(
       next === 'mirrors'
@@ -198,6 +212,7 @@ export function useSubscriptionsPage() {
   };
 
   const commitMirrorSection = (next: MirrorsSectionView) => {
+    clearPendingSearchDebounce();
     setMirrorDefaultsDirty(false);
     updateSearchParams({
       tab: 'mirrors',

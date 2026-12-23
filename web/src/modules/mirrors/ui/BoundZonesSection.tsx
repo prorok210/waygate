@@ -108,7 +108,7 @@ export function BoundZonesSection({
           <span className="type-meta text-fg-secondary">{t('mirrors.settings.noDnsProvidersHint')}</span>
           <Link
             to="/settings"
-            search={{ tab: 'dns' }}
+            search={{ tab: 'infrastructure', section: 'dns' }}
             className="type-meta font-medium text-accent-signal hover:underline"
           >
             {t('mirrors.form.manageProvidersLink')} →

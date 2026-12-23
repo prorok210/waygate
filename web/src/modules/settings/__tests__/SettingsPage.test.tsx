@@ -1011,4 +1011,51 @@ describe('SettingsPage (S17)', () => {
       ),
     );
   });
+
+  it('guards dirty edits when switching Client Experience sub-sections', async () => {
+    const user = userEvent.setup({ delay: null });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/v1/settings/subscription-page')) {
+        return jsonResponse({
+          title: 'Waygate Access',
+          subtitle: 'Fast connect',
+          support_url: 'https://support.example.com',
+          announcement: '',
+          default_lang: 'en',
+          default_theme: 'system',
+          enabled_apps: ['happ', 'v2rayng'],
+          custom_template_enabled: false,
+          custom_template_html: '',
+          using_template_file: false,
+        });
+      }
+      if (url.endsWith('/api/v1/settings/subscription-page/preview')) {
+        return jsonResponse({ html: '<html></html>', csp: "default-src 'none'" });
+      }
+      if (url.endsWith('/api/v1/settings/core')) {
+        return jsonResponse({
+          xhttp_path: '/ws',
+          default_fingerprint: 'chrome',
+          default_cover_tls_port: 9443,
+          default_direct_port: 8443,
+          default_transit_port: 8444,
+          xray_config_template: '',
+          haproxy_config_template: '',
+          singbox_config_template: '',
+        });
+      }
+      return jsonResponse({});
+    });
+
+    renderSettingsPage('/settings?tab=clients');
+
+    const titleInput = await screen.findByLabelText(/Page Title/i);
+    await user.type(titleInput, ' Updated');
+
+    await user.click(screen.getByRole('radio', { name: /Export Templates/i }));
+    expect(await screen.findByText('Unsaved Settings')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Keep Editing' }));
+    expect(screen.getByRole('radio', { name: /Subscription Page/i })).toBeChecked();
+  });
 });

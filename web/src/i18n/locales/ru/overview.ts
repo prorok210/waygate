@@ -144,7 +144,7 @@ export const overviewRu = {
   toastMutedTitle: 'Алерт заглушён на 1 час',
   toastMutedDesc: '{{rule}} ({{target}}) заглушён.',
   toastMuteFailedTitle: 'Не удалось заглушить алерт',
-  toastMuteFailedDesc: 'Не удалось поставить уведомления на паузу.',
+  toastMuteFailedDesc: 'Не удалось заглушить уведомления.',
   recentAlerts: {
     title: 'Недавние алерты',
     viewAll: 'Открыть алерты →',

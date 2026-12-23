@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildCoreQuickPresetConfig, resolveCoreQuickPreset } from '../model/coreQuickPresets';
+import {
+  buildCoreQuickPresetConfig,
+  resolveCoreQuickPreset,
+  resolveMatchingCoreQuickPreset,
+} from '../model/coreQuickPresets';
 import { parseSingboxClientInbounds } from '../model/singboxModel';
 
 describe('coreQuickPresets', () => {
@@ -10,9 +14,17 @@ describe('coreQuickPresets', () => {
     expect(resolveCoreQuickPreset('invalid')).toBeUndefined();
   });
 
+  it('matches presets strictly to their target driver', () => {
+    expect(resolveMatchingCoreQuickPreset('xray-reality', 'xray')).toBe('xray-reality');
+    expect(resolveMatchingCoreQuickPreset('xray-reality', 'singbox')).toBeUndefined();
+    expect(resolveMatchingCoreQuickPreset('singbox-hy2-anytls', 'xray')).toBeUndefined();
+    expect(resolveMatchingCoreQuickPreset('haproxy-relay', 'haproxy')).toBe('haproxy-relay');
+  });
+
   it('builds valid managed preset configs for Xray, HAProxy, and sing-box', () => {
-    const xray = buildCoreQuickPresetConfig('xray-reality');
-    expect(xray.listen_port).toBe(443);
+    const xray = buildCoreQuickPresetConfig('xray-reality', { direct_port: 8443 });
+    expect(xray.direct_port).toBe(443);
+    expect(xray.listen_port).toBeUndefined();
     expect(xray.security_mode).toBe('reality');
     expect(xray.client_transport).toBe('xhttp');
 

@@ -110,7 +110,8 @@ export function NodeCoreSetupView({
       </div>
 
       {canMutate ? (
-        <div
+        <section
+          aria-label={t('nodes.coreSetup.presets.title')}
           data-testid="core-quick-presets"
           className="waygate-card flex flex-col gap-2.5 rounded-lg border border-line-hairline bg-surface px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
         >
@@ -133,7 +134,7 @@ export function NodeCoreSetupView({
               </Link>
             ))}
           </div>
-        </div>
+        </section>
       ) : null}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">

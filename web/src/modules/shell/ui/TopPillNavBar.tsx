@@ -91,7 +91,7 @@ export function TopPillNavBar({
             id: 'admins',
             label: t('nav.admins'),
             icon: <NavAdmins size={16} />,
-            onSelect: () => void navigate({ to: '/settings', search: { tab: 'admins' } }),
+            onSelect: () => void navigate({ to: '/settings', search: { tab: 'access', section: 'admins' } }),
           },
         ]
       : []),

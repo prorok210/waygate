@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { alertsKeys } from '@/modules/alerts';
 import { metricsQueries } from '@/modules/overview';
 
-export function useShellAlertsSummarySync(enabled: boolean, firingCount: number) {
+export function useShellAlertsSummarySync(enabled: boolean, firingCount: number | null) {
   const queryClient = useQueryClient();
   const lastSyncedCountRef = useRef<number | null>(null);
   const { data: activeAlertsCount } = useQuery({
@@ -14,7 +14,7 @@ export function useShellAlertsSummarySync(enabled: boolean, firingCount: number)
   });
 
   useEffect(() => {
-    if (!enabled || activeAlertsCount === undefined) return;
+    if (!enabled || activeAlertsCount === undefined || firingCount === null) return;
     const expectedCount = Math.min(activeAlertsCount, 50);
     if (expectedCount !== firingCount && lastSyncedCountRef.current !== expectedCount) {
       lastSyncedCountRef.current = expectedCount;

@@ -256,7 +256,7 @@ function AppShellView(props: AppShellProps) {
   );
 }
 
-function ShellAlertsSummarySync({ enabled, firingCount }: { enabled: boolean; firingCount: number }) {
+function ShellAlertsSummarySync({ enabled, firingCount }: { enabled: boolean; firingCount: number | null }) {
   useShellAlertsSummarySync(enabled, firingCount);
   return null;
 }
@@ -301,7 +301,7 @@ function LiveAppShell(props: AppShellProps) {
     <>
       <ShellAlertsSummarySync
         enabled={props.firingAlerts === undefined}
-        firingCount={resolvedFiringAlerts.length}
+        firingCount={live.firingAlertsLoaded ? resolvedFiringAlerts.length : null}
       />
       <AppShellLayout
         {...props}

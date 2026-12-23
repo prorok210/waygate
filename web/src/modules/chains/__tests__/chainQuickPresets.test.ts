@@ -36,8 +36,9 @@ describe('chainQuickPresets', () => {
     expect(relay.hops[0]?.nodeId).toBe(2);
     expect(relay.hops[1]?.nodeId).toBe(1);
 
-    const singbox = buildChainQuickPresetDraft('singbox-hy2-anytls', nodes, 3);
+    const singbox = buildChainQuickPresetDraft('singbox-hy2-anytls', nodes, 3, 'Пользовательский заголовок');
     expect(singbox.hops).toHaveLength(1);
     expect(singbox.hops[0]?.nodeId).toBe(3);
+    expect(singbox.label).toBe('Пользовательский заголовок');
   });
 });

@@ -222,7 +222,7 @@ export function NotificationsDrawer({
           </Link>
           <Link
             to="/settings"
-            search={{ tab: 'telegram' }}
+            search={{ tab: 'integrations' }}
             onClick={onClose}
             className="waygate-touch-target font-medium text-fg-secondary hover:text-fg"
           >

@@ -16,23 +16,23 @@ export function resolveLegacySettingsRedirect(
   const withAction = (base: string) => (action ? `${base}&action=${encodeURIComponent(action)}` : base);
   switch (rawTab) {
     case 'mirrors':
-      return '/subscriptions?tab=mirrors&section=defaults';
+      return withAction('/subscriptions?tab=mirrors&section=defaults');
     case 'core':
-      return '/settings?tab=clients&section=templates';
+      return withAction('/settings?tab=clients&section=templates');
     case 'sub-page':
-      return '/settings?tab=clients&section=sub-page';
+      return withAction('/settings?tab=clients&section=sub-page');
     case 'dns':
       return withAction('/settings?tab=infrastructure&section=dns');
     case 'routing':
       return withAction('/settings?tab=infrastructure&section=routing');
     case 'telegram':
-      return '/settings?tab=integrations';
+      return withAction('/settings?tab=integrations');
     case 'admins':
-      return '/settings?tab=access&section=admins';
+      return withAction('/settings?tab=access&section=admins');
     case 'api-tokens':
-      return '/settings?tab=access&section=api-tokens';
+      return withAction('/settings?tab=access&section=api-tokens');
     case 'system':
-      return '/settings?tab=access&section=system';
+      return withAction('/settings?tab=access&section=system');
     default:
       return null;
   }

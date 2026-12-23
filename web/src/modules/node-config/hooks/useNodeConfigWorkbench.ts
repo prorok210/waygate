@@ -13,7 +13,11 @@ import {
   parseCoreConfigJsonText,
   resolveRenderedFilename,
 } from '../model/nodeCoreModel';
-import { type CoreQuickPresetId, buildCoreQuickPresetConfig } from '../model/coreQuickPresets';
+import {
+  type CoreQuickPresetId,
+  buildCoreQuickPresetConfig,
+  resolveMatchingCoreQuickPreset,
+} from '../model/coreQuickPresets';
 import { withStarterSingboxInbound } from '../model/singboxModel';
 import {
   buildWorkbenchDiffState,
@@ -96,16 +100,13 @@ export function useNodeConfigWorkbench({
       overrideCoreType: activeOverrides?.coreType,
     });
   const initialDriverConfig = useMemo(() => {
-    if (draftCoreType === savedCoreType && !initialPreset) {
-      return snapshot?.core_config ?? {};
-    }
+    const matchedPreset = resolveMatchingCoreQuickPreset(initialPreset, draftCoreType);
+    if (draftCoreType === savedCoreType && !matchedPreset) return snapshot?.core_config ?? {};
     const baseDefault =
       draftCoreType === savedCoreType
         ? cloneConfigObject(snapshot?.core_config)
         : cloneConfigObject(cores.find((c) => c.type === draftCoreType)?.default_config);
-    if (initialPreset) {
-      return buildCoreQuickPresetConfig(initialPreset, baseDefault);
-    }
+    if (matchedPreset) return buildCoreQuickPresetConfig(matchedPreset, baseDefault);
     return draftCoreType === 'singbox' ? withStarterSingboxInbound(baseDefault) : baseDefault;
   }, [cores, draftCoreType, initialPreset, savedCoreType, snapshot?.core_config]);
   const draftCoreConfig: Record<string, unknown> = useMemo(
