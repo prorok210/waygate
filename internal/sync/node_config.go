@@ -449,8 +449,13 @@ func (nc *NodeConfigService) ApplyPersistedNodeConfig(ctx context.Context, saved
 	if !ok {
 		return
 	}
-	if upstreamErr := s.reconcileUpstreamPeersWaves(applyCtx, saved.ID); upstreamErr != nil {
+	if upstreamWarnings, upstreamErr := s.reconcileUpstreamPeersWavesWithWarnings(applyCtx, saved.ID); upstreamErr != nil {
 		result.ApplyError = sanitizeSyncError(upstreamErr)
+	} else if len(upstreamWarnings) > 0 {
+		s.effectiveLogger().WarnContext(applyCtx, "upstream peer reconciliation completed with warnings",
+			slog.Int64("target_node_id", saved.ID),
+			slog.Any("warnings", upstreamWarnings),
+		)
 	}
 }
 
@@ -961,6 +966,14 @@ func (nc *NodeConfigService) fetchDeployedNodeConfig(ctx context.Context, node s
 			h := strings.TrimSpace(resp.ConfigHash)
 			if h == "" && resp.Config != "" {
 				h = sha256HexBytes([]byte(resp.Config))
+			}
+			if resp.Config == "" && h == "" {
+				s.effectiveLogger().WarnContext(ctx, "GetCoreConfig returned empty config and hash while inspecting node config",
+					slog.Int64("node_id", node.ID),
+					slog.String("node_name", SanitizeReconcileTextMax(node.Name, maxReconcileNodeNameRunes)),
+					slog.String("core_type", coreType),
+				)
+				return "", "", "agent returned empty config and hash for /agent/v1/core/config"
 			}
 			return resp.Config, h, ""
 		}

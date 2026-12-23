@@ -787,9 +787,10 @@ func (s *ClusterSyncer) rollbackUpstreamPeers(
 	}
 	var rbOutcome topoWaveOutcome
 	s.rollbackPriorWaves(ctx, appliedWaves, &rbOutcome, allErrs)
+	logCtx := context.WithoutCancel(ctx)
 	logger := s.effectiveLogger()
 	if len(rbOutcome.rollbackFailedNodes) > 0 {
-		logger.ErrorContext(ctx, "upstream peer wave rollback completed with failures",
+		logger.ErrorContext(logCtx, "upstream peer wave rollback completed with failures",
 			slog.Int64("target_node_id", targetNodeID),
 			slog.Any("rolled_back_node_ids", rbOutcome.rolledBackNodes),
 			slog.Any("rollback_failed_node_ids", rbOutcome.rollbackFailedNodes),
@@ -797,7 +798,7 @@ func (s *ClusterSyncer) rollbackUpstreamPeers(
 		return
 	}
 	if len(rbOutcome.rolledBackNodes) > 0 {
-		logger.WarnContext(ctx, "upstream peer wave rolled back after partial failure",
+		logger.WarnContext(logCtx, "upstream peer wave rolled back after partial failure",
 			slog.Int64("target_node_id", targetNodeID),
 			slog.Any("rolled_back_node_ids", rbOutcome.rolledBackNodes),
 		)
