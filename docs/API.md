@@ -35,7 +35,7 @@ Calling `POST /api/v1/auth/step-up` with current credentials — or completing `
 
 - **Admin accounts:** `POST`/`PATCH`/`DELETE /api/v1/admins*`, `POST /api/v1/admins/{id}/reset-password` (also accepts inline `current_password`/`totp_code`).
 - **Personal access tokens:** `POST /api/v1/api-tokens` (creating a scoped `wg_pat_*` token requires `owner` + step-up; all `/api/v1/api-tokens*` routes are denied to PATs).
-- **Outbound event webhooks:** `POST`/`PATCH`/`DELETE /api/v1/webhooks*` and `POST /api/v1/webhooks/{id}/rotate-secret` require `owner` + step-up; all `/api/v1/webhooks*` routes are denied to `viewer`, `operator`, and PATs.
+- **Outbound event webhooks:** `POST /api/v1/webhooks`, `PATCH`/`DELETE /api/v1/webhooks/{id}`, and `POST /api/v1/webhooks/{id}/rotate-secret` require `owner` + step-up (`POST /api/v1/webhooks/{id}/test` requires `owner` with a `10 req / min` limit and does not require step-up); all `/api/v1/webhooks*` routes are denied to `viewer`, `operator`, and PATs.
 - **TOTP setup & recovery codes:** `POST /api/v1/auth/totp/setup`, `POST /api/v1/auth/totp/enable`, `POST /api/v1/auth/totp/recovery-codes/regenerate`.
 - **Passkeys (WebAuthn):** `POST /api/v1/auth/passkeys/register/begin`, `POST /api/v1/auth/passkeys/register/finish`, and `DELETE /api/v1/auth/passkeys/{id}`. All authenticated passkey routes (including list and step-up) are strictly denied for personal access tokens (`403` + audit).
 - **DNS providers:** `POST`/`PATCH`/`DELETE /api/v1/providers*`, `POST /api/v1/providers/test`, and `POST /api/v1/providers/zones` when passing inline `config` or omitting `provider_id`. (`POST /api/v1/providers/{id}/test` is read-only and does not require step-up.)

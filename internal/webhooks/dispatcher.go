@@ -331,8 +331,12 @@ func (d *Dispatcher) RunDeliveryLoop(ctx context.Context) {
 	if d == nil {
 		return
 	}
-	_, _ = d.ProcessDue(ctx)
-	_, _ = d.PruneDeliveries(ctx)
+	if _, err := d.ProcessDue(ctx); err != nil && ctx.Err() == nil {
+		d.logger.Warn("webhook delivery batch failed", "error", redact.MaskDiagnostic(err.Error(), redact.DefaultMaxRunes))
+	}
+	if _, err := d.PruneDeliveries(ctx); err != nil && ctx.Err() == nil {
+		d.logger.Warn("webhook delivery prune failed", "error", redact.MaskDiagnostic(err.Error(), redact.DefaultMaxRunes))
+	}
 
 	pollTicker := time.NewTicker(d.pollInterval)
 	defer pollTicker.Stop()
@@ -365,6 +369,13 @@ func (d *Dispatcher) ProcessDue(ctx context.Context) (int, error) {
 	for _, item := range claimed {
 		if ctx.Err() != nil {
 			return len(claimed), ctx.Err()
+		}
+		if d.claimLease > 0 && d.now().UTC().Sub(now) >= d.claimLease/2 {
+			d.logger.Warn("webhook delivery batch stopped early to stay within claim lease",
+				"claimed", len(claimed),
+				"lease", d.claimLease.String(),
+			)
+			break
 		}
 		d.deliverClaimed(ctx, item)
 	}

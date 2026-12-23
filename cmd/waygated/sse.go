@@ -42,7 +42,7 @@ func (a *App) handleSyncerNodeStatus(_ context.Context, u clustersync.NodeStatus
 	}
 	a.nodeStatusMu.Unlock()
 
-	if a.sseHub.ClientCount() == 0 {
+	if a.sseHub == nil || a.sseHub.ClientCount() == 0 {
 		return
 	}
 	a.sseHub.PublishNodeStatus(server.SSENodeStatusEvent{
@@ -65,7 +65,7 @@ func (a *App) handleCollectorCycle(ctx context.Context, ts int64, snapshots []me
 	if a.connectedIPs != nil {
 		a.connectedIPs.UpdateFromSnapshots(snapshots, ts)
 	}
-	if a.sseHub == nil || a.store == nil {
+	if a.store == nil {
 		return
 	}
 	nodes, err := a.store.ListNodes(ctx, store.NodeFilter{})
@@ -80,7 +80,7 @@ func (a *App) handleCollectorCycle(ctx context.Context, ts int64, snapshots []me
 
 	statusEvents := a.collectNodeStatusTransitions(ts, nodes, snapByID)
 	a.emitAlertTransitionWebhooks(alertTransitions)
-	if a.sseHub.ClientCount() == 0 {
+	if a.sseHub == nil || a.sseHub.ClientCount() == 0 {
 		return
 	}
 	for _, ev := range statusEvents {
