@@ -103,8 +103,12 @@ describe('AccountPage (S15)', () => {
 
   it('defaults to security tab and supports keyboard tab navigation via common Tabs', async () => {
     const user = userEvent.setup({ delay: null });
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      jsonResponse({
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/v1/auth/passkeys')) {
+        return jsonResponse({ items: [] });
+      }
+      return jsonResponse({
         items: [
           {
             id: 101,
@@ -115,8 +119,8 @@ describe('AccountPage (S15)', () => {
             expires_at: '2026-12-02T00:00:00Z',
           },
         ],
-      }),
-    );
+      });
+    });
 
     renderAccountPage();
 
@@ -200,7 +204,7 @@ describe('AccountPage (S15)', () => {
       screen.getByText(/Password must be at least 12 characters \(currently 6\)\./i),
     ).toBeInTheDocument();
     expect(screen.getByText(/Passwords do not match/i)).toBeInTheDocument();
-    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fetchSpy).not.toHaveBeenCalledWith('/api/v1/auth/change-password', expect.anything());
 
     await user.clear(screen.getByLabelText(/^New Password/i));
     await user.type(screen.getByLabelText(/^New Password/i), 'strong-new-password-2026');

@@ -56,10 +56,11 @@ func (s *Server) routeHealth(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, HealthResponse{
-		Status:      "ok",
-		Version:     version.Version,
-		Commit:      version.Commit,
-		WebEmbedded: s.webEmbedded,
+		Status:          "ok",
+		Version:         version.Version,
+		Commit:          version.Commit,
+		WebEmbedded:     s.webEmbedded,
+		PasskeysEnabled: s.auth != nil && s.auth.PasskeysEnabled(),
 	})
 }
 
@@ -244,6 +245,11 @@ func (s *Server) routeMe(w http.ResponseWriter, r *http.Request) {
 			recoveryRemaining = n
 		}
 	}
+	passkeysEnabled := s.auth != nil && s.auth.PasskeysEnabled()
+	passkeysCount := 0
+	if n, err := s.auth.CountPasskeys(r.Context(), ac.Admin.ID); err == nil {
+		passkeysCount = n
+	}
 	writeJSON(w, http.StatusOK, MeResponse{
 		Admin:                    ac.Admin,
 		CSRFToken:                ac.Session.CSRFToken,
@@ -251,6 +257,8 @@ func (s *Server) routeMe(w http.ResponseWriter, r *http.Request) {
 		ElevatedUntil:            elevatedUntil,
 		ElevatedSecondsRemaining: elevatedSec,
 		RecoveryCodesRemaining:   recoveryRemaining,
+		PasskeysEnabled:          passkeysEnabled,
+		PasskeysCount:            passkeysCount,
 	})
 }
 

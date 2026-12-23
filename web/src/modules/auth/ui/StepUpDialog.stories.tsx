@@ -65,6 +65,24 @@ export const InvalidPasswordError = meta.story({
   },
 });
 
+export const WithPasskey = meta.story({
+  args: {
+    passkeysAvailable: true,
+    onPasskeyVerify: fn(async () => ({
+      ok: true,
+      step_up_expires_at: '2026-12-22T03:30:00Z',
+      elevated_until: '2026-12-22T03:30:00Z',
+      elevated_seconds_remaining: 600,
+    })),
+  },
+  play: async ({ userEvent, args }) => {
+    const dialog = await screen.findByRole('dialog');
+    await waitFor(() => expect(dialog).toBeVisible());
+    await userEvent.click(screen.getByRole('button', { name: /Verify with Passkey/i }));
+    await waitFor(() => expect(args.onSuccess).toHaveBeenCalledTimes(1));
+  },
+});
+
 export const RussianLocale = meta.story({
   globals: {
     locale: 'ru',

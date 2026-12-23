@@ -30,6 +30,14 @@ export const authApi = {
       openapiClient.DELETE('/api/v1/auth/sessions/{id}', { params: { path: { id: Number(id) } } }),
     ),
   revokeOtherSessions: () => unwrapOpenApi(openapiClient.POST('/api/v1/auth/sessions/revoke-others')),
+  beginPasskeyLogin: () =>
+    unwrapOpenApi(openapiClient.POST('/api/v1/auth/passkeys/login/begin', { body: {} })),
+  finishPasskeyLogin: (body: Schemas['PasskeyAssertionFinishRequest']) =>
+    unwrapOpenApi(openapiClient.POST('/api/v1/auth/passkeys/login/finish', { body })),
+  beginPasskeyStepUp: () =>
+    unwrapOpenApi(openapiClient.POST('/api/v1/auth/passkeys/step-up/begin', { body: {} })),
+  finishPasskeyStepUp: (body: Schemas['PasskeyAssertionFinishRequest']) =>
+    unwrapOpenApi(openapiClient.POST('/api/v1/auth/passkeys/step-up/finish', { body })),
 };
 
 export const authQueries = {

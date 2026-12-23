@@ -22,10 +22,11 @@ import (
 
 // HealthResponse is returned by GET /api/v1/health.
 type HealthResponse struct {
-	Status      string `json:"status"`
-	Version     string `json:"version"`
-	Commit      string `json:"commit"`
-	WebEmbedded bool   `json:"web_embedded"`
+	Status          string `json:"status"`
+	Version         string `json:"version"`
+	Commit          string `json:"commit"`
+	WebEmbedded     bool   `json:"web_embedded"`
+	PasskeysEnabled bool   `json:"passkeys_enabled"`
 }
 
 // ReadyResponse is returned by GET /api/v1/ready.
@@ -67,6 +68,17 @@ type MeResponse struct {
 	ElevatedUntil            *time.Time         `json:"elevated_until,omitempty"`
 	ElevatedSecondsRemaining int                `json:"elevated_seconds_remaining"`
 	RecoveryCodesRemaining   int                `json:"recovery_codes_remaining"`
+	PasskeysEnabled          bool               `json:"passkeys_enabled"`
+	PasskeysCount            int                `json:"passkeys_count"`
+}
+
+// PasskeyDTO is the secret-free representation of a registered WebAuthn passkey.
+type PasskeyDTO = auth.PasskeyInfo
+
+// PasskeyBeginResponse carries the single-use ceremony token and WebAuthn options payload.
+type PasskeyBeginResponse struct {
+	ChallengeToken string `json:"challenge_token"`
+	Options        any    `json:"options"`
 }
 
 // StepUpResponse is returned by POST /api/v1/auth/step-up.

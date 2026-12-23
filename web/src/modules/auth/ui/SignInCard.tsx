@@ -2,6 +2,7 @@ import { Button } from '@/common/ui/Button';
 import { FormField, TextInput } from '@/common/ui/FormField';
 import { InlineAlertBanner } from '@/common/ui/InlineAlertBanner';
 import { SecretInput } from '@/common/ui/SecretInput';
+import { Key } from '@/common/ui/icons/ActionIcons';
 import { BrandMark } from '@/common/ui/icons/BrandMark';
 import { useI18n } from '@/i18n';
 import { useSignIn } from '../hooks/useSignIn';
@@ -19,11 +20,14 @@ export function SignInCard({ className }: SignInCardProps = {}) {
     fieldErrors,
     formError,
     submitting,
+    passkeySubmitting,
+    canSignInWithPasskey,
     cooldownSec,
     usernameRef,
     handleUsernameChange,
     handlePasswordChange,
     handleSubmit,
+    handlePasskeySignIn,
   } = useSignIn();
 
   return (
@@ -100,7 +104,7 @@ export function SignInCard({ className }: SignInCardProps = {}) {
           variant="primary"
           size="md"
           loading={submitting}
-          disabled={submitting || cooldownSec > 0}
+          disabled={submitting || passkeySubmitting || cooldownSec > 0}
           className="min-h-11 w-full"
         >
           {cooldownSec > 0
@@ -110,6 +114,28 @@ export function SignInCard({ className }: SignInCardProps = {}) {
               : t('auth.signIn')}
         </Button>
       </form>
+
+      {canSignInWithPasskey ? (
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center gap-3 text-fg-muted">
+            <span className="h-px flex-1 bg-line-hairline" />
+            <span className="type-meta">{t('auth.passkeyDivider')}</span>
+            <span className="h-px flex-1 bg-line-hairline" />
+          </div>
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            loading={passkeySubmitting}
+            disabled={submitting || passkeySubmitting || cooldownSec > 0}
+            className="min-h-11 w-full"
+            leftIcon={<Key size={16} />}
+            onClick={() => void handlePasskeySignIn()}
+          >
+            {passkeySubmitting ? t('auth.passkeySigningIn') : t('auth.passkeySignIn')}
+          </Button>
+        </div>
+      ) : null}
 
       <p className="type-meta text-fg-muted">
         {t('auth.forgotPasswordPrefix')}{' '}

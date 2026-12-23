@@ -24,6 +24,8 @@ export interface DialogProps {
   children: ReactNode;
   className?: string;
   bodyClassName?: string;
+  dismissible?: boolean;
+  backdropClassName?: string;
 }
 
 const SIZE_CLASSES: Record<DialogSize, string> = {
@@ -49,6 +51,8 @@ export function Dialog({
   children,
   className,
   bodyClassName,
+  dismissible = true,
+  backdropClassName,
 }: DialogProps) {
   const labels = useOverlayLabels();
   const resolvedDirtyMessage = dirtyMessage ?? labels.dirtyMessage;
@@ -130,6 +134,10 @@ export function Dialog({
       modal
       onOpenChange={(next, details) => {
         if (!next) {
+          if (!dismissible) {
+            details.cancel();
+            return;
+          }
           if (dirty) {
             details.cancel();
             setConfirmDiscardOpen(true);
@@ -146,7 +154,10 @@ export function Dialog({
       <BaseDialog.Portal>
         <BaseDialog.Backdrop
           data-slot="dialog-backdrop"
-          className="fixed inset-0 z-60 m-0 border-0 bg-backdrop p-0 backdrop-blur-[2px] transition-opacity duration-150 ease-out data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:opacity-0"
+          className={cn(
+            'fixed inset-0 z-60 m-0 border-0 bg-backdrop p-0 backdrop-blur-[2px] transition-opacity duration-150 ease-out data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:opacity-0',
+            backdropClassName,
+          )}
         />
         <BaseDialog.Popup
           ref={setPopupNode}
@@ -184,7 +195,7 @@ export function Dialog({
                   <BaseDialog.Description className="sr-only">{title}</BaseDialog.Description>
                 )}
               </div>
-              <CloseButton aria-label={resolvedCloseLabel} onClick={attemptClose} />
+              {dismissible ? <CloseButton aria-label={resolvedCloseLabel} onClick={attemptClose} /> : null}
             </header>
           )}
 

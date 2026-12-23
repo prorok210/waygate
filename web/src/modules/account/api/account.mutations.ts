@@ -31,4 +31,8 @@ export const accountMutations = {
     mutationOptions({
       mutationFn: () => accountApi.revokeOtherSessions(),
     }),
+  deletePasskey: () =>
+    mutationOptions({
+      mutationFn: (id: number) => accountApi.deletePasskey(id),
+    }),
 };

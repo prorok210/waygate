@@ -558,6 +558,27 @@ func testOpenAPIHealthAndAuth(t *testing.T, h *contractHarness) {
 	require.False(t, disResp.TOTPEnabled)
 	sess = &clientSession{cookies: disRec.Result().Cookies(), csrf: disResp.CSRFToken}
 
+	// Passkeys endpoints (unconfigured contract coverage — full crypto lifecycle is tested in passkeys_test.go).
+	h.do(env, http.MethodPost, "/api/v1/auth/step-up", map[string]any{"password": newPwd}, sess, http.StatusOK)
+	h.do(env, http.MethodGet, "/api/v1/auth/passkeys", nil, sess, http.StatusOK)
+	h.do(env, http.MethodPost, "/api/v1/auth/passkeys/register/begin", map[string]any{}, sess, http.StatusServiceUnavailable)
+	h.do(env, http.MethodPost, "/api/v1/auth/passkeys/register/finish", map[string]any{
+		"challenge_token": "tok",
+		"label":           "Contract Key",
+		"credential":      map[string]any{"id": "x"},
+	}, sess, http.StatusBadRequest)
+	h.do(env, http.MethodPost, "/api/v1/auth/passkeys/login/begin", map[string]any{}, nil, http.StatusServiceUnavailable)
+	h.do(env, http.MethodPost, "/api/v1/auth/passkeys/login/finish", map[string]any{
+		"challenge_token": "tok",
+		"credential":      map[string]any{"id": "x"},
+	}, nil, http.StatusUnauthorized)
+	h.do(env, http.MethodPost, "/api/v1/auth/passkeys/step-up/begin", map[string]any{}, sess, http.StatusServiceUnavailable)
+	h.do(env, http.MethodPost, "/api/v1/auth/passkeys/step-up/finish", map[string]any{
+		"challenge_token": "tok",
+		"credential":      map[string]any{"id": "x"},
+	}, sess, http.StatusBadRequest)
+	h.do(env, http.MethodDelete, "/api/v1/auth/passkeys/999999", nil, sess, http.StatusNotFound)
+
 	// POST /api/v1/auth/logout
 	h.do(env, http.MethodPost, "/api/v1/auth/logout", nil, sess, http.StatusOK)
 }

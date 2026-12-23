@@ -5,15 +5,17 @@ import { Dialog } from '@/common/ui/Dialog';
 import { FormField, TextInput } from '@/common/ui/FormField';
 import { InlineAlertBanner } from '@/common/ui/InlineAlertBanner';
 import { SecretInput } from '@/common/ui/SecretInput';
-import { Lock } from '@/common/ui/icons/ActionIcons';
+import { Key, Lock } from '@/common/ui/icons/ActionIcons';
 import { useI18n } from '@/i18n';
 import { useStepUpDialog } from '../hooks/useStepUpDialog';
 
 export interface StepUpDialogProps {
   open: boolean;
   requiresTotp: boolean;
+  passkeysAvailable?: boolean;
   username?: string | null;
   onVerify?: (payload: Schemas['StepUpRequest']) => Promise<Schemas['StepUpResponse'] | void>;
+  onPasskeyVerify?: () => Promise<Schemas['StepUpResponse'] | void>;
   onSuccess: (expiresAt?: string) => void;
   onCancel: () => void;
 }
@@ -23,8 +25,10 @@ const FORM_ID = 'auth-step-up-form';
 export function StepUpDialog({
   open,
   requiresTotp,
+  passkeysAvailable = false,
   username,
   onVerify,
+  onPasskeyVerify,
   onSuccess,
   onCancel,
 }: StepUpDialogProps) {
@@ -36,13 +40,19 @@ export function StepUpDialog({
     totpError,
     apiError,
     isPending,
+    passkeyPending,
+    canUsePasskey,
+    busy,
     handlePasswordChange,
     handleTotpChange,
     handleOpenChange,
     submitStepUp,
+    submitPasskeyStepUp,
   } = useStepUpDialog({
     requiresTotp,
+    passkeysAvailable,
     onVerify,
+    onPasskeyVerify,
     onSuccess,
     onCancel,
   });
@@ -65,10 +75,17 @@ export function StepUpDialog({
       closeLabel={t('auth.stepUpCloseAria')}
       footer={
         <>
-          <Button variant="secondary" size="md" disabled={isPending} onClick={() => handleOpenChange(false)}>
+          <Button variant="secondary" size="md" disabled={busy} onClick={() => handleOpenChange(false)}>
             {t('auth.stepUpCancel')}
           </Button>
-          <Button type="submit" form={FORM_ID} variant="primary" size="md" loading={isPending}>
+          <Button
+            type="submit"
+            form={FORM_ID}
+            variant="primary"
+            size="md"
+            loading={isPending}
+            disabled={passkeyPending}
+          >
             {t('auth.stepUpSubmit')}
           </Button>
         </>
@@ -87,13 +104,35 @@ export function StepUpDialog({
 
         {apiError ? (
           <InlineAlertBanner
-            severity={isServiceBusy ? 'warning' : 'error'}
-            code={apiError.code}
+            severity={apiError.severity ?? (isServiceBusy ? 'warning' : 'error')}
+            code={apiError.code || undefined}
             message={apiError.message}
             retryAfterSec={apiError.retryAfterSec}
           />
         ) : null}
       </div>
+
+      {canUsePasskey ? (
+        <div className="mb-4 flex flex-col gap-3">
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            loading={passkeyPending}
+            disabled={busy}
+            className="min-h-11 w-full"
+            leftIcon={<Key size={16} />}
+            onClick={() => void submitPasskeyStepUp()}
+          >
+            {passkeyPending ? t('auth.passkeyVerifying') : t('auth.passkeyVerifyButton')}
+          </Button>
+          <div className="flex items-center gap-3 text-fg-muted">
+            <span className="h-px flex-1 bg-line-hairline" />
+            <span className="type-meta">{t('auth.passkeyDivider')}</span>
+            <span className="h-px flex-1 bg-line-hairline" />
+          </div>
+        </div>
+      ) : null}
 
       <form id={FORM_ID} onSubmit={handleSubmit} className="flex flex-col gap-3.5" noValidate>
         {username ? (

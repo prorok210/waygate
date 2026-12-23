@@ -21,6 +21,9 @@ export interface AuthContextValue {
   csrfToken: string | null;
   elevatedUntil: string | null;
   recoveryCodesRemaining: number;
+  passkeysEnabled: boolean;
+  passkeysCount: number;
+  isSoftLocked: boolean;
   totpChallenge: TotpChallengeState | null;
   health: Schemas['HealthResponse'] | null;
   bootError: string | null;
@@ -29,11 +32,14 @@ export interface AuthContextValue {
   retryBoot: () => Promise<void>;
   refreshSession: () => Promise<void>;
   setSession: (admin: Schemas['AdminIdentity'], csrfToken: string) => void;
+  unlockSession: (admin: Schemas['AdminIdentity'], csrfToken: string) => { switchedAdmin: boolean };
   setElevatedUntil: (expiresAt: string | null) => void;
   setRecoveryCodesRemaining: (count: number) => void;
+  setPasskeysCount: (count: number) => void;
   lockStepUp: () => Promise<void>;
   setTotpChallenge: (challenge: TotpChallengeState | null) => void;
   clearSession: (options?: { preserveReturnUrl?: boolean }) => void;
+  triggerSoftLock: () => void;
   clearReturnUrl: () => void;
   clearReturnUrlSuppression: () => void;
   syncCsrf: (token: string) => void;
@@ -96,4 +102,39 @@ export function captureReturnUrl(): string | null {
     return null;
   }
   return `${pathname}${search}${hash}`;
+}
+
+export function extractAuthErrorMessage(err: unknown): string {
+  return err instanceof Error ? err.message : 'Control plane unreachable';
+}
+
+export function resetUnauthenticatedState(setters: {
+  clearCsrf: () => void;
+  setCsrfTokenState: (v: string | null) => void;
+  setAdmin: (v: Schemas['AdminIdentity'] | null) => void;
+  setElevatedUntilState: (v: string | null) => void;
+  setRecoveryCodesRemainingState: (v: number) => void;
+  setPasskeysCountState: (v: number) => void;
+  setReturnUrl: (v: string | null) => void;
+  setSuppressReturnUrlRedirect: (v: boolean) => void;
+  setStatus: (v: AuthStatus) => void;
+  adminRef: { current: Schemas['AdminIdentity'] | null };
+  suppressReturnUrlRef: { current: boolean };
+  statusRef: { current: AuthStatus };
+}): void {
+  setters.clearCsrf();
+  setters.setCsrfTokenState(null);
+  setters.adminRef.current = null;
+  setters.setAdmin(null);
+  setters.setElevatedUntilState(null);
+  setters.setRecoveryCodesRemainingState(0);
+  setters.setPasskeysCountState(0);
+  setters.suppressReturnUrlRef.current = false;
+  setters.setSuppressReturnUrlRedirect(false);
+  const captured = captureReturnUrl();
+  if (captured) {
+    setters.setReturnUrl(captured);
+  }
+  setters.statusRef.current = 'unauthenticated';
+  setters.setStatus('unauthenticated');
 }

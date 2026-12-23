@@ -16,7 +16,7 @@ This page documents cross-endpoint invariants not visible in individual OpenAPI 
 
 ## 2. Auth, RBAC, Step-Up & Rate Limits
 
-- **Public routes:** `GET /api/v1/health`, `GET /api/v1/ready`, `POST /api/v1/auth/login`, and `POST /api/v1/auth/totp`. All other `/api/v1/*` routes require a valid `waygate_session` cookie (`401`), except the optional `POST /api/v1/alerts/webhook/security` (disabled by default -> `503`; authenticates with `Authorization: Bearer` or `X-Waygate-Webhook-Token`, 16 KiB cap, `Content-Type: application/json`).
+- **Public routes:** `GET /api/v1/health`, `GET /api/v1/ready`, `POST /api/v1/auth/login`, `POST /api/v1/auth/totp`, `POST /api/v1/auth/passkeys/login/begin`, and `POST /api/v1/auth/passkeys/login/finish`. All other `/api/v1/*` routes require a valid `waygate_session` cookie (`401`), except the optional `POST /api/v1/alerts/webhook/security` (disabled by default -> `503`; authenticates with `Authorization: Bearer` or `X-Waygate-Webhook-Token`, 16 KiB cap, `Content-Type: application/json`). Passkey login routes enforce same-origin checks (`Origin`, `Sec-Fetch-Site`, `Referer`) and the Auth IP rate limit.
 - **Cookies & CSRF:** `waygate_session` is `HttpOnly; SameSite=Strict; Path=/` (`Secure` follows `secure_cookies`: `auto`/`always`/`never`). Unsafe methods (`POST`, `PUT`, `PATCH`, `DELETE`) check same-origin headers (`Origin`, `Sec-Fetch-Site`, `Referer`) and constant-time `X-Waygate-CSRF` matching on authenticated routes.
 
 ### Roles (`owner` / `operator` / `viewer`)
@@ -31,19 +31,20 @@ Authenticated `/api/v1/*` routes reject missing permissions with `403 {"code":"f
 
 ### Step-Up Verification & Auth Mutations
 
-Calling `POST /api/v1/auth/step-up` with current credentials grants a 10-minute session grace window. Without it, protected routes return `403 {"code":"step_up_required"}`:
+Calling `POST /api/v1/auth/step-up` with current credentials — or completing `POST /api/v1/auth/passkeys/step-up/begin` and `POST /api/v1/auth/passkeys/step-up/finish` with a registered WebAuthn passkey — grants a 10-minute session grace window. Without it, protected routes return `403 {"code":"step_up_required"}`:
 
 - **Admin accounts:** `POST`/`PATCH`/`DELETE /api/v1/admins*`, `POST /api/v1/admins/{id}/reset-password` (also accepts inline `current_password`/`totp_code`).
 - **TOTP setup:** `POST /api/v1/auth/totp/setup`, `POST /api/v1/auth/totp/enable`.
+- **Passkeys (WebAuthn):** `POST /api/v1/auth/passkeys/register/begin`, `POST /api/v1/auth/passkeys/register/finish`, and `DELETE /api/v1/auth/passkeys/{id}`. All authenticated passkey routes (including list and step-up) are strictly denied for personal access tokens (`403` + audit).
 - **DNS providers:** `POST`/`PATCH`/`DELETE /api/v1/providers*`, `POST /api/v1/providers/test`, `POST /api/v1/providers/{id}/test`, and `POST /api/v1/providers/zones` when passing inline `config` or omitting `provider_id`.
 - **Global settings:** `PUT /api/v1/settings/telegram`, and `PUT /api/v1/settings/subscription-page` when enabling or changing `custom_template_html`.
 - **Node security & secrets:** `POST /api/v1/nodes/{id}/core/install`, `POST /api/v1/nodes/{id}/pki/revoke`, `POST /api/v1/nodes/{id}/config/reveal-secrets`, `POST /api/v1/nodes/{id}/config/preview` with `reveal_secrets: true`, and opt-in `raw` core config writes (`POST /api/v1/nodes`, `PATCH /api/v1/nodes/{id}`, `PUT /api/v1/nodes/{id}/config`).
 
 Wrong-credential behavior:
 
-- Incorrect current password or TOTP on `/auth/step-up`, `/auth/change-password`, `/admins/{id}/reset-password`, or `/auth/totp/{enable,disable}` returns `400` (not `401`) so typos do not drop active UI sessions.
+- Incorrect current password, TOTP, or passkey assertion on `/auth/step-up`, `/auth/passkeys/step-up/finish`, `/auth/change-password`, `/admins/{id}/reset-password`, or `/auth/totp/{enable,disable}` returns `400` (not `401`) so typos or cancelled/mismatched prompts do not drop active UI sessions.
 - Five consecutive failures in one session across those checks revoke the session (`401 session_revoked` + SSE disconnect).
-- Repeated TOTP failures during `/auth/totp` or step-up apply cross-session per-admin exponential backoff (`429` + `Retry-After`) and emit a deduplicated `critical` alert.
+- Repeated TOTP or passkey step-up failures during `/auth/totp`, `/auth/step-up`, or `/auth/passkeys/step-up/finish` apply cross-session per-admin exponential backoff (`429` + `Retry-After`) and emit a deduplicated `critical` alert.
 - Custom DNS provider and Telegram API base URLs default to official origins unless listed in `allowed_custom_api_origins`. Raw core config mode is disabled by default (`allow_unsafe_raw_config: false` -> `403 raw_config_disabled`).
 
 ### Rate Limits

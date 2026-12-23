@@ -17,10 +17,16 @@ export const MAX_JSON_BODY_BYTES = 1024 * 1024;
 
 const SYNTHETIC_ORIGIN = 'http://waygate.local';
 
-const PUBLIC_AUTH_PATHS = new Set(['/api/v1/auth/login', '/api/v1/auth/totp']);
+const PUBLIC_AUTH_PATHS = new Set([
+  '/api/v1/auth/login',
+  '/api/v1/auth/totp',
+  '/api/v1/auth/passkeys/login/begin',
+  '/api/v1/auth/passkeys/login/finish',
+]);
 const CSRF_SYNC_PATHS = new Set([
   '/api/v1/auth/login',
   '/api/v1/auth/totp',
+  '/api/v1/auth/passkeys/login/finish',
   '/api/v1/auth/me',
   '/api/v1/auth/change-password',
   '/api/v1/auth/totp/enable',

@@ -76,6 +76,44 @@ type APIToken struct {
 }
 
 const (
+	// WebAuthnPurposeRegister identifies a passkey registration ceremony challenge.
+	WebAuthnPurposeRegister = "register"
+	// WebAuthnPurposeLogin identifies a passwordless passkey login ceremony challenge.
+	WebAuthnPurposeLogin = "login"
+	// WebAuthnPurposeStepUp identifies a session step-up verification ceremony challenge.
+	WebAuthnPurposeStepUp = "step_up"
+)
+
+// WebAuthnCredential represents a registered FIDO2/WebAuthn passkey row in admin_webauthn_credentials.
+type WebAuthnCredential struct {
+	ID              int64
+	AdminID         int64
+	CredentialID    []byte
+	PublicKey       []byte
+	SignCount       uint32
+	Transports      []string
+	BackupEligible  bool
+	BackupState     bool
+	AAGUID          string
+	Label           string
+	AttestationType string
+	CreatedAt       time.Time
+	LastUsedAt      *time.Time
+}
+
+// WebAuthnChallenge represents a single-use, TTL-bounded WebAuthn ceremony record in webauthn_challenges.
+type WebAuthnChallenge struct {
+	ID              int64
+	ChallengeHash   string
+	Purpose         string
+	AdminID         *int64
+	SessionID       *int64
+	SessionDataJSON string
+	ExpiresAt       time.Time
+	CreatedAt       time.Time
+}
+
+const (
 	// NodeConnectionModeDirect identifies legacy inbound CP -> agent mTLS nodes.
 	NodeConnectionModeDirect = "direct"
 	// NodeConnectionModeReverse identifies outbound agent -> CP reverse-tunnel nodes.

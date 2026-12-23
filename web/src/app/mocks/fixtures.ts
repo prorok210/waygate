@@ -9,6 +9,7 @@ export const MOCK_HEALTH: Schemas['HealthResponse'] = {
   version: '2.0.0-mock',
   commit: 'mock000',
   web_embedded: true,
+  passkeys_enabled: true,
 };
 
 export const MOCK_SYSTEM_DATABASE: Schemas['SystemDatabaseResponse'] = {
@@ -34,6 +35,8 @@ export const MOCK_ME: Schemas['MeResponse'] = {
   csrf_token: 'example-csrf-token-waygate',
   elevated_seconds_remaining: 0,
   recovery_codes_remaining: 8,
+  passkeys_enabled: true,
+  passkeys_count: 2,
 };
 
 export const MOCK_PROXY_CHECK: Schemas['ProxyTLSSelfCheckResponse'] = {

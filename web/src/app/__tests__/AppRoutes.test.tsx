@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { useLocation, useNavigate } from '@tanstack/react-router';
+import { useBlocker, useLocation, useNavigate } from '@tanstack/react-router';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openapiClient, setCsrfToken, unwrapOpenApi } from '@/api/client';
 import { formatLocationHref } from '@/common/router';
@@ -600,6 +600,7 @@ describe('AppRoot & routes integration', () => {
   it('preserves deep-link returnUrl /nodes/5?tab=config#section across S01->S03 and S01->S02->S03, clears returnUrl after landing, and suppresses banner on bare /', async () => {
     const user = userEvent.setup({ delay: null });
     let totpMode = false;
+    let sessionAuthed = false;
 
     function RouterTestProbe() {
       const location = useLocation();
@@ -618,6 +619,17 @@ describe('AppRoot & routes integration', () => {
     const prevImpl = baseFetch.getMockImplementation()!;
     baseFetch.mockImplementation(async (input, init) => {
       const url = String(input);
+      if (url === '/api/v1/auth/me' && sessionAuthed) {
+        return jsonResponse({
+          admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: totpMode },
+          csrf_token: totpMode ? 'csrf-s01-s02-s03' : 'csrf-s01-s03',
+          elevated_until: null,
+          elevated_seconds_remaining: 0,
+          recovery_codes_remaining: 0,
+          passkeys_enabled: false,
+          passkeys_count: 0,
+        });
+      }
       if (url === '/api/v1/auth/login' && init?.method === 'POST') {
         if (totpMode) {
           return jsonResponse({
@@ -626,6 +638,7 @@ describe('AppRoot & routes integration', () => {
             challenge_token: 'challenge-deep-link',
           });
         }
+        sessionAuthed = true;
         return jsonResponse({
           authenticated: true,
           totp_required: false,
@@ -634,6 +647,7 @@ describe('AppRoot & routes integration', () => {
         });
       }
       if (url === '/api/v1/auth/totp' && init?.method === 'POST') {
+        sessionAuthed = true;
         return jsonResponse({
           authenticated: true,
           admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true },
@@ -682,6 +696,7 @@ describe('AppRoot & routes integration', () => {
 
     // 3. S01 -> S02 -> S03 (with TOTP) preserves /nodes/5?tab=config#section
     totpMode = true;
+    sessionAuthed = false;
     setCsrfToken(null);
     window.history.replaceState({}, '', '/nodes/5?tab=config#section');
     render(
@@ -768,6 +783,7 @@ describe('AppRoot & routes integration', () => {
   it('supports direct /login?returnUrl=%2Fchains flow when unauthenticated (1FA and 2FA)', async () => {
     const user = userEvent.setup({ delay: null });
     let totpMode = false;
+    let sessionAuthed = false;
 
     function LocationProbe() {
       const { pathname, searchStr } = useLocation();
@@ -778,6 +794,17 @@ describe('AppRoot & routes integration', () => {
     const prevImpl = baseFetch.getMockImplementation()!;
     baseFetch.mockImplementation(async (input, init) => {
       const url = String(input);
+      if (url === '/api/v1/auth/me' && sessionAuthed) {
+        return jsonResponse({
+          admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: totpMode },
+          csrf_token: totpMode ? 'csrf-direct-2fa' : 'csrf-direct-1fa',
+          elevated_until: null,
+          elevated_seconds_remaining: 0,
+          recovery_codes_remaining: 0,
+          passkeys_enabled: false,
+          passkeys_count: 0,
+        });
+      }
       if (url === '/api/v1/auth/login' && init?.method === 'POST') {
         if (totpMode) {
           return jsonResponse({
@@ -786,6 +813,7 @@ describe('AppRoot & routes integration', () => {
             challenge_token: 'challenge-direct-return',
           });
         }
+        sessionAuthed = true;
         return jsonResponse({
           authenticated: true,
           totp_required: false,
@@ -794,6 +822,7 @@ describe('AppRoot & routes integration', () => {
         });
       }
       if (url === '/api/v1/auth/totp' && init?.method === 'POST') {
+        sessionAuthed = true;
         return jsonResponse({
           authenticated: true,
           admin: { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: true },
@@ -822,6 +851,7 @@ describe('AppRoot & routes integration', () => {
 
     // Direct 2FA with ?returnUrl=%2Fchains
     totpMode = true;
+    sessionAuthed = false;
     setCsrfToken(null);
     window.history.replaceState({}, '', '/login?returnUrl=%2Fchains');
     render(
@@ -924,7 +954,7 @@ describe('AppRoot & routes integration', () => {
     expect(screen.queryByText(/Sign in to continue to/)).not.toBeInTheDocument();
   });
 
-  it('preserves ?returnUrl=%2Fnodes when session expires with 401 on /nodes', async () => {
+  it('opens SoftLockDialog on mid-session 401 without unmounting /nodes or losing draft state, and supports sign out', async () => {
     const user = userEvent.setup({ delay: null });
     const baseFetch = installApiMock({ authenticated: true });
     let return401OnNodes = false;
@@ -941,6 +971,7 @@ describe('AppRoot & routes integration', () => {
       return (
         <div className="sr-only">
           <span data-testid="expiry-location">{`${pathname}${searchStr}`}</span>
+          <input aria-label="Draft field" defaultValue="unsaved-draft" />
           <button
             type="button"
             data-testid="trigger-401-btn"
@@ -966,11 +997,117 @@ describe('AppRoot & routes integration', () => {
     return401OnNodes = true;
     await user.click(screen.getByTestId('trigger-401-btn'));
 
+    expect(await screen.findByRole('heading', { name: 'Session Locked' })).toBeInTheDocument();
+    expect(screen.getByTestId('expiry-location')).toHaveTextContent('/nodes');
+    expect(screen.getByLabelText('Draft field')).toHaveValue('unsaved-draft');
+
+    await user.click(screen.getByRole('button', { name: 'Sign Out' }));
     expect(await screen.findByRole('button', { name: 'Sign In' })).toBeInTheDocument();
-    await waitFor(() => {
-      expect(screen.getByTestId('expiry-location')).toHaveTextContent('/login?returnUrl=%2Fnodes');
+  });
+
+  it('preserves queryClient cache on same-admin SoftLock unlock and clears cache + navigates home on admin switch', async () => {
+    const user = userEvent.setup({ delay: null });
+    const baseFetch = installApiMock({ authenticated: true });
+    let return401OnNodes = false;
+    let nextLoginAdmin = { id: 1, username: 'ops-admin', role: 'owner', totp_enabled: false };
+    const prevImpl = baseFetch.getMockImplementation()!;
+    baseFetch.mockImplementation(async (input, init) => {
+      const url = String(input);
+      if (url === '/api/v1/nodes' && return401OnNodes) {
+        return jsonResponse({ code: 'unauthorized', error: 'Session expired' }, 401);
+      }
+      if (url === '/api/v1/auth/login' && init?.method === 'POST') {
+        return401OnNodes = false;
+        return jsonResponse({
+          authenticated: true,
+          totp_required: false,
+          admin: nextLoginAdmin,
+          csrf_token: `csrf-unlock-${nextLoginAdmin.id}`,
+        });
+      }
+      if (url === '/api/v1/auth/me') {
+        return jsonResponse({
+          admin: nextLoginAdmin,
+          csrf_token: `csrf-unlock-${nextLoginAdmin.id}`,
+          elevated_until: null,
+          elevated_seconds_remaining: 0,
+          recovery_codes_remaining: 0,
+          passkeys_enabled: false,
+          passkeys_count: 0,
+        });
+      }
+      return prevImpl(input, init);
     });
-    expect(screen.getByText('Sign in to continue to /nodes')).toBeInTheDocument();
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 60_000 } },
+    });
+    queryClient.setQueryData(['draft-sentinel'], { kept: true });
+    const clearSpy = vi.spyOn(queryClient, 'clear');
+
+    function UnlockProbe() {
+      const { pathname } = useLocation();
+      useBlocker({
+        shouldBlockFn: () => true,
+        enableBeforeUnload: false,
+      });
+      return (
+        <div className="sr-only">
+          <span data-testid="unlock-location">{pathname}</span>
+          <input aria-label="Unsaved note" defaultValue="keep-me" />
+          <button
+            type="button"
+            data-testid="expire-btn"
+            onClick={() => {
+              void unwrapOpenApi(openapiClient.GET('/api/v1/nodes')).catch(() => undefined);
+            }}
+          >
+            Expire
+          </button>
+        </div>
+      );
+    }
+
+    window.history.replaceState({}, '', '/nodes');
+    render(
+      <AppRoot queryClient={queryClient} initialEntries={['/nodes']}>
+        <UnlockProbe />
+      </AppRoot>,
+    );
+
+    expect(await screen.findByRole('heading', { name: 'Cluster Nodes' })).toBeInTheDocument();
+
+    // Same-admin unlock preserves cache, route, and unsaved draft
+    return401OnNodes = true;
+    await user.click(screen.getByTestId('expire-btn'));
+    expect(await screen.findByRole('heading', { name: 'Session Locked' })).toBeInTheDocument();
+    await user.type(screen.getByLabelText(/Password/i), 'synthetic-pass-123');
+    await user.click(screen.getByRole('button', { name: 'Unlock Session' }));
+
+    await waitFor(() => {
+      expect(screen.queryByRole('heading', { name: 'Session Locked' })).not.toBeInTheDocument();
+    });
+    expect(clearSpy).not.toHaveBeenCalled();
+    expect(queryClient.getQueryData(['draft-sentinel'])).toEqual({ kept: true });
+    expect(screen.getByTestId('unlock-location')).toHaveTextContent('/nodes');
+    expect(screen.getByLabelText('Unsaved note')).toHaveValue('keep-me');
+
+    // Switched-admin unlock clears queryClient cache and navigates to /
+    nextLoginAdmin = { id: 2, username: 'viewer-two', role: 'viewer', totp_enabled: false };
+    return401OnNodes = true;
+    await user.click(screen.getByTestId('expire-btn'));
+    expect(await screen.findByRole('heading', { name: 'Session Locked' })).toBeInTheDocument();
+    const userInput = screen.getByLabelText(/Username/i);
+    await user.clear(userInput);
+    await user.type(userInput, 'viewer-two');
+    await user.type(screen.getByLabelText(/Password/i), 'other-pass-123');
+    await user.click(screen.getByRole('button', { name: 'Unlock Session' }));
+
+    await waitFor(() => {
+      expect(clearSpy).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('unlock-location')).toHaveTextContent(/^\/$/);
+    });
+    expect(queryClient.getQueryData(['draft-sentinel'])).toBeUndefined();
   });
 
   it('hardens returnUrl against ASCII control characters and case-insensitive auth paths', () => {

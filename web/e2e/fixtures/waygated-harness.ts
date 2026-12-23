@@ -108,6 +108,7 @@ export interface StartHarnessOptions {
   agentTimeoutSec?: number;
   allowUnsafeRawConfig?: boolean;
   allowedCustomApiOrigins?: string[];
+  withPasskeys?: boolean;
 }
 
 export interface AdditionalMockAgentOptions {
@@ -844,6 +845,13 @@ export async function startHarness(options: StartHarnessOptions = {}): Promise<H
       ...(options.allowUnsafeRawConfig ? { WAYGATE_ALLOW_UNSAFE_RAW_CONFIG: 'true' } : {}),
       ...(options.allowedCustomApiOrigins?.length
         ? { WAYGATE_ALLOWED_CUSTOM_API_ORIGINS: options.allowedCustomApiOrigins.join(',') }
+        : {}),
+      ...(options.withPasskeys
+        ? {
+            WAYGATE_WEBAUTHN_RP_ID: 'localhost',
+            WAYGATE_WEBAUTHN_RP_ORIGINS: `http://localhost:${adminPort}`,
+            WAYGATE_WEBAUTHN_RP_NAME: 'Waygate E2E',
+          }
         : {}),
       ...(tunnelPort && tunnelUrl
         ? {

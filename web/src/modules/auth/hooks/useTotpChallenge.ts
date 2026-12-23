@@ -16,7 +16,13 @@ export type ChallengeMode = 'totp' | 'recovery';
 const MAX_CHALLENGE_ATTEMPTS = 5;
 
 export function useTotpChallenge() {
-  const { totpChallenge, returnUrl: contextReturnUrl, setSession, setTotpChallenge } = useAuth();
+  const {
+    totpChallenge,
+    returnUrl: contextReturnUrl,
+    refreshSession,
+    setSession,
+    setTotpChallenge,
+  } = useAuth();
   const [searchParams] = useSyncedSearchParams();
   const navigate = useNavigate();
   const { toast } = useToast();
@@ -103,6 +109,7 @@ export function useTotpChallenge() {
 
       if (res.authenticated && res.admin && res.csrf_token) {
         setSession(res.admin, res.csrf_token);
+        void refreshSession();
         if (mode === 'recovery') {
           toast({
             severity: 'warning',
