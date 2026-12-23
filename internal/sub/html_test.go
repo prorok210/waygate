@@ -672,6 +672,17 @@ func TestRenderHTML_EdgeCasesPromotedMirrorAndEmptyOSTab(t *testing.T) {
 		assert.NotContains(t, htmlOut, "Copy the subscription link below.")
 	})
 
+	t.Run("empty SubscriptionURL still lists all enabled static app labels", func(t *testing.T) {
+		p := sampleActiveProfile(now)
+		p.SubscriptionURL = ""
+		p.MirrorURLs = nil
+		htmlOut, _, err := RenderHTMLWithCSP(p, now, "en")
+		require.NoError(t, err)
+		for _, label := range []string{"Happ", "Hiddify", "v2rayTun", "Streisand", "Clash Verge / Mihomo", "sing-box"} {
+			assert.Contains(t, htmlOut, `<span class="app-static">`+label+`</span>`)
+		}
+	})
+
 	t.Run("renders active device limit pill when HWID mode is enabled", func(t *testing.T) {
 		p := sampleActiveProfile(now)
 		p.MaxDevices = 3
