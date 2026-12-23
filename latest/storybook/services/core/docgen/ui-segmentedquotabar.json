@@ -149,6 +149,36 @@
               }
             ]
           },
+          "unitLang": {
+            "name": "unitLang",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"en\" | \"ru\"",
+              "value": [
+                {
+                  "value": "\"en\""
+                },
+                {
+                  "value": "\"ru\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'en'"
+            },
+            "parent": {
+              "name": "SegmentedQuotaBarProps",
+              "fileName": "src/common/ui/SegmentedQuotaBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SegmentedQuotaBarProps",
+                "fileName": "src/common/ui/SegmentedQuotaBar.tsx"
+              }
+            ]
+          },
           "ariaLabel": {
             "name": "ariaLabel",
             "required": false,
@@ -289,6 +319,27 @@
             },
             "defaultValue": {
               "summary": "'used'"
+            }
+          }
+        },
+        "unitLang": {
+          "name": "unitLang",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"en\" | \"ru\"",
+            "name": "enum",
+            "value": [
+              "en",
+              "ru"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"en\" | \"ru\""
+            },
+            "defaultValue": {
+              "summary": "'en'"
             }
           }
         },

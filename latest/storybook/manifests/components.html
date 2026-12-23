@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/93 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">91/93 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">3/93 without API description</a><span class="filter-pill ok" aria-disabled="true">506 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">200/506 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/93 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">91/93 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">3/93 without API description</a><span class="filter-pill ok" aria-disabled="true">507 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">200/507 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -1048,7 +1048,7 @@ pending: { disruptive_count: number; has_pending: boolean; nodes: { core_type: &
       <div class="badges">
         <label for="c-1-shell-appshell-props" class="badge ok as-toggle">17 prop types</label>
         <label for="c-1-shell-appshell-info" class="badge info as-toggle">1 info</label>
-        <label for="c-1-shell-appshell-stories" class="badge ok as-toggle">6 stories</label>
+        <label for="c-1-shell-appshell-stories" class="badge ok as-toggle">7 stories</label>
         
         
       </div>
@@ -1304,6 +1304,36 @@ import { MOCK_ALERT_EVENTS, MOCK_ALERT_MUTES } from '@/app/mocks/fixturesOps';</
       role: &#39;viewer&#39;,
       totp_enabled: false,
     }}
+    sseState=&quot;live&quot;
+    ssePaused={false}
+    onTogglePauseSSE={fn()}
+    onReconnectSSE={fn()}
+    firingAlerts={MOCK_ALERT_EVENTS.filter((e) =&gt; e.state === &#39;firing&#39;)}
+    activeMutes={MOCK_ALERT_MUTES}
+    onSignOut={fn()}
+    liveSync={false}
+  &gt;
+    &lt;div className=&quot;flex flex-col gap-3&quot;&gt;
+      &lt;h1 className=&quot;type-display text-fg&quot;&gt;Overview&lt;/h1&gt;
+      &lt;p className=&quot;type-body text-fg-secondary&quot;&gt;
+        Shell chrome verified independently with docked sidebar, integrated top bar, and deterministic alert
+        indicators.
+      &lt;/p&gt;
+    &lt;/div&gt;
+  &lt;/AppShell&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Light Theme</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const LightTheme = () =&gt; (
+  &lt;AppShell
+    admin={MOCK_ME.admin}
     sseState=&quot;live&quot;
     ssePaused={false}
     onTogglePauseSSE={fn()}
@@ -16512,7 +16542,7 @@ import { Pill, PillLabel } from './Pill';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ProviderBoundNodesCell</h2>
       <div class="badges">
-        <label for="c-63-providers-providerboundnodescell-props" class="badge ok as-toggle">3 prop types</label>
+        <label for="c-63-providers-providerboundnodescell-props" class="badge ok as-toggle">4 prop types</label>
         <label for="c-63-providers-providerboundnodescell-info" class="badge info as-toggle">1 info</label>
         <label for="c-63-providers-providerboundnodescell-stories" class="badge ok as-toggle">4 stories</label>
         
@@ -16548,7 +16578,7 @@ import { Pill, PillLabel } from './Pill';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">3 prop types</span>
+              <span class="badge ok">4 prop types</span>
             </div>
             <pre><code>Component: src/modules/providers/ui/ProviderBoundNodesCell.tsx::ProviderBoundNodesCell</code></pre>
             <pre><code>Props:</code></pre>
@@ -16556,7 +16586,9 @@ import { Pill, PillLabel } from './Pill';</code></pre>
 
 nodes: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }[]
 
-onSelectNode?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }) =&gt; void</code></pre>
+onSelectNode?: (node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }) =&gt; void
+
+showLabel?: boolean = false</code></pre>
           </div>
         </div>
     
@@ -18211,7 +18243,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> SegmentedQuotaBar</h2>
       <div class="badges">
-        <label for="c-71-ui-segmentedquotabar-props" class="badge ok as-toggle">9 prop types</label>
+        <label for="c-71-ui-segmentedquotabar-props" class="badge ok as-toggle">10 prop types</label>
         <label for="c-71-ui-segmentedquotabar-info" class="badge info as-toggle">1 info</label>
         <label for="c-71-ui-segmentedquotabar-stories" class="badge ok as-toggle">2 stories · 2 incomplete</label>
         
@@ -18247,7 +18279,7 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">9 prop types</span>
+              <span class="badge ok">10 prop types</span>
             </div>
             <pre><code>Component: src/common/ui/index.ts::SegmentedQuotaBar</code></pre>
             <pre><code>Props:</code></pre>
@@ -18262,6 +18294,8 @@ resetPeriod?: string
 segments?: number = 10
 
 status?: string
+
+unitLang?: &quot;en&quot; | &quot;ru&quot; = &#39;en&#39;
 
 unlimitedLabel?: string = &#39;Unlimited&#39;
 
