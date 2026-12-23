@@ -113,6 +113,9 @@ export function Dialog({
   const resolveInitialFocus = useCallback(() => {
     const el = popupRef.current;
     if (!el) return true;
+    if (el.contains(document.activeElement) && document.activeElement !== el) {
+      return false;
+    }
     const firstFormControl = el.querySelector<HTMLElement>(
       'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])',
     );
