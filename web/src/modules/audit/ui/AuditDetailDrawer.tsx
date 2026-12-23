@@ -92,7 +92,7 @@ export function AuditDetailDrawer({ entry, onClose }: AuditDetailDrawerProps) {
             <span className="type-header text-fg-secondary">{t('audit.drawer.metaPayloadHeading')}</span>
             <pre
               translate="no"
-              className="type-mono overflow-x-auto rounded-md border border-line-hairline bg-input p-4 text-fg-code"
+              className="type-mono overflow-x-auto rounded-md border border-line-hairline bg-input p-4 text-fg"
             >
               <code>{JSON.stringify(entry.meta ?? {}, null, 2)}</code>
             </pre>

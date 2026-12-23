@@ -245,7 +245,19 @@ func ptrPositiveInt64(v int64) *int64 {
 	return &v
 }
 
-// CreateAlertRule inserts a new alert rule.
+const alertRuleSelectColumns = `
+	r.id, r.name, r.metric, r.operator, r.threshold, r.duration_sec, r.severity,
+	r.enabled, r.is_builtin, r.builtin_key,
+	(
+		SELECT MAX(am.muted_until)
+		FROM alert_mutes am
+		WHERE am.rule_id = r.id
+		  AND am.node_id IS NULL
+		  AND am.mode = 'duration'
+	) AS muted_until`
+
+// CreateAlertRule inserts a new alert rule and, when MutedUntil is set, records
+// a matching rule-wide duration mute in alert_mutes as the single source of truth.
 func (s *Store) CreateAlertRule(ctx context.Context, r *AlertRule) error {
 	if r == nil || r.Name == "" || r.Metric == "" || r.Operator == "" {
 		return fmt.Errorf("%w: alert rule name, metric, and operator are required", ErrInvalidInput)
@@ -255,19 +267,42 @@ func (s *Store) CreateAlertRule(ctx context.Context, r *AlertRule) error {
 	}
 	r.MutedUntil = utcPtrTime(r.MutedUntil)
 
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("store: begin create alert rule tx: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(ctx)
+		}
+	}()
+
 	var id int64
-	err := s.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO alert_rules(
 			name, metric, operator, threshold, duration_sec, severity,
-			enabled, is_builtin, builtin_key, muted_until
-		) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+			enabled, is_builtin, builtin_key
+		) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		RETURNING id`,
 		r.Name, r.Metric, r.Operator, r.Threshold, r.DurationSec, r.Severity,
-		r.Enabled, r.IsBuiltin, ptrNonEmptyString(r.BuiltinKey), r.MutedUntil,
+		r.Enabled, r.IsBuiltin, ptrNonEmptyString(r.BuiltinKey),
 	).Scan(&id)
 	if err != nil {
 		return mapDBError("store: create alert rule", err)
 	}
+	if r.MutedUntil != nil {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO alert_mutes(rule_id, node_id, mode, muted_until, reason, created_by, created_at)
+			VALUES($1, NULL, 'duration', $2, 'Rule mute', 'rule_api', $3)`,
+			id, *r.MutedUntil, nowUTC()); err != nil {
+			return mapDBError("store: create alert rule mute", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("store: commit create alert rule tx: %w", err)
+	}
+	committed = true
 	r.ID = id
 	return nil
 }
@@ -293,9 +328,8 @@ func scanAlertRule(scanner pgx.Row) (*AlertRule, error) {
 // GetAlertRuleByID fetches an alert rule by ID.
 func (s *Store) GetAlertRuleByID(ctx context.Context, id int64) (*AlertRule, error) {
 	row := s.pool.QueryRow(ctx, `
-		SELECT id, name, metric, operator, threshold, duration_sec, severity,
-		       enabled, is_builtin, builtin_key, muted_until
-		FROM alert_rules WHERE id = $1`, id)
+		SELECT `+alertRuleSelectColumns+`
+		FROM alert_rules r WHERE r.id = $1`, id)
 	r, err := scanAlertRule(row)
 	if err != nil {
 		return nil, mapDBError("store: get alert rule by id", err)
@@ -306,9 +340,8 @@ func (s *Store) GetAlertRuleByID(ctx context.Context, id int64) (*AlertRule, err
 // GetAlertRuleByName fetches an alert rule by unique name.
 func (s *Store) GetAlertRuleByName(ctx context.Context, name string) (*AlertRule, error) {
 	row := s.pool.QueryRow(ctx, `
-		SELECT id, name, metric, operator, threshold, duration_sec, severity,
-		       enabled, is_builtin, builtin_key, muted_until
-		FROM alert_rules WHERE name = $1`, name)
+		SELECT `+alertRuleSelectColumns+`
+		FROM alert_rules r WHERE r.name = $1`, name)
 	r, err := scanAlertRule(row)
 	if err != nil {
 		return nil, mapDBError("store: get alert rule by name", err)
@@ -322,9 +355,8 @@ func (s *Store) GetAlertRuleByBuiltinKey(ctx context.Context, key string) (*Aler
 		return nil, fmt.Errorf("%w: builtin_key is required", ErrInvalidInput)
 	}
 	row := s.pool.QueryRow(ctx, `
-		SELECT id, name, metric, operator, threshold, duration_sec, severity,
-		       enabled, is_builtin, builtin_key, muted_until
-		FROM alert_rules WHERE builtin_key = $1`, key)
+		SELECT `+alertRuleSelectColumns+`
+		FROM alert_rules r WHERE r.builtin_key = $1`, key)
 	r, err := scanAlertRule(row)
 	if err != nil {
 		return nil, mapDBError("store: get alert rule by builtin key", err)
@@ -334,11 +366,11 @@ func (s *Store) GetAlertRuleByBuiltinKey(ctx context.Context, key string) (*Aler
 
 // ListAlertRules returns all alert rules (optionally only enabled ones) ordered by id ASC.
 func (s *Store) ListAlertRules(ctx context.Context, enabledOnly bool) ([]AlertRule, error) {
-	query := `SELECT id, name, metric, operator, threshold, duration_sec, severity, enabled, is_builtin, builtin_key, muted_until FROM alert_rules`
+	query := `SELECT ` + alertRuleSelectColumns + ` FROM alert_rules r`
 	if enabledOnly {
-		query += ` WHERE enabled = TRUE`
+		query += ` WHERE r.enabled = TRUE`
 	}
-	query += ` ORDER BY id ASC`
+	query += ` ORDER BY r.id ASC`
 
 	rows, err := s.pool.Query(ctx, query)
 	if err != nil {
@@ -360,19 +392,18 @@ func (s *Store) ListAlertRules(ctx context.Context, enabledOnly bool) ([]AlertRu
 	return out, nil
 }
 
-// UpdateAlertRule updates an existing alert rule.
+// UpdateAlertRule updates an existing alert rule's definition without altering alert_mutes.
 func (s *Store) UpdateAlertRule(ctx context.Context, r *AlertRule) error {
 	if r == nil || r.ID <= 0 {
 		return fmt.Errorf("%w: alert rule id is required", ErrInvalidInput)
 	}
-	r.MutedUntil = utcPtrTime(r.MutedUntil)
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE alert_rules SET
 			name = $1, metric = $2, operator = $3, threshold = $4,
-			duration_sec = $5, severity = $6, enabled = $7, muted_until = $8
-		WHERE id = $9`,
+			duration_sec = $5, severity = $6, enabled = $7
+		WHERE id = $8`,
 		r.Name, r.Metric, r.Operator, r.Threshold,
-		r.DurationSec, r.Severity, r.Enabled, r.MutedUntil, r.ID,
+		r.DurationSec, r.Severity, r.Enabled, r.ID,
 	)
 	if err != nil {
 		return mapDBError("store: update alert rule", err)
@@ -380,13 +411,93 @@ func (s *Store) UpdateAlertRule(ctx context.Context, r *AlertRule) error {
 	return requireAffected(tag)
 }
 
-// SetAlertRuleMute sets or clears muted_until on an alert rule.
-func (s *Store) SetAlertRuleMute(ctx context.Context, id int64, mutedUntil *time.Time) error {
-	tag, err := s.pool.Exec(ctx, `UPDATE alert_rules SET muted_until = $1 WHERE id = $2`, utcPtrTime(mutedUntil), id)
-	if err != nil {
-		return mapDBError("store: mute alert rule", err)
+// UpdateAlertRuleWithMute updates an alert rule definition and, when setMute is true,
+// atomically replaces or clears its rule-wide duration mutes in the same transaction.
+func (s *Store) UpdateAlertRuleWithMute(ctx context.Context, r *AlertRule, setMute bool, mutedUntil *time.Time) error {
+	if r == nil || r.ID <= 0 {
+		return fmt.Errorf("%w: alert rule id is required", ErrInvalidInput)
 	}
-	return requireAffected(tag)
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("store: begin update alert rule tx: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(ctx)
+		}
+	}()
+
+	tag, err := tx.Exec(ctx, `
+		UPDATE alert_rules SET
+			name = $1, metric = $2, operator = $3, threshold = $4,
+			duration_sec = $5, severity = $6, enabled = $7
+		WHERE id = $8`,
+		r.Name, r.Metric, r.Operator, r.Threshold,
+		r.DurationSec, r.Severity, r.Enabled, r.ID,
+	)
+	if err != nil {
+		return mapDBError("store: update alert rule", err)
+	}
+	if err := requireAffected(tag); err != nil {
+		return err
+	}
+	if setMute {
+		if err := setAlertRuleMuteTx(ctx, tx, r.ID, mutedUntil); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("store: commit update alert rule tx: %w", err)
+	}
+	committed = true
+	return nil
+}
+
+func setAlertRuleMuteTx(ctx context.Context, tx pgx.Tx, id int64, mutedUntil *time.Time) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM alert_mutes WHERE rule_id = $1 AND node_id IS NULL AND mode = 'duration'`, id); err != nil {
+		return mapDBError("store: replace alert rule duration mute", err)
+	}
+	if mutedUntil == nil {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO alert_mutes(rule_id, node_id, mode, muted_until, reason, created_by, created_at)
+		VALUES($1, NULL, 'duration', $2, 'Rule mute', 'rule_api', $3)`,
+		id, utcTime(*mutedUntil), nowUTC()); err != nil {
+		return mapDBError("store: insert alert rule duration mute", err)
+	}
+	return nil
+}
+
+// SetAlertRuleMute replaces or clears rule-wide duration mutes for id in alert_mutes.
+func (s *Store) SetAlertRuleMute(ctx context.Context, id int64, mutedUntil *time.Time) error {
+	if id <= 0 {
+		return fmt.Errorf("%w: alert rule id is required", ErrInvalidInput)
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("store: begin set alert rule mute tx: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(ctx)
+		}
+	}()
+
+	var exists int
+	if err := tx.QueryRow(ctx, `SELECT 1 FROM alert_rules WHERE id = $1 FOR UPDATE`, id).Scan(&exists); err != nil {
+		return mapDBError("store: lock alert rule for mute", err)
+	}
+	if err := setAlertRuleMuteTx(ctx, tx, id, mutedUntil); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("store: commit set alert rule mute tx: %w", err)
+	}
+	committed = true
+	return nil
 }
 
 // DeleteAlertRule deletes an alert rule by ID (cascading to alert_events).
@@ -728,8 +839,8 @@ func (s *Store) DeleteRuleWideAlertMutes(ctx context.Context, ruleID int64) erro
 	return nil
 }
 
-// IsAlertMuted checks whether (ruleID, nodeID) is muted at now via alert_rules.muted_until
-// or any active alert_mutes row matching (ruleID, nil), (nil, nodeID), or (ruleID, nodeID).
+// IsAlertMuted checks whether (ruleID, nodeID) is muted at now via any active
+// alert_mutes row matching (ruleID, nil), (nil, nodeID), or (ruleID, nodeID).
 func (s *Store) IsAlertMuted(ctx context.Context, ruleID *int64, nodeID *int64, now time.Time) (bool, error) {
 	if now.IsZero() {
 		now = nowUTC()
@@ -738,21 +849,6 @@ func (s *Store) IsAlertMuted(ctx context.Context, ruleID *int64, nodeID *int64, 
 	}
 	if ruleID == nil && nodeID == nil {
 		return false, nil
-	}
-
-	if ruleID != nil {
-		var ruleMuted int
-		err := s.pool.QueryRow(ctx, `
-			SELECT 1 FROM alert_rules
-			WHERE id = $1 AND muted_until IS NOT NULL AND muted_until > $2
-			LIMIT 1`, *ruleID, now,
-		).Scan(&ruleMuted)
-		if err == nil {
-			return true, nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return false, mapDBError("store: check alert rule mute", err)
-		}
 	}
 
 	var (
@@ -1045,10 +1141,10 @@ func (s *Store) CreateProvider(ctx context.Context, p *Provider) error {
 
 	var id int64
 	err = s.pool.QueryRow(ctx, `
-		INSERT INTO providers(name, kind, category, config_enc, created_at, updated_at)
-		VALUES($1, $2, $3, $4, $5, $6)
+		INSERT INTO providers(name, kind, config_enc, created_at, updated_at)
+		VALUES($1, $2, $3, $4, $5)
 		RETURNING id`,
-		p.Name, p.Kind, p.Category, p.ConfigEnc, p.CreatedAt, p.UpdatedAt,
+		p.Name, p.Kind, p.ConfigEnc, p.CreatedAt, p.UpdatedAt,
 	).Scan(&id)
 	if err != nil {
 		return mapDBError("store: create provider", err)
@@ -1092,10 +1188,10 @@ func (s *Store) CreateProviderWithSeal(ctx context.Context, p *Provider, sealCon
 
 	var id int64
 	if err := tx.QueryRow(ctx, `
-		INSERT INTO providers(name, kind, category, config_enc, created_at, updated_at)
-		VALUES($1, $2, $3, '', $4, $5)
+		INSERT INTO providers(name, kind, config_enc, created_at, updated_at)
+		VALUES($1, $2, '', $3, $4)
 		RETURNING id`,
-		p.Name, p.Kind, p.Category, p.CreatedAt, p.UpdatedAt,
+		p.Name, p.Kind, p.CreatedAt, p.UpdatedAt,
 	).Scan(&id); err != nil {
 		return mapDBError("store: create provider", err)
 	}
@@ -1115,16 +1211,17 @@ func (s *Store) CreateProviderWithSeal(ctx context.Context, p *Provider, sealCon
 }
 
 const providerSelectColumns = `
-	id, name, kind, category, config_enc, last_test_ok, last_test_at, last_test_detail, created_at, updated_at`
+	id, name, kind, config_enc, last_test_ok, last_test_at, last_test_detail, created_at, updated_at`
 
 func scanProvider(scanner pgx.Row) (*Provider, error) {
 	var p Provider
 	if err := scanner.Scan(
-		&p.ID, &p.Name, &p.Kind, &p.Category, &p.ConfigEnc,
+		&p.ID, &p.Name, &p.Kind, &p.ConfigEnc,
 		&p.LastTestOK, &p.LastTestAt, &p.LastTestDetail, &p.CreatedAt, &p.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
+	p.Category = "dns"
 	p.LastTestAt = utcPtrTime(p.LastTestAt)
 	p.CreatedAt = utcTime(p.CreatedAt)
 	p.UpdatedAt = utcTime(p.UpdatedAt)
@@ -1176,7 +1273,7 @@ func (s *Store) ListProviders(ctx context.Context) ([]Provider, error) {
 	return out, nil
 }
 
-// UpdateProvider updates an existing DNS provider's name, kind, category, encrypted config,
+// UpdateProvider updates an existing DNS provider's name, kind, encrypted config,
 // and persisted connection test fields.
 func (s *Store) UpdateProvider(ctx context.Context, p *Provider) error {
 	if p == nil || p.ID <= 0 || p.Name == "" || p.Kind == "" {
@@ -1192,10 +1289,10 @@ func (s *Store) UpdateProvider(ctx context.Context, p *Provider) error {
 
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE providers
-		SET name = $1, kind = $2, category = $3, config_enc = $4,
-		    last_test_ok = $5, last_test_at = $6, last_test_detail = $7, updated_at = $8
-		WHERE id = $9`,
-		p.Name, p.Kind, p.Category, p.ConfigEnc,
+		SET name = $1, kind = $2, config_enc = $3,
+		    last_test_ok = $4, last_test_at = $5, last_test_detail = $6, updated_at = $7
+		WHERE id = $8`,
+		p.Name, p.Kind, p.ConfigEnc,
 		p.LastTestOK, p.LastTestAt, p.LastTestDetail,
 		p.UpdatedAt, p.ID)
 	if err != nil {

@@ -327,6 +327,8 @@ export function computeWorkbenchDirty(params: {
   draftMode: Schemas['NodeConfigMode'];
   draftCoreType: string;
   draftTemplate: string;
+  hasTemplateOverride?: boolean;
+  rawFallbackText?: string;
   managedJsonError: string | null;
   draftCoreConfig: Record<string, unknown>;
 }): boolean {
@@ -336,16 +338,58 @@ export function computeWorkbenchDirty(params: {
     draftMode,
     draftCoreType,
     draftTemplate,
+    hasTemplateOverride = false,
+    rawFallbackText = '',
     managedJsonError,
     draftCoreConfig,
   } = params;
   if (!snapshot) return false;
   if (isInitialSetup) return true;
-  if (draftMode !== snapshot.config_mode) return true;
   if (draftCoreType !== snapshot.core_type) return true;
-  if (draftTemplate !== (snapshot.config_template ?? '')) return true;
   if (managedJsonError !== null) return true;
+  // In saved Builder (managed) mode, template buffers are ignored by diff/payload.
+  if (snapshot.config_mode === 'managed' && draftMode === 'managed') {
+    return stableJson(draftCoreConfig) !== stableJson(snapshot.core_config);
+  }
+  // Purely switching from saved Builder (managed) mode to Raw/Template to inspect
+  // rendered config must not trigger the dirty guard unless the operator edits the buffer.
+  if (snapshot.config_mode === 'managed' && draftMode !== 'managed') {
+    if (hasTemplateOverride) {
+      const savedTemplate = snapshot.config_template ?? '';
+      const baseline = savedTemplate.trim().length > 0 ? savedTemplate : rawFallbackText;
+      if (draftTemplate !== baseline) return true;
+    }
+    return stableJson(draftCoreConfig) !== stableJson(snapshot.core_config);
+  }
+  if (draftMode !== snapshot.config_mode) return true;
+  if (draftTemplate !== (snapshot.config_template ?? '')) return true;
   return stableJson(draftCoreConfig) !== stableJson(snapshot.core_config);
+}
+
+export function resolveWorkbenchTemplateState(params: {
+  snapshot?: Schemas['NodeConfigSnapshotDTO'];
+  previewResult: Schemas['NodeConfigPreviewDTO'] | null;
+  draftMode: Schemas['NodeConfigMode'];
+  overrideTemplate?: string;
+  hasBuilderEdits: boolean;
+  configFormat: string;
+}): { rawFallbackText: string; draftTemplate: string; hasTemplateOverride: boolean } {
+  const { snapshot, previewResult, draftMode, overrideTemplate, hasBuilderEdits, configFormat } = params;
+  let rawFallbackText = '';
+  if (draftMode === 'raw') {
+    if (previewResult?.rendered_config) {
+      rawFallbackText = formatConfigForDisplay(previewResult.rendered_config, configFormat);
+    } else if (!((snapshot?.config_template ?? '').trim().length > 0 && !hasBuilderEdits)) {
+      rawFallbackText = formatConfigForDisplay(snapshot?.rendered_config ?? '', configFormat);
+    }
+  }
+  const hasTemplateOverride = overrideTemplate !== undefined;
+  const draftTemplate = hasTemplateOverride
+    ? overrideTemplate
+    : previewResult?.rendered_config && draftMode === 'raw'
+      ? formatConfigForDisplay(previewResult.rendered_config, configFormat)
+      : (snapshot?.config_template ?? '') || rawFallbackText;
+  return { rawFallbackText, draftTemplate, hasTemplateOverride };
 }
 
 export function supportsTopLevelShortIds(coreType: string): boolean {

@@ -3,6 +3,7 @@ import preview from '../../../../.storybook/preview';
 import type { Schemas } from '@/api/types';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { StatusBadge } from '@/common/ui';
+import { NodeMirrorIndicator } from '@/modules/mirrors';
 import { NodesTable } from './NodesTable';
 
 const MIXED_CLUSTER_NODES: Schemas['NodeDTO'][] = [
@@ -426,5 +427,73 @@ export const RussianLocale = meta.story({
   },
   play: async ({ canvasElement }) => {
     await assertTableAlignmentAndCleanColumns(canvasElement);
+  },
+});
+
+function parseRgb(color: string): [number, number, number] {
+  const match = color.match(/rgba?\((\d+),\s*(\d+),\s*(\d+)/);
+  return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : [0, 0, 0];
+}
+
+function contrastRatio(fg: string, bg: string): number {
+  const relLum = ([r, g, b]: [number, number, number]) => {
+    const ch = [r, g, b].map((v) => {
+      const s = v / 255;
+      return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+    });
+    return 0.2126 * ch[0]! + 0.7152 * ch[1]! + 0.0722 * ch[2]!;
+  };
+  const l1 = relLum(parseRgb(fg));
+  const l2 = relLum(parseRgb(bg));
+  const [hi, lo] = l1 >= l2 ? [l1, l2] : [l2, l1];
+  return (hi + 0.05) / (lo + 0.05);
+}
+
+export const WithMirrorBadges = meta.story({
+  globals: {
+    theme: 'dark',
+  },
+  args: {
+    renderMirrorBadge: (node) => {
+      if (node.id === 2) {
+        return (
+          <NodeMirrorIndicator
+            summary={{
+              total: 1,
+              active: 1,
+              degraded: 0,
+              error: 0,
+              expiringSoon: 0,
+              urls: ['https://mirror-1.example.com'],
+            }}
+          />
+        );
+      }
+      if (node.id === 4) {
+        return (
+          <NodeMirrorIndicator
+            summary={{
+              total: 2,
+              active: 1,
+              degraded: 1,
+              error: 0,
+              expiringSoon: 0,
+              urls: ['https://mirror-2.example.com', 'https://mirror-3.example.com'],
+            }}
+          />
+        );
+      }
+      return null;
+    },
+  },
+  play: async ({ canvasElement }) => {
+    const badges = within(canvasElement).getAllByTestId('node-mirror-indicator');
+    await expect(badges).toHaveLength(2);
+    for (const badge of badges) {
+      await expect(badge).toBeVisible();
+      const styles = getComputedStyle(badge);
+      await expect(Number.parseFloat(styles.opacity)).toBeGreaterThan(0.9);
+      await expect(contrastRatio(styles.color, styles.backgroundColor)).toBeGreaterThanOrEqual(4.5);
+    }
   },
 });

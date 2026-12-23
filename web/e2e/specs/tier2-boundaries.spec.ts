@@ -1649,36 +1649,22 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       expect(firstDisableRes.status()).toBe(400);
       await expect(dialog.getByRole('alert')).toContainText('invalid current password');
 
-      // Exhaust remaining 7 slots of per-admin stepUpLimiter (10/min):
-      // 1 step-up + 1 enable + 1 UI + 5 API (5th revokes `api` session with 401) + 2 API on fresh session = 10.
-      for (let i = 0; i < 4; i += 1) {
+      // Failures #2 and #3 return 400 (progressive step-up cooldown engages after 3 failures,
+      // while session revocation threshold is 8); the session stays active.
+      for (let i = 0; i < 2; i += 1) {
         const res = await api.requestRaw('POST', '/api/v1/auth/totp/disable', {
           password: 'WrongDisablePass!2026',
           code: badCode,
         });
         expect(res.status).toBe(400);
       }
-      const revokedRes = await api.requestRaw('POST', '/api/v1/auth/totp/disable', {
+      const cooldownRes = await api.requestRaw('POST', '/api/v1/auth/totp/disable', {
         password: 'WrongDisablePass!2026',
         code: badCode,
       });
-      expect(revokedRes.status).toBe(401);
-
-      const api2 = new ApiTestClient(isolated.baseURL);
-      await loginViaAPI(
-        api2,
-        isolated.adminCredentials.username,
-        isolated.adminCredentials.password,
-        setup.secret,
-        Date.now() + 30_000,
-      );
-      for (let i = 0; i < 2; i += 1) {
-        const res = await api2.requestRaw('POST', '/api/v1/auth/totp/disable', {
-          password: 'WrongDisablePass!2026',
-          code: badCode,
-        });
-        expect(res.status).toBe(400);
-      }
+      expect(cooldownRes.status).toBe(429);
+      const stillAuth = await api.requestRaw('GET', '/api/v1/auth/me');
+      expect(stillAuth.status).toBe(200);
 
       const rateLimitedPromise = page.waitForResponse(
         (res) => res.url().endsWith('/api/v1/auth/totp/disable') && res.request().method() === 'POST',

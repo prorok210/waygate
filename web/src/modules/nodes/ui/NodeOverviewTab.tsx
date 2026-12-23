@@ -152,7 +152,7 @@ export function NodeOverviewTab({
             <RingGauge
               percent={cpuMeterPct ?? 0}
               centerValue={cpuMeterPct !== null ? `${cpuMeterPct.toFixed(1)}%` : '—'}
-              centerLabel="CPU"
+              centerLabel={t('nodes.overview.cpuLabel')}
               tone={cpuMeterPct !== null ? 'teal' : 'muted'}
               autoEscalate
               sizeVariant="md"
@@ -171,7 +171,7 @@ export function NodeOverviewTab({
             <RingGauge
               percent={memPct ?? 0}
               centerValue={memPct !== null ? `${memPct.toFixed(1)}%` : '—'}
-              centerLabel="RAM"
+              centerLabel={t('nodes.overview.memoryLabel')}
               tone={memPct !== null ? 'violet' : 'muted'}
               autoEscalate
               sizeVariant="md"
@@ -191,7 +191,7 @@ export function NodeOverviewTab({
             <RingGauge
               percent={swapPct ?? 0}
               centerValue={swapPct !== null ? `${swapPct.toFixed(1)}%` : '—'}
-              centerLabel="SWAP"
+              centerLabel={t('nodes.overview.swapLabel')}
               tone={swapPct !== null ? 'info' : 'muted'}
               autoEscalate
               sizeVariant="md"
@@ -213,7 +213,7 @@ export function NodeOverviewTab({
             <RingGauge
               percent={diskMeterPct ?? 0}
               centerValue={diskSummary.value}
-              centerLabel="DISK"
+              centerLabel={t('nodes.overview.diskLabel')}
               tone={diskMeterPct !== null ? 'ok' : 'muted'}
               autoEscalate
               sizeVariant="md"

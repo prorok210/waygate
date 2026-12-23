@@ -119,7 +119,7 @@ export function AlertEventInspectorDrawer({
             <span className="type-header text-fg-secondary">{t('alerts.inspector.metaJsonLabel')}</span>
             <pre
               translate="no"
-              className="type-mono overflow-x-auto rounded-md border border-line-hairline bg-input p-3.5 text-fg-code"
+              className="type-mono overflow-x-auto rounded-md border border-line-hairline bg-input p-3.5 text-fg"
             >
               <code>{JSON.stringify(event.meta ?? {}, null, 2)}</code>
             </pre>

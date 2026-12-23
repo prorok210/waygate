@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { type RefObject, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ApiError, ByteBudgetError } from '@/api/client';
 import type { Schemas } from '@/api/types';
@@ -21,6 +21,7 @@ export interface UseWorkbenchMutationsOptions {
   node?: Schemas['NodeDTO'];
   revealSecrets: boolean;
   savedCoreType: string;
+  previewSeqRef?: RefObject<number>;
   validateBeforeAction: () => boolean;
   buildPayload: () => WorkbenchConfigPayload;
   onSetPreviewResult: (res: Schemas['NodeConfigPreviewDTO'] | null) => void;
@@ -37,6 +38,7 @@ export function useWorkbenchMutations({
   node,
   revealSecrets,
   savedCoreType,
+  previewSeqRef: externalPreviewSeqRef,
   validateBeforeAction,
   buildPayload,
   onSetPreviewResult,
@@ -53,6 +55,8 @@ export function useWorkbenchMutations({
 
   const [lastApplyFailed, setLastApplyFailed] = useState(false);
   const [generatedPublicKey, setGeneratedPublicKey] = useState<string | null>(null);
+  const internalPreviewSeqRef = useRef(0);
+  const previewSeqRef = externalPreviewSeqRef ?? internalPreviewSeqRef;
 
   const handleOperationError = (err: unknown) => {
     if (err instanceof ByteBudgetError) {
@@ -90,6 +94,7 @@ export function useWorkbenchMutations({
 
   const previewMutation = useMutation({
     mutationFn: (opts?: {
+      seq?: number;
       silent?: boolean;
       showError?: boolean;
       revealOverride?: boolean;
@@ -100,6 +105,7 @@ export function useWorkbenchMutations({
         reveal_secrets: opts?.revealOverride ?? revealSecrets,
       }),
     onSuccess: (res, opts) => {
+      if (opts?.seq !== undefined && opts.seq !== previewSeqRef.current) return;
       onSetPreviewResult(res);
       if (!opts?.silent) {
         toast({
@@ -110,6 +116,7 @@ export function useWorkbenchMutations({
       }
     },
     onError: (err, opts) => {
+      if (opts?.seq !== undefined && opts.seq !== previewSeqRef.current) return;
       if (!opts?.silent || opts?.showError) {
         handleOperationError(err);
       }
@@ -312,13 +319,15 @@ export function useWorkbenchMutations({
     keygenPending: keygenMutation.isPending,
     runPreview: () => {
       if (!validateBeforeAction()) return;
-      previewMutation.mutate({});
+      previewSeqRef.current += 1;
+      previewMutation.mutate({ seq: previewSeqRef.current });
     },
     runPreviewSilent: (
       payloadOverride?: WorkbenchConfigPayload,
       opts?: { showError?: boolean; revealOverride?: boolean },
     ) => {
-      previewMutation.mutate({ silent: true, payloadOverride, ...opts });
+      previewSeqRef.current += 1;
+      previewMutation.mutate({ seq: previewSeqRef.current, silent: true, payloadOverride, ...opts });
     },
     runValidate: () => {
       if (!validateBeforeAction()) return;

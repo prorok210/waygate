@@ -98,6 +98,7 @@ export const authEn = {
   passkeyVerifyButton: 'Verify with Passkey',
   passkeyVerifying: 'Waiting for passkey…',
   passkeyDivider: 'or use password',
+  passkeyDividerBelow: 'or use passkey',
   passkeyCancelled: 'Passkey request was cancelled or timed out.',
   passkeyFailed: 'Passkey verification failed. Try again or use your password.',
   passkeyCloneWarning: 'Passkey verification was rejected due to a signature counter mismatch.',
