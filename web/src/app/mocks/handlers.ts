@@ -31,6 +31,8 @@ import {
   resetMockGeneralSettings,
 } from './handlersOps';
 import { resetMockSecurityStore, securityHandlers } from './handlersSecurity';
+import { webhookHandlers } from './handlersWebhooks';
+import { resetMockWebhookStore } from './webhookStore';
 import { mockSubFormats, pr11Handlers, resetMockPR11Store } from './handlersPR11';
 import { listMockMirrors, resetMockMirrorStore } from './mirrorStore';
 import { resetMockIpStore } from './ipStore';
@@ -59,6 +61,7 @@ export function resetMockState(): void {
   resetMockPendingStore();
   resetMockSecurityStore();
   resetMockPR11Store();
+  resetMockWebhookStore();
 }
 
 function buildMockEffectiveMirrorOrigins(): string[] {
@@ -433,4 +436,5 @@ export const handlers = [
   ...mirrorHandlers,
   ...opsHandlers,
   ...routingProfileHandlers,
+  ...webhookHandlers,
 ];

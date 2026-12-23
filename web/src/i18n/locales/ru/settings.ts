@@ -19,6 +19,7 @@ export const settingsRu = {
     dns: 'DNS-провайдеры',
     routing: 'Профили маршрутизации',
     telegram: 'Telegram-бот',
+    webhooks: 'Вебхуки событий',
     admins: 'Администраторы',
     apiTokens: 'API-токены',
     system: 'Система',
@@ -26,6 +27,7 @@ export const settingsRu = {
   sections: {
     clientsAria: 'Разделы клиентского интерфейса',
     infrastructureAria: 'Разделы инфраструктуры',
+    integrationsAria: 'Разделы интеграций',
     accessAria: 'Разделы доступа и системы',
   },
   retry: 'Повторить',

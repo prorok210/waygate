@@ -22,6 +22,7 @@ import { settingsEn } from './settings';
 import { subscriptionsEn } from './subscriptions';
 import { transitInboundsEn } from './transitInbounds';
 import { usersEn } from './users';
+import { webhooksEn } from './webhooks';
 
 export const en = {
   common: commonEn,
@@ -46,6 +47,7 @@ export const en = {
   mirrors: mirrorsEn,
   admins: adminsEn,
   apiTokens: apiTokensEn,
+  webhooks: webhooksEn,
   account: accountEn,
 } as const;
 

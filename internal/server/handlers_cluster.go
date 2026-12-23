@@ -21,6 +21,7 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/topology"
+	"github.com/prorok210/waygate/internal/webhooks"
 )
 
 const (
@@ -1455,6 +1456,21 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, ac *au
 	if subSpec != nil && user.Status == topology.UserStatusActive && subSpec.Status == topology.UserStatusActive {
 		s.maybeSyncUsersLive(w, r, "user.create", user.ID, auditMeta)
 	}
+	s.emitWebhookEvent(webhooks.EventUserCreated, map[string]any{
+		"user_id":                  user.ID,
+		"username":                 user.Username,
+		"status":                   user.Status,
+		"has_initial_subscription": subSpec != nil,
+	})
+	if subSpec != nil {
+		s.emitWebhookEvent(webhooks.EventSubscriptionCreated, map[string]any{
+			"subscription_id": subSpec.ID,
+			"user_id":         user.ID,
+			"name":            subSpec.Name,
+			"xray_email":      subSpec.XrayEmail,
+			"status":          subSpec.Status,
+		})
+	}
 	auditCtx, cancelAudit := detachedTimeoutContext(ctx, postCommitAuditTimeout)
 	defer cancelAudit()
 	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "user.create", "user", strconv.FormatInt(user.ID, 10), auditMeta)
@@ -1715,6 +1731,10 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, ac *au
 	if hadActiveSubs {
 		s.maybeSyncUsersLive(w, r, "user.delete", id, auditMeta)
 	}
+	s.emitWebhookEvent(webhooks.EventUserDeleted, map[string]any{
+		"user_id":  id,
+		"username": existing.Username,
+	})
 	auditCtx, cancelAudit := detachedTimeoutContext(ctx, postCommitAuditTimeout)
 	defer cancelAudit()
 	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "user.delete", "user", strconv.FormatInt(id, 10), auditMeta)

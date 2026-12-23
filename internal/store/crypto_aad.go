@@ -60,3 +60,8 @@ func AADNodeTLSCertKeyPEM(certID int64) string {
 func AADACMEAccountKey(accountID int64) string {
 	return crypto.FormatRowAAD("acme_accounts", "account_key_enc", accountID)
 }
+
+// AADEventWebhookSecret returns the mandatory row-bound AAD for event_webhooks.secret_enc.
+func AADEventWebhookSecret(webhookID int64) string {
+	return crypto.FormatRowAAD("event_webhooks", "secret_enc", webhookID)
+}

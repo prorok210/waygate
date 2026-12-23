@@ -32,7 +32,7 @@ func TestMigration0020APITokensRole(t *testing.T) {
 	require.NoError(t, st.Migrate(ctx))
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 21, ver)
+	assert.Equal(t, 22, ver)
 
 	legacyTok, err := st.GetAPITokenByID(ctx, legacyTokID)
 	require.NoError(t, err)

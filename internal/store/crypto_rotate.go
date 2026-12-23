@@ -89,6 +89,12 @@ var rotateStringIDColumns = []stringIDColumnSpec{
 		updateSQL: `UPDATE external_gateways SET config_enc = $1 WHERE id = $2`,
 		aadFn:     AADExternalGatewayConfig,
 	},
+	{
+		name:      "event_webhooks.secret_enc",
+		selectSQL: `SELECT id, secret_enc FROM event_webhooks WHERE secret_enc <> '' ORDER BY id ASC FOR UPDATE`,
+		updateSQL: `UPDATE event_webhooks SET secret_enc = $1 WHERE id = $2`,
+		aadFn:     AADEventWebhookSecret,
+	},
 }
 
 var rotateBytesIDColumns = []bytesIDColumnSpec{
@@ -133,6 +139,7 @@ func (s *Store) CountLegacyV1EncryptedRows(ctx context.Context) (int, map[string
 		{"nodes.config_template_enc", `SELECT COUNT(*) FROM nodes WHERE config_template_enc <> '' AND config_template_enc NOT LIKE 'v2:%'`},
 		{"nodes.reality_private_key_enc", `SELECT COUNT(*) FROM nodes WHERE reality_private_key_enc <> '' AND reality_private_key_enc NOT LIKE 'v2:%'`},
 		{"external_gateways.config_enc", `SELECT COUNT(*) FROM external_gateways WHERE config_enc <> '' AND config_enc NOT LIKE 'v2:%'`},
+		{"event_webhooks.secret_enc", `SELECT COUNT(*) FROM event_webhooks WHERE secret_enc <> '' AND secret_enc NOT LIKE 'v2:%'`},
 		{"app_settings.secret_enc", `SELECT COUNT(*) FROM app_settings WHERE secret_enc <> '' AND secret_enc NOT LIKE 'v2:%'`},
 		{"subscription_mirrors.key_pem_enc", `SELECT COUNT(*) FROM subscription_mirrors WHERE key_pem_enc IS NOT NULL AND octet_length(key_pem_enc) > 0 AND substring(key_pem_enc from 1 for 5) <> convert_to('WGV2:', 'UTF8')`},
 		{"node_tls_certs.key_pem_enc", `SELECT COUNT(*) FROM node_tls_certs WHERE key_pem_enc IS NOT NULL AND octet_length(key_pem_enc) > 0 AND substring(key_pem_enc from 1 for 5) <> convert_to('WGV2:', 'UTF8')`},

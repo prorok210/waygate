@@ -2,6 +2,7 @@ export type SettingsTabId = 'general' | 'clients' | 'infrastructure' | 'integrat
 
 export type ClientsSettingsSectionId = 'sub-page' | 'templates';
 export type InfrastructureSettingsSectionId = 'dns' | 'routing';
+export type IntegrationsSettingsSectionId = 'telegram' | 'webhooks';
 export type AccessSettingsSectionId = 'admins' | 'api-tokens' | 'system';
 
 export type LegacySettingsTabId =
@@ -68,6 +69,10 @@ export function resolveClientsSection(raw: string | null): ClientsSettingsSectio
 
 export function resolveInfrastructureSection(raw: string | null): InfrastructureSettingsSectionId {
   return raw === 'routing' ? 'routing' : 'dns';
+}
+
+export function resolveIntegrationsSection(raw: string | null): IntegrationsSettingsSectionId {
+  return raw === 'webhooks' ? 'webhooks' : 'telegram';
 }
 
 export function resolveAccessSection(raw: string | null, isOwner: boolean): AccessSettingsSectionId {

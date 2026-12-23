@@ -119,12 +119,24 @@ func TestRotateEncryptionKeyAcrossAllTablesAndAADBinding(t *testing.T) {
 	})
 	require.NoError(t, err)
 
+	// 9. Seed event_webhooks (v2 oldBox via CreateEventWebhookWithSeal).
+	wh := &EventWebhook{
+		Name:           "wh-rot",
+		URL:            "https://hooks.example.com/rot",
+		Events:         []string{"node.offline"},
+		Enabled:        true,
+		TimeoutSeconds: 10,
+	}
+	require.NoError(t, st.CreateEventWebhookWithSeal(ctx, wh, func(whID int64) (string, error) {
+		return oldBox.EncryptStringV2("whsec-rot-secret", AADEventWebhookSecret(whID))
+	}))
+
 	// Dry-run verifies everything without modifying DB rows.
 	dryReport, err := st.RotateEncryptionKey(ctx, oldBox, newBox, RotateKeyOptions{DryRun: true})
 	require.NoError(t, err)
 	assert.True(t, dryReport.DryRun)
-	assert.Equal(t, 10, dryReport.TotalScanned)
-	assert.Equal(t, 10, dryReport.TotalRotated)
+	assert.Equal(t, 11, dryReport.TotalScanned)
+	assert.Equal(t, 11, dryReport.TotalRotated)
 
 	gotProvBefore, err := st.GetProviderByID(ctx, prov.ID)
 	require.NoError(t, err)
@@ -136,10 +148,10 @@ func TestRotateEncryptionKeyAcrossAllTablesAndAADBinding(t *testing.T) {
 	assert.False(t, report.DryRun)
 	assert.Equal(t, oldBox.KeyID(), report.OldKeyID)
 	assert.Equal(t, newBox.KeyID(), report.NewKeyID)
-	assert.Equal(t, 10, report.TotalScanned)
-	assert.Equal(t, 10, report.TotalRotated)
+	assert.Equal(t, 11, report.TotalScanned)
+	assert.Equal(t, 11, report.TotalRotated)
 
-	// Verify all 10 columns now carry v2:<newKeyID> / WGV2:<newKeyID> envelopes and resist cross-row transplantation.
+	// Verify all 11 columns now carry v2:<newKeyID> / WGV2:<newKeyID> envelopes and resist cross-row transplantation.
 	gotAdmin, err := st.GetAdminByID(ctx, admin.ID)
 	require.NoError(t, err)
 	kid, ok := crypto.ParseV2KeyID(gotAdmin.TOTPSecretEnc)
@@ -205,10 +217,18 @@ func TestRotateEncryptionKeyAcrossAllTablesAndAADBinding(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []byte("ACME-DER-BYTES"), plainACMEKey)
 
+	gotWH, err := st.GetEventWebhookByID(ctx, wh.ID)
+	require.NoError(t, err)
+	plainWH, err := newBox.DecryptStringV2(gotWH.SecretEnc, AADEventWebhookSecret(wh.ID))
+	require.NoError(t, err)
+	assert.Equal(t, "whsec-rot-secret", plainWH)
+	_, err = newBox.DecryptStringV2(gotWH.SecretEnc, AADEventWebhookSecret(wh.ID+1))
+	require.Error(t, err, "cross-row webhook secret transplantation must fail")
+
 	// Re-running rotation against newBox is idempotent.
 	secondReport, err := st.RotateEncryptionKey(ctx, newBox, newBox, RotateKeyOptions{DryRun: false})
 	require.NoError(t, err)
-	assert.Equal(t, 10, secondReport.TotalScanned)
+	assert.Equal(t, 11, secondReport.TotalScanned)
 	assert.Equal(t, 0, secondReport.TotalRotated)
 }
 
@@ -244,4 +264,11 @@ func TestAtomicInsertWithSealRollback(t *testing.T) {
 	require.ErrorIs(t, err, boom)
 	_, err = st.GetACMEAccount(ctx, "letsencrypt", "rb@example.com")
 	require.ErrorIs(t, err, ErrNotFound)
+
+	wh := &EventWebhook{Name: "rollback-wh", URL: "https://hooks.example.com/rb", Events: []string{"node.offline"}, Enabled: true}
+	err = st.CreateEventWebhookWithSeal(ctx, wh, func(int64) (string, error) { return "", boom })
+	require.ErrorIs(t, err, boom)
+	whList, err := st.ListEventWebhooks(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, whList)
 }

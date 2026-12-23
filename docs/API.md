@@ -25,9 +25,9 @@ Authenticated `/api/v1/*` routes reject missing permissions with `403 {"code":"f
 
 | Role | Allowed | Denied |
 | --- | --- | --- |
-| `viewer` | Read-only `GET` across cluster, nodes, routing profiles, chains (`POST /api/v1/chains/validate` included), gateways, users, subscriptions (tokens/UUIDs masked), access groups, subscription devices, search, metrics, alerts, mirrors, IP checks, DNS providers (metadata only), settings, audit, DB status; own-account routes (including `/auth/step-up/lock`, `/auth/totp/recovery-codes/regenerate`, and passkeys) and SSE | All other mutations, subscription preview, secret reveals, `/api/v1/system/proxy-check`, `/api/v1/system/encryption-health`, `/api/v1/admins*`, `/api/v1/api-tokens*` |
-| `operator` | All `viewer` reads, plus day-to-day CRUD/ops on nodes (probe, keygen, core install/switch/sync/restart, managed configs, routing-profile bindings, DNS sync, TLS renew), routing profiles, join tokens, chains, gateways, users, subscriptions (links, bulk updates, rotation, device deletion), access groups, mirrors, IP checks, alerts/mutes, `/notify/test`, subscription-page preview, zone listing using a saved `provider_id`, and system diagnostics (`GET /api/v1/system/proxy-check`, `GET /api/v1/system/encryption-health`) | `/api/v1/admins*`, `/api/v1/api-tokens*`, global settings writes/reset, DNS provider CRUD/tests or ad-hoc zone listing, node PKI revoke, secret reveals, `raw` core configs |
-| `owner` | Full access, including admin CRUD/resets, `/api/v1/api-tokens*`, global settings writes/reset, DNS provider CRUD/tests/ad-hoc zones, node PKI revoke, secret reveals, and opt-in `raw` core configs | Deleting self, deleting the last admin, or demoting/deleting the last `owner` (`409 conflict`) |
+| `viewer` | Read-only `GET` across cluster, nodes, routing profiles, chains (`POST /api/v1/chains/validate` included), gateways, users, subscriptions (tokens/UUIDs masked), access groups, subscription devices, search, metrics, alerts, mirrors, IP checks, DNS providers (metadata only), settings, audit, DB status; own-account routes (including `/auth/step-up/lock`, `/auth/totp/recovery-codes/regenerate`, and passkeys) and SSE | All other mutations, subscription preview, secret reveals, `/api/v1/system/proxy-check`, `/api/v1/system/encryption-health`, `/api/v1/admins*`, `/api/v1/api-tokens*`, `/api/v1/webhooks*` |
+| `operator` | All `viewer` reads, plus day-to-day CRUD/ops on nodes (probe, keygen, core install/switch/sync/restart, managed configs, routing-profile bindings, DNS sync, TLS renew), routing profiles, join tokens, chains, gateways, users, subscriptions (links, bulk updates, rotation, device deletion), access groups, mirrors, IP checks, alerts/mutes, `/notify/test`, subscription-page preview, zone listing using a saved `provider_id`, and system diagnostics (`GET /api/v1/system/proxy-check`, `GET /api/v1/system/encryption-health`) | `/api/v1/admins*`, `/api/v1/api-tokens*`, `/api/v1/webhooks*`, global settings writes/reset, DNS provider CRUD/tests or ad-hoc zone listing, node PKI revoke, secret reveals, `raw` core configs |
+| `owner` | Full access, including admin CRUD/resets, `/api/v1/api-tokens*`, `/api/v1/webhooks*`, global settings writes/reset, DNS provider CRUD/tests/ad-hoc zones, node PKI revoke, secret reveals, and opt-in `raw` core configs | Deleting self, deleting the last admin, or demoting/deleting the last `owner` (`409 conflict`) |
 
 ### Step-Up Verification & Auth Mutations
 
@@ -35,6 +35,7 @@ Calling `POST /api/v1/auth/step-up` with current credentials — or completing `
 
 - **Admin accounts:** `POST`/`PATCH`/`DELETE /api/v1/admins*`, `POST /api/v1/admins/{id}/reset-password` (also accepts inline `current_password`/`totp_code`).
 - **Personal access tokens:** `POST /api/v1/api-tokens` (creating a scoped `wg_pat_*` token requires `owner` + step-up; all `/api/v1/api-tokens*` routes are denied to PATs).
+- **Outbound event webhooks:** `POST /api/v1/webhooks`, `PATCH`/`DELETE /api/v1/webhooks/{id}`, and `POST /api/v1/webhooks/{id}/rotate-secret` require `owner` + step-up (`POST /api/v1/webhooks/{id}/test` requires `owner` with a `10 req / min` limit and does not require step-up); all `/api/v1/webhooks*` routes are denied to `viewer`, `operator`, and PATs.
 - **TOTP setup & recovery codes:** `POST /api/v1/auth/totp/setup`, `POST /api/v1/auth/totp/enable`, `POST /api/v1/auth/totp/recovery-codes/regenerate`.
 - **Passkeys (WebAuthn):** `POST /api/v1/auth/passkeys/register/begin`, `POST /api/v1/auth/passkeys/register/finish`, and `DELETE /api/v1/auth/passkeys/{id}`. All authenticated passkey routes (including list and step-up) are strictly denied for personal access tokens (`403` + audit).
 - **DNS providers:** `POST`/`PATCH`/`DELETE /api/v1/providers*`, `POST /api/v1/providers/test`, and `POST /api/v1/providers/zones` when passing inline `config` or omitting `provider_id`. (`POST /api/v1/providers/{id}/test` is read-only and does not require step-up.)
@@ -75,6 +76,7 @@ Buckets group IPv6 clients by `/64` (respecting `trusted_proxies`) so guessing o
 | DNS provider zones `POST /api/v1/providers/zones` (per admin) | `15 req / min` | `429` + `Retry-After` |
 | Agent probe `POST /api/v1/nodes/probe-agent` (per admin) | `15 req / min` | `429` + `Retry-After` |
 | Notification test `POST /api/v1/notify/test` (per admin) | `5 req / min` | `429` + `Retry-After` |
+| Webhook test `POST /api/v1/webhooks/{id}/test` (per admin) | `10 req / min` | `429` + `Retry-After` |
 | Security webhook `POST /api/v1/alerts/webhook/security` | Configurable (`30 req / min` default) | `429` + `Retry-After` |
 | Password-hashing concurrency | Bounded worker pool | `503 service_busy` + `Retry-After` |
 
@@ -119,7 +121,18 @@ curl -fsS -b cookies.txt -X POST https://panel.example.com/api/v1/nodes/1/pki/re
 
 ---
 
-## 3. Inbound Security Webhook Example (`pam_exec`)
+## 3. Outbound Event Webhooks & Inbound Security Webhook
+
+### Outbound Event Webhooks (`/api/v1/webhooks*`)
+
+All management routes require the `owner` role (denied to `viewer`, `operator`, and API tokens). Signing secrets are encrypted at rest (`v2:` AES-256-GCM with row-bound AAD) and returned **only once** on `POST /api/v1/webhooks` and `POST /api/v1/webhooks/{id}/rotate-secret` (`Cache-Control: no-store`).
+
+- **Event types:** `node.online`, `node.offline`, `alert.fired`, `alert.resolved`, `user.created`, `user.deleted`, `subscription.created`, `subscription.deleted`, `node.cert_rotated`, `node.cert_revoked`, `cluster.apply_failed` (plus `webhook.test` for on-demand test deliveries).
+- **Delivery headers:** `Content-Type: application/json`, `User-Agent: waygate-webhook`, `X-Waygate-Event`, `X-Waygate-Delivery`, `X-Waygate-Timestamp` (Unix seconds), and `X-Waygate-Signature-256: sha256=<hex>`.
+- **Verification:** compute `HMAC-SHA256(secret, "<X-Waygate-Timestamp>.<raw_request_body>")`, hex-encode lowercase, prefix with `sha256=`, and compare in constant time.
+- **Safety & reliability:** targets must use `https://` with no embedded credentials; redirects are rejected; DNS resolution validates every IP against loopback, RFC 1918, link-local, CGNAT (`100.64.0.0/10`), multicast, unspecified, ULA (`fc00::/7`), IPv4-mapped IPv6, and cloud metadata (`169.254.169.254`) before dialing the validated IP literal. Leader-gated retries use exponential backoff with jitter (up to 5 attempts) before marking a delivery `dead`; terminal rows are pruned after 30 days.
+
+### Inbound Security Webhook Example (`pam_exec`)
 
 ```sh
 #!/bin/sh
