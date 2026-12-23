@@ -13,18 +13,25 @@ import (
 	"github.com/prorok210/waygate/internal/topology"
 )
 
+// QuotaEngine reconciles cumulative and delta traffic accounting, scheduled UTC resets, and quota status transitions.
+type QuotaEngine struct {
+	syncer *ClusterSyncer
+}
+
 // ApplyTrafficDeltas implements metrics.TrafficHandler by delegating to ApplyTrafficAndQuotas.
-func (s *ClusterSyncer) ApplyTrafficDeltas(ctx context.Context, _ int64, ts int64, deltas []metrics.TrafficDelta) error {
+func (q *QuotaEngine) ApplyTrafficDeltas(ctx context.Context, _ int64, ts int64, deltas []metrics.TrafficDelta) error {
+	s := q.syncer
 	now := s.now().UTC()
 	if ts > 0 {
 		now = time.Unix(ts, 0).UTC()
 	}
-	return s.ApplyTrafficAndQuotas(ctx, deltas, now)
+	return q.ApplyTrafficAndQuotas(ctx, deltas, now)
 }
 
 // SetOnTokenDeactivated registers an optional callback invoked whenever background
 // traffic quota or expiration processing deactivates a subscription token.
-func (s *ClusterSyncer) SetOnTokenDeactivated(fn func(token string)) {
+func (q *QuotaEngine) SetOnTokenDeactivated(fn func(token string)) {
+	s := q.syncer
 	if s == nil {
 		return
 	}
@@ -33,7 +40,8 @@ func (s *ClusterSyncer) SetOnTokenDeactivated(fn func(token string)) {
 	s.onTokenDeactivatedMu.Unlock()
 }
 
-func (s *ClusterSyncer) notifyDeactivatedTokens(tokens []string) {
+func (q *QuotaEngine) notifyDeactivatedTokens(tokens []string) {
+	s := q.syncer
 	if s == nil || len(tokens) == 0 {
 		return
 	}
@@ -54,7 +62,8 @@ func (s *ClusterSyncer) notifyDeactivatedTokens(tokens []string) {
 // per-node cumulative baselines (and any legacy deltas), scheduled UTC quota resets,
 // subscription traffic increments, and status transitions in one PostgreSQL transaction,
 // then triggering live user sync if any subscription's active status changed.
-func (s *ClusterSyncer) ApplyNodeTraffic(ctx context.Context, ts int64, nodes []metrics.NodeTrafficSnapshot) error {
+func (q *QuotaEngine) ApplyNodeTraffic(ctx context.Context, ts int64, nodes []metrics.NodeTrafficSnapshot) error {
+	s := q.syncer
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -65,23 +74,24 @@ func (s *ClusterSyncer) ApplyNodeTraffic(ctx context.Context, ts int64, nodes []
 
 	entries, legacyDeltas := convertNodeTrafficSnapshots(nodes)
 
-	res, err := s.applyNodeTrafficBatchLocked(ctx, entries, legacyDeltas, now)
+	res, err := q.applyNodeTrafficBatchLocked(ctx, entries, legacyDeltas, now)
 	if err != nil {
 		return fmt.Errorf("sync: apply node traffic batch: %w", err)
 	}
-	s.notifyDeactivatedTokens(res.DeactivatedTokens)
+	q.notifyDeactivatedTokens(res.DeactivatedTokens)
 	if res.ActiveStatusChanged {
-		return s.syncUsersLiveWithRevoked(ctx, res.DeactivatedEmails)
+		return s.reconciler.syncUsersLiveWithRevoked(ctx, res.DeactivatedEmails)
 	}
 	return nil
 }
 
-func (s *ClusterSyncer) applyNodeTrafficBatchLocked(
+func (q *QuotaEngine) applyNodeTrafficBatchLocked(
 	ctx context.Context,
 	entries []store.NodeTrafficBatchEntry,
 	legacyDeltas []store.TrafficCounterEntry,
 	now time.Time,
 ) (store.ApplyNodeTrafficBatchResult, error) {
+	s := q.syncer
 	s.quotaMu.Lock()
 	defer s.quotaMu.Unlock()
 	return s.store.ApplyNodeTrafficBatch(ctx, entries, store.ApplyNodeTrafficBatchOptions{
@@ -156,7 +166,8 @@ func isAllowedTrafficEmail(raw string) bool {
 //   - "day":   resets when UTC calendar date advances past last_reset_at (or created_at).
 //   - "week":  resets when UTC ISO week (Monday 00:00 UTC) advances past last_reset_at (or created_at).
 //   - "month": resets when UTC calendar (year, month) advances past last_reset_at (or created_at).
-func (s *ClusterSyncer) ApplyTrafficAndQuotas(ctx context.Context, deltas []metrics.TrafficDelta, now time.Time) error {
+func (q *QuotaEngine) ApplyTrafficAndQuotas(ctx context.Context, deltas []metrics.TrafficDelta, now time.Time) error {
+	s := q.syncer
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -184,18 +195,19 @@ func (s *ClusterSyncer) ApplyTrafficAndQuotas(ctx context.Context, deltas []metr
 		}
 	}
 
-	activeStatusChanged, deactivatedTokens, deactivatedEmails, err := s.applyTrafficAndQuotasLocked(ctx, deltaByEmail, now)
+	activeStatusChanged, deactivatedTokens, deactivatedEmails, err := q.applyTrafficAndQuotasLocked(ctx, deltaByEmail, now)
 	if err != nil {
 		return err
 	}
-	s.notifyDeactivatedTokens(deactivatedTokens)
+	q.notifyDeactivatedTokens(deactivatedTokens)
 	if activeStatusChanged {
-		return s.syncUsersLiveWithRevoked(ctx, deactivatedEmails)
+		return s.reconciler.syncUsersLiveWithRevoked(ctx, deactivatedEmails)
 	}
 	return nil
 }
 
-func (s *ClusterSyncer) applyTrafficAndQuotasLocked(ctx context.Context, deltaByEmail map[string]int64, now time.Time) (bool, []string, []string, error) {
+func (q *QuotaEngine) applyTrafficAndQuotasLocked(ctx context.Context, deltaByEmail map[string]int64, now time.Time) (bool, []string, []string, error) {
+	s := q.syncer
 	s.quotaMu.Lock()
 	defer s.quotaMu.Unlock()
 
@@ -208,7 +220,7 @@ func (s *ClusterSyncer) applyTrafficAndQuotasLocked(ctx context.Context, deltaBy
 	var deactivatedTokens []string
 	var deactivatedEmails []string
 	for _, sub := range subs {
-		changed, deactivated, err := s.processSubscriptionQuotaLocked(ctx, sub, deltaByEmail[sub.XrayEmail], now)
+		changed, deactivated, err := q.processSubscriptionQuotaLocked(ctx, sub, deltaByEmail[sub.XrayEmail], now)
 		if err != nil {
 			return false, nil, nil, err
 		}
@@ -227,17 +239,17 @@ func (s *ClusterSyncer) applyTrafficAndQuotasLocked(ctx context.Context, deltaBy
 	return activeStatusChanged, deactivatedTokens, deactivatedEmails, nil
 }
 
-func (s *ClusterSyncer) processSubscriptionQuotaLocked(ctx context.Context, sub store.Subscription, delta int64, now time.Time) (bool, bool, error) {
+func (q *QuotaEngine) processSubscriptionQuotaLocked(ctx context.Context, sub store.Subscription, delta int64, now time.Time) (bool, bool, error) {
 	prevStatus := sub.Status
 
 	// 1. Process scheduled quota resets before applying new traffic deltas.
-	resetApplied, exists, err := s.applyScheduledResetLocked(ctx, &sub, now)
+	resetApplied, exists, err := q.applyScheduledResetLocked(ctx, &sub, now)
 	if err != nil || !exists {
 		return false, false, err
 	}
 
 	// 2. Apply incremental uplink + downlink bytes for this subscription.
-	exists, err = s.applySubscriptionTrafficDeltaLocked(ctx, &sub, delta)
+	exists, err = q.applySubscriptionTrafficDeltaLocked(ctx, &sub, delta)
 	if err != nil || !exists {
 		return false, false, err
 	}
@@ -246,10 +258,11 @@ func (s *ClusterSyncer) processSubscriptionQuotaLocked(ctx context.Context, sub 
 	if store.EvaluateSubscriptionQuotaStatus(sub, now, resetApplied) == prevStatus {
 		return false, false, nil
 	}
-	return s.reconcileSubscriptionStatusLocked(ctx, sub, now, resetApplied)
+	return q.reconcileSubscriptionStatusLocked(ctx, sub, now, resetApplied)
 }
 
-func (s *ClusterSyncer) applyScheduledResetLocked(ctx context.Context, sub *store.Subscription, now time.Time) (resetApplied bool, exists bool, err error) {
+func (q *QuotaEngine) applyScheduledResetLocked(ctx context.Context, sub *store.Subscription, now time.Time) (resetApplied bool, exists bool, err error) {
+	s := q.syncer
 	if !store.ShouldResetSubscriptionTraffic(*sub, now) {
 		return false, true, nil
 	}
@@ -265,7 +278,8 @@ func (s *ClusterSyncer) applyScheduledResetLocked(ctx context.Context, sub *stor
 	return true, true, nil
 }
 
-func (s *ClusterSyncer) applySubscriptionTrafficDeltaLocked(ctx context.Context, sub *store.Subscription, delta int64) (exists bool, err error) {
+func (q *QuotaEngine) applySubscriptionTrafficDeltaLocked(ctx context.Context, sub *store.Subscription, delta int64) (exists bool, err error) {
+	s := q.syncer
 	if delta <= 0 {
 		return true, nil
 	}
@@ -286,7 +300,8 @@ func (s *ClusterSyncer) applySubscriptionTrafficDeltaLocked(ctx context.Context,
 	return true, nil
 }
 
-func (s *ClusterSyncer) reconcileSubscriptionStatusLocked(ctx context.Context, sub store.Subscription, now time.Time, resetApplied bool) (bool, bool, error) {
+func (q *QuotaEngine) reconcileSubscriptionStatusLocked(ctx context.Context, sub store.Subscription, now time.Time, resetApplied bool) (bool, bool, error) {
+	s := q.syncer
 	if s.beforeStatusReloadHook != nil {
 		s.beforeStatusReloadHook(sub.ID)
 	}

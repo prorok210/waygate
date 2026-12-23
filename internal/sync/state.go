@@ -898,7 +898,7 @@ func writeOptionalNodeSigExtras(writeField func(string, string), node store.Node
 	}
 	nc := core.NodeContextFromNode(storeNodeToXrayNodeConfig(node))
 	nc.BuildTags = singboxBuildTagsFromNode(node)
-	for _, field := range core.ResolveStructuralSigExtras(nil, nc) {
+	for _, field := range core.ResolveStructuralSigExtras(driver.DefaultRegistry(), nc) {
 		writeField(field.Key, field.Value)
 	}
 }
