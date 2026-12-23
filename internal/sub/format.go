@@ -47,16 +47,19 @@ func ResolveFormat(r *http.Request) (Format, error) {
 
 // ResolveFormatForProfile determines the subscription format for an HTTP request
 // taking the target profile's transports into account. Explicit ?format=... always
-// takes priority; when no ?format= is specified and User-Agent auto-detects sing-box
-// for a profile containing XHTTP endpoints, it falls back to FormatVLESS because
-// upstream sing-box does not natively support Xray's XHTTP wire protocol.
+// takes priority; when no ?format= is specified and User-Agent auto-detects sing-box,
+// it falls back to FormatVLESS only when ALL endpoints in the profile are XHTTP
+// (incompatible with upstream sing-box). Mixed profiles keep FormatSingBox so the
+// renderer filters out incompatible XHTTP endpoints and emits HeaderFormatWarning.
 func ResolveFormatForProfile(r *http.Request, p *Profile) (Format, error) {
 	format, explicit, err := subutil.ResolveFormatWithExplicit(r)
 	if err != nil {
 		return "", err
 	}
 	if !explicit && format == FormatSingBox && HasXHTTPEndpoints(p) {
-		return FormatVLESS, nil
+		if _, hasCompat := FilterSingBoxCompatibleProfile(p); !hasCompat {
+			return FormatVLESS, nil
+		}
 	}
 	return format, nil
 }

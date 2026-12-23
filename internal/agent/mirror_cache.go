@@ -498,10 +498,17 @@ func normalizeMirrorCacheFormat(r *http.Request) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	if !explicit && format == subutil.FormatSingBox {
-		// Auto-detected sing-box can fall back to VLESS on waygated when a profile
-		// contains XHTTP endpoints, whereas explicit ?format=singbox forces sing-box JSON.
-		return string(format) + ":auto", true
+	if format == subutil.FormatSingBox {
+		compat, err := subutil.ResolveSingBoxCompat(r)
+		if err != nil {
+			return "", false
+		}
+		if !explicit {
+			// Auto-detected sing-box can fall back to VLESS on waygated when a profile
+			// contains XHTTP endpoints, whereas explicit ?format=singbox forces sing-box JSON.
+			return string(format) + ":auto:" + compat, true
+		}
+		return string(format) + ":" + compat, true
 	}
 	if format == subutil.FormatHTML {
 		if lang := subutil.NegotiatePageLang(r.Header.Get("Accept-Language")); lang != "" {
