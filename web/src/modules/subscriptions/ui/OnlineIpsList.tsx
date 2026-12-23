@@ -17,9 +17,9 @@ function renderIpChip(ip: string) {
       truncate
       data-testid="online-ip-chip"
       icon={<span className="size-1.5 rounded-full bg-series-teal" />}
-      className="bg-teal-tint px-2 text-series-teal"
+      className="bg-teal-tint px-1.5 text-series-teal xl:px-2"
     >
-      <PillLabel translate="no" truncate className="mono max-w-[130px]">
+      <PillLabel translate="no" truncate className="mono max-w-[92px] xl:max-w-[130px]">
         {ip}
       </PillLabel>
     </Pill>
