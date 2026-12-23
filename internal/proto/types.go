@@ -32,6 +32,7 @@ const (
 	PathMirrorsACMEChallenge   = "/agent/v1/mirrors/acme-challenge"
 	PathMirrorsCacheInvalidate = "/agent/v1/mirrors/cache/invalidate"
 	PathTLSCertsSync           = "/agent/v1/tls-certs/sync"
+	PathSelfUpdate             = "/agent/v1/self-update"
 )
 
 // DefaultTLSCertsDir is the default non-symlink directory on waygate-agent where
@@ -420,6 +421,26 @@ type InstallCoreStatusResponse struct {
 	Error           string `json:"error,omitempty"`
 	StartedAt       string `json:"started_at,omitempty"`
 	FinishedAt      string `json:"finished_at,omitempty"`
+}
+
+// SelfUpdateRequest is sent to POST /agent/v1/self-update to trigger a
+// checksum-verified atomic self-update of waygate-agent.
+type SelfUpdateRequest struct {
+	Version string `json:"version,omitempty"`
+	Restart bool   `json:"restart,omitempty"`
+}
+
+// SelfUpdateResponse is returned by POST /agent/v1/self-update after verifying,
+// swapping, and optionally scheduling a graceful exit/restart of waygate-agent.
+type SelfUpdateResponse struct {
+	Updated          bool   `json:"updated"`
+	PreviousVersion  string `json:"previous_version"`
+	Version          string `json:"version"`
+	BinaryPath       string `json:"binary_path,omitempty"`
+	BackupPath       string `json:"backup_path,omitempty"`
+	RestartScheduled bool   `json:"restart_scheduled,omitempty"`
+	AlreadyCurrent   bool   `json:"already_current,omitempty"`
+	Error            string `json:"error,omitempty"`
 }
 
 // MetricsResponse is returned by GET /agent/v1/metrics.

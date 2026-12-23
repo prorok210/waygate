@@ -53,7 +53,7 @@ func (s *Store) LoadClusterSnapshot(ctx context.Context) (*ClusterSnapshot, erro
 	}
 	defer func() { rollbackTxDetached(ctx, tx) }()
 
-	return loadClusterSnapshotQuery(ctx, tx)
+	return loadClusterSnapshotBatch(ctx, tx)
 }
 
 func rollbackTxDetached(ctx context.Context, tx pgx.Tx) {
@@ -110,7 +110,7 @@ func (s *Store) WithTopologyTx(ctx context.Context, fn func(txCtx context.Contex
 
 // LoadSnapshot loads all topology-relevant tables from the transaction's consistent snapshot.
 func (t *TopologyTx) LoadSnapshot(ctx context.Context) (*ClusterSnapshot, error) {
-	return loadClusterSnapshotQuery(ctx, t.tx)
+	return loadClusterSnapshotBatch(ctx, t.tx)
 }
 
 // CreateChain inserts a new chain and its ordered hops within the active topology transaction.
@@ -259,164 +259,240 @@ func replaceSubscriptionChainsTx(ctx context.Context, tx pgx.Tx, subID int64, bi
 	return nil
 }
 
-func loadClusterSnapshotQuery(ctx context.Context, q pgQuerier) (*ClusterSnapshot, error) {
-	nodes, err := listNodesQuery(ctx, q)
+const (
+	// Initial slice capacity allocated lazily once the first row arrives so empty
+	// tables allocate zero backing arrays while populated clusters skip tiny 1->2->4->8 growths.
+	defaultSnapshotSliceCap = 16
+
+	// Matches routingProfileSelectColumns column order while replacing the correlated
+	// COUNT(*) subquery with 0; BoundNodes is tallied in-memory from node_routing_profiles.
+	snapshotRoutingProfilesSQL = `
+		SELECT rp.id, rp.name, rp.core_type, rp.description, rp.rules_json::text, rp.enabled,
+		       0 AS bound_nodes, rp.created_at, rp.updated_at
+		FROM routing_profiles rp
+		ORDER BY rp.name ASC, rp.id ASC`
+
+	snapshotChainHopsSQL = `
+		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family,
+		       transit_inbound_tag, fallback_transit_inbound_tag, transit_uuid,
+		       pool_group, pool_strategy, transit_protocol
+		FROM chain_hops
+		ORDER BY chain_id ASC, hop_order ASC`
+)
+
+// loadClusterSnapshotBatch pipelines all 10 snapshot queries in a single pgx.Batch
+// round-trip inside the caller's REPEATABLE READ transaction, preserving identical
+// ordering, nil-vs-empty slice semantics, and point-in-time isolation.
+func loadClusterSnapshotBatch(ctx context.Context, tx pgx.Tx) (*ClusterSnapshot, error) {
+	var batch pgx.Batch
+	batch.Queue(`SELECT ` + nodeSelectColumns + ` FROM nodes ORDER BY name ASC, id ASC`)
+	batch.Queue(`SELECT ` + subscriptionSelectColumns + subscriptionFromJoin + ` ORDER BY u.username ASC, s.name ASC, s.id ASC`)
+	batch.Queue(`SELECT ` + chainSelectColumns + ` FROM chains c ORDER BY c.name ASC, c.id ASC`)
+	batch.Queue(snapshotChainHopsSQL)
+	batch.Queue(`SELECT ` + externalGatewaySelectColumns + ` FROM external_gateways ORDER BY name ASC, id ASC`)
+	batch.Queue(`SELECT subscription_id, chain_id, client_uuid, created_at FROM subscription_chains ORDER BY subscription_id ASC, chain_id ASC`)
+	batch.Queue(`SELECT group_id, chain_id FROM access_group_chains ORDER BY group_id ASC, chain_id ASC`)
+	batch.Queue(`SELECT ` + mirrorSelectColumns + ` FROM subscription_mirrors m JOIN nodes n ON n.id = m.node_id ORDER BY m.id ASC`)
+	batch.Queue(snapshotRoutingProfilesSQL)
+	batch.Queue(`SELECT node_id, profile_id, priority FROM node_routing_profiles ORDER BY node_id ASC, priority ASC, profile_id ASC`)
+
+	br := tx.SendBatch(ctx, &batch)
+	closed := false
+	defer func() {
+		if !closed {
+			_ = br.Close()
+		}
+	}()
+
+	snap, err := readClusterSnapshotBatchResults(br)
 	if err != nil {
 		return nil, err
 	}
-	subs, err := listSubscriptionsQuery(ctx, q)
-	if err != nil {
-		return nil, err
+	closed = true
+	if err := br.Close(); err != nil {
+		return nil, mapDBError("store: close cluster snapshot batch", err)
 	}
-	chains, err := listChainsQuery(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	gateways, err := listExternalGatewaysQuery(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	subChains, err := listSubscriptionChainsQuery(ctx, q, "")
-	if err != nil {
-		return nil, err
-	}
-	groupChains, err := listAllAccessGroupChainsQuery(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	mirrors, err := listMirrorsQuery(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	routingProfiles, err := listRoutingProfilesQuery(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	nodeRoutingProfiles, err := listAllNodeRoutingProfilesQuery(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	return &ClusterSnapshot{
-		Nodes:               nodes,
-		Subscriptions:       subs,
-		Chains:              chains,
-		Gateways:            gateways,
-		SubscriptionChains:  subChains,
-		AccessGroupChains:   groupChains,
-		Mirrors:             mirrors,
-		RoutingProfiles:     routingProfiles,
-		NodeRoutingProfiles: nodeRoutingProfiles,
-	}, nil
+	return snap, nil
 }
 
-func listNodesQuery(ctx context.Context, q pgQuerier) ([]Node, error) {
-	rows, err := q.Query(ctx, `SELECT `+nodeSelectColumns+` FROM nodes ORDER BY name ASC, id ASC`)
+func readClusterSnapshotBatchResults(br pgx.BatchResults) (*ClusterSnapshot, error) {
+	nodes, err := readBatchSlice(br, "nodes", false, func(rows pgx.Rows) (Node, error) {
+		n, serr := scanNode(rows)
+		if serr != nil {
+			return Node{}, serr
+		}
+		return *n, nil
+	})
 	if err != nil {
-		return nil, mapDBError("store: list nodes", err)
+		return nil, err
+	}
+	subs, err := readBatchSlice(br, "subscriptions", false, func(rows pgx.Rows) (Subscription, error) {
+		sub, serr := scanSubscription(rows)
+		if serr != nil {
+			return Subscription{}, serr
+		}
+		return *sub, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	chains, err := readBatchSlice(br, "chains", false, func(rows pgx.Rows) (Chain, error) {
+		c, serr := scanChain(rows)
+		if serr != nil {
+			return Chain{}, serr
+		}
+		return *c, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := readChainHopsInto(br, chains); err != nil {
+		return nil, err
+	}
+	return readClusterSnapshotSecondaryResults(br, &ClusterSnapshot{
+		Nodes:         nodes,
+		Subscriptions: subs,
+		Chains:        chains,
+	})
+}
+
+func readClusterSnapshotSecondaryResults(br pgx.BatchResults, snap *ClusterSnapshot) (*ClusterSnapshot, error) {
+	gateways, err := readBatchSlice(br, "external gateways", false, func(rows pgx.Rows) (ExternalGateway, error) {
+		gw, serr := scanExternalGateway(rows)
+		if serr != nil {
+			return ExternalGateway{}, serr
+		}
+		return *gw, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	subChains, err := readBatchSlice(br, "subscription chains", false, func(rows pgx.Rows) (SubscriptionChain, error) {
+		var sc SubscriptionChain
+		if serr := rows.Scan(&sc.SubscriptionID, &sc.ChainID, &sc.ClientUUID, &sc.CreatedAt); serr != nil {
+			return SubscriptionChain{}, serr
+		}
+		sc.CreatedAt = utcTime(sc.CreatedAt)
+		return sc, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	groupChains, err := readBatchSlice(br, "access group chains", true, func(rows pgx.Rows) (AccessGroupChain, error) {
+		var link AccessGroupChain
+		if serr := rows.Scan(&link.GroupID, &link.ChainID); serr != nil {
+			return AccessGroupChain{}, serr
+		}
+		return link, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	mirrors, err := readBatchSlice(br, "mirrors", true, func(rows pgx.Rows) (SubscriptionMirror, error) {
+		item, serr := scanSubscriptionMirror(rows)
+		if serr != nil {
+			return SubscriptionMirror{}, serr
+		}
+		return *item, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	routingProfiles, err := readBatchSlice(br, "routing profiles", true, func(rows pgx.Rows) (RoutingProfile, error) {
+		p, serr := scanRoutingProfile(rows)
+		if serr != nil {
+			return RoutingProfile{}, serr
+		}
+		return *p, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	nodeRoutingProfiles, err := readBatchSlice(br, "node routing profiles", true, func(rows pgx.Rows) (NodeRoutingProfile, error) {
+		var b NodeRoutingProfile
+		if serr := rows.Scan(&b.NodeID, &b.ProfileID, &b.Priority); serr != nil {
+			return NodeRoutingProfile{}, serr
+		}
+		return b, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	populateRoutingProfileBoundCounts(routingProfiles, nodeRoutingProfiles)
+	snap.Gateways = gateways
+	snap.SubscriptionChains = subChains
+	snap.AccessGroupChains = groupChains
+	snap.Mirrors = mirrors
+	snap.RoutingProfiles = routingProfiles
+	snap.NodeRoutingProfiles = nodeRoutingProfiles
+	return snap, nil
+}
+
+func readBatchSlice[T any](br pgx.BatchResults, label string, emptyNonNil bool, scan func(pgx.Rows) (T, error)) ([]T, error) {
+	rows, err := br.Query()
+	if err != nil {
+		return nil, mapDBError("store: list "+label, err)
 	}
 	defer rows.Close()
 
-	var out []Node
+	var out []T
+	if emptyNonNil {
+		out = make([]T, 0)
+	}
 	for rows.Next() {
-		n, err := scanNode(rows)
-		if err != nil {
-			return nil, fmt.Errorf("store: scan node: %w", err)
+		item, serr := scan(rows)
+		if serr != nil {
+			return nil, fmt.Errorf("store: scan %s: %w", label, serr)
 		}
-		out = append(out, *n)
+		if len(out) == 0 {
+			out = make([]T, 0, defaultSnapshotSliceCap)
+		}
+		out = append(out, item)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate nodes: %w", err)
+		return nil, fmt.Errorf("store: iterate %s: %w", label, err)
 	}
 	return out, nil
 }
 
-func listSubscriptionsQuery(ctx context.Context, q pgQuerier) ([]Subscription, error) {
-	rows, err := q.Query(ctx, `SELECT `+subscriptionSelectColumns+subscriptionFromJoin+` ORDER BY u.username ASC, s.name ASC, s.id ASC`)
+func readChainHopsInto(br pgx.BatchResults, chains []Chain) error {
+	rows, err := br.Query()
 	if err != nil {
-		return nil, mapDBError("store: list subscriptions", err)
+		return mapDBError("store: list chain hops", err)
 	}
 	defer rows.Close()
 
-	var out []Subscription
-	for rows.Next() {
-		sub, err := scanSubscription(rows)
-		if err != nil {
-			return nil, fmt.Errorf("store: scan subscription: %w", err)
+	var idxByID map[int64]int
+	if len(chains) > 0 {
+		idxByID = make(map[int64]int, len(chains))
+		for i := range chains {
+			idxByID[chains[i].ID] = i
 		}
-		out = append(out, *sub)
+	}
+	for rows.Next() {
+		h, serr := scanChainHop(rows)
+		if serr != nil {
+			return fmt.Errorf("store: scan chain hop: %w", serr)
+		}
+		if idx, ok := idxByID[h.ChainID]; ok {
+			chains[idx].Hops = append(chains[idx].Hops, h)
+		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate subscriptions: %w", err)
+		return fmt.Errorf("store: iterate all chain hops: %w", err)
 	}
-	return out, nil
+	return nil
 }
 
-func listChainsQuery(ctx context.Context, q pgQuerier) ([]Chain, error) {
-	rows, err := q.Query(ctx, `SELECT `+chainSelectColumns+` FROM chains c ORDER BY c.name ASC, c.id ASC`)
-	if err != nil {
-		return nil, mapDBError("store: list chains", err)
+func populateRoutingProfileBoundCounts(profiles []RoutingProfile, bindings []NodeRoutingProfile) {
+	if len(profiles) == 0 || len(bindings) == 0 {
+		return
 	}
-	var out []Chain
-	for rows.Next() {
-		c, scanErr := scanChain(rows)
-		if scanErr != nil {
-			rows.Close()
-			return nil, fmt.Errorf("store: scan chain: %w", scanErr)
-		}
-		out = append(out, *c)
+	counts := make(map[int64]int, len(profiles))
+	for i := range bindings {
+		counts[bindings[i].ProfileID]++
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate chains: %w", err)
+	for i := range profiles {
+		profiles[i].BoundNodes = counts[profiles[i].ID]
 	}
-	if err := hydrateChainsHops(ctx, q, out); err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func listExternalGatewaysQuery(ctx context.Context, q pgQuerier) ([]ExternalGateway, error) {
-	rows, err := q.Query(ctx, `SELECT `+externalGatewaySelectColumns+` FROM external_gateways ORDER BY name ASC, id ASC`)
-	if err != nil {
-		return nil, mapDBError("store: list external gateways", err)
-	}
-	defer rows.Close()
-
-	var out []ExternalGateway
-	for rows.Next() {
-		gw, err := scanExternalGateway(rows)
-		if err != nil {
-			return nil, fmt.Errorf("store: scan external gateway: %w", err)
-		}
-		out = append(out, *gw)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate external gateways: %w", err)
-	}
-	return out, nil
-}
-
-func listMirrorsQuery(ctx context.Context, q pgQuerier) ([]SubscriptionMirror, error) {
-	rows, err := q.Query(ctx, `
-		SELECT `+mirrorSelectColumns+`
-		FROM subscription_mirrors m
-		JOIN nodes n ON n.id = m.node_id
-		ORDER BY m.id ASC`)
-	if err != nil {
-		return nil, mapDBError("store: list mirrors", err)
-	}
-	defer rows.Close()
-
-	out := make([]SubscriptionMirror, 0)
-	for rows.Next() {
-		item, err := scanSubscriptionMirror(rows)
-		if err != nil {
-			return nil, mapDBError("store: scan mirror", err)
-		}
-		out = append(out, *item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, mapDBError("store: iterate mirrors", err)
-	}
-	return out, nil
 }
