@@ -1,0 +1,623 @@
+{
+  "components": {
+    "modules-subscriptions-accessgroupstab": {
+      "id": "modules-subscriptions-accessgroupstab",
+      "path": "./src/modules/subscriptions/ui/AccessGroupsTab.stories.tsx",
+      "name": "AccessGroupsTab",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "AccessGroupsTab",
+        "exportName": "AccessGroupsTab",
+        "filePath": "src/modules/subscriptions/ui/AccessGroupsTab.tsx",
+        "props": {
+          "groups": {
+            "name": "groups",
+            "required": true,
+            "type": {
+              "name": "readonly { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }[]",
+              "element": {
+                "name": "{ chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "chains": {
+            "name": "chains",
+            "required": true,
+            "type": {
+              "name": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]",
+              "element": {
+                "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "isLoading": {
+            "name": "isLoading",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "errorMessage": {
+            "name": "errorMessage",
+            "required": true,
+            "type": {
+              "name": "string | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "formState": {
+            "name": "formState",
+            "required": true,
+            "type": {
+              "name": "{ open: boolean; mode: \"edit\" | \"create\"; group: { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; ... 4 more ...; updated_at: string; } | null; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "deleteTarget": {
+            "name": "deleteTarget",
+            "required": true,
+            "type": {
+              "name": "{ chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; } | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "saving": {
+            "name": "saving",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "deleting": {
+            "name": "deleting",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "onRetry": {
+            "name": "onRetry",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "onOpenCreate": {
+            "name": "onOpenCreate",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "onOpenEdit": {
+            "name": "onOpenEdit",
+            "required": true,
+            "type": {
+              "name": "(group: { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "onCloseForm": {
+            "name": "onCloseForm",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "onCreate": {
+            "name": "onCreate",
+            "required": true,
+            "type": {
+              "name": "(body: { chain_ids?: number[] | undefined; default_reset_strategy?: \"none\" | \"day\" | \"week\" | \"month\" | undefined; default_traffic_limit_bytes?: number | undefined; description?: string | undefined; name: string; }) => Promise<...>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "onUpdate": {
+            "name": "onUpdate",
+            "required": true,
+            "type": {
+              "name": "(id: number, body: { chain_ids?: number[] | undefined; default_reset_strategy?: \"none\" | \"day\" | \"week\" | \"month\" | undefined; default_traffic_limit_bytes?: number | undefined; description?: string | undefined; name?: string | undefined; }) => Promise<...>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "onRequestDelete": {
+            "name": "onRequestDelete",
+            "required": true,
+            "type": {
+              "name": "(group: { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "onCancelDelete": {
+            "name": "onCancelDelete",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          },
+          "onConfirmDelete": {
+            "name": "onConfirmDelete",
+            "required": true,
+            "type": {
+              "name": "() => Promise<void>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AccessGroupsTabProps",
+              "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AccessGroupsTabProps",
+                "fileName": "src/modules/subscriptions/ui/AccessGroupsTab.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "groups": {
+          "name": "groups",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "readonly { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }[]"
+            }
+          }
+        },
+        "chains": {
+          "name": "chains",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]"
+            }
+          }
+        },
+        "isLoading": {
+          "name": "isLoading",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "errorMessage": {
+          "name": "errorMessage",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "string | null"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "formState": {
+          "name": "formState",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ open: boolean; mode: \"edit\" | \"create\"; group: { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; ... 4 more ...; updated_at: string; } | null; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ open: boolean; mode: \"edit\" | \"create\"; group: { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; ... 4 more ...; updated_at: string; } | null; }"
+            }
+          }
+        },
+        "deleteTarget": {
+          "name": "deleteTarget",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; } | null"
+          },
+          "table": {
+            "type": {
+              "summary": "{ chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; } | null"
+            }
+          }
+        },
+        "saving": {
+          "name": "saving",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "deleting": {
+          "name": "deleting",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onRetry": {
+          "name": "onRetry",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onOpenCreate": {
+          "name": "onOpenCreate",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onOpenEdit": {
+          "name": "onOpenEdit",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(group: { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(group: { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }) => void"
+            }
+          }
+        },
+        "onCloseForm": {
+          "name": "onCloseForm",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onCreate": {
+          "name": "onCreate",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(body: { chain_ids?: number[] | undefined; default_reset_strategy?: \"none\" | \"day\" | \"week\" | \"month\" | undefined; default_traffic_limit_bytes?: number | undefined; description?: string | undefined; name: string; }) => Promise<...>"
+          },
+          "table": {
+            "type": {
+              "summary": "(body: { chain_ids?: number[] | undefined; default_reset_strategy?: \"none\" | \"day\" | \"week\" | \"month\" | undefined; default_traffic_limit_bytes?: number | undefined; description?: string | undefined; name: string; }) => Promise<...>"
+            }
+          }
+        },
+        "onUpdate": {
+          "name": "onUpdate",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(id: number, body: { chain_ids?: number[] | undefined; default_reset_strategy?: \"none\" | \"day\" | \"week\" | \"month\" | undefined; default_traffic_limit_bytes?: number | undefined; description?: string | undefined; name?: string | undefined; }) => Promise<...>"
+          },
+          "table": {
+            "type": {
+              "summary": "(id: number, body: { chain_ids?: number[] | undefined; default_reset_strategy?: \"none\" | \"day\" | \"week\" | \"month\" | undefined; default_traffic_limit_bytes?: number | undefined; description?: string | undefined; name?: string | undefined; }) => Promise<...>"
+            }
+          }
+        },
+        "onRequestDelete": {
+          "name": "onRequestDelete",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(group: { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(group: { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }) => void"
+            }
+          }
+        },
+        "onCancelDelete": {
+          "name": "onCancelDelete",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onConfirmDelete": {
+          "name": "onConfirmDelete",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => Promise<void>"
+          },
+          "table": {
+            "type": {
+              "summary": "() => Promise<void>"
+            }
+          }
+        }
+      }
+    }
+  }
+}
