@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -153,6 +154,119 @@ func TestExtendedSubscriptionHeadersAndSafety(t *testing.T) {
 		_, err = ValidatePageConfig(PageConfig{AnnounceURL: "https://user:pass@example.com/"})
 		require.ErrorIs(t, err, ErrInvalidPageConfig)
 	})
+}
+
+type fakeHWIDModeTracker struct {
+	fakeDeviceTracker
+	mode    string
+	modeErr error
+}
+
+func (f *fakeHWIDModeTracker) GetHWIDMode(_ context.Context, _ string) (string, error) {
+	return f.mode, f.modeErr
+}
+
+func TestHWIDEnforceModeRejectsMissingHWIDOnConfigFormats(t *testing.T) {
+	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
+	p := sampleActiveProfile(now)
+	prov := &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}
+
+	t.Run("enforce rejects missing and whitespace X-HWID on non-HTML formats while allowing html", func(t *testing.T) {
+		dt := &fakeHWIDModeTracker{
+			fakeDeviceTracker: fakeDeviceTracker{result: DeviceCheckResult{Allowed: true}},
+			mode:              "enforce",
+		}
+		h, err := NewHandler("s", prov, WithClock(func() time.Time { return now }), WithDeviceTracker(dt))
+		require.NoError(t, err)
+
+		for _, format := range []string{"vless", "singbox", "clash", "xray", "json"} {
+			for _, hdr := range []string{"", "   "} {
+				req := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format="+format, nil)
+				if hdr != "" {
+					req.Header.Set(HeaderHWID, hdr)
+				}
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+
+				require.Equal(t, http.StatusForbidden, rec.Code, "format=%s hdr=%q", format, hdr)
+				assert.Equal(t, HeaderHWID, rec.Header().Get("Vary"), "format=%s", format)
+				assert.NotContains(t, rec.Body.String(), p.VLESSUUID)
+				assert.Equal(t, 0, dt.calls)
+			}
+		}
+
+		// HTML portal remains accessible without X-HWID.
+		htmlReq := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format=html", nil)
+		htmlRec := httptest.NewRecorder()
+		h.ServeHTTP(htmlRec, htmlReq)
+		require.Equal(t, http.StatusOK, htmlRec.Code)
+		assert.Equal(t, 0, dt.calls)
+
+		// Valid X-HWID succeeds and sets Vary: X-HWID for downstream mirror caches.
+		okReq := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format=vless", nil)
+		okReq.Header.Set(HeaderHWID, "bound-device-123")
+		okRec := httptest.NewRecorder()
+		h.ServeHTTP(okRec, okReq)
+		require.Equal(t, http.StatusOK, okRec.Code)
+		assert.Equal(t, HeaderHWID, okRec.Header().Get("Vary"))
+		assert.Equal(t, 1, dt.calls)
+	})
+
+	t.Run("warn and off modes allow missing X-HWID", func(t *testing.T) {
+		for _, mode := range []string{"off", "warn"} {
+			dt := &fakeHWIDModeTracker{mode: mode}
+			h, err := NewHandler("s", prov, WithClock(func() time.Time { return now }), WithDeviceTracker(dt))
+			require.NoError(t, err)
+
+			req := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format=vless", nil)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			require.Equal(t, http.StatusOK, rec.Code, "mode=%s", mode)
+		}
+	})
+
+	t.Run("mode lookup errors fail closed without leaking internals", func(t *testing.T) {
+		dtNotFound := &fakeHWIDModeTracker{modeErr: ErrNotFound}
+		hNF, err := NewHandler("s", prov, WithClock(func() time.Time { return now }), WithDeviceTracker(dtNotFound))
+		require.NoError(t, err)
+		recNF := httptest.NewRecorder()
+		hNF.ServeHTTP(recNF, httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format=vless", nil))
+		assert.Equal(t, http.StatusNotFound, recNF.Code)
+
+		dtErr := &fakeHWIDModeTracker{modeErr: errors.New("secret-pg-error")}
+		hErr, err := NewHandler("s", prov, WithClock(func() time.Time { return now }), WithDeviceTracker(dtErr))
+		require.NoError(t, err)
+		recErr := httptest.NewRecorder()
+		hErr.ServeHTTP(recErr, httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format=vless", nil))
+		assert.Equal(t, http.StatusInternalServerError, recErr.Code)
+		assert.NotContains(t, recErr.Body.String(), "secret-pg-error")
+	})
+
+	t.Run("provider HWIDModeProvider enforced even when deviceTracker is nil", func(t *testing.T) {
+		modeProv := &fakeHWIDModeOnlyProvider{stubProvider: prov, mode: "enforce"}
+		h, err := NewHandler("s", modeProv, WithClock(func() time.Time { return now }))
+		require.NoError(t, err)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format=vless", nil))
+		assert.Equal(t, http.StatusForbidden, rec.Code)
+		assert.Equal(t, HeaderHWID, rec.Header().Get("Vary"))
+
+		dupReq := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format=vless", nil)
+		dupReq.Header.Add(HeaderHWID, "")
+		dupReq.Header.Add(HeaderHWID, "device-2")
+		dupRec := httptest.NewRecorder()
+		h.ServeHTTP(dupRec, dupReq)
+		assert.Equal(t, http.StatusBadRequest, dupRec.Code)
+	})
+}
+
+type fakeHWIDModeOnlyProvider struct {
+	*stubProvider
+	mode string
+}
+
+func (f *fakeHWIDModeOnlyProvider) GetHWIDMode(_ context.Context, _ string) (string, error) {
+	return f.mode, nil
 }
 
 func TestHWIDDeviceEnforcementAndHashing(t *testing.T) {

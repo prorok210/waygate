@@ -69,6 +69,30 @@ check_forbidden_pattern "stale 'agent_sni_mux' reference in Markdown docs" 'agen
 check_forbidden_pattern "stale SQLite integer-boolean 'publish_ipv6 = 0|1' syntax in Markdown docs" 'publish_ipv6[[:space:]]*=[[:space:]]*[01]([^[:alnum:]_]|$)' "${md_files[@]}"
 check_forbidden_pattern "stale 'SQLite' mention in Markdown docs" '(^|[^[:alnum:]_])sqlite([^[:alnum:]_]|$)' "${md_files[@]}"
 
+# Guard against multiline raw-SQL TOTP-reset guidance in Markdown docs.
+for md in "${md_files[@]}"; do
+  if LC_ALL=C awk '
+    BEGIN { RS=""; hit=0 }
+    {
+      norm = tolower($0)
+      gsub(/[[:space:]]+/, " ", norm)
+      if (norm ~ /update (public\.)?admins set [^;]*(totp_enabled|totp_secret_enc|recovery_hashes_json)/) {
+        printf "%s\n", FILENAME
+        hit = 1
+        exit 0
+      }
+    }
+  ' "$md" | grep -q .; then
+    fail "banned raw-SQL TOTP-reset guidance in ${md}"
+  fi
+done
+
+checked_release_docs=("${md_files[@]}")
+if [ -f "deploy/docker/.env.example" ]; then
+  checked_release_docs+=("deploy/docker/.env.example")
+fi
+check_forbidden_pattern "stale hardcoded 'v0.12.0' disclaimer in docs" 'v0\.12\.0' "${checked_release_docs[@]}"
+
 # 3. Verify all local relative Markdown links, #anchor fragments, and local HTML asset paths resolve inside ROOT_DIR.
 extract_md_anchors() {
   local md_file="$1"
