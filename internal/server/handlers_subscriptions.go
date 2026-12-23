@@ -190,6 +190,9 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 	}
 
 	auditMeta := subscriptionAuditMeta(created)
+	if req.ChainIDs != nil {
+		auditMeta["chain_ids"] = explicitChainIDs
+	}
 	s.notifyTopologyChanged()
 	if isEffectiveActiveSubscription(created) {
 		s.maybeSyncUsersLive(w, r, "subscription.create", created.ID, auditMeta)
@@ -303,6 +306,9 @@ func (s *Server) handlePatchSubscription(w http.ResponseWriter, r *http.Request,
 
 	auditMeta := subscriptionAuditMeta(updated)
 	auditMeta["reset_traffic"] = req.ResetTraffic
+	if req.ChainIDs != nil {
+		auditMeta["chain_ids"] = explicitChainIDs
+	}
 	if shouldInvalidateMirrorOnPatch(prev, updated, bindingsChanged) {
 		s.invalidateMirrorTokenCache(updated.SubToken)
 	}
@@ -660,12 +666,20 @@ func reevaluateSubscriptionQuotaStatus(s *store.Subscription, now time.Time) str
 }
 
 func subscriptionAuditMeta(s *store.Subscription) map[string]any {
-	return map[string]any{
-		"user_id":    s.UserID,
-		"name":       s.Name,
-		"xray_email": s.XrayEmail,
-		"status":     s.Status,
+	meta := map[string]any{
+		"user_id":     s.UserID,
+		"name":        s.Name,
+		"xray_email":  s.XrayEmail,
+		"status":      s.Status,
+		"max_devices": s.MaxDevices,
+		"hwid_mode":   s.HWIDMode,
 	}
+	if s.AccessGroupID != nil {
+		meta["access_group_id"] = *s.AccessGroupID
+	} else {
+		meta["access_group_id"] = nil
+	}
+	return meta
 }
 
 func (s *Server) validateExplicitChainIDs(ctx context.Context, rawIDs []int64) ([]int64, map[int64]store.Chain, error) {

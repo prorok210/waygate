@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -21,10 +22,33 @@ import (
 
 func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 	ctx := context.Background()
-	env := newTestEnv(t)
+	sseHub := NewSSEHub(SSEHubConfig{})
+	t.Cleanup(sseHub.Close)
+	sseSub, err := sseHub.Subscribe()
+	require.NoError(t, err)
+	t.Cleanup(func() { sseHub.Unsubscribe(sseSub) })
+
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.SSEHub = sseHub
+	})
 	st := env.st
 	_, ownerSess := createAdminSessionWithRole(t, env, "pr11-owner", "OwnerStrongPass!123", auth.RoleOwner)
 	_, viewerSess := createAdminSessionWithRole(t, env, "pr11-viewer", "ViewerStrongPass!123", auth.RoleViewer)
+
+	expectClusterPending := func(label string) {
+		t.Helper()
+		deadline := time.After(time.Second)
+		for {
+			select {
+			case frame := <-sseSub.ch:
+				if strings.Contains(string(frame), "event: cluster_pending") {
+					return
+				}
+			case <-deadline:
+				t.Fatalf("timed out waiting for cluster_pending SSE after %s", label)
+			}
+		}
+	}
 
 	// Seed node, disabled node, chains, and user.
 	node := &store.Node{
@@ -87,6 +111,7 @@ func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 		"chain_ids":                   []int64{chain1.ID},
 	}, ownerSess)
 	require.Equal(t, http.StatusCreated, createGRec.Code, createGRec.Body.String())
+	expectClusterPending("access_group.create")
 	var ag gen.AccessGroupDTO
 	require.NoError(t, json.Unmarshal(createGRec.Body.Bytes(), &ag))
 	assert.Equal(t, "gold-squad", ag.Name)
@@ -131,6 +156,7 @@ func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 		"chain_ids": []int64{chain1.ID, chain2.ID},
 	}, ownerSess)
 	require.Equal(t, http.StatusOK, patchGRec.Code, patchGRec.Body.String())
+	expectClusterPending("access_group.update")
 
 	getSub1 := env.doReq(http.MethodGet, "/api/v1/subscriptions/"+strconv.FormatInt(sub1.ID, 10), nil, ownerSess)
 	require.Equal(t, http.StatusOK, getSub1.Code)
@@ -181,7 +207,30 @@ func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 	} {
 		rec := env.doReq(http.MethodPost, "/api/v1/subscriptions/bulk", payload, ownerSess)
 		require.Equal(t, http.StatusOK, rec.Code, "payload=%v body=%s", payload, rec.Body.String())
+		expectClusterPending("subscription.bulk")
 	}
+
+	// Audit entries include non-secret target fields for create, update, and bulk actions.
+	createAudits, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "subscription.create", Limit: 5})
+	require.NoError(t, err)
+	require.NotEmpty(t, createAudits)
+	assert.Contains(t, createAudits[0].MetaJSON, `"max_devices":`)
+	assert.Contains(t, createAudits[0].MetaJSON, `"hwid_mode":`)
+	assert.Contains(t, createAudits[0].MetaJSON, `"access_group_id":`)
+
+	bulkAudits, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "subscription.bulk", Limit: 10})
+	require.NoError(t, err)
+	var sawGroupMeta, sawChainsMeta, sawExtendMeta, sawStatusMeta bool
+	for _, entry := range bulkAudits {
+		sawGroupMeta = sawGroupMeta || strings.Contains(entry.MetaJSON, `"access_group_id":`)
+		sawChainsMeta = sawChainsMeta || strings.Contains(entry.MetaJSON, `"chain_ids":`)
+		sawExtendMeta = sawExtendMeta || strings.Contains(entry.MetaJSON, `"extend_days":30`)
+		sawStatusMeta = sawStatusMeta || strings.Contains(entry.MetaJSON, `"status":"disabled"`)
+	}
+	assert.True(t, sawGroupMeta, "bulk assign_access_group audit must include access_group_id")
+	assert.True(t, sawChainsMeta, "bulk set_chains audit must include chain_ids")
+	assert.True(t, sawExtendMeta, "bulk extend_expiry_days audit must include extend_days")
+	assert.True(t, sawStatusMeta, "bulk set_status audit must include status")
 
 	missingRec := env.doReq(http.MethodPost, "/api/v1/subscriptions/bulk", map[string]any{
 		"subscription_ids": []int64{sub1.ID, 999999},
@@ -207,6 +256,12 @@ func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 		"hwid_mode":   "warn",
 	}, ownerSess)
 	require.Equal(t, http.StatusOK, patchMaxRec.Code, patchMaxRec.Body.String())
+	updateAudits, err := st.ListAuditLogs(ctx, store.AuditLogFilter{Action: "subscription.update", Limit: 5})
+	require.NoError(t, err)
+	require.NotEmpty(t, updateAudits)
+	assert.Contains(t, updateAudits[0].MetaJSON, `"max_devices":1`)
+	assert.Contains(t, updateAudits[0].MetaJSON, `"hwid_mode":"warn"`)
+	assert.Contains(t, updateAudits[0].MetaJSON, `"access_group_id":`)
 	repeatRes, err := st.CheckAndRecordSubscriptionDevice(ctx, sub1.SubToken, hashHex, hashHex[:8], "iPhone", "Happ/1.0", time.Now().UTC())
 	require.NoError(t, err)
 	assert.True(t, repeatRes.Allowed)
@@ -252,6 +307,44 @@ func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 	assert.NotEmpty(t, sr.Nodes)
 	assert.Empty(t, sr.Chains, "nodes-only PAT must not receive chains")
 	assert.Empty(t, sr.Users, "nodes-only PAT must not receive users")
+
+	// read_subscriptions-only PAT must not probe users.display_name via subscription search.
+	patSubsRec := env.doReq(http.MethodPost, "/api/v1/api-tokens", map[string]any{
+		"name":   "subs-only-pat",
+		"scopes": []string{auth.ScopeReadSubscriptions},
+	}, ownerSess)
+	require.Equal(t, http.StatusCreated, patSubsRec.Code, patSubsRec.Body.String())
+	var patSubs struct {
+		Token string `json:"token"`
+	}
+	require.NoError(t, json.Unmarshal(patSubsRec.Body.Bytes(), &patSubs))
+
+	searchSubsDisplay := env.doBearer(http.MethodGet, "/api/v1/search?q=Squad+Member&limit=5", patSubs.Token, nil)
+	require.Equal(t, http.StatusOK, searchSubsDisplay.Code, searchSubsDisplay.Body.String())
+	require.NoError(t, json.Unmarshal(searchSubsDisplay.Body.Bytes(), &sr))
+	assert.Empty(t, sr.Users)
+	assert.Empty(t, sr.Subscriptions, "read_subscriptions-only PAT must not match users.display_name")
+
+	searchSubsName := env.doBearer(http.MethodGet, "/api/v1/search?q=phone&limit=5", patSubs.Token, nil)
+	require.Equal(t, http.StatusOK, searchSubsName.Code, searchSubsName.Body.String())
+	require.NoError(t, json.Unmarshal(searchSubsName.Body.Bytes(), &sr))
+	assert.NotEmpty(t, sr.Subscriptions)
+
+	// Duplicate scalar query parameters are rejected with 400.
+	dupQueryRec := env.doReq(http.MethodGet, "/api/v1/search?q=eu&q=alt", nil, viewerSess)
+	assert.Equal(t, http.StatusBadRequest, dupQueryRec.Code)
+
+	// Deleting an unassigned access group publishes cluster_pending SSE.
+	createTmpGRec := env.doReq(http.MethodPost, "/api/v1/access-groups", map[string]any{
+		"name": "tmp-delete-squad",
+	}, ownerSess)
+	require.Equal(t, http.StatusCreated, createTmpGRec.Code, createTmpGRec.Body.String())
+	expectClusterPending("tmp access_group.create")
+	var tmpG gen.AccessGroupDTO
+	require.NoError(t, json.Unmarshal(createTmpGRec.Body.Bytes(), &tmpG))
+	delTmpGRec := env.doReq(http.MethodDelete, "/api/v1/access-groups/"+strconv.FormatInt(tmpG.Id, 10), nil, ownerSess)
+	require.Equal(t, http.StatusOK, delTmpGRec.Code, delTmpGRec.Body.String())
+	expectClusterPending("access_group.delete")
 
 	searchViewer := env.doReq(http.MethodGet, "/api/v1/search?q=eu&limit=5", nil, viewerSess)
 	require.Equal(t, http.StatusOK, searchViewer.Code)

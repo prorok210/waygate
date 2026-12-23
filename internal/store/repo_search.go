@@ -62,7 +62,7 @@ func (s *Store) Search(ctx context.Context, opts SearchOptions) (*SearchResults,
 		}
 	}
 	if opts.Subscriptions {
-		if out.Subscriptions, err = s.searchSubscriptions(ctx, pattern, limit); err != nil {
+		if out.Subscriptions, err = s.searchSubscriptions(ctx, pattern, limit, opts.Users); err != nil {
 			return nil, err
 		}
 	}
@@ -184,8 +184,8 @@ func (s *Store) searchUsers(ctx context.Context, pattern string, limit int) ([]S
 	return out, nil
 }
 
-func (s *Store) searchSubscriptions(ctx context.Context, pattern string, limit int) ([]SearchSubscriptionItem, error) {
-	rows, err := s.pool.Query(ctx, `
+const (
+	searchSubscriptionsWithDisplayNameSQL = `
 		SELECT s.id, s.user_id, u.username, s.name, s.status
 		FROM subscriptions s
 		JOIN users u ON u.id = s.user_id
@@ -194,7 +194,24 @@ func (s *Store) searchSubscriptions(ctx context.Context, pattern string, limit i
 		   OR u.display_name ILIKE $1 ESCAPE '\'
 		   OR s.xray_email ILIKE $1 ESCAPE '\'
 		ORDER BY u.username ASC, s.name ASC, s.id ASC
-		LIMIT $2`, pattern, limit)
+		LIMIT $2`
+	searchSubscriptionsWithoutDisplayNameSQL = `
+		SELECT s.id, s.user_id, u.username, s.name, s.status
+		FROM subscriptions s
+		JOIN users u ON u.id = s.user_id
+		WHERE s.name ILIKE $1 ESCAPE '\'
+		   OR u.username ILIKE $1 ESCAPE '\'
+		   OR s.xray_email ILIKE $1 ESCAPE '\'
+		ORDER BY u.username ASC, s.name ASC, s.id ASC
+		LIMIT $2`
+)
+
+func (s *Store) searchSubscriptions(ctx context.Context, pattern string, limit int, includeUserDisplayName bool) ([]SearchSubscriptionItem, error) {
+	query := searchSubscriptionsWithoutDisplayNameSQL
+	if includeUserDisplayName {
+		query = searchSubscriptionsWithDisplayNameSQL
+	}
+	rows, err := s.pool.Query(ctx, query, pattern, limit)
 	if err != nil {
 		return nil, mapDBError("store: search subscriptions", err)
 	}

@@ -72,7 +72,7 @@ func (s *Server) accessGroupCreate(ctx context.Context, ac *auth.AuthContext, bo
 		}
 		return gen.CreateAccessGroup500JSONResponse{InternalErrorJSONResponse: internalErr("failed to create access group")}, nil
 	}
-	s.notifyTopologyChanged()
+	s.publishClusterPendingUpdated()
 	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "access_group.create", "access_group", strconv.FormatInt(g.ID, 10), map[string]any{
 		"name":      g.Name,
 		"chain_ids": g.ChainIDs,
@@ -152,7 +152,7 @@ func (s *Server) accessGroupUpdate(ctx context.Context, ac *auth.AuthContext, id
 	} else {
 		s.effectiveLogger().WarnContext(ctx, "failed to list access group member tokens for mirror cache invalidation", "group_id", g.ID, "error", tokErr)
 	}
-	s.notifyTopologyChanged()
+	s.publishClusterPendingUpdated()
 	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "access_group.update", "access_group", strconv.FormatInt(g.ID, 10), map[string]any{
 		"name":      g.Name,
 		"chain_ids": g.ChainIDs,
@@ -221,7 +221,7 @@ func (s *Server) accessGroupDelete(ctx context.Context, ac *auth.AuthContext, id
 		}
 		return gen.DeleteAccessGroup500JSONResponse{InternalErrorJSONResponse: internalErr("failed to delete access group")}, nil
 	}
-	s.notifyTopologyChanged()
+	s.publishClusterPendingUpdated()
 	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "access_group.delete", "access_group", strconv.FormatInt(id, 10), map[string]any{
 		"name": existing.Name,
 	})

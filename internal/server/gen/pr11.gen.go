@@ -358,7 +358,7 @@ type ErrorEnvelope struct {
 	Stage *ReconcileStage `json:"stage,omitempty"`
 }
 
-// HWIDMode defines model for HWIDMode.
+// HWIDMode Device-binding enforcement mode for requests supplying the X-HWID header. "enforce" rejects new unbound devices sending X-HWID with HTTP 403 once unique devices reach max_devices; requests that omit X-HWID (such as browser portal HTML views or clients without HWID support) are allowed. Duplicate X-HWID headers are rejected with HTTP 400 and HEAD requests do not mutate device slots.
 type HWIDMode string
 
 // OKResponse defines model for OKResponse.
@@ -445,6 +445,7 @@ type SubscriptionDeviceDTO struct {
 
 // SubscriptionDevicesResponse defines model for SubscriptionDevicesResponse.
 type SubscriptionDevicesResponse struct {
+	// HwidMode Device-binding enforcement mode for requests supplying the X-HWID header. "enforce" rejects new unbound devices sending X-HWID with HTTP 403 once unique devices reach max_devices; requests that omit X-HWID (such as browser portal HTML views or clients without HWID support) are allowed. Duplicate X-HWID headers are rejected with HTTP 400 and HEAD requests do not mutate device slots.
 	HwidMode   HWIDMode                `json:"hwid_mode"`
 	Items      []SubscriptionDeviceDTO `json:"items"`
 	MaxDevices int                     `json:"max_devices"`
@@ -1609,6 +1610,20 @@ func (response BulkUpdateSubscriptions404JSONResponse) VisitBulkUpdateSubscripti
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(404)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BulkUpdateSubscriptions409JSONResponse struct{ ConflictJSONResponse }
+
+func (response BulkUpdateSubscriptions409JSONResponse) VisitBulkUpdateSubscriptionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.ConflictJSONResponse); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(409)
 	_, err := buf.WriteTo(w)
 	return err
 }

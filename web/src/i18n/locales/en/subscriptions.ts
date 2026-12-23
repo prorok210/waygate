@@ -237,7 +237,7 @@ export const subscriptionsEn = {
     noneOption: 'No access group',
     groupLabel: 'Access Group',
     maxDevicesLabel: 'Max Devices',
-    maxDevicesHint: '0 means unlimited bound HWID devices.',
+    maxDevicesHint: '0 means unlimited bound HWID devices. Policy applies to clients sending X-HWID.',
     hwidModeLabel: 'HWID Policy',
     hwidModeOff: 'Off (track only)',
     hwidModeWarn: 'Warn (emit header)',

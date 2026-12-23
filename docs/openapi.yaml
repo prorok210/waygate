@@ -2201,6 +2201,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -11891,6 +11893,12 @@ components:
     HWIDMode:
       type: string
       enum: ["off", "warn", "enforce"]
+      description: >-
+        Device-binding enforcement mode for requests supplying the X-HWID header.
+        "enforce" rejects new unbound devices sending X-HWID with HTTP 403 once unique devices
+        reach max_devices; requests that omit X-HWID (such as browser portal HTML views or
+        clients without HWID support) are allowed. Duplicate X-HWID headers are rejected with
+        HTTP 400 and HEAD requests do not mutate device slots.
 
     AccessGroupDTO:
       type: object

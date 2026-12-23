@@ -82,9 +82,67 @@ func TestExtendedSubscriptionHeadersAndSafety(t *testing.T) {
 
 		require.Equal(t, http.StatusOK, rec.Code)
 		assert.Empty(t, rec.Header().Get("profile-web-page-url"))
-		// tg:// is valid in HTML anchor, NOT in support-url HTTP header.
-		assert.Empty(t, rec.Header().Get("support-url"))
+		// Valid tg:// deep links are permitted in Support-Url HTTP header.
+		assert.Equal(t, "tg://resolve?domain=waygate_support", rec.Header().Get("support-url"))
 		assert.Empty(t, rec.Header().Get("announce-url"))
+	})
+
+	t.Run("emits extended headers for singbox, xray, and mirrored ActiveSubscriptionURL", func(t *testing.T) {
+		for _, tc := range []struct {
+			format  string
+			wantExt string
+		}{
+			{format: "singbox", wantExt: ".json"},
+			{format: "xray", wantExt: ".json"},
+		} {
+			t.Run(tc.format, func(t *testing.T) {
+				p := sampleActiveProfile(now)
+				p.SubscriptionURL = "https://primary.example.com/s/" + p.SubToken
+				p.ActiveSubscriptionURL = "https://mirror.example.com/s/" + p.SubToken
+				p.PageConfig = &PageConfig{
+					SupportURL:   "tg://resolve?domain=waygate_support",
+					Announcement: "Mirror notice",
+					AnnounceURL:  "https://status.example.com/mirror",
+				}
+				prov := &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}
+				h, err := NewHandler("s", prov, WithClock(func() time.Time { return now }), WithBaseURL("https://primary.example.com"))
+				require.NoError(t, err)
+
+				req := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format="+tc.format, nil)
+				req.Host = "evil.example.net"
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, req)
+
+				require.Equal(t, http.StatusOK, rec.Code)
+				assert.Equal(t, "https://mirror.example.com/s/"+p.SubToken, rec.Header().Get("profile-web-page-url"))
+				assert.Equal(t, "tg://resolve?domain=waygate_support", rec.Header().Get("support-url"))
+				assert.Equal(t, "https://status.example.com/mirror", rec.Header().Get("announce-url"))
+				assert.Equal(t, "base64:"+base64.StdEncoding.EncodeToString([]byte("Mirror notice")), rec.Header().Get("announce"))
+				assert.Contains(t, rec.Header().Get("Content-Disposition"), tc.wantExt+`"`)
+			})
+		}
+	})
+
+	t.Run("strips unsafe tg:// support URLs from Support-Url header", func(t *testing.T) {
+		for _, raw := range []string{
+			"tg://resolve?domain=foo\r\nX-Evil: 1",
+			"tg://user:pass@resolve?domain=foo",
+			"tg:///nohost",
+			"javascript:alert(1)",
+		} {
+			p := sampleActiveProfile(now)
+			p.PageConfig = &PageConfig{SupportURL: raw}
+			prov := &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}
+			h, err := NewHandler("s", prov, WithClock(func() time.Time { return now }))
+			require.NoError(t, err)
+
+			req := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format=vless", nil)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusOK, rec.Code)
+			assert.Empty(t, rec.Header().Get("support-url"), "unsafe support URL %q must be omitted", raw)
+		}
 	})
 
 	t.Run("rejects control chars and non-http schemes in AnnounceURL", func(t *testing.T) {
@@ -152,5 +210,58 @@ func TestHWIDDeviceEnforcementAndHashing(t *testing.T) {
 
 		require.Equal(t, http.StatusBadRequest, rec.Code)
 		assert.Equal(t, 0, dt.calls)
+	})
+
+	t.Run("duplicate X-HWID headers are rejected with 400", func(t *testing.T) {
+		dt := &fakeDeviceTracker{result: DeviceCheckResult{Allowed: true}}
+		h, err := NewHandler("s", &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}, WithClock(func() time.Time { return now }), WithDeviceTracker(dt))
+		require.NoError(t, err)
+
+		req := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format=vless", nil)
+		req.Header.Add(HeaderHWID, "device-one")
+		req.Header.Add(HeaderHWID, "device-two")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Equal(t, 0, dt.calls)
+	})
+
+	t.Run("HEAD skips HWID device tracking while rejecting duplicate X-HWID", func(t *testing.T) {
+		dt := &fakeDeviceTracker{result: DeviceCheckResult{Allowed: false}}
+		h, err := NewHandler("s", &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}, WithClock(func() time.Time { return now }), WithDeviceTracker(dt))
+		require.NoError(t, err)
+
+		req := httptest.NewRequest(http.MethodHead, "/s/"+p.SubToken+"?format=vless", nil)
+		req.Header.Set(HeaderHWID, rawHWID)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, 0, dt.calls)
+
+		dupReq := httptest.NewRequest(http.MethodHead, "/s/"+p.SubToken+"?format=vless", nil)
+		dupReq.Header.Add(HeaderHWID, "device-one")
+		dupReq.Header.Add(HeaderHWID, "device-two")
+		dupRec := httptest.NewRecorder()
+		h.ServeHTTP(dupRec, dupReq)
+
+		require.Equal(t, http.StatusBadRequest, dupRec.Code)
+		assert.Equal(t, 0, dt.calls)
+	})
+
+	t.Run("missing X-HWID allows browser portal HTML and omits device tracking", func(t *testing.T) {
+		dt := &fakeDeviceTracker{result: DeviceCheckResult{Allowed: false}}
+		h, err := NewHandler("s", &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}, WithClock(func() time.Time { return now }), WithDeviceTracker(dt))
+		require.NoError(t, err)
+
+		for _, format := range []string{"html", "vless"} {
+			req := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format="+format, nil)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+
+			require.Equal(t, http.StatusOK, rec.Code, "format=%s", format)
+			assert.Equal(t, 0, dt.calls, "format=%s", format)
+		}
 	})
 }

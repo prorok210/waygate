@@ -915,6 +915,8 @@ func buildClientDeepLinks(subURL, title string, enabledApps []string) []HTMLDeep
 	encodedURL := url.QueryEscape(subURL)
 	b64URL := base64.StdEncoding.EncodeToString([]byte(subURL))
 	remark := url.QueryEscape(title)
+	// Fragments follow RFC 3986 percent-encoding rather than form-urlencoded '+'.
+	fragmentRemark := strings.ReplaceAll(remark, "+", "%20")
 
 	//nolint:gosec // G203: subURL is strictly validated by validateSubscriptionURL (http/https, no quotes/HTML/control chars); custom app schemes require template.URL to avoid ZgotmplZ.
 	catalog := map[string]HTMLDeepLink{
@@ -925,7 +927,7 @@ func buildClientDeepLinks(subURL, title string, enabledApps []string) []HTMLDeep
 		AppStreisand:    {ID: AppStreisand, Name: "Streisand", URL: template.URL("streisand://import/" + subURL)},
 		AppShadowrocket: {ID: AppShadowrocket, Name: "Shadowrocket", URL: template.URL("shadowrocket://add/sub://" + b64URL + "?remark=" + remark)},
 		AppClash:        {ID: AppClash, Name: "Clash Verge / Mihomo", URL: template.URL("clash://install-config?url=" + encodedURL + "&name=" + remark)},
-		AppSingBox:      {ID: AppSingBox, Name: "sing-box", URL: template.URL("sing-box://import-remote-profile?url=" + encodedURL + "#" + remark)},
+		AppSingBox:      {ID: AppSingBox, Name: "sing-box", URL: template.URL("sing-box://import-remote-profile?url=" + encodedURL + "#" + fragmentRemark)},
 	}
 
 	if len(enabledApps) == 0 {

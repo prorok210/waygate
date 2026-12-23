@@ -39,16 +39,20 @@ export function SubscriptionMobileCard({
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 items-start gap-2.5">
+        <div className="flex min-w-0 items-start gap-1.5">
           {canMutate && onToggleSelect ? (
-            <input
-              type="checkbox"
-              checked={checked}
-              aria-label={t('subscriptions.bulk.selectRowAria', { name: sub.name })}
+            <label
               onClick={(e) => e.stopPropagation()}
-              onChange={() => onToggleSelect(sub.id)}
-              className="mt-1 size-5 shrink-0 accent-accent"
-            />
+              className="waygate-touch-target flex min-h-10 min-w-10 shrink-0 cursor-pointer items-center justify-center"
+            >
+              <input
+                type="checkbox"
+                checked={checked}
+                aria-label={t('subscriptions.bulk.selectRowAria', { name: sub.name })}
+                onChange={() => onToggleSelect(sub.id)}
+                className="size-5 accent-accent"
+              />
+            </label>
           ) : null}
           <div className="flex min-w-0 flex-col gap-0.5">
             <span translate="no" className="type-table truncate text-fg">
@@ -65,6 +69,9 @@ export function SubscriptionMobileCard({
               </Link>{' '}
               · {formatDateShortUTC(sub.expire_at, t('common.never'))}
             </span>
+            {sub.access_group_name ? (
+              <span className="type-meta truncate text-accent-signal">{sub.access_group_name}</span>
+            ) : null}
           </div>
         </div>
         <StatusBadge variant={sub.status} label={t(`subscriptions.statuses.${sub.status}`)} size="sm" />

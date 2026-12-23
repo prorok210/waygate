@@ -218,7 +218,8 @@ const (
 	HWIDModeOff = "off"
 	// HWIDModeWarn allows access above max_devices while emitting X-Waygate-Device-Warning.
 	HWIDModeWarn = "warn"
-	// HWIDModeEnforce rejects new unbound devices with HTTP 403 once unique devices reach max_devices.
+	// HWIDModeEnforce rejects new unbound devices sending X-HWID with HTTP 403 once unique devices reach max_devices.
+	// Requests that omit X-HWID (such as browser portal HTML views or clients without HWID support) are allowed.
 	HWIDModeEnforce = "enforce"
 )
 

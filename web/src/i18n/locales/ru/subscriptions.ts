@@ -242,7 +242,8 @@ export const subscriptionsRu = {
     noneOption: 'Без группы доступа',
     groupLabel: 'Группа доступа',
     maxDevicesLabel: 'Макс. устройств',
-    maxDevicesHint: '0 — без ограничения по количеству HWID.',
+    maxDevicesHint:
+      '0 — без ограничения по количеству HWID. Политика применяется к клиентам с заголовком X-HWID.',
     hwidModeLabel: 'Политика HWID',
     hwidModeOff: 'Выкл. (только учёт)',
     hwidModeWarn: 'Предупреждение (заголовок)',

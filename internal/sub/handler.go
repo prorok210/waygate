@@ -907,7 +907,18 @@ func (h *subHandler) checkDeviceAccess(w http.ResponseWriter, r *http.Request, t
 	if h.deviceTracker == nil || r == nil {
 		return "", true
 	}
-	rawHWID := strings.TrimSpace(r.Header.Get(HeaderHWID))
+	// Duplicate X-HWID headers are ambiguous and rejected fail-closed.
+	rawValues := r.Header.Values(HeaderHWID)
+	if len(rawValues) > 1 {
+		writePlainError(w, r, http.StatusBadRequest, "duplicate X-HWID header\n")
+		return "", false
+	}
+	// Missing X-HWID is allowed even in "enforce" mode so browser portal HTML views
+	// and subscription clients that do not emit X-HWID remain accessible.
+	if len(rawValues) == 0 {
+		return "", true
+	}
+	rawHWID := strings.TrimSpace(rawValues[0])
 	if rawHWID == "" {
 		return "", true
 	}
@@ -915,6 +926,10 @@ func (h *subHandler) checkDeviceAccess(w http.ResponseWriter, r *http.Request, t
 	if !ok {
 		writePlainError(w, r, http.StatusBadRequest, "invalid X-HWID header\n")
 		return "", false
+	}
+	// HEAD requests must remain side-effect free and must not bind slots or bump last_seen_at.
+	if r.Method == http.MethodHead {
+		return "", true
 	}
 	ua := sanitizeClientUserAgent(r.Header.Get("User-Agent"))
 	res, err := h.deviceTracker.CheckAndRecordDevice(r.Context(), token, hwidHash, hwidPrefix, ua, now)

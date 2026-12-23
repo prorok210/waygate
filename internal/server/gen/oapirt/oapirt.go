@@ -65,7 +65,16 @@ func BindStyledParameterWithOptions(_, name, raw string, dest any, opts BindStyl
 // BindQueryParameterWithOptions parses a query parameter into dest.
 func BindQueryParameterWithOptions(_ string, _, required bool, name string, values url.Values, dest any, _ BindQueryParameterOptions) error {
 	rawVals, ok := values[name]
-	if !ok || len(rawVals) == 0 || strings.TrimSpace(rawVals[0]) == "" {
+	if !ok || len(rawVals) == 0 {
+		if required {
+			return &RequiredParameterError{ParamName: name}
+		}
+		return nil
+	}
+	if len(rawVals) > 1 {
+		return fmt.Errorf("duplicate query parameter %q", name)
+	}
+	if strings.TrimSpace(rawVals[0]) == "" {
 		if required {
 			return &RequiredParameterError{ParamName: name}
 		}

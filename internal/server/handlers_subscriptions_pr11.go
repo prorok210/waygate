@@ -38,37 +38,63 @@ func (s *Server) subscriptionsBulkUpdate(ctx context.Context, ac *auth.AuthConte
 
 	_, chainUpdates, err := s.prepareBulkChainUpdates(ctx, spec)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return gen.BulkUpdateSubscriptions404JSONResponse{NotFoundJSONResponse: notFoundErr("one or more subscriptions not found")}, nil
-		}
-		return gen.BulkUpdateSubscriptions500JSONResponse{InternalErrorJSONResponse: internalErr("failed to prepare bulk update")}, nil
+		return bulkUpdateErrorResponse(err, "failed to prepare bulk update"), nil
 	}
 
 	now := s.now().UTC()
 	mutateFn := buildBulkMutator(spec, now)
 	updated, err := s.store.ApplySubscriptionsBulkUpdate(ctx, spec.ids, mutateFn, chainUpdates)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return gen.BulkUpdateSubscriptions404JSONResponse{NotFoundJSONResponse: notFoundErr("one or more subscriptions not found")}, nil
-		}
-		return gen.BulkUpdateSubscriptions500JSONResponse{InternalErrorJSONResponse: internalErr("failed to apply bulk update")}, nil
+		return bulkUpdateErrorResponse(err, "failed to apply bulk update"), nil
 	}
 
 	for i := range updated {
 		s.invalidateMirrorTokenCache(updated[i].SubToken)
 	}
-	s.notifyTopologyChanged()
+	s.publishClusterPendingUpdated()
 
-	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "subscription.bulk", "subscription", string(spec.action), map[string]any{
-		"action":        string(spec.action),
-		"updated_count": len(updated),
-		"ids":           spec.ids,
-	})
+	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "subscription.bulk", "subscription", string(spec.action), bulkSubscriptionAuditMeta(spec, len(updated)))
 	return gen.BulkUpdateSubscriptions200JSONResponse{
 		Action:          spec.action,
 		UpdatedCount:    len(updated),
 		SubscriptionIds: spec.ids,
 	}, nil
+}
+
+func bulkUpdateErrorResponse(err error, fallback string) gen.BulkUpdateSubscriptionsResponseObject {
+	if errors.Is(err, store.ErrNotFound) {
+		return gen.BulkUpdateSubscriptions404JSONResponse{NotFoundJSONResponse: notFoundErr("one or more subscriptions or chains not found")}
+	}
+	if errors.Is(err, store.ErrInvalidInput) {
+		return gen.BulkUpdateSubscriptions400JSONResponse{BadRequestJSONResponse: badReqErr("invalid bulk subscription update")}
+	}
+	if errors.Is(err, store.ErrConflict) {
+		return gen.BulkUpdateSubscriptions409JSONResponse{ConflictJSONResponse: conflictErr("bulk subscription update conflicted")}
+	}
+	return gen.BulkUpdateSubscriptions500JSONResponse{InternalErrorJSONResponse: internalErr(fallback)}
+}
+
+func bulkSubscriptionAuditMeta(spec bulkOpSpec, updatedCount int) map[string]any {
+	meta := map[string]any{
+		"action":        string(spec.action),
+		"updated_count": updatedCount,
+		"ids":           spec.ids,
+	}
+	switch spec.action {
+	case gen.AssignAccessGroup:
+		if spec.groupID != nil {
+			meta["access_group_id"] = *spec.groupID
+		} else {
+			meta["access_group_id"] = nil
+		}
+	case gen.SetChains:
+		meta["chain_ids"] = spec.chainIDs
+	case gen.ExtendExpiryDays:
+		meta["extend_days"] = spec.extendDay
+	case gen.SetStatus:
+		meta["status"] = spec.status
+	}
+	return meta
 }
 
 func (s *Server) parseAndValidateBulkRequest(ctx context.Context, body *gen.BulkSubscriptionsRequest) (bulkOpSpec, error) {

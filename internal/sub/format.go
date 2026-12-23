@@ -128,6 +128,18 @@ func sanitizeHeaderHTTPURL(raw string) string {
 	return norm
 }
 
+func sanitizeHeaderSupportURL(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	norm, err := validateSupportURL(trimmed)
+	if err != nil {
+		return ""
+	}
+	return norm
+}
+
 func subscriptionFileExt(format Format) string {
 	switch format {
 	case FormatVLESS:
@@ -198,7 +210,7 @@ func setSubscriptionHeaders(h http.Header, p *Profile) {
 			h.Set("Profile-Web-Page-Url", webPageURL)
 		}
 		if p.PageConfig != nil {
-			if supportURL := sanitizeHeaderHTTPURL(p.PageConfig.SupportURL); supportURL != "" {
+			if supportURL := sanitizeHeaderSupportURL(p.PageConfig.SupportURL); supportURL != "" {
 				h.Set("Support-Url", supportURL)
 			}
 			if ann := stripControlChars(p.PageConfig.Announcement); ann != "" {

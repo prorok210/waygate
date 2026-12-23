@@ -152,6 +152,26 @@ func TestMigration0016_AccessGroupsDevicesAndSearch(t *testing.T) {
 	assert.Empty(t, sr.Nodes)
 	assert.Empty(t, sr.Chains)
 
+	// Subscription search must not match users.display_name unless Users scope is enabled.
+	srSubOnly, err := s.Search(ctx, SearchOptions{
+		Query:         "Alice Wonder",
+		Limit:         8,
+		Subscriptions: true,
+		Users:         false,
+	})
+	require.NoError(t, err)
+	assert.Empty(t, srSubOnly.Subscriptions, "display_name must not be searchable when Users=false")
+
+	srWithUsers, err := s.Search(ctx, SearchOptions{
+		Query:         "Alice Wonder",
+		Limit:         8,
+		Subscriptions: true,
+		Users:         true,
+	})
+	require.NoError(t, err)
+	require.Len(t, srWithUsers.Subscriptions, 1)
+	assert.Equal(t, sub.Name, srWithUsers.Subscriptions[0].Name)
+
 	// Clear assignment and verify delete succeeds.
 	sub.AccessGroupID = nil
 	require.NoError(t, s.UpdateSubscription(ctx, sub))

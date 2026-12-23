@@ -40,7 +40,7 @@ func TestRenderHTML_ActiveSelfContainedPage(t *testing.T) {
 		`href="streisand://import/https://sub.example.com/s/test_sub_token_00001"`,
 		`href="shadowrocket://add/sub://`,
 		`href="clash://install-config?url=`,
-		`href="sing-box://import-remote-profile?url=`,
+		`href="sing-box://import-remote-profile?url=https%3A%2F%2Fsub.example.com%2Fs%2Ftest_sub_token_00001#Waygate%20Personal"`,
 		"Clash Verge / Mihomo",
 		"Happ, v2rayNG, Hiddify, Streisand, and Mihomo/Clash",
 		`data-en="Account:"`,

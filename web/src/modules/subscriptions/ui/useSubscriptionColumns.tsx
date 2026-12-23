@@ -36,16 +36,24 @@ export function useSubscriptionColumns(
       key: 'select',
       className: 'w-10',
       header: (
-        <input
-          type="checkbox"
-          checked={allVisibleSelected}
-          aria-label={t('subscriptions.bulk.selectAllVisible')}
-          onChange={() => opts.onToggleAllVisible(visibleIds)}
-          className="size-4 accent-accent"
-        />
+        <label
+          onClick={(e) => e.stopPropagation()}
+          className="waygate-touch-target flex min-h-10 min-w-10 cursor-pointer items-center justify-center"
+        >
+          <input
+            type="checkbox"
+            checked={allVisibleSelected}
+            aria-label={t('subscriptions.bulk.selectAllVisible')}
+            onChange={() => opts.onToggleAllVisible(visibleIds)}
+            className="size-4 accent-accent"
+          />
+        </label>
       ),
       renderCell: (sub) => (
-        <div onClick={(e) => e.stopPropagation()} className="flex items-center justify-center">
+        <label
+          onClick={(e) => e.stopPropagation()}
+          className="waygate-touch-target flex min-h-10 min-w-10 cursor-pointer items-center justify-center"
+        >
           <input
             type="checkbox"
             checked={opts.selectedIds.includes(sub.id)}
@@ -53,7 +61,7 @@ export function useSubscriptionColumns(
             onChange={() => opts.onToggleId(sub.id)}
             className="size-4 accent-accent"
           />
-        </div>
+        </label>
       ),
     });
   }

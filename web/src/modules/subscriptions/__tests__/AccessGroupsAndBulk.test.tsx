@@ -1,11 +1,17 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import { MOCK_ACCESS_GROUPS, MOCK_CHAINS, MOCK_SUBSCRIPTION_DEVICES } from '@/app/mocks/fixtures';
+import {
+  MOCK_ACCESS_GROUPS,
+  MOCK_CHAINS,
+  MOCK_SUBSCRIPTIONS,
+  MOCK_SUBSCRIPTION_DEVICES,
+} from '@/app/mocks/fixtures';
 import { resetMockPR11Store } from '@/app/mocks/handlersPR11';
 import { server } from '@/app/mocks/node';
 import { createUser, renderWithProviders } from '@/test/testUtils';
 import { AccessGroupsTab } from '../ui/AccessGroupsTab';
 import { SubscriptionDevicesSection } from '../ui/SubscriptionDevicesSection';
+import { SubscriptionMobileCard } from '../ui/SubscriptionMobileCard';
 import { SubscriptionsBulkBar } from '../ui/SubscriptionsBulkBar';
 
 beforeAll(() => server.listen({ onUnhandledFrame: 'error' }));
@@ -139,5 +145,43 @@ describe('PR-11 subscriptions UI components', () => {
     await waitFor(() => {
       expect(screen.queryByText(new RegExp(firstDevice.hwid_prefix))).not.toBeInTheDocument();
     });
+  });
+
+  it('renders access_group_name and a 40px touch-target checkbox on SubscriptionMobileCard', async () => {
+    const user = createUser();
+    const onToggleSelect = vi.fn();
+    const onCardClick = vi.fn();
+    const sub = {
+      ...MOCK_SUBSCRIPTIONS[0]!,
+      access_group_id: MOCK_ACCESS_GROUPS[0]!.id,
+      access_group_name: MOCK_ACCESS_GROUPS[0]!.name,
+    };
+
+    renderWithProviders(
+      <div onClick={onCardClick}>
+        <SubscriptionMobileCard
+          sub={sub}
+          isSelected={false}
+          resetting={false}
+          canMutate
+          checked={false}
+          onToggleSelect={onToggleSelect}
+          onOpenDelivery={vi.fn()}
+          onResetTraffic={vi.fn()}
+          onEdit={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      </div>,
+    );
+
+    expect(screen.getByText(sub.access_group_name)).toBeInTheDocument();
+    const checkbox = screen.getByRole('checkbox', { name: `Select subscription ${sub.name}` });
+    const wrapper = checkbox.closest('label');
+    expect(wrapper).not.toBeNull();
+    expect(wrapper).toHaveClass('waygate-touch-target', 'min-h-10', 'min-w-10');
+
+    await user.click(wrapper!);
+    expect(onToggleSelect).toHaveBeenCalledWith(sub.id);
+    expect(onCardClick).not.toHaveBeenCalled();
   });
 });

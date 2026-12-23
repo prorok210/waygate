@@ -3509,7 +3509,10 @@ export type components = {
             /** Format: int64 */
             swap_used_bytes: number;
         };
-        /** @enum {string} */
+        /**
+         * @description Device-binding enforcement mode for requests supplying the X-HWID header. "enforce" rejects new unbound devices sending X-HWID with HTTP 403 once unique devices reach max_devices; requests that omit X-HWID (such as browser portal HTML views or clients without HWID support) are allowed. Duplicate X-HWID headers are rejected with HTTP 400 and HEAD requests do not mutate device slots.
+         * @enum {string}
+         */
         HWIDMode: "off" | "warn" | "enforce";
         InitialSubscriptionRequest: {
             /** Format: int64 */
@@ -10324,6 +10327,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
         };
     };
