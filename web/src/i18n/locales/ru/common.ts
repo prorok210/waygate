@@ -114,8 +114,6 @@ export const commonRu = {
   },
   revealSecret: 'Показать секрет',
   hideSecret: 'Скрыть секрет',
-  copySecret: 'Копировать секрет',
-  copiedSecret: 'Секрет скопирован',
   chart: {
     peak: 'Пик',
     avgShort: 'Сред.',

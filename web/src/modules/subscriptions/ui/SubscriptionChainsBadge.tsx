@@ -42,7 +42,7 @@ export function SubscriptionChainsBadge({ chains, maxVisible = 2, className }: S
           className="waygate-pill inline-flex h-5 max-w-full items-center gap-1.5 rounded-sm bg-accent-tint px-2 text-[0.75rem] leading-none font-medium whitespace-nowrap text-accent-signal transition-colors duration-150 ease-out hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
         >
           <NavChains size={12} className="shrink-0 opacity-85" aria-hidden="true" />
-          <PillLabel translate="no" truncate className="max-w-[125px]">
+          <PillLabel translate="no" truncate className="max-w-[92px] xl:max-w-[125px]">
             {chain.chain_name}
           </PillLabel>
         </Link>

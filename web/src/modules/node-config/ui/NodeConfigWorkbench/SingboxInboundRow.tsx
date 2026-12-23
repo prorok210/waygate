@@ -171,7 +171,7 @@ export function SingboxInboundRow({
         <Button
           variant="icon-only"
           size="sm"
-          className="size-8 p-0"
+          className="size-9 p-0 md:size-8"
           data-testid={`singbox-inbound-edit-${inbound.tag}`}
           aria-label={t('cores.xrayForm.inboundsEditRowAria', { tag: inbound.tag })}
           title={t('cores.xrayForm.inboundsEditRowAria', { tag: inbound.tag })}
@@ -195,7 +195,7 @@ export function SingboxInboundRow({
                   data-testid={`singbox-inbound-delete-${inbound.tag}`}
                   aria-label={`${t('cores.xrayForm.inboundsDeleteAction')} ${inbound.tag}`}
                   title={deleteTooltip}
-                  className="waygate-touch-target inline-flex size-8 shrink-0 cursor-not-allowed items-center justify-center rounded-md border border-transparent bg-transparent text-fg-secondary opacity-55 focus-visible:outline-2 focus-visible:outline-focus-ring"
+                  className="waygate-touch-target inline-flex size-9 shrink-0 cursor-not-allowed items-center justify-center rounded-md border border-transparent bg-transparent text-fg-secondary opacity-55 focus-visible:outline-2 focus-visible:outline-focus-ring md:size-8"
                 >
                   <Trash size={14} />
                 </button>
@@ -213,7 +213,7 @@ export function SingboxInboundRow({
           <Button
             variant="danger-ghost"
             size="sm"
-            className="size-8 p-0 text-fg-secondary hover:text-crit"
+            className="size-9 p-0 text-fg-secondary hover:text-crit md:size-8"
             data-testid={`singbox-inbound-delete-${inbound.tag}`}
             aria-label={`${t('cores.xrayForm.inboundsDeleteAction')} ${inbound.tag}`}
             title={deleteTooltip}

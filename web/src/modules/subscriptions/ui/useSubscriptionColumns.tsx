@@ -34,11 +34,11 @@ export function useSubscriptionColumns(
   if (opts.canMutate) {
     cols.push({
       key: 'select',
-      className: 'w-9 px-1 xl:px-2',
+      className: 'w-9 px-1 first:pl-3 xl:px-2 xl:first:pl-5',
       header: (
         <label
           onClick={(e) => e.stopPropagation()}
-          className="waygate-touch-target flex min-h-10 min-w-10 cursor-pointer items-center justify-center"
+          className="waygate-touch-target flex min-h-10 min-w-10 cursor-pointer items-center justify-center md:min-h-7 md:min-w-7"
         >
           <input
             type="checkbox"
@@ -52,7 +52,7 @@ export function useSubscriptionColumns(
       renderCell: (sub) => (
         <label
           onClick={(e) => e.stopPropagation()}
-          className="waygate-touch-target flex min-h-10 min-w-10 cursor-pointer items-center justify-center"
+          className="waygate-touch-target flex min-h-10 min-w-10 cursor-pointer items-center justify-center md:min-h-7 md:min-w-7"
         >
           <input
             type="checkbox"
@@ -158,10 +158,10 @@ export function useSubscriptionColumns(
       header: t('subscriptions.columns.actions'),
       align: 'right',
       stickyLast: true,
-      className: 'w-[1%] whitespace-nowrap pl-1 xl:pl-2 last:pr-3',
+      className: 'w-[1%] whitespace-nowrap pl-1 xl:pl-2 last:pr-2 xl:last:pr-3',
       renderCell: (sub) => (
         <div
-          className="flex flex-nowrap items-center justify-end gap-1.5"
+          className="flex flex-nowrap items-center justify-end gap-1 xl:gap-1.5"
           onClick={(e) => e.stopPropagation()}
         >
           <Button

@@ -111,8 +111,6 @@ export const commonEn = {
   },
   revealSecret: 'Reveal secret',
   hideSecret: 'Hide secret',
-  copySecret: 'Copy secret',
-  copiedSecret: 'Copied secret',
   chart: {
     peak: 'Peak',
     avgShort: 'Avg',
