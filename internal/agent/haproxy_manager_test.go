@@ -366,3 +366,21 @@ func TestHAProxyManagerSymlinksPermissionsAndExecRunner(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, id)
 }
+
+func TestHAProxyManagerLoadsConfigOver4MiB(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "haproxy-large")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	cfgPath := filepath.Join(dir, "haproxy.cfg")
+	largeCfg := string(sampleHAProxyConfigV1()) + "# " + strings.Repeat("p", (5<<20)+128) + "\n"
+	require.NoError(t, os.WriteFile(cfgPath, []byte(largeCfg), 0o600))
+
+	mgr, err := NewHAProxyManager(HAProxyManagerConfig{
+		ConfigPath: cfgPath,
+		Runner:     &mockHAProxyRunner{running: true, version: "2.8.10"},
+	})
+	require.NoError(t, err)
+
+	st := mgr.Status(context.Background())
+	assert.Equal(t, sha256Hex([]byte(largeCfg)), st.ConfigHash)
+	assert.Contains(t, st.ActiveInbounds, "sni_443")
+}

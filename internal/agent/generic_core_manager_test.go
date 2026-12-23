@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -182,4 +183,61 @@ func TestGenericCoreManagerApplyRollbackAndReloadSemantics(t *testing.T) {
 	require.NoError(t, err)
 	_, err = noReloadMgr.Reload(ctx)
 	require.ErrorIs(t, err, ErrUnsupportedCoreOperation)
+}
+
+func TestGenericCoreManagerHandlesConfigOver4MiB(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "large-core")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	cfgPath := filepath.Join(dir, "config.json")
+	lastGoodPath := filepath.Join(dir, "last-good.json")
+
+	runner := &stubGenericRunner{running: true, version: "1.11.4"}
+	mgr, err := NewGenericCoreManager(GenericCoreConfig{
+		ConfigPath:          cfgPath,
+		LastGoodPath:        lastGoodPath,
+		TempBaseDir:         dir,
+		Runner:              runner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+		Hooks: GenericCoreHooks{
+			CoreType:             CoreTypeSingbox,
+			DisplayName:          "sing-box",
+			InvalidConfigErr:     ErrInvalidSingboxConfig,
+			ValidateTempPrefix:   "generic-large-",
+			ValidateTempFilename: "config.json",
+		},
+	})
+	require.NoError(t, err)
+
+	cfg1 := `{"pad":"` + strings.Repeat("a", (5<<20)) + `"}`
+	hash1 := sha256Hex([]byte(cfg1))
+	require.Greater(t, int64(len(cfg1)), proto.DefaultMaxBodyBytes)
+
+	resp, err := mgr.ApplyConfig(context.Background(), proto.ApplyCoreConfigRequest{
+		CoreType:     CoreTypeSingbox,
+		Config:       cfg1,
+		ExpectedHash: hash1,
+	})
+	require.NoError(t, err)
+	require.True(t, resp.Applied)
+	assert.Equal(t, hash1, resp.ConfigHash)
+
+	got, err := mgr.GetConfig(context.Background())
+	require.NoError(t, err)
+	assert.Len(t, got.Config, len(cfg1))
+	assert.Equal(t, hash1, got.ConfigHash)
+	assert.Equal(t, hash1, got.LastGoodHash)
+
+	// Trigger rollback on a second >4 MiB config to prove last-good.json >4 MiB reads work too.
+	runner.failNextRun = true
+	cfg2 := `{"pad":"` + strings.Repeat("b", (5<<20)) + `"}`
+	rbResp, err := mgr.ApplyConfig(context.Background(), proto.ApplyCoreConfigRequest{
+		CoreType:     CoreTypeSingbox,
+		Config:       cfg2,
+		ExpectedHash: sha256Hex([]byte(cfg2)),
+	})
+	require.NoError(t, err)
+	assert.False(t, rbResp.Applied)
+	assert.True(t, rbResp.RolledBack)
+	assert.Equal(t, hash1, rbResp.ConfigHash)
 }

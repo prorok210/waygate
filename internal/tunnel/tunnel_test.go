@@ -605,3 +605,94 @@ func TestTunnelServerShutdownWaitGroupRace(t *testing.T) {
 		dialWG.Wait()
 	}
 }
+
+func TestRandomStableReconnectJitterBounds(t *testing.T) {
+	t.Parallel()
+
+	ca, srvCK, agentCK := setupTunnelPKI(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	addr := ln.Addr().String()
+
+	reg := tunnel.NewRegistry(nil, nil)
+	srv, err := tunnel.NewServer(tunnel.ServerConfig{
+		CACertPEM:         ca.CertPEM,
+		ServerCertPEM:     srvCK.CertPEM,
+		ServerKeyPEM:      srvCK.KeyPEM,
+		Registry:          reg,
+		ResolveNode:       func(_ context.Context, _ string) (int64, error) { return 42, nil },
+		KeepAliveInterval: 5 * time.Second,
+	})
+	require.NoError(t, err)
+
+	srvCtx, stopSrv := context.WithCancel(context.Background())
+	srvDone := make(chan struct{})
+	go func() {
+		defer close(srvDone)
+		_ = srv.Serve(srvCtx, ln)
+	}()
+
+	var reconnectedAt atomic.Int64
+	var connected atomic.Int32
+	agentSrv := newTestTunnelAgentServer(t)
+	cli, err := tunnel.NewClient(tunnel.ClientConfig{
+		ServerAddr: "tls://" + addr,
+		TLSProvider: func(serverName string) (*tls.Config, error) {
+			return pki.ClientTLSConfig(ca.CertPEM, agentCK.CertPEM, agentCK.KeyPEM, serverName)
+		},
+		KeepAliveInterval:        5 * time.Second,
+		InitialBackoff:           2 * time.Second, // large initial backoff proves stable jitter overrides it
+		MaxBackoff:               3 * time.Second,
+		StableSession:            15 * time.Millisecond,
+		StableReconnectMaxJitter: 120 * time.Millisecond,
+		OnConnected: func(_ string) {
+			if connected.Add(1) == 2 {
+				reconnectedAt.Store(time.Now().UnixNano())
+			}
+		},
+	})
+	require.NoError(t, err)
+
+	cliCtx, stopCli := context.WithCancel(context.Background())
+	cliDone := make(chan struct{})
+	go func() {
+		defer close(cliDone)
+		_ = cli.Run(cliCtx, agentSrv.ServeTunnel)
+	}()
+	defer func() {
+		stopCli()
+		<-cliDone
+	}()
+
+	require.Eventually(t, func() bool {
+		_, ok := reg.GetSessionInfo(42)
+		return ok && connected.Load() >= 1
+	}, 2*time.Second, 10*time.Millisecond)
+	time.Sleep(30 * time.Millisecond) // exceed StableSession
+
+	droppedAt := time.Now()
+	stopSrv()
+	<-srvDone
+
+	ln2, err := net.Listen("tcp", addr)
+	require.NoError(t, err)
+	reg2 := tunnel.NewRegistry(nil, nil)
+	srv2, err := tunnel.NewServer(tunnel.ServerConfig{
+		CACertPEM:         ca.CertPEM,
+		ServerCertPEM:     srvCK.CertPEM,
+		ServerKeyPEM:      srvCK.KeyPEM,
+		Registry:          reg2,
+		ResolveNode:       func(_ context.Context, _ string) (int64, error) { return 42, nil },
+		KeepAliveInterval: 5 * time.Second,
+	})
+	require.NoError(t, err)
+	srvCtx2, stopSrv2 := context.WithCancel(context.Background())
+	defer stopSrv2()
+	go func() { _ = srv2.Serve(srvCtx2, ln2) }()
+
+	require.Eventually(t, func() bool {
+		return connected.Load() >= 2
+	}, 1*time.Second, 10*time.Millisecond)
+	elapsed := time.Unix(0, reconnectedAt.Load()).Sub(droppedAt)
+	assert.Less(t, elapsed, 800*time.Millisecond, "stable reconnect must use 0..StableReconnectMaxJitter rather than full InitialBackoff")
+}

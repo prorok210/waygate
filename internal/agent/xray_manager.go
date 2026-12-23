@@ -452,7 +452,7 @@ func (m *XrayManager) ConfigureLiveTelemetry(grpcClient GRPCClient, syncer *User
 }
 
 func (m *XrayManager) loadPreexistingConfig() error {
-	data, err := readFileNoSymlinkWithMaxPerm(m.engine.configPath, proto.DefaultMaxBodyBytes, m.engine.filePerm)
+	data, err := readFileNoSymlinkWithMaxPerm(m.engine.configPath, proto.MaxCoreConfigBodyBytes, m.engine.filePerm)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -541,7 +541,7 @@ func (m *XrayManager) InstanceID(ctx context.Context) (string, error) {
 // InitialUsers reads the current active config from disk (if present) and returns
 // its parsed per-inbound VLESS users for initializing live user sync tracking.
 func (m *XrayManager) InitialUsers() map[string][]proto.XrayUser {
-	data, err := readFileNoSymlinkWithMaxPerm(m.engine.configPath, proto.DefaultMaxBodyBytes, m.engine.filePerm)
+	data, err := readFileNoSymlinkWithMaxPerm(m.engine.configPath, proto.MaxCoreConfigBodyBytes, m.engine.filePerm)
 	if err != nil {
 		return nil
 	}

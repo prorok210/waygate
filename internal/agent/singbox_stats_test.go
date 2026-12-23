@@ -10,11 +10,15 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
+	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -731,4 +735,283 @@ func TestClashConnectionTrafficTrackerEvictsInactiveUserBeforeLongLived(t *testi
 		{Email: "alice@example.com#c1", UplinkBytes: 100, DownlinkBytes: 100},
 		{Email: "carol@example.com#c1", UplinkBytes: 300, DownlinkBytes: 300},
 	}, p2)
+}
+
+func TestSingboxClashWebSocketStreamShortLivedReconnectAndClose(t *testing.T) {
+	var (
+		connNum     atomic.Int32
+		authHeaders sync.Mutex
+		seenAuth    []string
+		deletedIDs  []string
+		delMu       sync.Mutex
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authHeaders.Lock()
+		seenAuth = append(seenAuth, r.Header.Get("Authorization"))
+		authHeaders.Unlock()
+
+		if r.Method == http.MethodDelete {
+			delMu.Lock()
+			deletedIDs = append(deletedIDs, r.URL.Path)
+			delMu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+
+		if r.Header.Get("Upgrade") != "websocket" {
+			// HTTP fallback returns empty list simulating short-lived connection already closed before poll.
+			_ = json.NewEncoder(w).Encode(map[string]any{"connections": []any{}})
+			return
+		}
+
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = ws.Close(websocket.StatusNormalClosure, "") }()
+
+		ctx := r.Context()
+		attempt := connNum.Add(1)
+		if attempt == 1 {
+			// Frame 1: short-lived connection opens with 1024/4096 bytes.
+			frame1 := `{"connections":[{"id":"short-1","start":"2026-12-20T10:00:00Z","upload":1024,"download":4096,"metadata":{"sourceIP":"198.51.100.20","authUser":"alice/main#c1"}}]}`
+			_ = ws.Write(ctx, websocket.MessageText, []byte(frame1))
+			time.Sleep(30 * time.Millisecond)
+			// Frame 2: short-lived connection closes before 15s poll!
+			frame2 := `{"connections":[]}`
+			_ = ws.Write(ctx, websocket.MessageText, []byte(frame2))
+			time.Sleep(30 * time.Millisecond)
+			// Force drop to exercise exponential reconnect backoff.
+			return
+		}
+		// Frame 3 after reconnect: new connection for alice + bob (bob will be kicked).
+		frame3 := `{"connections":[
+			{"id":"live-alice","start":"2026-12-20T10:00:05Z","upload":256,"download":512,"metadata":{"sourceIP":"198.51.100.21","authUser":"alice/main#c2"}},
+			{"id":"live-bob","start":"2026-12-20T10:00:05Z","upload":100,"download":200,"metadata":{"sourceIP":"203.0.113.55","authUser":"bob/main#c1"}},
+			{"id":"../evil","start":"2026-12-20T10:00:05Z","upload":10,"download":10,"metadata":{"sourceIP":"203.0.113.56","authUser":"bob/main"}}
+		]}`
+		_ = ws.Write(ctx, websocket.MessageText, []byte(frame3))
+		<-ctx.Done()
+	}))
+	defer srv.Close()
+
+	clashAddr := srv.Listener.Addr().String()
+	client := newDefaultSingboxStatsClient()
+	client.clashStream.initialBackoff = 20 * time.Millisecond
+	client.clashStream.maxBackoff = 80 * time.Millisecond
+	defer func() { _ = client.Close() }()
+
+	dir := filepath.Join(t.TempDir(), "sb-ws")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	runner := &singboxStatsTestRunner{
+		running:     true,
+		buildTags:   SingboxBuildTags{Known: true, HasClashAPI: true},
+		instanceIDs: []string{"sb-inst-1"},
+	}
+	mgr, err := NewSingboxManager(SingboxManagerConfig{
+		ConfigPath:          filepath.Join(dir, "config.json"),
+		LastGoodPath:        filepath.Join(dir, "last-good.json"),
+		TempBaseDir:         dir,
+		Runner:              runner,
+		StatsClient:         client,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	require.NoError(t, err)
+	defer func() { _ = mgr.Close() }()
+
+	rawCfg := buildSingboxStatsTestConfigJSON("", clashAddr, "top-secret")
+	applySingboxStatsTestConfig(t, mgr, rawCfg)
+
+	// Wait until both the short-lived closed connection and post-reconnect connection are accumulated.
+	require.Eventually(t, func() bool {
+		cm, cerr := mgr.CollectCumulativeTraffic(context.Background())
+		if cerr != nil || !cm.Supported {
+			return false
+		}
+		var aliceUp, aliceDown int64
+		for _, item := range cm.UserTrafficTotals {
+			if item.Email == "alice/main#c1" || item.Email == "alice/main#c2" {
+				aliceUp += item.UplinkBytes
+				aliceDown += item.DownlinkBytes
+			}
+		}
+		return connNum.Load() >= 2 && aliceUp == 1280 && aliceDown == 4608
+	}, 3*time.Second, 20*time.Millisecond)
+
+	// Verify CloseConnections kicks bob/main#c1 (matching base email bob/main) and rejects unsafe "../evil" ID.
+	closeResp, err := mgr.CloseConnections(context.Background(), []string{"bob/main"})
+	require.NoError(t, err)
+	assert.Equal(t, 1, closeResp.Closed)
+	assert.Empty(t, closeResp.Errors)
+	delMu.Lock()
+	assert.Equal(t, []string{"/connections/live-bob"}, deletedIDs)
+	delMu.Unlock()
+
+	authHeaders.Lock()
+	require.NotEmpty(t, seenAuth)
+	assert.Equal(t, "Bearer top-secret", seenAuth[0])
+	authHeaders.Unlock()
+
+	// Graceful stop exits goroutine cleanly.
+	require.NoError(t, mgr.Close())
+}
+
+func TestSingboxClashHTTPFallbackWhenWSUnavailable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Upgrade") == "websocket" {
+			http.Error(w, "ws disabled", http.StatusNotFound)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"connections": []map[string]any{
+				{
+					"id":       "http-1",
+					"start":    "2026-12-20T10:00:00Z",
+					"upload":   500,
+					"download": 900,
+					"metadata": map[string]any{"sourceIP": "198.51.100.30", "authUser": "carol/main"},
+				},
+			},
+		})
+	}))
+	defer srv.Close()
+
+	dir := filepath.Join(t.TempDir(), "sb-http")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	runner := &singboxStatsTestRunner{
+		running:     true,
+		buildTags:   SingboxBuildTags{Known: true, HasClashAPI: true},
+		instanceIDs: []string{"sb-http-1"},
+	}
+	client := newDefaultSingboxStatsClient()
+	client.clashStream.initialBackoff = 5 * time.Second
+	mgr, err := NewSingboxManager(SingboxManagerConfig{
+		ConfigPath:          filepath.Join(dir, "config.json"),
+		LastGoodPath:        filepath.Join(dir, "last-good.json"),
+		TempBaseDir:         dir,
+		Runner:              runner,
+		StatsClient:         client,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	require.NoError(t, err)
+	defer func() { _ = mgr.Close() }()
+
+	applySingboxStatsTestConfig(t, mgr, buildSingboxStatsTestConfigJSON("", srv.Listener.Addr().String(), ""))
+
+	cm, err := mgr.CollectCumulativeTraffic(context.Background())
+	require.NoError(t, err)
+	require.True(t, cm.Supported)
+	assert.Equal(t, []proto.UserTrafficDelta{{Email: "carol/main", UplinkBytes: 500, DownlinkBytes: 900}}, cm.UserTrafficTotals)
+}
+
+func TestClashConnectionIDStalenessOverflowEpochAnd404(t *testing.T) {
+	// 1. Strict allowlist on clash connection IDs.
+	for _, bad := range []string{"", ".", "..", "a..b", "../evil", "a/b", "a b", "a?b", "a#b", "héllo", strings.Repeat("a", 129)} {
+		assert.False(t, isSafeClashConnectionID(bad), "expected unsafe id %q", bad)
+	}
+	for _, good := range []string{"live-bob", "01943a2e-1234-7000-8000-abcdef012345", "conn_1.2:3-4"} {
+		assert.True(t, isSafeClashConnectionID(good), "expected safe id %q", good)
+	}
+
+	// 2. Staleness threshold and tracker overflow force HTTP fallback.
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	stream := newClashConnectionsStream(func() time.Time { return now })
+	stream.maxStale = 5 * time.Second
+	stream.tracker.maxConns = 2
+	stream.activeAddr = "127.0.0.1:9090"
+	stream.cancel = func() {}
+	stream.connected = true
+	stream.lastFrameAt = now
+	stream.ObserveSamples("inst-1", []ClashConnectionSample{
+		{ID: "c1", Email: "alice@example.com", Upload: 10, Download: 20},
+	})
+	_, _, _, ok := stream.Snapshot("inst-1")
+	assert.True(t, ok)
+	_, ok = stream.ActiveSamplesIfFresh("127.0.0.1:9090", "")
+	assert.True(t, ok)
+
+	// Stale frame (> maxStale) disables both Snapshot and ActiveSamplesIfFresh.
+	now = now.Add(6 * time.Second)
+	_, _, _, ok = stream.Snapshot("inst-1")
+	assert.False(t, ok)
+	_, ok = stream.ActiveSamplesIfFresh("127.0.0.1:9090", "")
+	assert.False(t, ok)
+
+	// Fresh frame that overflows maxConns also forces HTTP fallback.
+	stream.lastFrameAt = now
+	stream.ObserveSamples("inst-1", []ClashConnectionSample{
+		{ID: "c1", Email: "alice@example.com", Upload: 10, Download: 20},
+		{ID: "c2", Email: "bob@example.com", Upload: 10, Download: 20},
+		{ID: "c3", Email: "carol@example.com", Upload: 10, Download: 20},
+	})
+	_, _, _, ok = stream.Snapshot("inst-1")
+	assert.False(t, ok)
+	_, ok = stream.ActiveSamplesIfFresh("127.0.0.1:9090", "")
+	assert.False(t, ok)
+
+	// 3. Pre-restart WS socket frame is dropped when tracker epoch advances.
+	wsFrameSent := make(chan struct{})
+	wsRelease := make(chan struct{})
+	wsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete {
+			if r.URL.Path == "/connections/gone-404" {
+				w.WriteHeader(http.StatusNotFound)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		if r.Header.Get("Upgrade") != "websocket" {
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"connections": []map[string]any{
+					{"id": "live-204", "start": "2026-12-20T12:00:00Z", "upload": 1, "download": 1, "metadata": map[string]any{"authUser": "alice@example.com"}},
+					{"id": "gone-404", "start": "2026-12-20T12:00:00Z", "upload": 1, "download": 1, "metadata": map[string]any{"authUser": "alice@example.com"}},
+				},
+			})
+			return
+		}
+		ws, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = ws.CloseNow() }()
+		<-wsRelease
+		_ = ws.Write(r.Context(), websocket.MessageText, []byte(`{"connections":[{"id":"old-1","upload":999,"download":999,"metadata":{"authUser":"stale@example.com"}}]}`))
+		close(wsFrameSent)
+		<-r.Context().Done()
+	}))
+	defer wsSrv.Close()
+
+	client := newDefaultSingboxStatsClient()
+	client.clashStream.initialBackoff = 500 * time.Millisecond
+	defer func() { _ = client.Close() }()
+
+	// Verify 404 is not counted as closed.
+	closed, err := client.CloseClashConnectionsByEmail(context.Background(), wsSrv.Listener.Addr().String(), "", []string{"alice@example.com"})
+	require.NoError(t, err)
+	assert.Equal(t, 1, closed, "HTTP 404 must not be counted in closed count")
+
+	client.EnsureClashStream(wsSrv.Listener.Addr().String(), "", "epoch-1")
+	require.Eventually(t, func() bool {
+		client.clashStream.mu.Lock()
+		defer client.clashStream.mu.Unlock()
+		return client.clashStream.connected
+	}, 2*time.Second, 10*time.Millisecond)
+
+	// Bump epoch as if sing-box restarted before buffered frame arrives.
+	client.clashStream.syncInstance("epoch-2")
+	close(wsRelease)
+	<-wsFrameSent
+	require.Eventually(t, func() bool {
+		client.clashStream.mu.Lock()
+		defer client.clashStream.mu.Unlock()
+		return client.clashStream.lastErr != nil
+	}, 2*time.Second, 10*time.Millisecond)
+	client.clashStream.mu.Lock()
+	_, hasStale := client.clashStream.tracker.userTotals["stale@example.com"]
+	client.clashStream.mu.Unlock()
+	assert.False(t, hasStale, "buffered frame from pre-restart socket must not pollute new epoch")
 }

@@ -71,7 +71,7 @@ func (s *ClusterSyncer) ApplyNodeTraffic(ctx context.Context, ts int64, nodes []
 	}
 	s.notifyDeactivatedTokens(res.DeactivatedTokens)
 	if res.ActiveStatusChanged {
-		return s.SyncUsersLive(ctx)
+		return s.syncUsersLiveWithRevoked(ctx, res.DeactivatedEmails)
 	}
 	return nil
 }
@@ -184,41 +184,47 @@ func (s *ClusterSyncer) ApplyTrafficAndQuotas(ctx context.Context, deltas []metr
 		}
 	}
 
-	activeStatusChanged, deactivatedTokens, err := s.applyTrafficAndQuotasLocked(ctx, deltaByEmail, now)
+	activeStatusChanged, deactivatedTokens, deactivatedEmails, err := s.applyTrafficAndQuotasLocked(ctx, deltaByEmail, now)
 	if err != nil {
 		return err
 	}
 	s.notifyDeactivatedTokens(deactivatedTokens)
 	if activeStatusChanged {
-		return s.SyncUsersLive(ctx)
+		return s.syncUsersLiveWithRevoked(ctx, deactivatedEmails)
 	}
 	return nil
 }
 
-func (s *ClusterSyncer) applyTrafficAndQuotasLocked(ctx context.Context, deltaByEmail map[string]int64, now time.Time) (bool, []string, error) {
+func (s *ClusterSyncer) applyTrafficAndQuotasLocked(ctx context.Context, deltaByEmail map[string]int64, now time.Time) (bool, []string, []string, error) {
 	s.quotaMu.Lock()
 	defer s.quotaMu.Unlock()
 
 	subs, err := s.store.ListSubscriptions(ctx, store.SubscriptionFilter{})
 	if err != nil {
-		return false, nil, fmt.Errorf("sync: list subscriptions for traffic and quotas: %w", err)
+		return false, nil, nil, fmt.Errorf("sync: list subscriptions for traffic and quotas: %w", err)
 	}
 
 	activeStatusChanged := false
 	var deactivatedTokens []string
+	var deactivatedEmails []string
 	for _, sub := range subs {
 		changed, deactivated, err := s.processSubscriptionQuotaLocked(ctx, sub, deltaByEmail[sub.XrayEmail], now)
 		if err != nil {
-			return false, nil, err
+			return false, nil, nil, err
 		}
 		if changed {
 			activeStatusChanged = true
 		}
-		if deactivated && sub.SubToken != "" {
-			deactivatedTokens = append(deactivatedTokens, sub.SubToken)
+		if deactivated {
+			if sub.SubToken != "" {
+				deactivatedTokens = append(deactivatedTokens, sub.SubToken)
+			}
+			if sub.XrayEmail != "" {
+				deactivatedEmails = append(deactivatedEmails, sub.XrayEmail)
+			}
 		}
 	}
-	return activeStatusChanged, deactivatedTokens, nil
+	return activeStatusChanged, deactivatedTokens, deactivatedEmails, nil
 }
 
 func (s *ClusterSyncer) processSubscriptionQuotaLocked(ctx context.Context, sub store.Subscription, delta int64, now time.Time) (bool, bool, error) {

@@ -414,16 +414,20 @@ func (m *SingboxManager) buildGenericHooks(readinessCheck func(context.Context) 
 	}
 }
 
-// Close releases any internally owned sing-box stats client connections.
+// Close releases any internally owned sing-box stats client connections and stops WS stream.
 func (m *SingboxManager) Close() error {
-	if m == nil || m.ownedStatsCloser == nil {
+	if m == nil {
+		return nil
+	}
+	m.stopClashStreamIfSupported()
+	if m.ownedStatsCloser == nil {
 		return nil
 	}
 	return m.ownedStatsCloser.Close()
 }
 
 func (m *SingboxManager) loadPreexistingConfig() error {
-	data, err := readFileNoSymlinkWithMaxPerm(m.engine.configPath, proto.DefaultMaxBodyBytes, m.engine.filePerm)
+	data, err := readFileNoSymlinkWithMaxPerm(m.engine.configPath, proto.MaxCoreConfigBodyBytes, m.engine.filePerm)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
@@ -448,7 +452,46 @@ func (m *SingboxManager) loadPreexistingConfig() error {
 func (m *SingboxManager) setAPIConfig(cfg singboxAPIConfig) {
 	m.telemetryMu.Lock()
 	m.apiConfig = cfg
+	client := m.statsClient
 	m.telemetryMu.Unlock()
+	if stream, ok := client.(SingboxClashStreamClient); ok {
+		if cfg.clashController == "" {
+			stream.StopClashStream()
+		} else {
+			instID, _ := m.InstanceID(context.Background())
+			stream.EnsureClashStream(cfg.clashController, cfg.clashSecret, instID)
+		}
+	}
+}
+
+func (m *SingboxManager) stopClashStreamIfSupported() {
+	m.telemetryMu.Lock()
+	client := m.statsClient
+	m.telemetryMu.Unlock()
+	if stream, ok := client.(SingboxClashStreamClient); ok {
+		stream.StopClashStream()
+	}
+}
+
+// CloseConnections kicks active sing-box client sessions matching the provided emails via clash_api.
+func (m *SingboxManager) CloseConnections(ctx context.Context, emails []string) (proto.CloseConnectionsResponse, error) {
+	m.telemetryMu.Lock()
+	client := m.statsClient
+	apiCfg := m.apiConfig
+	m.telemetryMu.Unlock()
+	if client == nil || apiCfg.clashController == "" {
+		return proto.CloseConnectionsResponse{}, fmt.Errorf("%w: sing-box clash_api is not configured", ErrUnsupportedCoreOperation)
+	}
+	closer, ok := client.(SingboxClashConnectionCloser)
+	if !ok {
+		return proto.CloseConnectionsResponse{}, fmt.Errorf("%w: sing-box stats client cannot close active connections", ErrUnsupportedCoreOperation)
+	}
+	closed, err := closer.CloseClashConnectionsByEmail(ctx, apiCfg.clashController, apiCfg.clashSecret, emails)
+	resp := proto.CloseConnectionsResponse{Closed: closed}
+	if err != nil {
+		resp.Errors = []string{SanitizeError(err)}
+	}
+	return resp, nil
 }
 
 func (m *SingboxManager) resetTelemetryTracker(forceResetClash bool) {
@@ -464,8 +507,14 @@ func (m *SingboxManager) resetTelemetryTracker(forceResetClash bool) {
 			m.clashDeltaTracker.Reset()
 		}
 	}
+	client := m.statsClient
 	m.lastMetricsInstance = ""
 	m.telemetryMu.Unlock()
+	if forceResetClash {
+		if stream, ok := client.(SingboxClashStreamClient); ok {
+			stream.StopClashStream()
+		}
+	}
 }
 
 // CoreType returns "singbox".
@@ -673,6 +722,33 @@ func (m *SingboxManager) collectClashTraffic(
 	apiCfg singboxAPIConfig,
 ) (TrafficMetrics, error) {
 	m.syncMetricsInstance(ctx, nil, clashTracker)
+	if stream, ok := clashClient.(SingboxClashStreamClient); ok {
+		instID, _ := m.InstanceID(ctx)
+		stream.EnsureClashStream(apiCfg.clashController, apiCfg.clashSecret, instID)
+		totals, onlineIPs, epoch, active := stream.ClashStreamSnapshot(instID)
+		if !active {
+			samples, err := clashClient.QueryClashConnections(ctx, apiCfg.clashController, apiCfg.clashSecret)
+			if err != nil {
+				if !m.isRunningOnce(ctx) {
+					return TrafficMetrics{
+						UserTraffic:      []proto.UserTrafficDelta{},
+						TrafficStatsMode: proto.TrafficStatsModeClashAPI,
+					}, nil
+				}
+				return TrafficMetrics{}, fmt.Errorf("%w: %w", ErrTrafficQueryFailed, err)
+			}
+			totals, onlineIPs, epoch = stream.ObserveClashFallbackSamples(instID, samples)
+		}
+		snap := stream.PrepareClashStreamDeltas(instID, totals, epoch)
+		return TrafficMetrics{
+			UserTraffic:      snap.deltas,
+			UserOnlineIPs:    onlineIPs,
+			TrafficStatsMode: proto.TrafficStatsModeClashAPI,
+			Commit: func() {
+				stream.CommitClashStreamDeltas(snap)
+			},
+		}, nil
+	}
 	samples, err := clashClient.QueryClashConnections(ctx, apiCfg.clashController, apiCfg.clashSecret)
 	if err != nil {
 		if !m.isRunningOnce(ctx) {
@@ -772,6 +848,50 @@ func (m *SingboxManager) collectClashCumulativeTraffic(
 	apiCfg singboxAPIConfig,
 ) (CumulativeTrafficMetrics, error) {
 	idBefore, errBefore := m.InstanceID(ctx)
+	if stream, ok := clashClient.(SingboxClashStreamClient); ok {
+		stream.EnsureClashStream(apiCfg.clashController, apiCfg.clashSecret, idBefore)
+		totals, onlineIPs, _, active := stream.ClashStreamSnapshot(idBefore)
+		if !active {
+			samples, cerr := clashClient.QueryClashConnections(ctx, apiCfg.clashController, apiCfg.clashSecret)
+			if cerr != nil {
+				if !m.isRunningOnce(ctx) {
+					return CumulativeTrafficMetrics{TrafficStatsMode: proto.TrafficStatsModeClashAPI}, nil
+				}
+				return CumulativeTrafficMetrics{}, fmt.Errorf("%w: %w", ErrTrafficQueryFailed, cerr)
+			}
+			idAfter, errAfter := m.InstanceID(ctx)
+			instanceID, okID, err := reconcileBracketedInstanceID(idBefore, errBefore, idAfter, errAfter)
+			if err != nil {
+				return CumulativeTrafficMetrics{}, err
+			}
+			if !okID {
+				return CumulativeTrafficMetrics{TrafficStatsMode: proto.TrafficStatsModeClashAPI}, nil
+			}
+			totals, onlineIPs, _ = stream.ObserveClashFallbackSamples(instanceID, samples)
+			return CumulativeTrafficMetrics{
+				Supported:         true,
+				CoreInstanceID:    instanceID,
+				TrafficStatsMode:  proto.TrafficStatsModeClashAPI,
+				UserTrafficTotals: totals,
+				UserOnlineIPs:     onlineIPs,
+			}, nil
+		}
+		idAfter, errAfter := m.InstanceID(ctx)
+		instanceID, okID, err := reconcileBracketedInstanceID(idBefore, errBefore, idAfter, errAfter)
+		if err != nil {
+			return CumulativeTrafficMetrics{}, err
+		}
+		if !okID {
+			return CumulativeTrafficMetrics{TrafficStatsMode: proto.TrafficStatsModeClashAPI}, nil
+		}
+		return CumulativeTrafficMetrics{
+			Supported:         true,
+			CoreInstanceID:    instanceID,
+			TrafficStatsMode:  proto.TrafficStatsModeClashAPI,
+			UserTrafficTotals: totals,
+			UserOnlineIPs:     onlineIPs,
+		}, nil
+	}
 	samples, cerr := clashClient.QueryClashConnections(ctx, apiCfg.clashController, apiCfg.clashSecret)
 	if cerr != nil {
 		if !m.isRunningOnce(ctx) {
@@ -920,7 +1040,7 @@ func (m *SingboxManager) enrichConfigCheckError(ctx context.Context, rawConfig [
 }
 
 func validateCoreJSONBytes(rawConfig []byte, errSentinel error) (string, error) {
-	actualHash, err := validateCoreValidateBytes(rawConfig, errSentinel)
+	actualHash, err := validateCoreValidateBytesWithLimit(rawConfig, proto.MaxCoreConfigBodyBytes, errSentinel)
 	if err != nil {
 		return "", err
 	}
@@ -932,7 +1052,7 @@ func validateCoreJSONBytes(rawConfig []byte, errSentinel error) (string, error) 
 }
 
 func validateCoreApplyJSONAndHash(rawConfig []byte, expectedHash string, errSentinel error) (string, error) {
-	actualHash, err := validateCoreApplyBytesAndHash(rawConfig, expectedHash, errSentinel)
+	actualHash, err := validateCoreApplyBytesAndHashWithLimit(rawConfig, expectedHash, proto.MaxCoreConfigBodyBytes, errSentinel)
 	if err != nil {
 		return "", err
 	}

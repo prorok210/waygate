@@ -31,7 +31,7 @@ type HybridClientFactory struct {
 	timeout time.Duration
 
 	mu            sync.Mutex
-	tunnelClients map[int64]*proto.AgentClient
+	tunnelClients map[int64]*managedAgentClient
 }
 
 var _ AgentClientFactory = (*HybridClientFactory)(nil)
@@ -45,7 +45,7 @@ func NewHybridClientFactory(direct AgentClientFactory, tunnels TunnelDialer, tim
 		direct:        direct,
 		tunnels:       tunnels,
 		timeout:       timeout,
-		tunnelClients: make(map[int64]*proto.AgentClient),
+		tunnelClients: make(map[int64]*managedAgentClient),
 	}
 }
 
@@ -79,7 +79,7 @@ func (f *HybridClientFactory) reverseClientForNode(node store.Node) (AgentClient
 	}
 	nodeID := node.ID
 	tunnels := f.tunnels
-	client, err := proto.NewTunnelAgentClient(func(ctx context.Context, _, _ string) (net.Conn, error) {
+	client, err := newManagedTunnelAgentClient(func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return tunnels.DialContext(ctx, nodeID)
 	}, f.timeout)
 	if err != nil {
@@ -89,8 +89,9 @@ func (f *HybridClientFactory) reverseClientForNode(node store.Node) (AgentClient
 	return client, nil
 }
 
-// EvictNode closes idle keep-alive connections for a reverse-tunnel node (invoked on
-// tunnel disconnect/reconnect so HTTP/1.1 never attempts to reuse a closed yamux stream).
+// EvictNode cancels active per-node RPC contexts and closes idle keep-alive connections
+// for a reverse-tunnel node (invoked on tunnel disconnect/reconnect so HTTP/1.1 never
+// attempts to reuse a closed yamux stream).
 func (f *HybridClientFactory) EvictNode(nodeID int64) {
 	if f == nil || nodeID <= 0 {
 		return
@@ -100,7 +101,7 @@ func (f *HybridClientFactory) EvictNode(nodeID int64) {
 	delete(f.tunnelClients, nodeID)
 	f.mu.Unlock()
 	if c != nil {
-		c.CloseIdleConnections()
+		c.revokeAndClose(fmt.Errorf("%w: tunnel node evicted", errClientReset))
 	}
 }
 
@@ -124,20 +125,21 @@ func (f *HybridClientFactory) ResetDirect() {
 	}
 }
 
-// Close releases idle connections across both direct and reverse-tunnel agent clients.
+// Close cancels active RPC contexts and releases idle connections across both direct
+// and reverse-tunnel agent clients.
 func (f *HybridClientFactory) Close() {
 	if f == nil {
 		return
 	}
 	f.mu.Lock()
-	clients := make([]*proto.AgentClient, 0, len(f.tunnelClients))
+	clients := make([]*managedAgentClient, 0, len(f.tunnelClients))
 	for id, c := range f.tunnelClients {
 		clients = append(clients, c)
 		delete(f.tunnelClients, id)
 	}
 	f.mu.Unlock()
 	for _, c := range clients {
-		c.CloseIdleConnections()
+		c.revokeAndClose(errClientReset)
 	}
 	if closer, ok := f.direct.(interface{ Close() }); ok {
 		closer.Close()

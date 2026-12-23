@@ -888,3 +888,67 @@ func TestXrayManagerReadinessGateAndRollbackOnGRPCFailure(t *testing.T) {
 		mu.Unlock()
 	})
 }
+
+func TestXrayManagerAndGRPCSupportPayloadsOver4MiB(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "xray-large")
+	cfgPath := filepath.Join(dir, "config.json")
+	runner := &mockXrayRunner{running: true, version: "25.4.0"}
+	mgr, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          cfgPath,
+		Runner:              runner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	require.NoError(t, err)
+
+	// >4 MiB Xray config ApplyConfig + reload via NewXrayManager (loadPreexistingConfig & InitialUsers).
+	largeCfg := `{"pad":"` + strings.Repeat("x", (5<<20)+64) + `","inbounds":[{"tag":"client","protocol":"vless","settings":{"clients":[{"id":"00000000-0000-4000-8000-000000000001","email":"alice@example.com"}]}}],"outbounds":[{"tag":"direct","protocol":"freedom"}]}`
+	hash := sha256Hex([]byte(largeCfg))
+	resp, err := mgr.ApplyConfig(context.Background(), proto.ApplyCoreConfigRequest{
+		CoreType:     CoreTypeXray,
+		Config:       largeCfg,
+		ExpectedHash: hash,
+	})
+	require.NoError(t, err)
+	assert.True(t, resp.Applied)
+	assert.Equal(t, hash, resp.ConfigHash)
+
+	reloaded, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          cfgPath,
+		Runner:              runner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, hash, reloaded.Status(context.Background()).ConfigHash)
+	initUsers := reloaded.InitialUsers()
+	require.Len(t, initUsers["client"], 1)
+	assert.Equal(t, "alice@example.com", initUsers["client"][0].Email)
+
+	// >4 MiB h2cgrpc response decoded via XrayGRPCClient.QueryUserTraffic.
+	const statCount = 120000
+	bigStats := make([]xrayStat, 0, statCount)
+	pad := strings.Repeat("u", 40)
+	for i := range statCount {
+		bigStats = append(bigStats, xrayStat{
+			Name:  "user>>>" + pad + "@example.com>>>traffic>>>uplink",
+			Value: int64(i + 1),
+		})
+	}
+	encodedStats := encodeQueryStatsResponse(bigStats)
+	require.Greater(t, int64(len(encodedStats)), proto.DefaultMaxBodyBytes)
+	addr := startFakeH2CGRPCServer(t, map[string]fakeGRPCUnaryFunc{
+		grpcMethodQueryStats: func(_ context.Context, _ []byte) ([]byte, error) {
+			return encodedStats, nil
+		},
+	})
+	grpcClient, err := NewXrayGRPCClient(addr)
+	require.NoError(t, err)
+	defer func() { _ = grpcClient.Close() }()
+
+	totals, err := grpcClient.QueryUserTraffic(context.Background(), false)
+	require.NoError(t, err)
+	require.Len(t, totals, 1)
+	assert.Equal(t, pad+"@example.com", totals[0].Email)
+	assert.Equal(t, int64(statCount*(statCount+1)/2), totals[0].UplinkBytes)
+}

@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/prorok210/waygate/internal/agent/h2cgrpc"
@@ -17,11 +18,13 @@ import (
 )
 
 const (
-	defaultGRPCTimeout       = 5 * time.Second
-	defaultGRPCRetryAttempts = 3
-	defaultGRPCRetryBackoff  = 150 * time.Millisecond
-	userStatsPattern         = "user>>>"
-	maxOnlineIPQueryUsers    = 512
+	defaultGRPCTimeout         = 5 * time.Second
+	defaultGRPCRetryAttempts   = 3
+	defaultGRPCRetryBackoff    = 150 * time.Millisecond
+	userStatsPattern           = "user>>>"
+	onlineIPQueryConcurrency   = 16
+	defaultOnlineIPWaveBudget  = 250 * time.Millisecond
+	maxOnlineIPQueryTotalLimit = 60 * time.Second
 )
 
 // OnlineIPQuerier is an optional capability interface implemented by XrayGRPCClient
@@ -101,7 +104,7 @@ func NewXrayGRPCClient(target string, opts ...GRPCClientOption) (*XrayGRPCClient
 		}
 	}
 
-	conn, err := h2cgrpc.NewClient(target, proto.DefaultMaxBodyBytes)
+	conn, err := h2cgrpc.NewClient(target, proto.MaxCoreConfigBodyBytes)
 	if err != nil {
 		return nil, fmt.Errorf("agent: init xray gRPC client: %w", err)
 	}
@@ -190,31 +193,65 @@ func (c *XrayGRPCClient) QueryUserOnlineIPs(ctx context.Context, fallbackEmails 
 	if c == nil || c.conn == nil {
 		return nil, errors.New("agent: gRPC client is not initialized")
 	}
-	rpcCtx, cancel := c.withDefaultTimeout(ctx)
-	defer cancel()
-
-	emails, ok := c.queryOnlineUserEmails(rpcCtx)
+	listCtx, cancelList := c.withDefaultTimeout(ctx)
+	emails, ok := c.queryOnlineUserEmails(listCtx)
+	cancelList()
 	if !ok {
 		emails = normalizeCandidateEmails(fallbackEmails)
 	}
 	if len(emails) == 0 {
 		return nil, nil
 	}
-	if len(emails) > maxOnlineIPQueryUsers {
-		emails = emails[:maxOnlineIPQueryUsers]
-	}
 
+	batchCtx, cancelBatch := c.withOnlineIPBatchTimeout(ctx, len(emails))
+	defer cancelBatch()
+
+	queryCtx, cancelQueries := context.WithCancel(batchCtx)
+	defer cancelQueries()
+
+	type queryResult struct {
+		entry proto.UserOnlineIP
+		ok    bool
+	}
+	results := make([]queryResult, len(emails))
+	var (
+		unimplemented atomic.Bool
+		wg            sync.WaitGroup
+	)
+	sem := make(chan struct{}, min(len(emails), onlineIPQueryConcurrency))
+queryLoop:
+	for i, email := range emails {
+		select {
+		case sem <- struct{}{}:
+		case <-queryCtx.Done():
+			break queryLoop
+		}
+		wg.Add(1)
+		go func(idx int, targetEmail string) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if queryCtx.Err() != nil {
+				return
+			}
+			entry, supported, ok := c.queryOneUserOnlineIP(queryCtx, targetEmail)
+			if !supported {
+				unimplemented.Store(true)
+				cancelQueries()
+				return
+			}
+			if ok {
+				results[idx] = queryResult{entry: entry, ok: true}
+			}
+		}(i, email)
+	}
+	wg.Wait()
+	if unimplemented.Load() {
+		return nil, nil
+	}
 	out := make([]proto.UserOnlineIP, 0, len(emails))
-	for _, email := range emails {
-		if rpcCtx.Err() != nil {
-			break
-		}
-		entry, supported, ok := c.queryOneUserOnlineIP(rpcCtx, email)
-		if !supported {
-			return nil, nil
-		}
-		if ok {
-			out = append(out, entry)
+	for _, r := range results {
+		if r.ok {
+			out = append(out, r.entry)
 		}
 	}
 	return out, nil
@@ -239,11 +276,13 @@ func (c *XrayGRPCClient) queryOnlineUserEmails(ctx context.Context) ([]string, b
 }
 
 func (c *XrayGRPCClient) queryOneUserOnlineIP(ctx context.Context, email string) (proto.UserOnlineIP, bool, bool) {
+	callCtx, cancel := withBoundedTimeout(ctx, c.timeout)
+	defer cancel()
 	req := encodeGetStatsRequest(xrayGetStatsRequest{
 		Name:  "user>>>" + email + ">>>online",
 		Reset: false,
 	})
-	respData, err := c.conn.Invoke(ctx, grpcMethodGetStatsOnlineIPList, req)
+	respData, err := c.conn.Invoke(callCtx, grpcMethodGetStatsOnlineIPList, req)
 	if err != nil {
 		if code, ok := grpcStatusCode(err); ok && code == h2cgrpc.CodeUnimplemented {
 			return proto.UserOnlineIP{}, false, false
@@ -366,6 +405,15 @@ func (c *XrayGRPCClient) withDefaultTimeout(ctx context.Context) (context.Contex
 		return ctx, func() {}
 	}
 	return context.WithTimeout(ctx, c.timeout)
+}
+
+func (c *XrayGRPCClient) withOnlineIPBatchTimeout(ctx context.Context, count int) (context.Context, context.CancelFunc) {
+	if _, hasDeadline := ctx.Deadline(); hasDeadline {
+		return ctx, func() {}
+	}
+	waves := max((count+onlineIPQueryConcurrency-1)/onlineIPQueryConcurrency, 1)
+	budget := min(max(c.timeout, time.Duration(waves)*defaultOnlineIPWaveBudget), maxOnlineIPQueryTotalLimit)
+	return context.WithTimeout(ctx, budget)
 }
 
 func parseUserTrafficStats(stats []xrayStat) []proto.UserTrafficDelta {
@@ -560,6 +608,7 @@ type UserSyncer struct {
 	inspector      XrayInstanceInspector
 	reloadUsers    func() map[string][]proto.XrayUser
 	lastInstanceID string
+	hasBaseline    bool
 	state          map[string]map[string]proto.XrayUser
 }
 
@@ -599,6 +648,7 @@ func (s *UserSyncer) ResetFromConfig(inbounds map[string][]proto.XrayUser) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.setStateLocked(inbounds)
+	s.hasBaseline = true
 	s.lastInstanceID = ""
 }
 
@@ -608,7 +658,34 @@ func (s *UserSyncer) Invalidate() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state = make(map[string]map[string]proto.XrayUser)
+	s.hasBaseline = false
 	s.lastInstanceID = ""
+}
+
+// UsersHash returns the canonical SHA-256 hex digest of the tracked active user set,
+// or an empty string when no converged baseline is currently known.
+func (s *UserSyncer) UsersHash(ctx context.Context) string {
+	if s == nil {
+		return ""
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.reconcileInstanceLocked(ctx)
+	if !s.hasBaseline {
+		return ""
+	}
+	inbounds := make([]proto.InboundUsers, 0, len(s.state))
+	for tag, users := range s.state {
+		if len(users) == 0 {
+			continue
+		}
+		list := make([]proto.XrayUser, 0, len(users))
+		for _, u := range users {
+			list = append(list, u)
+		}
+		inbounds = append(inbounds, proto.InboundUsers{Tag: tag, Users: list})
+	}
+	return proto.ComputeUsersHash(inbounds)
 }
 
 func (s *UserSyncer) setStateLocked(inbounds map[string][]proto.XrayUser) {
@@ -644,8 +721,10 @@ func (s *UserSyncer) reconcileInstanceLocked(ctx context.Context) {
 	if curID != s.lastInstanceID {
 		if s.reloadUsers != nil {
 			s.setStateLocked(s.reloadUsers())
+			s.hasBaseline = true
 		} else {
 			s.state = make(map[string]map[string]proto.XrayUser)
+			s.hasBaseline = false
 		}
 		s.lastInstanceID = curID
 	}
@@ -681,6 +760,9 @@ func (s *UserSyncer) Sync(ctx context.Context, req proto.SyncUsersRequest) (prot
 	var resp proto.SyncUsersResponse
 	for _, inb := range req.Inbounds {
 		s.syncInboundLocked(ctx, inb, &resp)
+	}
+	if len(resp.Errors) == 0 {
+		s.hasBaseline = true
 	}
 	return resp, nil
 }

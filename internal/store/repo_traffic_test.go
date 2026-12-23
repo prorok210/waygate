@@ -508,7 +508,7 @@ func TestConcurrentCumulativeTrafficBaselineReconciliation(t *testing.T) {
 	nodeA, sub := createTrafficTestNodeAndSub(t, st, "cumul-node-a", "alice", "laptop", 0, "none", t0)
 
 	// 1. Duplicate concurrent cumulative polls for the same node and counter snapshot
-	//    must bill exactly once (idempotent baseline reconciliation under pg_advisory_xact_lock).
+	//    must bill exactly once (idempotent baseline reconciliation under FOR UPDATE node row lock).
 	const dupWorkers = 8
 	startCh := make(chan struct{})
 	errCh := make(chan error, dupWorkers)
@@ -741,4 +741,199 @@ func TestWithTopologyTxCanceledContextUnlocksCleanly(t *testing.T) {
 		return nil
 	})
 	require.NoError(t, err)
+}
+
+func TestApplyNodeTrafficBatchBulkMultiNodeQuotaAndConcurrent(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	n1, sub1 := createTrafficTestNodeAndSub(t, st, "bulk-n1", "u1", "main", 500, "day", now.Add(-48*time.Hour))
+	n2, sub2 := createTrafficTestNodeAndSub(t, st, "bulk-n2", "u2", "main", 0, "none", now)
+
+	// Verify migration 0014 partial indexes exist on subscriptions.
+	var idxCount int
+	err := st.pool.QueryRow(ctx, `
+		SELECT COUNT(*) FROM pg_indexes
+		WHERE schemaname = current_schema()
+		  AND tablename = 'subscriptions'
+		  AND indexname IN (
+		    'idx_subscriptions_active_expire_at',
+		    'idx_subscriptions_reset_strategy',
+		    'idx_subscriptions_active_quota_breached'
+		  )`).Scan(&idxCount)
+	require.NoError(t, err)
+	assert.Equal(t, 3, idxCount)
+
+	// Pre-populate stale usage on sub1 to verify daily UTC reset runs before adding delta.
+	require.NoError(t, st.AddSubscriptionTraffic(ctx, sub1.ID, 400))
+
+	res, err := st.ApplyNodeTrafficBatch(ctx, []NodeTrafficBatchEntry{
+		{
+			NodeID:     n1.ID,
+			Mode:       NodeTrafficModeCumulative,
+			InstanceID: "i1",
+			Counters: []TrafficCounterEntry{
+				{Email: sub1.XrayEmail + "#c1", UplinkBytes: 300, DownlinkBytes: 250},
+				{Email: sub2.XrayEmail, UplinkBytes: 100, DownlinkBytes: 50},
+			},
+		},
+		{
+			NodeID:     n2.ID,
+			Mode:       NodeTrafficModeCumulative,
+			InstanceID: "i2",
+			Counters: []TrafficCounterEntry{
+				{Email: sub2.XrayEmail, UplinkBytes: 40, DownlinkBytes: 60},
+			},
+		},
+	}, ApplyNodeTrafficBatchOptions{Now: now, ResolveSubscriptionEmail: testResolveChainEmail})
+	require.NoError(t, err)
+	assert.Equal(t, 2, res.AppliedNodes)
+	assert.True(t, res.ActiveStatusChanged)
+	assert.Equal(t, []string{sub1.XrayEmail}, res.DeactivatedEmails)
+	assert.Equal(t, []string{sub1.SubToken}, res.DeactivatedTokens)
+
+	got1, err := st.GetSubscriptionByID(ctx, sub1.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(550), got1.TrafficUsedBytes)
+	assert.Equal(t, "limited", got1.Status)
+	require.NotNil(t, got1.LastResetAt)
+
+	got2, err := st.GetSubscriptionByID(ctx, sub2.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(250), got2.TrafficUsedBytes)
+	assert.Equal(t, "active", got2.Status)
+
+	// Concurrent batches across DIFFERENT nodes touching the same subscription sum exactly with zero deadlocks.
+	var wg sync.WaitGroup
+	errCh := make(chan error, 2)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		_, berr := st.ApplyNodeTrafficBatch(ctx, []NodeTrafficBatchEntry{{
+			NodeID:     n1.ID,
+			Mode:       NodeTrafficModeCumulative,
+			InstanceID: "i1",
+			Counters:   []TrafficCounterEntry{{Email: sub2.XrayEmail, UplinkBytes: 200, DownlinkBytes: 150}},
+		}}, ApplyNodeTrafficBatchOptions{Now: now, ResolveSubscriptionEmail: testResolveChainEmail})
+		errCh <- berr
+	}()
+	go func() {
+		defer wg.Done()
+		_, berr := st.ApplyNodeTrafficBatch(ctx, []NodeTrafficBatchEntry{{
+			NodeID:     n2.ID,
+			Mode:       NodeTrafficModeCumulative,
+			InstanceID: "i2",
+			Counters:   []TrafficCounterEntry{{Email: sub2.XrayEmail, UplinkBytes: 140, DownlinkBytes: 160}},
+		}}, ApplyNodeTrafficBatchOptions{Now: now, ResolveSubscriptionEmail: testResolveChainEmail})
+		errCh <- berr
+	}()
+	wg.Wait()
+	close(errCh)
+	for berr := range errCh {
+		require.NoError(t, berr)
+	}
+	got2After, err := st.GetSubscriptionByID(ctx, sub2.ID)
+	require.NoError(t, err)
+	// Previous 250 + n1 delta (200) + n2 delta (200) = 650.
+	assert.Equal(t, int64(650), got2After.TrafficUsedBytes)
+}
+
+func TestPruneIPChecksBatched(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	node := &Node{
+		Name:       "ip-prune-node",
+		AgentAddr:  "10.250.0.20:9223",
+		PublicIPv4: "198.51.100.20",
+		CoreType:   "xray",
+		Enabled:    true,
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+	require.NoError(t, st.CreateNode(ctx, node))
+
+	for i := range 7 {
+		require.NoError(t, st.InsertIPCheck(ctx, &IPCheck{
+			NodeID:    node.ID,
+			IP:        "198.51.100.20",
+			Family:    "ipv4",
+			Port:      443,
+			OK:        true,
+			CheckedAt: now.Add(-time.Duration(10+i) * time.Hour),
+		}))
+	}
+	require.NoError(t, st.InsertIPCheck(ctx, &IPCheck{
+		NodeID:    node.ID,
+		IP:        "198.51.100.20",
+		Family:    "ipv4",
+		Port:      443,
+		OK:        true,
+		CheckedAt: now.Add(-1 * time.Hour),
+	}))
+
+	deleted, err := st.PruneIPChecksBatched(ctx, now.Add(-6*time.Hour), 3)
+	require.NoError(t, err)
+	assert.Equal(t, int64(7), deleted)
+
+	remaining, err := st.ListIPChecks(ctx, node.ID, 20)
+	require.NoError(t, err)
+	assert.Len(t, remaining, 1)
+}
+
+func TestApplyNodeTrafficBatchDuplicateNodeIDResetInBatch(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+
+	now := time.Date(2026, 12, 20, 15, 0, 0, 0, time.UTC)
+	node, sub := createTrafficTestNodeAndSub(t, st, "dup-reset-node", "dup", "main", 0, "none", now)
+
+	// Seed an initial baseline under instance i1 with stale user "old/main".
+	_, err := st.ApplyNodeTrafficBatch(ctx, []NodeTrafficBatchEntry{{
+		NodeID:     node.ID,
+		Mode:       NodeTrafficModeCumulative,
+		InstanceID: "i1",
+		Counters: []TrafficCounterEntry{
+			{Email: sub.XrayEmail, UplinkBytes: 100, DownlinkBytes: 200},
+			{Email: "old/main", UplinkBytes: 50, DownlinkBytes: 50},
+		},
+	}}, ApplyNodeTrafficBatchOptions{Now: now, ResolveSubscriptionEmail: testResolveChainEmail})
+	require.NoError(t, err)
+
+	// Single batch containing two entries for the SAME NodeID:
+	// entry 1 advances i1 baseline (+100/+100 = +200 total),
+	// entry 2 starts new epoch i2 (+40/+60 = +100 total) and must DELETE stale i1 baselines.
+	res, err := st.ApplyNodeTrafficBatch(ctx, []NodeTrafficBatchEntry{
+		{
+			NodeID:     node.ID,
+			Mode:       NodeTrafficModeCumulative,
+			InstanceID: "i1",
+			Counters: []TrafficCounterEntry{
+				{Email: sub.XrayEmail, UplinkBytes: 200, DownlinkBytes: 300},
+			},
+		},
+		{
+			NodeID:     node.ID,
+			Mode:       NodeTrafficModeCumulative,
+			InstanceID: "i2",
+			Counters: []TrafficCounterEntry{
+				{Email: sub.XrayEmail, UplinkBytes: 40, DownlinkBytes: 60},
+			},
+		},
+	}, ApplyNodeTrafficBatchOptions{Now: now.Add(time.Minute), ResolveSubscriptionEmail: testResolveChainEmail})
+	require.NoError(t, err)
+	assert.Equal(t, 2, res.AppliedNodes)
+
+	gotSub, err := st.GetSubscriptionByID(ctx, sub.ID)
+	require.NoError(t, err)
+	assert.Equal(t, int64(600), gotSub.TrafficUsedBytes)
+
+	baselines, err := st.ListNodeTrafficBaselines(ctx, node.ID)
+	require.NoError(t, err)
+	require.Len(t, baselines, 1, "reset in duplicate-NodeID batch must delete stale baselines from earlier epoch")
+	assert.Equal(t, sub.XrayEmail, baselines[0].XrayEmail)
+	assert.Equal(t, int64(40), baselines[0].UplinkBytes)
+	assert.Equal(t, int64(60), baselines[0].DownlinkBytes)
 }
