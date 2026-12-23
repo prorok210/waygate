@@ -71,6 +71,7 @@ export const securityHandlers = [
       admin_id: 1,
       name: body.name,
       token_prefix: prefix,
+      role: body.role ?? 'owner',
       scopes: body.scopes,
       allowed_cidrs: body.allowed_cidrs ?? [],
       created_at: STORY_NOW,

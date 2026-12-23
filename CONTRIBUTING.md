@@ -50,7 +50,7 @@ make web-e2e
 
 1. Branch from the latest `origin/main`. Never commit directly to `main`, force-push, or pass `--no-verify`.
 2. Use reserved test addresses only — RFC 5737 (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), RFC 3849 (`2001:db8::/32`), ULA (`fd00:db8::/48`), RFC 1918 (`10.250.0.0/24`, `172.28.240.0/28`), and `example.com`. Never commit real IPs, domains, keys, or tokens.
-3. For `/api/v1/*` changes, update [`docs/openapi.yaml`](docs/openapi.yaml), run `make generate` (for `oapi-codegen` strict-server output) and `npm --prefix web run api:generate`, and update tests.
+3. For `/api/v1/*` changes, update [`docs/openapi.yaml`](docs/openapi.yaml), run `npm --prefix web run api:generate`, and update tests.
 4. For docs changes, run `make docs-check` so links, anchors, and examples stay valid.
 5. Fill out `Summary`, `Evidence`, and `Merge Danger` from [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md).
 

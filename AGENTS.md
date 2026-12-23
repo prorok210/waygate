@@ -24,7 +24,7 @@ Waygate is a self-hosted management system for multi-hop VPN and proxy infrastru
 - `configs/` — reference configuration examples validated by AST tests.
 - `deploy/` — hardened systemd units (`systemd/`), cloud-init node template (`cloud-init/`), packaging scripts (`packaging/`), and multi-arch Dockerfiles (`docker/`).
 - `scripts/` — helper and gate scripts (`quickstart.sh`, `install-agent.sh`, `pre-commit.sh`, `docs-check.sh`).
-- `tools/` — isolated `go.mod` for dev tools (`golangci-lint`, `mockery`, `oapi-codegen`).
+- `tools/` — isolated `go.mod` for dev tools (`golangci-lint`, `mockery`).
 
 `docs/openapi.yaml` is the single source of truth for the Admin HTTP contract (`/api/v1/*`).
 
@@ -50,7 +50,7 @@ Run `make help` for the complete target list. Required gates:
 
 - `make test-db-up` / `make test-db-down` — start/stop ephemeral local PostgreSQL 17 test container (`127.0.0.1:55432`).
 - `make check` — full baseline gate (`docs-check` + `web-check` + `lint` + `test` + `gitleaks`).
-- `make generate-check` — verify zero uncommitted drift in `mockery`-generated mocks and `oapi-codegen` output (`internal/server/gen/*.gen.go`).
+- `make generate-check` — verify zero uncommitted drift in `mockery`-generated mocks.
 
 **Mandatory rule for frontend changes:** verification must never stop at `make web-check`. Any UI change requires Storybook (`npm --prefix web run test:stories`, `build-storybook`), the visual UI verifier (`npm --prefix web run verify:ui -- --base origin/main`), and Playwright E2E (`make web-e2e`) covering realistic user scenarios and edge cases. See [`web/AGENTS.md`](web/AGENTS.md).
 

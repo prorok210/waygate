@@ -10,6 +10,7 @@ import (
 
 type createAPITokenRequest struct {
 	Name          string     `json:"name"`
+	Role          string     `json:"role,omitempty"`
 	Scopes        []string   `json:"scopes"`
 	AllowedCIDRs  []string   `json:"allowed_cidrs,omitempty"`
 	ExpiresInDays *int       `json:"expires_in_days,omitempty"`
@@ -63,10 +64,25 @@ func (s *Server) handleCreateAPIToken(w http.ResponseWriter, r *http.Request, ac
 		expiresAt = &exp
 	}
 
+	role := req.Role
+	if role != "" {
+		validatedRole, err := auth.ValidateAdminRole(role)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+			return
+		}
+		if !auth.RoleAtLeast(ac.Admin.Role, validatedRole) {
+			writeError(w, http.StatusForbidden, "forbidden", "token role cannot exceed creator role")
+			return
+		}
+		role = validatedRole
+	}
+
 	rawToken, info, err := s.auth.CreateAPIToken(r.Context(), auth.CreateAPITokenParams{
 		AdminID:      ac.Admin.ID,
 		Actor:        ac.Admin.Username,
 		Name:         req.Name,
+		Role:         role,
 		Scopes:       req.Scopes,
 		AllowedCIDRs: req.AllowedCIDRs,
 		ExpiresAt:    expiresAt,

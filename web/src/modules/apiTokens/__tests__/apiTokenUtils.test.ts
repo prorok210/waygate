@@ -4,6 +4,7 @@ import { validateCreateApiTokenForm } from '../model/apiTokenUtils';
 describe('validateCreateApiTokenForm CIDR rules', () => {
   const baseInput = {
     name: 'ci-sync',
+    role: 'viewer' as const,
     scopes: ['read:nodes'] as const,
     expiryPreset: '90' as const,
   };
@@ -38,5 +39,31 @@ describe('validateCreateApiTokenForm CIDR rules', () => {
       expect(res.errors.allowed_cidrs, `expected invalidCidr for ${invalid}`).toBe('invalidCidr');
       expect(res.payload).toBeNull();
     }
+  });
+
+  it('requires explicit confirmation before creating a non-expiring token', () => {
+    const unconfirmed = validateCreateApiTokenForm({
+      ...baseInput,
+      role: 'operator',
+      allowedCidrsRaw: '',
+      expiryPreset: 'never',
+      confirmNoExpiry: false,
+    });
+    expect(unconfirmed.errors.confirm_no_expiry).toBe('noExpiryConfirmRequired');
+    expect(unconfirmed.payload).toBeNull();
+
+    const confirmed = validateCreateApiTokenForm({
+      ...baseInput,
+      role: 'operator',
+      allowedCidrsRaw: '',
+      expiryPreset: 'never',
+      confirmNoExpiry: true,
+    });
+    expect(confirmed.errors).toEqual({});
+    expect(confirmed.payload).toEqual({
+      name: 'ci-sync',
+      role: 'operator',
+      scopes: ['read:nodes'],
+    });
   });
 });

@@ -7,6 +7,7 @@ set -euo pipefail
 umask 077
 
 BUILD_LOCAL=1
+INIT_ADMIN=0
 KEY_MISMATCH=0
 TMP_FILES=()
 
@@ -22,12 +23,13 @@ trap cleanup EXIT
 
 usage() {
   cat <<'EOF'
-Usage: scripts/quickstart.sh [--build | --pull]
+Usage: scripts/quickstart.sh [--build | --pull] [--init-admin]
 
 Options:
-  --build     Build waygated from this repository checkout (default).
-  --pull      Pull WAYGATE_IMAGE instead of building locally (requires a schema-compatible release).
-  -h, --help  Show this help message.
+  --build       Build waygated from this repository checkout (default).
+  --pull        Pull WAYGATE_IMAGE instead of building locally (requires a schema-compatible release).
+  --init-admin  Interactively create the first admin account after Waygate becomes healthy.
+  -h, --help    Show this help message.
 EOF
 }
 
@@ -243,6 +245,10 @@ while [ "$#" -gt 0 ]; do
       BUILD_LOCAL=0
       shift
       ;;
+    --init-admin)
+      INIT_ADMIN=1
+      shift
+      ;;
     -h|--help)
       usage
       exit 0
@@ -432,6 +438,19 @@ else
 fi
 
 ADMIN_PORT="$(port_for_bind "$ADMIN_BIND")"
+if [ "$INIT_ADMIN" -eq 1 ]; then
+  if [ ! -t 0 ] || [ ! -t 1 ]; then
+    fail "--init-admin requires an interactive TTY; run 'cd deploy/docker && docker compose run --rm -it waygated admin init --username admin' manually"
+  fi
+  read -r -p 'quickstart: admin username [admin]: ' ADMIN_USER
+  ADMIN_USER="${ADMIN_USER:-admin}"
+  if ! printf '%s' "$ADMIN_USER" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._@-]*$'; then
+    fail "admin username contains unsupported characters"
+  fi
+  printf 'quickstart: launching interactive admin init for user "%s"...\n' "$ADMIN_USER"
+  docker compose run --rm -it waygated admin init --username "$ADMIN_USER"
+fi
+
 if [ "$KEY_MISMATCH" -eq 1 ]; then
   KEY_STEP="$(cat <<KEYEOF
   4. WARNING: Do NOT back up ${MASTER_KEY_FILE} — it does not match the active
@@ -444,11 +463,20 @@ else
   KEY_STEP="  4. Back up ${MASTER_KEY_FILE} offline — encrypted database fields require it."
 fi
 
+if [ "$INIT_ADMIN" -eq 1 ]; then
+  ADMIN_STEP="  1. Admin account initialized (run 'cd deploy/docker && docker compose run --rm -it waygated admin init --username <user>' to add more)."
+else
+  ADMIN_STEP="$(cat <<ADMINEOF
+  1. Create your first admin account (interactive password prompt):
+       cd deploy/docker && docker compose run --rm -it waygated admin init --username admin
+ADMINEOF
+)"
+fi
+
 cat <<EOF
 
 Next steps:
-  1. Create your first admin account (interactive password prompt):
-       cd deploy/docker && docker compose run --rm -it waygated admin init --username admin
+${ADMIN_STEP}
 
   2. Open the web console:
        ${HEALTH_URL%/api/v1/health}

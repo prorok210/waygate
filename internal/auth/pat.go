@@ -99,6 +99,7 @@ type APITokenInfo struct {
 	AdminID      int64      `json:"admin_id"`
 	Name         string     `json:"name"`
 	TokenPrefix  string     `json:"token_prefix"`
+	Role         string     `json:"role"`
 	Scopes       []string   `json:"scopes"`
 	AllowedCIDRs []string   `json:"allowed_cidrs"`
 	ExpiresAt    *time.Time `json:"expires_at,omitempty"`
@@ -112,6 +113,7 @@ type CreateAPITokenParams struct {
 	AdminID      int64
 	Actor        string
 	Name         string
+	Role         string
 	Scopes       []string
 	AllowedCIDRs []string
 	ExpiresAt    *time.Time
@@ -267,6 +269,10 @@ func (m *Manager) CreateAPIToken(ctx context.Context, p CreateAPITokenParams) (s
 	if p.AdminID <= 0 {
 		return "", nil, fmt.Errorf("%w: admin_id is required", ErrInvalidAPITokenInput)
 	}
+	role, err := m.resolveAPITokenRoleForCreator(ctx, p.AdminID, p.Role)
+	if err != nil {
+		return "", nil, err
+	}
 	name, err := ValidateAPITokenName(p.Name)
 	if err != nil {
 		return "", nil, err
@@ -301,6 +307,7 @@ func (m *Manager) CreateAPIToken(ctx context.Context, p CreateAPITokenParams) (s
 		Name:         name,
 		TokenPrefix:  prefix,
 		TokenHash:    hash,
+		Role:         role,
 		Scopes:       scopes,
 		AllowedCIDRs: cidrs,
 		ExpiresAt:    exp,
@@ -316,6 +323,7 @@ func (m *Manager) CreateAPIToken(ctx context.Context, p CreateAPITokenParams) (s
 	_ = m.audit.Record(ctx, actor, "auth.api_token.create", "api_token", strconv.FormatInt(rec.ID, 10), map[string]any{
 		"name":          rec.Name,
 		"token_prefix":  rec.TokenPrefix,
+		"role":          rec.Role,
 		"scopes":        rec.Scopes,
 		"allowed_cidrs": rec.AllowedCIDRs,
 		"has_expiry":    rec.ExpiresAt != nil,
@@ -389,6 +397,10 @@ func (m *Manager) authenticatePAT(ctx context.Context, rawToken string, clientAd
 		}
 		return nil, err
 	}
+	effectiveRole, err := effectivePATRole(admin.Role, tok.Role)
+	if err != nil {
+		return nil, ErrUnauthenticated
+	}
 	if tok.LastUsedAt == nil || now.Sub(*tok.LastUsedAt) >= DefaultAPITokenTouchInterval {
 		_ = ts.TouchAPITokenLastUsed(ctx, tok.ID, now)
 	}
@@ -398,7 +410,7 @@ func (m *Manager) authenticatePAT(ctx context.Context, rawToken string, clientAd
 		Admin: AdminIdentity{
 			ID:          admin.ID,
 			Username:    admin.Username,
-			Role:        admin.Role,
+			Role:        effectiveRole,
 			TOTPEnabled: admin.TOTPEnabled,
 		},
 		IsPAT:          true,
@@ -407,6 +419,46 @@ func (m *Manager) authenticatePAT(ctx context.Context, rawToken string, clientAd
 		APITokenPrefix: tok.TokenPrefix,
 		APITokenScopes: scopes,
 	}, nil
+}
+
+func (m *Manager) resolveAPITokenRoleForCreator(ctx context.Context, adminID int64, rawRole string) (string, error) {
+	admin, err := m.store.GetAdminByID(ctx, adminID)
+	if err != nil {
+		return "", err
+	}
+	adminRole, err := ValidateAdminRole(admin.Role)
+	if err != nil {
+		return "", fmt.Errorf("%w: creator has invalid role", ErrInvalidAPITokenInput)
+	}
+	role := strings.ToLower(strings.TrimSpace(rawRole))
+	if role == "" {
+		role = RoleOwner
+	}
+	role, err = ValidateAdminRole(role)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrInvalidAPITokenInput, err)
+	}
+	if !RoleAtLeast(adminRole, role) {
+		return "", fmt.Errorf("%w: token role %q cannot exceed creator role %q", ErrInvalidAPITokenInput, role, adminRole)
+	}
+	return role, nil
+}
+
+// effectivePATRole caps effective privileges at min(admin's current role, token's role)
+// so demoting the issuing admin immediately lowers the token's ceiling as well.
+func effectivePATRole(rawAdminRole, rawTokenRole string) (string, error) {
+	adminRole, err := ValidateAdminRole(rawAdminRole)
+	if err != nil {
+		return "", err
+	}
+	tokRole, err := ValidateAdminRole(rawTokenRole)
+	if err != nil {
+		return "", err
+	}
+	if !RoleAtLeast(adminRole, tokRole) {
+		return adminRole, nil
+	}
+	return tokRole, nil
 }
 
 func apiTokenToInfo(tok store.APIToken) *APITokenInfo {
@@ -419,6 +471,7 @@ func apiTokenToInfo(tok store.APIToken) *APITokenInfo {
 		AdminID:      tok.AdminID,
 		Name:         tok.Name,
 		TokenPrefix:  tok.TokenPrefix,
+		Role:         tok.Role,
 		Scopes:       scopes,
 		AllowedCIDRs: cidrs,
 		ExpiresAt:    tok.ExpiresAt,

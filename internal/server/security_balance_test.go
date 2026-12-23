@@ -212,6 +212,105 @@ func TestAPITokensEndpointsAndStrictLeastPrivilegePolicy(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, env.doBearer(http.MethodGet, "/api/v1/nodes", created.Token, nil).Code)
 }
 
+func TestAPITokenRoleCeilingEnforcement(t *testing.T) {
+	t.Parallel()
+
+	env := newTestEnv(t)
+	ctx := context.Background()
+	owner, ownerSess := createAdminSessionWithRole(t, env, "pat-role-owner", "OwnerPass#123456", auth.RoleOwner)
+	opAdmin, _ := createAdminSessionWithRole(t, env, "pat-role-op", "OperatorPass#12345", auth.RoleOperator)
+
+	// Service-layer guard rejects minting a PAT with role above creator's role.
+	_, _, err := env.srv.Auth().CreateAPIToken(ctx, auth.CreateAPITokenParams{
+		AdminID: opAdmin.ID,
+		Actor:   opAdmin.Username,
+		Name:    "escalation-attempt",
+		Role:    auth.RoleOwner,
+		Scopes:  []string{auth.ScopeReadNodes},
+	})
+	require.ErrorIs(t, err, auth.ErrInvalidAPITokenInput)
+
+	suRec := env.doReq(http.MethodPost, "/api/v1/auth/step-up", map[string]any{"password": "OwnerPass#123456"}, ownerSess)
+	require.Equal(t, http.StatusOK, suRec.Code)
+
+	// Invalid role rejected with 400.
+	badRoleRec := env.doReq(http.MethodPost, "/api/v1/api-tokens", map[string]any{
+		"name":   "invalid-role",
+		"role":   "superadmin",
+		"scopes": []string{auth.ScopeReadNodes},
+	}, ownerSess)
+	assert.Equal(t, http.StatusBadRequest, badRoleRec.Code)
+
+	// Mint viewer PAT even with write:nodes scope: GET returns 200, POST returns 403.
+	viewerCreate := env.doReq(http.MethodPost, "/api/v1/api-tokens", map[string]any{
+		"name":            "viewer-pat",
+		"role":            auth.RoleViewer,
+		"scopes":          []string{auth.ScopeReadNodes, auth.ScopeWriteNodes},
+		"expires_in_days": 90,
+	}, ownerSess)
+	require.Equal(t, http.StatusCreated, viewerCreate.Code, viewerCreate.Body.String())
+	var viewerPAT CreateAPITokenResponse
+	require.NoError(t, json.Unmarshal(viewerCreate.Body.Bytes(), &viewerPAT))
+	assert.Equal(t, auth.RoleViewer, viewerPAT.APIToken.Role)
+
+	assert.Equal(t, http.StatusOK, env.doBearer(http.MethodGet, "/api/v1/nodes", viewerPAT.Token, nil).Code)
+	assert.Equal(t, http.StatusForbidden, env.doBearer(http.MethodPost, "/api/v1/nodes", viewerPAT.Token, map[string]any{
+		"name":        "viewer-blocked",
+		"agent_addr":  "10.250.0.101:9223",
+		"public_ipv4": "198.51.100.101",
+	}).Code)
+
+	// Mint operator PAT with write:nodes: operator mutate returns 201, owner-only raw config fails with 403.
+	opCreate := env.doReq(http.MethodPost, "/api/v1/api-tokens", map[string]any{
+		"name":            "operator-pat",
+		"role":            auth.RoleOperator,
+		"scopes":          []string{auth.ScopeReadNodes, auth.ScopeWriteNodes},
+		"expires_in_days": 90,
+	}, ownerSess)
+	require.Equal(t, http.StatusCreated, opCreate.Code, opCreate.Body.String())
+	var opPAT CreateAPITokenResponse
+	require.NoError(t, json.Unmarshal(opCreate.Body.Bytes(), &opPAT))
+	assert.Equal(t, auth.RoleOperator, opPAT.APIToken.Role)
+
+	opNodeRec := env.doBearer(http.MethodPost, "/api/v1/nodes", opPAT.Token, map[string]any{
+		"name":        "op-created",
+		"agent_addr":  "10.250.0.102:9223",
+		"public_ipv4": "198.51.100.102",
+	})
+	require.Equal(t, http.StatusCreated, opNodeRec.Code, opNodeRec.Body.String())
+	var opNode NodeDTO
+	require.NoError(t, json.Unmarshal(opNodeRec.Body.Bytes(), &opNode))
+
+	ownerOnlyRec := env.doBearer(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(opNode.ID, 10)+"/config/reveal-secrets", opPAT.Token, map[string]any{})
+	assert.Equal(t, http.StatusForbidden, ownerOnlyRec.Code)
+
+	// Demoting an admin below an existing token's role immediately caps the token's effective role.
+	opAdminPAT, _, err := env.srv.Auth().CreateAPIToken(ctx, auth.CreateAPITokenParams{
+		AdminID: opAdmin.ID,
+		Actor:   opAdmin.Username,
+		Name:    "op-owned-pat",
+		Role:    auth.RoleOperator,
+		Scopes:  []string{auth.ScopeReadNodes, auth.ScopeWriteNodes},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusCreated, env.doBearer(http.MethodPost, "/api/v1/nodes", opAdminPAT, map[string]any{
+		"name":        "before-demote",
+		"agent_addr":  "10.250.0.103:9223",
+		"public_ipv4": "198.51.100.103",
+	}).Code)
+
+	// Keep owner as the remaining owner while demoting opAdmin to viewer.
+	_ = owner
+	_, err = env.st.UpdateAdminRole(ctx, opAdmin.ID, auth.RoleViewer)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, env.doBearer(http.MethodGet, "/api/v1/nodes", opAdminPAT, nil).Code)
+	assert.Equal(t, http.StatusForbidden, env.doBearer(http.MethodPost, "/api/v1/nodes", opAdminPAT, map[string]any{
+		"name":        "after-demote",
+		"agent_addr":  "10.250.0.104:9223",
+		"public_ipv4": "198.51.100.104",
+	}).Code)
+}
+
 func TestSystemProxyCheckAndEncryptionHealthDiagnostics(t *testing.T) {
 	t.Parallel()
 

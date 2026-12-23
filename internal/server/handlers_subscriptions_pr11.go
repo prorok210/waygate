@@ -3,49 +3,110 @@ package server
 import (
 	"context"
 	"errors"
+	"net/http"
 	"slices"
 	"strconv"
 	"time"
 
-	"github.com/prorok210/waygate/internal/auth"
-	"github.com/prorok210/waygate/internal/server/gen"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
 )
 
-const maxBulkSubscriptionIDs = 200
+const (
+	maxBulkSubscriptionIDs = 200
+
+	bulkActionAssignAccessGroup = "assign_access_group"
+	bulkActionSetChains         = "set_chains"
+	bulkActionExtendExpiryDays  = "extend_expiry_days"
+	bulkActionResetTraffic      = "reset_traffic"
+	bulkActionSetStatus         = "set_status"
+)
+
+type bulkSubscriptionsRequest struct {
+	SubscriptionIDs []int64  `json:"subscription_ids"`
+	Action          string   `json:"action"`
+	AccessGroupID   *int64   `json:"access_group_id"`
+	ChainIDs        *[]int64 `json:"chain_ids,omitempty"`
+	ExtendDays      *int     `json:"extend_days,omitempty"`
+	Status          *string  `json:"status,omitempty"`
+}
+
+// BulkSubscriptionsResponse is returned by POST /api/v1/subscriptions/bulk.
+type BulkSubscriptionsResponse struct {
+	Action          string  `json:"action"`
+	UpdatedCount    int     `json:"updated_count"`
+	SubscriptionIDs []int64 `json:"subscription_ids"`
+}
+
+// SubscriptionDeviceDTO describes a hashed HWID device binding observed for a subscription.
+type SubscriptionDeviceDTO struct {
+	ID          int64     `json:"id"`
+	HWIDPrefix  string    `json:"hwid_prefix"`
+	DeviceLabel string    `json:"device_label"`
+	UserAgent   string    `json:"user_agent"`
+	FirstSeenAt time.Time `json:"first_seen_at"`
+	LastSeenAt  time.Time `json:"last_seen_at"`
+}
+
+// SubscriptionDevicesResponse is returned by GET /api/v1/subscriptions/{id}/devices.
+type SubscriptionDevicesResponse struct {
+	Items      []SubscriptionDeviceDTO `json:"items"`
+	MaxDevices int                     `json:"max_devices"`
+	HWIDMode   string                  `json:"hwid_mode"`
+}
 
 type bulkOpSpec struct {
 	ids       []int64
-	action    gen.BulkSubscriptionAction
+	action    string
 	groupID   *int64
 	chainIDs  []int64
 	extendDay int
 	status    string
 }
 
-func (s *Server) subscriptionsBulkUpdate(ctx context.Context, ac *auth.AuthContext, body *gen.BulkSubscriptionsRequest) (gen.BulkUpdateSubscriptionsResponseObject, error) {
-	spec, err := s.parseAndValidateBulkRequest(ctx, body)
+func (s *Server) routeSubscriptionsBulk(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if requireJSONContentType(w, r) {
+		return
+	}
+	var req bulkSubscriptionsRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+
+	spec, err := s.parseAndValidateBulkRequest(r.Context(), &req)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
-			return gen.BulkUpdateSubscriptions404JSONResponse{NotFoundJSONResponse: notFoundErr(err.Error())}, nil
+			writeError(w, http.StatusNotFound, "not_found", err.Error())
+			return
 		}
-		return gen.BulkUpdateSubscriptions400JSONResponse{BadRequestJSONResponse: badReqErr(err.Error())}, nil
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
 	}
 
 	unlock := s.lockReconcile()
 	defer unlock()
 
-	_, chainUpdates, err := s.prepareBulkChainUpdates(ctx, spec)
+	_, chainUpdates, err := s.prepareBulkChainUpdates(r.Context(), spec)
 	if err != nil {
-		return bulkUpdateErrorResponse(err, "failed to prepare bulk update"), nil
+		writeBulkUpdateError(w, err, "failed to prepare bulk update")
+		return
 	}
 
 	now := s.now().UTC()
 	mutateFn := buildBulkMutator(spec, now)
-	updated, err := s.store.ApplySubscriptionsBulkUpdate(ctx, spec.ids, mutateFn, chainUpdates)
+	updated, err := s.store.ApplySubscriptionsBulkUpdate(r.Context(), spec.ids, mutateFn, chainUpdates)
 	if err != nil {
-		return bulkUpdateErrorResponse(err, "failed to apply bulk update"), nil
+		writeBulkUpdateError(w, err, "failed to apply bulk update")
+		return
 	}
 
 	for i := range updated {
@@ -53,55 +114,55 @@ func (s *Server) subscriptionsBulkUpdate(ctx context.Context, ac *auth.AuthConte
 	}
 	s.publishClusterPendingUpdated()
 
-	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "subscription.bulk", "subscription", string(spec.action), bulkSubscriptionAuditMeta(spec, len(updated)))
-	return gen.BulkUpdateSubscriptions200JSONResponse{
+	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "subscription.bulk", "subscription", spec.action, bulkSubscriptionAuditMeta(spec, len(updated)))
+	writeJSON(w, http.StatusOK, BulkSubscriptionsResponse{
 		Action:          spec.action,
 		UpdatedCount:    len(updated),
-		SubscriptionIds: spec.ids,
-	}, nil
+		SubscriptionIDs: spec.ids,
+	})
 }
 
-func bulkUpdateErrorResponse(err error, fallback string) gen.BulkUpdateSubscriptionsResponseObject {
-	if errors.Is(err, store.ErrNotFound) {
-		return gen.BulkUpdateSubscriptions404JSONResponse{NotFoundJSONResponse: notFoundErr("one or more subscriptions or chains not found")}
+func writeBulkUpdateError(w http.ResponseWriter, err error, fallback string) {
+	switch {
+	case errors.Is(err, store.ErrNotFound):
+		writeError(w, http.StatusNotFound, "not_found", "one or more subscriptions or chains not found")
+	case errors.Is(err, store.ErrInvalidInput):
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid bulk subscription update")
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "conflict", "bulk subscription update conflicted")
+	default:
+		writeError(w, http.StatusInternalServerError, "internal_error", fallback)
 	}
-	if errors.Is(err, store.ErrInvalidInput) {
-		return gen.BulkUpdateSubscriptions400JSONResponse{BadRequestJSONResponse: badReqErr("invalid bulk subscription update")}
-	}
-	if errors.Is(err, store.ErrConflict) {
-		return gen.BulkUpdateSubscriptions409JSONResponse{ConflictJSONResponse: conflictErr("bulk subscription update conflicted")}
-	}
-	return gen.BulkUpdateSubscriptions500JSONResponse{InternalErrorJSONResponse: internalErr(fallback)}
 }
 
 func bulkSubscriptionAuditMeta(spec bulkOpSpec, updatedCount int) map[string]any {
 	meta := map[string]any{
-		"action":        string(spec.action),
+		"action":        spec.action,
 		"updated_count": updatedCount,
 		"ids":           spec.ids,
 	}
 	switch spec.action {
-	case gen.AssignAccessGroup:
+	case bulkActionAssignAccessGroup:
 		if spec.groupID != nil {
 			meta["access_group_id"] = *spec.groupID
 		} else {
 			meta["access_group_id"] = nil
 		}
-	case gen.SetChains:
+	case bulkActionSetChains:
 		meta["chain_ids"] = spec.chainIDs
-	case gen.ExtendExpiryDays:
+	case bulkActionExtendExpiryDays:
 		meta["extend_days"] = spec.extendDay
-	case gen.SetStatus:
+	case bulkActionSetStatus:
 		meta["status"] = spec.status
 	}
 	return meta
 }
 
-func (s *Server) parseAndValidateBulkRequest(ctx context.Context, body *gen.BulkSubscriptionsRequest) (bulkOpSpec, error) {
+func (s *Server) parseAndValidateBulkRequest(ctx context.Context, body *bulkSubscriptionsRequest) (bulkOpSpec, error) {
 	if body == nil {
 		return bulkOpSpec{}, errors.New("request body is required")
 	}
-	ids, err := normalizeBulkSubscriptionIDs(body.SubscriptionIds)
+	ids, err := normalizeBulkSubscriptionIDs(body.SubscriptionIDs)
 	if err != nil {
 		return bulkOpSpec{}, err
 	}
@@ -112,29 +173,29 @@ func (s *Server) parseAndValidateBulkRequest(ctx context.Context, body *gen.Bulk
 	return spec, nil
 }
 
-func (s *Server) applyBulkActionParams(ctx context.Context, body *gen.BulkSubscriptionsRequest, spec *bulkOpSpec) error {
+func (s *Server) applyBulkActionParams(ctx context.Context, body *bulkSubscriptionsRequest, spec *bulkOpSpec) error {
 	switch body.Action {
-	case gen.AssignAccessGroup:
-		if _, err := s.validateSubscriptionAccessGroupID(ctx, body.AccessGroupId); err != nil {
+	case bulkActionAssignAccessGroup:
+		if _, err := s.validateSubscriptionAccessGroupID(ctx, body.AccessGroupID); err != nil {
 			return err
 		}
-		spec.groupID = body.AccessGroupId
-	case gen.SetChains:
-		if body.ChainIds == nil {
+		spec.groupID = body.AccessGroupID
+	case bulkActionSetChains:
+		if body.ChainIDs == nil {
 			return errors.New("chain_ids is required for set_chains")
 		}
-		cids, _, err := s.validateExplicitChainIDs(ctx, *body.ChainIds)
+		cids, _, err := s.validateExplicitChainIDs(ctx, *body.ChainIDs)
 		if err != nil {
 			return err
 		}
 		spec.chainIDs = cids
-	case gen.ExtendExpiryDays:
+	case bulkActionExtendExpiryDays:
 		if body.ExtendDays == nil || *body.ExtendDays < 1 || *body.ExtendDays > 3650 {
 			return errors.New("extend_days must be between 1 and 3650")
 		}
 		spec.extendDay = *body.ExtendDays
-	case gen.ResetTraffic:
-	case gen.SetStatus:
+	case bulkActionResetTraffic:
+	case bulkActionSetStatus:
 		return applyBulkStatusParam(body.Status, spec)
 	default:
 		return errors.New("unsupported bulk action")
@@ -142,11 +203,11 @@ func (s *Server) applyBulkActionParams(ctx context.Context, body *gen.BulkSubscr
 	return nil
 }
 
-func applyBulkStatusParam(raw *gen.BulkSubscriptionsRequestStatus, spec *bulkOpSpec) error {
+func applyBulkStatusParam(raw *string, spec *bulkOpSpec) error {
 	if raw == nil {
 		return errors.New("status is required for set_status")
 	}
-	st := string(*raw)
+	st := *raw
 	if st != topology.UserStatusActive && st != topology.UserStatusDisabled {
 		return errors.New("status must be active or disabled")
 	}
@@ -185,7 +246,7 @@ func (s *Server) prepareBulkChainUpdates(ctx context.Context, spec bulkOpSpec) (
 	if len(subs) != len(spec.ids) {
 		return nil, nil, store.ErrNotFound
 	}
-	if spec.action != gen.SetChains {
+	if spec.action != bulkActionSetChains {
 		return subs, nil, nil
 	}
 	chainByID, err := s.loadChainMapForSubscriptions(ctx, spec.chainIDs)
@@ -220,7 +281,7 @@ func (s *Server) prepareBulkChainUpdates(ctx context.Context, spec bulkOpSpec) (
 
 func buildBulkMutator(spec bulkOpSpec, now time.Time) func(*store.Subscription) {
 	switch spec.action {
-	case gen.AssignAccessGroup:
+	case bulkActionAssignAccessGroup:
 		return func(sub *store.Subscription) {
 			if spec.groupID == nil {
 				sub.AccessGroupID = nil
@@ -229,7 +290,7 @@ func buildBulkMutator(spec bulkOpSpec, now time.Time) func(*store.Subscription) 
 			v := *spec.groupID
 			sub.AccessGroupID = &v
 		}
-	case gen.ExtendExpiryDays:
+	case bulkActionExtendExpiryDays:
 		delta := time.Duration(spec.extendDay) * 24 * time.Hour
 		return func(sub *store.Subscription) {
 			base := now
@@ -242,7 +303,7 @@ func buildBulkMutator(spec bulkOpSpec, now time.Time) func(*store.Subscription) 
 				sub.Status = reevaluateSubscriptionQuotaStatus(sub, now)
 			}
 		}
-	case gen.ResetTraffic:
+	case bulkActionResetTraffic:
 		return func(sub *store.Subscription) {
 			sub.TrafficUsedBytes = 0
 			ts := now
@@ -251,7 +312,7 @@ func buildBulkMutator(spec bulkOpSpec, now time.Time) func(*store.Subscription) 
 				sub.Status = reevaluateSubscriptionQuotaStatus(sub, now)
 			}
 		}
-	case gen.SetStatus:
+	case bulkActionSetStatus:
 		return func(sub *store.Subscription) {
 			if spec.status == topology.UserStatusDisabled {
 				sub.Status = topology.UserStatusDisabled
@@ -265,26 +326,35 @@ func buildBulkMutator(spec bulkOpSpec, now time.Time) func(*store.Subscription) 
 	}
 }
 
-func (s *Server) listSubscriptionDevicesStrict(ctx context.Context, subID int64) (gen.ListSubscriptionDevicesResponseObject, error) {
-	if subID <= 0 {
-		return gen.ListSubscriptionDevices400JSONResponse{BadRequestJSONResponse: badReqErr("invalid subscription id")}, nil
+func (s *Server) routeSubscriptionDevices(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.requireAuth(w, r); !ok {
+		return
 	}
-	subRec, err := s.store.GetSubscriptionByID(ctx, subID)
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w, http.MethodGet)
+		return
+	}
+	subID, err := parsePositiveID(r.PathValue("id"))
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return gen.ListSubscriptionDevices404JSONResponse{NotFoundJSONResponse: notFoundErr("subscription not found")}, nil
-		}
-		return gen.ListSubscriptionDevices500JSONResponse{InternalErrorJSONResponse: internalErr("failed to load subscription")}, nil
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid subscription id")
+		return
 	}
-	devices, err := s.store.ListSubscriptionDevices(ctx, subID)
+	subRec, err := s.store.GetSubscriptionByID(r.Context(), subID)
 	if err != nil {
-		return nil, err
+		writeStoreError(w, err, "subscription not found", "")
+		return
 	}
-	items := make([]gen.SubscriptionDeviceDTO, 0, len(devices))
+	devices, err := s.store.ListSubscriptionDevices(r.Context(), subID)
+	if err != nil {
+		s.effectiveLogger().ErrorContext(r.Context(), "failed to list subscription devices", "subscription_id", subID, "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load subscription devices")
+		return
+	}
+	items := make([]SubscriptionDeviceDTO, 0, len(devices))
 	for _, d := range devices {
-		items = append(items, gen.SubscriptionDeviceDTO{
-			Id:          d.ID,
-			HwidPrefix:  d.HWIDPrefix,
+		items = append(items, SubscriptionDeviceDTO{
+			ID:          d.ID,
+			HWIDPrefix:  d.HWIDPrefix,
 			DeviceLabel: d.DeviceLabel,
 			UserAgent:   d.UserAgent,
 			FirstSeenAt: d.FirstSeenAt,
@@ -295,25 +365,38 @@ func (s *Server) listSubscriptionDevicesStrict(ctx context.Context, subID int64)
 	if mode == "" {
 		mode = store.HWIDModeOff
 	}
-	return gen.ListSubscriptionDevices200JSONResponse{
+	writeJSON(w, http.StatusOK, SubscriptionDevicesResponse{
 		Items:      items,
 		MaxDevices: subRec.MaxDevices,
-		HwidMode:   gen.HWIDMode(mode),
-	}, nil
+		HWIDMode:   mode,
+	})
 }
 
-func (s *Server) deleteSubscriptionDeviceStrict(ctx context.Context, ac *auth.AuthContext, subID, deviceID int64) (gen.DeleteSubscriptionDeviceResponseObject, error) {
-	if subID <= 0 || deviceID <= 0 {
-		return gen.DeleteSubscriptionDevice400JSONResponse{BadRequestJSONResponse: badReqErr("invalid subscription or device id")}, nil
+func (s *Server) routeSubscriptionDeviceByID(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
 	}
-	if err := s.store.DeleteSubscriptionDevice(ctx, subID, deviceID); err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return gen.DeleteSubscriptionDevice404JSONResponse{NotFoundJSONResponse: notFoundErr("device binding not found")}, nil
-		}
-		return gen.DeleteSubscriptionDevice500JSONResponse{InternalErrorJSONResponse: internalErr("failed to delete device binding")}, nil
+	if r.Method != http.MethodDelete {
+		writeMethodNotAllowed(w, http.MethodDelete)
+		return
 	}
-	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "subscription.device.delete", "subscription", strconv.FormatInt(subID, 10), map[string]any{
+	subID, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid subscription id")
+		return
+	}
+	deviceID, err := parsePositiveID(r.PathValue("deviceId"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid device id")
+		return
+	}
+	if err := s.store.DeleteSubscriptionDevice(r.Context(), subID, deviceID); err != nil {
+		writeStoreError(w, err, "device binding not found", "")
+		return
+	}
+	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "subscription.device.delete", "subscription", strconv.FormatInt(subID, 10), map[string]any{
 		"device_id": deviceID,
 	})
-	return gen.DeleteSubscriptionDevice200JSONResponse{Ok: true}, nil
+	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }

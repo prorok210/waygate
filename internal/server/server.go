@@ -473,7 +473,6 @@ func (s *Server) registerRoutes() {
 	s.registerClusterRoutes(m)
 	s.registerEventRoutes(m)
 	s.registerOpsAndSettingsRoutes(m)
-	s.registerPR11Routes(m)
 
 	// Catch-all for unknown /api/* routes (must always return JSON 404, never SPA HTML).
 	m.HandleFunc("/api/", s.handleAPINotFound)
@@ -556,6 +555,11 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	s.handleRoute(m, "/api/v1/subscriptions/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeSubscriptionByID)
 	s.handleRoute(m, "/api/v1/subscriptions/{id}/rotate-token", opPost, s.routeSubscriptionRotateToken)
 	s.handleRoute(m, "/api/v1/subscriptions/{id}/subscription", routePolicy{http.MethodGet: auth.RoleOperator}, s.routeSubscriptionLinks)
+	s.handleRoute(m, "/api/v1/subscriptions/bulk", opPost, s.routeSubscriptionsBulk)
+	s.handleRoute(m, "/api/v1/subscriptions/{id}/devices", readOnly, s.routeSubscriptionDevices)
+	s.handleRoute(m, "/api/v1/subscriptions/{id}/devices/{deviceId}", opDelete, s.routeSubscriptionDeviceByID)
+	s.handleRoute(m, "/api/v1/access-groups", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeAccessGroups)
+	s.handleRoute(m, "/api/v1/access-groups/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeAccessGroupByID)
 
 	s.handleRoute(m, "/api/v1/metrics/summary", readOnly, s.routeMetricsSummary)
 	s.handleRoute(m, "/api/v1/metrics/timeseries", readOnly, s.routeMetricsTimeseries)
@@ -581,6 +585,7 @@ func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	s.handleRoute(m, "/api/v1/chains", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeChains)
 	s.handleRoute(m, "/api/v1/chains/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeChainByID)
 	s.handleRoute(m, "/api/v1/chains/{id}/probe", opPost, s.routeChainProbe)
+	s.handleRoute(m, "/api/v1/chains/validate", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeValidateChainTopology)
 	s.handleRoute(m, "/api/v1/routing-profiles", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeRoutingProfiles)
 	s.handleRoute(m, "/api/v1/routing-profiles/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeRoutingProfileByID)
 
@@ -613,54 +618,11 @@ func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	s.handleRoute(m, "/api/v1/settings/subscription-page/reset", ownerPost, s.routeSettingsSubscriptionPageReset)
 
 	s.handleRoute(m, "/api/v1/audit", readOnly, s.routeAudit)
+	s.handleRoute(m, "/api/v1/search", readOnly, s.routeSearchEntities)
 	s.handleRoute(m, "/api/v1/notify/test", opPost, s.routeNotifyTest)
 	s.handleRoute(m, "/api/v1/system/database", readOnly, s.routeSystemDatabase)
 	s.handleRoute(m, "/api/v1/system/proxy-check", routePolicy{http.MethodGet: auth.RoleOperator}, s.routeSystemProxyCheck)
 	s.handleRoute(m, "/api/v1/system/encryption-health", routePolicy{http.MethodGet: auth.RoleOperator}, s.routeSystemEncryptionHealth)
-}
-
-func (s *Server) registerPR11Routes(m *http.ServeMux) {
-	wrapper := s.newPR11Wrapper()
-	s.handleRoute(m, "/api/v1/access-groups", routePolicy{
-		http.MethodGet:  auth.RoleViewer,
-		http.MethodPost: auth.RoleOperator,
-	}, func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			wrapper.ListAccessGroups(w, r)
-		case http.MethodPost:
-			wrapper.CreateAccessGroup(w, r)
-		}
-	})
-	s.handleRoute(m, "/api/v1/access-groups/{id}", routePolicy{
-		http.MethodGet:    auth.RoleViewer,
-		http.MethodPatch:  auth.RoleOperator,
-		http.MethodDelete: auth.RoleOperator,
-	}, func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			wrapper.GetAccessGroup(w, r)
-		case http.MethodPatch:
-			wrapper.UpdateAccessGroup(w, r)
-		case http.MethodDelete:
-			wrapper.DeleteAccessGroup(w, r)
-		}
-	})
-	s.handleRoute(m, "/api/v1/subscriptions/bulk", routePolicy{
-		http.MethodPost: auth.RoleOperator,
-	}, wrapper.BulkUpdateSubscriptions)
-	s.handleRoute(m, "/api/v1/subscriptions/{id}/devices", routePolicy{
-		http.MethodGet: auth.RoleViewer,
-	}, wrapper.ListSubscriptionDevices)
-	s.handleRoute(m, "/api/v1/subscriptions/{id}/devices/{deviceId}", routePolicy{
-		http.MethodDelete: auth.RoleOperator,
-	}, wrapper.DeleteSubscriptionDevice)
-	s.handleRoute(m, "/api/v1/search", routePolicy{
-		http.MethodGet: auth.RoleViewer,
-	}, wrapper.SearchEntities)
-	s.handleRoute(m, "/api/v1/chains/validate", routePolicy{
-		http.MethodPost: auth.RoleViewer,
-	}, wrapper.ValidateChainTopology)
 }
 
 func (s *Server) handleAPINotFound(w http.ResponseWriter, _ *http.Request) {
