@@ -577,7 +577,7 @@ func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, s
 
 	reloadCtx, cancelReload := context.WithCancel(ctx)
 	sighupDone := startSIGHUPReloadLoop(reloadCtx, reloader, tunnelClient, mirrorSrv, errLog)
-	renewDone := startCertRenewLoop(reloadCtx, certPath, keyPath, reloader, tunnelClient, renewTriggerCh, errLog)
+	renewDone := startCertRenewLoop(reloadCtx, certPath, keyPath, reloader, tunnelClient, renewTriggerCh, errLog, slogger)
 	defer func() {
 		cancelReload()
 		<-sighupDone
@@ -628,6 +628,7 @@ func startCertRenewLoop(
 	tunnelClient *tunnel.Client,
 	triggerCh <-chan struct{},
 	errLog *log.Logger,
+	logger *slog.Logger,
 ) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
@@ -646,7 +647,9 @@ func startCertRenewLoop(
 				KeyPath:   keyPath,
 				Reloader:  reloader,
 				Renew:     tunnelClient.RenewClientCert,
+				Verify:    tunnelClient.VerifyCredentials,
 				Threshold: tunnel.DefaultCertRenewThreshold,
+				Logger:    logger,
 			})
 			if rerr != nil {
 				errLog.Printf("client mTLS cert renewal failed (keeping existing cert): %s", agent.SanitizeError(rerr))

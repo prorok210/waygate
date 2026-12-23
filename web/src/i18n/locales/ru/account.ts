@@ -89,6 +89,12 @@ export const accountRu = {
     recoveryCodesEmptyWarning:
       'Резервные коды закончились. Немедленно перевыпустите новый набор, пока доступен аутентификатор.',
     regenerateCodesButton: 'Перевыпустить коды',
+    regenerateConfirmDialog: {
+      title: 'Перевыпустить резервные коды?',
+      description:
+        'Выпуск нового набора немедленно аннулирует все ранее выданные резервные коды. Продолжить?',
+      confirmLabel: 'Перевыпустить коды',
+    },
     regenerateFallbackError: 'Не удалось перевыпустить резервные коды.',
     regeneratedToastTitle: 'Резервные коды перевыпущены',
     regeneratedToastDescription: 'Сохраните {{count}} новых резервных кодов перед закрытием окна.',

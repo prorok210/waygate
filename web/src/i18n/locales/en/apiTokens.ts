@@ -84,7 +84,7 @@ export const apiTokensEn = {
     nameRequired: 'Enter a token name.',
     nameLength: 'Token name must be 64 characters or fewer.',
     scopesRequired: 'Select at least one permission scope.',
-    invalidCidr: 'Enter valid IPv4/IPv6 addresses or CIDR ranges.',
+    invalidCidr: 'Enter valid IPv4/IPv6 addresses or non-/0 CIDR ranges.',
   },
   toasts: {
     createdTitle: 'API token issued',

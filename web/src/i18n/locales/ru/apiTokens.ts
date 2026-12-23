@@ -88,7 +88,7 @@ export const apiTokensRu = {
     nameRequired: 'Укажите название токена.',
     nameLength: 'Название токена не должно превышать 64 символа.',
     scopesRequired: 'Выберите хотя бы одну область доступа.',
-    invalidCidr: 'Введите корректные IPv4/IPv6-адреса или CIDR-подсети.',
+    invalidCidr: 'Введите корректные IPv4/IPv6-адреса или CIDR-подсети (кроме /0).',
   },
   toasts: {
     createdTitle: 'API-токен выпущен',

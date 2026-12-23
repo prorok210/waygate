@@ -23,6 +23,7 @@ export function useTotpSecurity() {
   const [regenerateError, setRegenerateError] = useState<AccountApiErrorState | null>(null);
   const [copiedField, setCopiedField] = useState<'secret' | 'uri' | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
+  const [regenerateConfirmOpen, setRegenerateConfirmOpen] = useState(false);
   const [disableDialogOpen, setDisableDialogOpen] = useState(false);
 
   useEffect(() => {
@@ -94,6 +95,7 @@ export function useTotpSecurity() {
   const regenerateMutation = useMutation({
     ...accountMutations.regenerateRecoveryCodes(),
     onSuccess: (res) => {
+      setRegenerateConfirmOpen(false);
       setRegenerateError(null);
       setRecoveryCodesRemaining(res.recovery_codes_remaining);
       setRecoveryCodes(res.recovery_codes);
@@ -105,6 +107,7 @@ export function useTotpSecurity() {
       });
     },
     onError: (err) => {
+      setRegenerateConfirmOpen(false);
       if (err instanceof ApiError) {
         setRegenerateError({
           code: err.code,
@@ -156,6 +159,8 @@ export function useTotpSecurity() {
     copiedField,
     recoveryCodes,
     clearRecoveryCodes: () => setRecoveryCodes(null),
+    regenerateConfirmOpen,
+    setRegenerateConfirmOpen,
     disableDialogOpen,
     setDisableDialogOpen,
     isSettingUp: setupMutation.isPending,

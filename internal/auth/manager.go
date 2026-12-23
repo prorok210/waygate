@@ -226,13 +226,14 @@ type AdminIdentity struct {
 //
 //nolint:revive // AuthContext is part of the exported cross-package API consumed by internal/server.
 type AuthContext struct {
-	Admin          AdminIdentity
-	Session        store.Session
-	IsPAT          bool
-	APITokenID     int64
-	APITokenName   string
-	APITokenPrefix string
-	APITokenScopes []string
+	Admin           AdminIdentity
+	Session         store.Session
+	SessionExtended bool
+	IsPAT           bool
+	APITokenID      int64
+	APITokenName    string
+	APITokenPrefix  string
+	APITokenScopes  []string
 }
 
 // LoginResult is returned by Login and CompleteTOTP.
@@ -1105,7 +1106,7 @@ func (m *Manager) AuthenticateRequestWithClientAddr(ctx context.Context, r *http
 	}
 
 	// Throttle DB last_seen_at / sliding expires_at writes to reduce read-traffic write amplification.
-	m.refreshSessionSlidingTTL(ctx, sess, now, absExpiresAt)
+	extended := m.refreshSessionSlidingTTL(ctx, sess, now, absExpiresAt)
 
 	return &AuthContext{
 		Admin: AdminIdentity{
@@ -1114,13 +1115,14 @@ func (m *Manager) AuthenticateRequestWithClientAddr(ctx context.Context, r *http
 			Role:        admin.Role,
 			TOTPEnabled: admin.TOTPEnabled,
 		},
-		Session: *sess,
+		Session:         *sess,
+		SessionExtended: extended,
 	}, nil
 }
 
-func (m *Manager) refreshSessionSlidingTTL(ctx context.Context, sess *store.Session, now, absExpiresAt time.Time) {
+func (m *Manager) refreshSessionSlidingTTL(ctx context.Context, sess *store.Session, now, absExpiresAt time.Time) bool {
 	if now.Sub(sess.LastSeenAt) < m.sessionTouchInterval {
-		return
+		return false
 	}
 	nextExpiresAt := now.Add(m.sessionTTL)
 	if nextExpiresAt.After(absExpiresAt) {
@@ -1131,14 +1133,17 @@ func (m *Manager) refreshSessionSlidingTTL(ctx context.Context, sess *store.Sess
 	}
 	if extStore, ok := m.store.(sessionExtendStore); ok {
 		if err := extStore.TouchSessionAndExtend(ctx, sess.ID, now, nextExpiresAt); err == nil {
+			extended := nextExpiresAt.After(sess.ExpiresAt)
 			sess.LastSeenAt = now
 			sess.ExpiresAt = nextExpiresAt
+			return extended
 		}
-		return
+		return false
 	}
 	if err := m.store.TouchSession(ctx, sess.ID, now); err == nil {
 		sess.LastSeenAt = now
 	}
+	return false
 }
 
 // Logout revokes the session identified by the session cookie.

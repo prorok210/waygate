@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react';
 import {
   Button,
+  ConfirmDialog,
   Copy,
   FormField,
   InlineAlertBanner,
@@ -105,7 +106,7 @@ export function TotpSecurityCard() {
               variant="secondary"
               size="md"
               loading={totp.isRegenerating}
-              onClick={totp.regenerateRecoveryCodes}
+              onClick={() => totp.setRegenerateConfirmOpen(true)}
             >
               {t('account.totp.regenerateCodesButton')}
             </Button>
@@ -255,6 +256,18 @@ export function TotpSecurityCard() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={totp.regenerateConfirmOpen}
+        onOpenChange={totp.setRegenerateConfirmOpen}
+        variant="destructive"
+        title={t('account.totp.regenerateConfirmDialog.title')}
+        description={t('account.totp.regenerateConfirmDialog.description')}
+        confirmLabel={t('account.totp.regenerateConfirmDialog.confirmLabel')}
+        cancelLabel={t('account.cancel')}
+        loading={totp.isRegenerating}
+        onConfirm={totp.regenerateRecoveryCodes}
+      />
 
       <RecoveryCodesDialog
         open={Boolean(totp.recoveryCodes && totp.recoveryCodes.length > 0)}

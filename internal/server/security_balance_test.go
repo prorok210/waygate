@@ -168,8 +168,11 @@ func TestAPITokensEndpointsAndStrictLeastPrivilegePolicy(t *testing.T) {
 		{http.MethodPost, "/api/v1/auth/step-up", map[string]any{"password": "x"}},
 		{http.MethodPost, "/api/v1/auth/totp/recovery-codes/regenerate", map[string]any{}},
 		{http.MethodGet, "/api/v1/admins", nil},
+		{http.MethodPut, "/api/v1/admins", map[string]any{}},
 		{http.MethodGet, "/api/v1/api-tokens", nil},
 		{http.MethodGet, "/api/v1/settings/general", nil},
+		{http.MethodDelete, "/api/v1/settings/general", nil},
+		{http.MethodDelete, "/api/v1/auth/me", nil},
 		{http.MethodPut, "/api/v1/nodes/1/config", map[string]any{"config_mode": "raw"}},
 		{http.MethodPost, "/api/v1/nodes/1/config/reset", map[string]any{}},
 		{http.MethodPost, "/api/v1/nodes/1/config/reveal-secrets", map[string]any{}},
@@ -274,6 +277,90 @@ func TestSystemProxyCheckAndEncryptionHealthDiagnostics(t *testing.T) {
 	assert.Equal(t, 1, encResp.KeyringKeyCount)
 	assert.Equal(t, 0, encResp.LegacyV1Rows)
 	assert.NotContains(t, encRec.Body.String(), "v2:")
+}
+
+func TestSlidingSessionRefreshesSessionCookie(t *testing.T) {
+	t.Parallel()
+
+	env := newTestEnv(t)
+	_, sess := createAdminSessionWithRole(t, env, "slide-cookie", "OwnerPass#123456", auth.RoleOwner)
+	var origSessionVal string
+	for _, c := range sess.cookies {
+		if c.Name == auth.SessionCookieName {
+			origSessionVal = c.Value
+		}
+	}
+	require.NotEmpty(t, origSessionVal)
+
+	findCookie := func(rec *httptest.ResponseRecorder, name string) *http.Cookie {
+		for _, c := range rec.Result().Cookies() {
+			if c.Name == name {
+				return c
+			}
+		}
+		return nil
+	}
+
+	// Within 5m touch throttle window: waygate_session must NOT be re-issued.
+	env.advance(2 * time.Minute)
+	withinRec := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, sess)
+	require.Equal(t, http.StatusOK, withinRec.Code)
+	assert.Nil(t, findCookie(withinRec, auth.SessionCookieName))
+	assert.NotNil(t, findCookie(withinRec, auth.CSRFCookieName))
+
+	// Past 5m throttle window: GET /api/v1/auth/me refreshes both waygate_session and waygate_csrf
+	// with the extended sliding expiry and preserved security flags.
+	env.advance(10 * time.Minute)
+	nowAfterSlide := env.currentTime()
+	expectedExp := nowAfterSlide.Add(auth.DefaultSessionTTL).UTC().Truncate(time.Second)
+
+	slideRec := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, sess)
+	require.Equal(t, http.StatusOK, slideRec.Code)
+	sessCookie := findCookie(slideRec, auth.SessionCookieName)
+	csrfCookie := findCookie(slideRec, auth.CSRFCookieName)
+	require.NotNil(t, sessCookie)
+	require.NotNil(t, csrfCookie)
+	assert.Equal(t, origSessionVal, sessCookie.Value)
+	assert.True(t, sessCookie.HttpOnly)
+	assert.Equal(t, http.SameSiteStrictMode, sessCookie.SameSite)
+	assert.Equal(t, "/", sessCookie.Path)
+	assert.True(t, sessCookie.Expires.Equal(expectedExp), "got %v, want %v", sessCookie.Expires, expectedExp)
+	assert.Equal(t, int(auth.DefaultSessionTTL.Seconds()), sessCookie.MaxAge)
+	assert.True(t, csrfCookie.Expires.Equal(expectedExp))
+
+	// Another authenticated route past the next 5m window also refreshes waygate_session.
+	env.advance(10 * time.Minute)
+	expectedExp2 := env.currentTime().Add(auth.DefaultSessionTTL).UTC().Truncate(time.Second)
+	nodesRec := env.doReq(http.MethodGet, "/api/v1/nodes", nil, sess)
+	require.Equal(t, http.StatusOK, nodesRec.Code)
+	sessCookie2 := findCookie(nodesRec, auth.SessionCookieName)
+	require.NotNil(t, sessCookie2)
+	assert.Equal(t, origSessionVal, sessCookie2.Value)
+	assert.True(t, sessCookie2.Expires.Equal(expectedExp2))
+}
+
+func TestUnlockAdminByUsernameClearsStepUpLimiter(t *testing.T) {
+	t.Parallel()
+
+	limiter := auth.NewRateLimiter(auth.RateLimiterConfig{
+		Limit:  1,
+		Window: time.Minute,
+	})
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.StepUpLimiter = limiter
+	})
+	_, sess := createAdminSessionWithRole(t, env, "unlock-stepup", "OwnerPass#123456", auth.RoleOwner)
+
+	// 1st attempt consumes the 1-request budget; 2nd is rate-limited (429).
+	rec1 := env.doReq(http.MethodPost, "/api/v1/auth/step-up", map[string]any{"password": "OwnerPass#123456"}, sess)
+	require.Equal(t, http.StatusOK, rec1.Code)
+	rec2 := env.doReq(http.MethodPost, "/api/v1/auth/step-up", map[string]any{"password": "OwnerPass#123456"}, sess)
+	require.Equal(t, http.StatusTooManyRequests, rec2.Code)
+
+	// UnlockAdminByUsername clears stepUpLimiter for the admin -> immediate retry succeeds (200).
+	env.srv.UnlockAdminByUsername(context.Background(), "unlock-stepup")
+	rec3 := env.doReq(http.MethodPost, "/api/v1/auth/step-up", map[string]any{"password": "OwnerPass#123456"}, sess)
+	require.Equal(t, http.StatusOK, rec3.Code)
 }
 
 func updateSessionFromCookies(prev *clientSession, rec *httptest.ResponseRecorder) *clientSession {

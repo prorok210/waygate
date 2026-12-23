@@ -85,6 +85,12 @@ export const accountEn = {
     recoveryCodesEmptyWarning:
       'No recovery codes remain. Regenerate a new set immediately while you still have authenticator access.',
     regenerateCodesButton: 'Regenerate Codes',
+    regenerateConfirmDialog: {
+      title: 'Regenerate Recovery Codes?',
+      description:
+        'Generating a new set immediately invalidates all previously issued recovery codes. Continue?',
+      confirmLabel: 'Regenerate Codes',
+    },
     regenerateFallbackError: 'Unable to regenerate recovery codes.',
     regeneratedToastTitle: 'Recovery codes regenerated',
     regeneratedToastDescription: 'Save your {{count}} new recovery codes before closing the dialog.',

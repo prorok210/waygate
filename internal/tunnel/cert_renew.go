@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"strings"
@@ -26,6 +27,10 @@ const (
 
 	// DefaultCertRenewThreshold triggers automatic renewal when leaf validity drops below 30 days.
 	DefaultCertRenewThreshold = 30 * 24 * time.Hour
+
+	// DefaultCertRenewMaxRemainingValidity is the server-enforced ceiling allowing renewal only
+	// when the node's current client certificate has strictly less than 45 days remaining.
+	DefaultCertRenewMaxRemainingValidity = 45 * 24 * time.Hour
 
 	// DefaultRenewedCertValidity is the lifetime of newly renewed node client certificates (90 days).
 	DefaultRenewedCertValidity = 90 * 24 * time.Hour
@@ -48,8 +53,8 @@ type CertRenewResponse struct {
 }
 
 // CertRenewHandler validates and signs a node client CSR on behalf of an already-authenticated
-// reverse-tunnel node (nodeID, agentIdentity). Returning an error fails closed.
-type CertRenewHandler func(ctx context.Context, nodeID int64, agentIdentity string, req CertRenewRequest) (*CertRenewResponse, int, string, error)
+// reverse-tunnel node (nodeID, agentIdentity, peerSerial). Returning an error fails closed.
+type CertRenewHandler func(ctx context.Context, nodeID int64, agentIdentity, peerSerial string, req CertRenewRequest) (*CertRenewResponse, int, string, error)
 
 // ParseAndVerifyCSRSubject verifies the PKCS#10 CSR signature, ECDSA P-256 curve, and returns its Subject CN.
 func ParseAndVerifyCSRSubject(csrPEM []byte) (string, error) {
@@ -148,6 +153,7 @@ type AgentCertRenewConfig struct {
 	Verify    func(ctx context.Context) error
 	Threshold time.Duration
 	Now       func() time.Time
+	Logger    *slog.Logger
 }
 
 // MaybeRenewAgentCert checks whether the node's leaf client certificate is within Threshold
@@ -179,10 +185,20 @@ func applyRenewedCertWithRollback(
 	cfg AgentCertRenewConfig,
 	newCertPEM, newKeyPEM, prevCertPEM, prevKeyPEM []byte,
 ) error {
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
 	rollback := func() {
-		_ = pki.WriteSecretFile(cfg.KeyPath, prevKeyPEM)
-		_ = pki.WriteSecretFile(cfg.CertPath, prevCertPEM)
-		_ = cfg.Reloader.Reload()
+		if err := pki.WriteSecretFile(cfg.KeyPath, prevKeyPEM); err != nil {
+			logger.Error("tunnel: failed to roll back client key", "path", cfg.KeyPath, "error", err.Error())
+		}
+		if err := pki.WriteSecretFile(cfg.CertPath, prevCertPEM); err != nil {
+			logger.Error("tunnel: failed to roll back client certificate", "path", cfg.CertPath, "error", err.Error())
+		}
+		if err := cfg.Reloader.Reload(); err != nil {
+			logger.Error("tunnel: failed to reload rolled-back client credentials", "error", err.Error())
+		}
 	}
 	if err := pki.WriteSecretFile(cfg.KeyPath, newKeyPEM); err != nil {
 		return fmt.Errorf("tunnel: write renewed key: %w", err)

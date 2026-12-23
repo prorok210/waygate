@@ -66,10 +66,10 @@ function isValidCIDRToken(token: string): boolean {
   if (!/^\d+$/.test(prefixRaw)) return false;
   const prefix = Number(prefixRaw);
   if (isValidIPv4(addr)) {
-    return prefix >= 0 && prefix <= 32;
+    return prefix > 0 && prefix <= 32;
   }
   if (addr.includes(':') && /^[0-9a-fA-F:]+$/.test(addr)) {
-    return prefix >= 0 && prefix <= 128;
+    return prefix > 0 && prefix <= 128;
   }
   return false;
 }

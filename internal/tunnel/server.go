@@ -401,6 +401,10 @@ func (s *Server) handleRawConn(ctx context.Context, rawConn net.Conn, chanLn *ch
 		s.serveVerifiedTunnelConn(ctx, tlsConn, cs, TransportMTLS, remoteIP)
 		return
 	}
+	if cs.NegotiatedProtocol == ALPNTunnelProbe {
+		s.serveMTLSProbeConn(ctx, tlsConn, cs, TransportMTLS, remoteIP)
+		return
+	}
 
 	if err := chanLn.Enqueue(tlsConn); err != nil {
 		_ = tlsConn.Close()
@@ -438,7 +442,7 @@ func (s *Server) checkPeerCertRevoked(ctx context.Context, cs tls.ConnectionStat
 	return false
 }
 
-func (s *Server) startSubProxyServer(nodeID int64, agentIdentity string, yamuxSess *yamux.Session) (*http.Server, chan struct{}) {
+func (s *Server) startSubProxyServer(nodeID int64, agentIdentity, peerSerial string, yamuxSess *yamux.Session) (*http.Server, chan struct{}) {
 	var subHandler http.Handler
 	if s.subProxyHandler != nil {
 		subHandler = s.subProxyHandler(nodeID)
@@ -448,7 +452,7 @@ func (s *Server) startSubProxyServer(nodeID int64, agentIdentity string, yamuxSe
 	}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == PathTunnelCertRenew {
-			s.handleCertRenewHTTP(w, r, nodeID, agentIdentity)
+			s.handleCertRenewHTTP(w, r, nodeID, agentIdentity, peerSerial)
 			return
 		}
 		if subHandler != nil {
@@ -476,7 +480,7 @@ func (s *Server) startSubProxyServer(nodeID int64, agentIdentity string, yamuxSe
 	return srv, done
 }
 
-func (s *Server) handleCertRenewHTTP(w http.ResponseWriter, r *http.Request, nodeID int64, agentIdentity string) {
+func (s *Server) handleCertRenewHTTP(w http.ResponseWriter, r *http.Request, nodeID int64, agentIdentity, peerSerial string) {
 	setTunnelSecurityHeaders(w)
 	if s.certRenewHandler == nil {
 		writeTunnelJSONError(w, http.StatusServiceUnavailable, "renew_unavailable", "certificate renewal is not enabled")
@@ -504,7 +508,7 @@ func (s *Server) handleCertRenewHTTP(w http.ResponseWriter, r *http.Request, nod
 		writeTunnelJSONError(w, http.StatusBadRequest, "bad_request", "unexpected trailing JSON data")
 		return
 	}
-	resp, statusCode, errCode, herr := s.certRenewHandler(r.Context(), nodeID, agentIdentity, req)
+	resp, statusCode, errCode, herr := s.certRenewHandler(r.Context(), nodeID, agentIdentity, peerSerial, req)
 	if herr != nil {
 		if statusCode == 0 {
 			statusCode = http.StatusForbidden
@@ -551,10 +555,10 @@ func (s *Server) serveVerifiedTunnelConn(
 		s.logger.Warn("tunnel yamux init failed", "node_id", nodeID, "transport", transport, "error", err.Error())
 		return
 	}
-	bounded := NewSession(yamuxSess, s.maxStreamsPerNode)
-	subProxySrv, subProxyDone := s.startSubProxyServer(nodeID, agentIdentity, yamuxSess)
-
 	peerSerial, peerExpiresAt := extractPeerCertInfo(cs)
+	bounded := NewSession(yamuxSess, s.maxStreamsPerNode)
+	subProxySrv, subProxyDone := s.startSubProxyServer(nodeID, agentIdentity, peerSerial, yamuxSess)
+
 	token := s.registry.RegisterWithCertInfo(nodeID, agentIdentity, transport, remoteIP, peerSerial, peerExpiresAt, bounded)
 	connected := false
 
@@ -589,6 +593,34 @@ func (s *Server) serveVerifiedTunnelConn(
 	}
 }
 
+func (s *Server) serveMTLSProbeConn(
+	ctx context.Context,
+	conn net.Conn,
+	cs tls.ConnectionState,
+	transport string,
+	remoteIP string,
+) {
+	defer func() { _ = conn.Close() }()
+
+	agentIdentity, err := ExtractVerifiedAgentIdentity(cs)
+	if err != nil {
+		s.logger.Warn("tunnel probe peer rejected", "transport", transport, "remote_ip", remoteIP, "error", err.Error())
+		return
+	}
+	if s.checkPeerCertRevoked(ctx, cs, transport, remoteIP, agentIdentity) {
+		return
+	}
+	resolveCtx, cancel := context.WithTimeout(ctx, s.handshakeTimeout)
+	nodeID, err := s.resolveNode(resolveCtx, agentIdentity)
+	cancel()
+	if err != nil || nodeID <= 0 {
+		s.logger.Warn("tunnel probe node resolution failed", "transport", transport, "remote_ip", remoteIP, "agent_id", agentIdentity)
+		return
+	}
+	_ = conn.SetWriteDeadline(time.Now().Add(s.handshakeTimeout))
+	_, _ = conn.Write([]byte{1})
+}
+
 func (s *Server) outerTLSConfig() *tls.Config {
 	return &tls.Config{
 		MinVersion: tls.VersionTLS13,
@@ -599,6 +631,9 @@ func (s *Server) outerTLSConfig() *tls.Config {
 			}
 			if slices.Contains(hello.SupportedProtos, ALPNTunnel) {
 				return s.strictMTLSConfig(snap, []string{ALPNTunnel}), nil
+			}
+			if slices.Contains(hello.SupportedProtos, ALPNTunnelProbe) {
+				return s.strictMTLSConfig(snap, []string{ALPNTunnelProbe}), nil
 			}
 			return &tls.Config{
 				MinVersion:             tls.VersionTLS13,
@@ -696,6 +731,10 @@ func (s *Server) handleWebSocketTunnel(runCtx context.Context, w http.ResponseWr
 		return
 	}
 	wsConn.SetReadLimit(wsAuthenticatedReadLimit)
+	if r.URL.Query().Get("probe") == "1" {
+		s.serveMTLSProbeConn(sessCtx, innerTLS, innerTLS.ConnectionState(), TransportWSS, remoteIP)
+		return
+	}
 	s.serveVerifiedTunnelConn(sessCtx, innerTLS, innerTLS.ConnectionState(), TransportWSS, remoteIP)
 }
 

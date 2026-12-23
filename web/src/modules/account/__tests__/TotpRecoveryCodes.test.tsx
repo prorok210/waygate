@@ -43,11 +43,13 @@ describe('TotpSecurityCard recovery codes', () => {
     vi.restoreAllMocks();
   });
 
-  it('warns when remaining count is low and regenerates codes with ack dialog', async () => {
+  it('warns when remaining count is low, asks confirmation before regenerating, and shows ack dialog', async () => {
     const user = userEvent.setup({ delay: null });
+    let regenCalls = 0;
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.endsWith('/api/v1/auth/totp/recovery-codes/regenerate') && init?.method === 'POST') {
+        regenCalls += 1;
         return jsonResponse({
           recovery_codes: ['AAAA-1111-BBBB-2222', 'CCCC-3333-DDDD-4444'],
           recovery_codes_remaining: 8,
@@ -69,6 +71,26 @@ describe('TotpSecurityCard recovery codes', () => {
     expect(screen.getByText(/Only 2 recovery code/i)).toBeVisible();
 
     await user.click(screen.getByRole('button', { name: 'Regenerate Codes' }));
+    const confirmDialog = await screen.findByRole('alertdialog');
+    expect(confirmDialog).toHaveTextContent('Regenerate Recovery Codes?');
+    expect(regenCalls).toBe(0);
+
+    // Canceling pre-confirmation must NOT invalidate existing codes.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => {
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+    });
+    expect(regenCalls).toBe(0);
+
+    // Confirming triggers the POST and opens the one-time recovery codes ack dialog.
+    await user.click(screen.getByRole('button', { name: 'Regenerate Codes' }));
+    const confirmDialogAgain = await screen.findByRole('alertdialog');
+    const confirmBtn = Array.from(confirmDialogAgain.querySelectorAll('button')).find(
+      (b) => b.textContent?.trim() === 'Regenerate Codes',
+    );
+    expect(confirmBtn).toBeDefined();
+    await user.click(confirmBtn!);
+    expect(regenCalls).toBe(1);
     expect(await screen.findByText('AAAA-1111-BBBB-2222')).toBeVisible();
 
     const doneBtn = screen.getByRole('button', { name: 'Done' });

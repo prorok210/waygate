@@ -181,6 +181,21 @@ func ValidateAPITokenScopes(raw []string) ([]string, error) {
 	return out, nil
 }
 
+func parseAPITokenCIDREntry(s string) (netip.Prefix, error) {
+	if strings.Contains(s, "/") {
+		pfx, err := netip.ParsePrefix(s)
+		if err != nil || !pfx.IsValid() || pfx.Bits() == 0 || pfx.Addr().Zone() != "" || pfx.Addr().Is4In6() {
+			return netip.Prefix{}, fmt.Errorf("%w: invalid CIDR %q (non-/0 IPv4/IPv6 CIDR required)", ErrInvalidAPITokenInput, s)
+		}
+		return pfx.Masked(), nil
+	}
+	addr, err := netip.ParseAddr(s)
+	if err != nil || !addr.IsValid() || addr.Zone() != "" || addr.Is4In6() {
+		return netip.Prefix{}, fmt.Errorf("%w: invalid IP or CIDR %q (non-/0 IPv4/IPv6 address or CIDR required)", ErrInvalidAPITokenInput, s)
+	}
+	return netip.PrefixFrom(addr, addr.BitLen()).Masked(), nil
+}
+
 // ValidateAPITokenCIDRs validates and canonicalizes optional CIDR allowlist entries.
 func ValidateAPITokenCIDRs(raw []string) ([]string, error) {
 	if len(raw) == 0 {
@@ -196,11 +211,11 @@ func ValidateAPITokenCIDRs(raw []string) ([]string, error) {
 		if s == "" {
 			continue
 		}
-		pfx, err := netip.ParsePrefix(s)
-		if err != nil || !pfx.IsValid() || pfx.Bits() == 0 || pfx.Addr().Zone() != "" || pfx.Addr().Is4In6() {
-			return nil, fmt.Errorf("%w: invalid CIDR %q (non-/0 IPv4/IPv6 CIDR required)", ErrInvalidAPITokenInput, s)
+		pfx, err := parseAPITokenCIDREntry(s)
+		if err != nil {
+			return nil, err
 		}
-		canon := pfx.Masked().String()
+		canon := pfx.String()
 		if _, dup := seen[canon]; dup {
 			continue
 		}

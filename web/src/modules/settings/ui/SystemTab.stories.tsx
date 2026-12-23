@@ -158,7 +158,7 @@ export const DiagnosticsWarnings = meta.story({
           strict_v2: false,
           keyring_key_count: 2,
           legacy_v1_rows: 3,
-          legacy_v1_by_column: { 'nodes.reality_private_key': 2, 'providers.config_enc': 1 },
+          legacy_v1_by_column: { 'nodes.reality_private_key_enc': 2, 'providers.config_enc': 1 },
           warnings: ['legacy_v1_present', 'strict_v2_disabled', 'multiple_keyring_keys'],
         }),
       ),
@@ -168,7 +168,7 @@ export const DiagnosticsWarnings = meta.story({
   play: async ({ canvas }) => {
     await expect(await canvas.findByRole('heading', { name: 'Proxy & TLS Self-Check' })).toBeVisible();
     await expect(await canvas.findByRole('heading', { name: 'Encryption Health' })).toBeVisible();
-    await expect(await canvas.findByText(/nodes\.reality_private_key: 2/i)).toBeVisible();
+    await expect(await canvas.findByText(/nodes\.reality_private_key_enc: 2/i)).toBeVisible();
     await expect(canvas.getByText(/legacy v1 encrypted rows remain/i)).toBeVisible();
   },
 });

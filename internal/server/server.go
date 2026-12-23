@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -640,6 +641,11 @@ func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*auth.Auth
 			return nil, false
 		}
 	}
+	if !ac.IsPAT && ac.SessionExtended {
+		if cookie, err := r.Cookie(auth.SessionCookieName); err == nil && strings.TrimSpace(cookie.Value) != "" {
+			auth.SetSessionCookie(w, r, cookie.Value, ac.Session.ExpiresAt, s.now(), s.cookieOptions())
+		}
+	}
 	return ac, true
 }
 
@@ -664,6 +670,9 @@ func (s *Server) UnlockAdminByUsername(ctx context.Context, username string) {
 	if s.store != nil && s.auth != nil {
 		if adm, err := s.store.GetAdminByUsername(ctx, normUser); err == nil && adm != nil {
 			s.auth.UnlockAdmin(adm.ID)
+			if s.stepUpLimiter != nil {
+				s.stepUpLimiter.Reset("admin:" + strconv.FormatInt(adm.ID, 10))
+			}
 		}
 	}
 }

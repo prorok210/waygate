@@ -144,7 +144,7 @@ describe('ApiTokensSettingsTab', () => {
     await user.type(screen.getByLabelText(/Allowed IP \/ CIDR List/i), 'not-an-ip');
     await user.click(screen.getByRole('button', { name: 'Generate Token' }));
 
-    expect(await screen.findByText('Enter valid IPv4/IPv6 addresses or CIDR ranges.')).toBeVisible();
+    expect(await screen.findByText('Enter valid IPv4/IPv6 addresses or non-/0 CIDR ranges.')).toBeVisible();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });

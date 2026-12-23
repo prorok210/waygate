@@ -222,6 +222,106 @@ func TestStepUpBackoffCurveAndClearStepUp(t *testing.T) {
 	assert.Equal(t, 0, mgr.StepUpSecondsRemaining(*sess))
 }
 
+func TestStepUpBackoffFourthFailureAndCrossSessionTOTPBackoff(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2026, 8, 5, 9, 0, 0, 0, time.UTC)
+	mgr, st := newTestManager(t, &now)
+	ctx := context.Background()
+	pwd := newTestPassword(t)
+
+	adm, err := mgr.CreateAdmin(ctx, "cross-backoff-admin", pwd)
+	require.NoError(t, err)
+	setup, err := mgr.BeginTOTPSetup(ctx, adm.ID)
+	require.NoError(t, err)
+	totpCode, err := GenerateTOTPCode(setup.Secret, now)
+	require.NoError(t, err)
+	_, loginResA, err := mgr.EnableTOTPAndRotateSession(ctx, adm.ID, totpCode)
+	require.NoError(t, err)
+	sessA, err := st.GetSessionByTokenHash(ctx, HashToken(loginResA.SessionToken))
+	require.NoError(t, err)
+
+	// Open a second session B for the same admin.
+	lrB, err := mgr.Login(ctx, "cross-backoff-admin", pwd, "198.51.100.31")
+	require.NoError(t, err)
+	now = now.Add(35 * time.Second)
+	codeB, err := GenerateTOTPCode(setup.Secret, now)
+	require.NoError(t, err)
+	loginResB, err := mgr.CompleteTOTP(ctx, lrB.ChallengeToken, codeB, "198.51.100.31")
+	require.NoError(t, err)
+	sessB, err := st.GetSessionByTokenHash(ctx, HashToken(loginResB.SessionToken))
+	require.NoError(t, err)
+
+	// Failures 1 & 2: no backoff. Failure 3: engages 2s step-up backoff.
+	for i := 0; i < 3; i++ {
+		_, err = mgr.VerifyStepUp(ctx, sessA.ID, adm.ID, pwd, "000000", "test")
+		require.ErrorIs(t, err, ErrInvalidTOTPCode)
+	}
+	_, err = mgr.VerifyStepUp(ctx, sessB.ID, adm.ID, pwd, "000000", "test")
+	var backoffErr *TOTPBackoffError
+	require.ErrorAs(t, err, &backoffErr)
+	assert.LessOrEqual(t, backoffErr.RetryAfter, 2*time.Second)
+
+	// Advance past 2s cooldown; 4th failure engages 6s progressive step-up backoff (2s * 3).
+	now = now.Add(3 * time.Second)
+	_, err = mgr.VerifyStepUp(ctx, sessA.ID, adm.ID, pwd, "000000", "test")
+	require.ErrorIs(t, err, ErrInvalidTOTPCode)
+
+	_, err = mgr.VerifyStepUp(ctx, sessB.ID, adm.ID, pwd, "000000", "test")
+	require.ErrorAs(t, err, &backoffErr)
+	assert.Greater(t, backoffErr.RetryAfter, 2*time.Second)
+	assert.LessOrEqual(t, backoffErr.RetryAfter, 6*time.Second)
+
+	// Clear step-up backoff via UnlockAdmin, then trip account-wide login totpBackoff (5 failures)
+	// and verify cross-session totpBackoff blocks VerifyStepUp on session B.
+	mgr.UnlockAdmin(adm.ID)
+	lrC, err := mgr.Login(ctx, "cross-backoff-admin", pwd, "198.51.100.32")
+	require.NoError(t, err)
+	for i := 0; i < 5; i++ {
+		_, err = mgr.CompleteTOTP(ctx, lrC.ChallengeToken, "000000", "198.51.100.32")
+		require.ErrorIs(t, err, ErrInvalidTOTPCode)
+	}
+	_, err = mgr.VerifyStepUp(ctx, sessB.ID, adm.ID, pwd, codeB, "test")
+	require.ErrorAs(t, err, &backoffErr)
+	require.ErrorIs(t, err, ErrTOTPBackoff)
+	assert.Greater(t, backoffErr.RetryAfter, 6*time.Second)
+}
+
+func TestValidateAPITokenCIDRs(t *testing.T) {
+	t.Parallel()
+
+	got, err := ValidateAPITokenCIDRs([]string{
+		"198.51.100.10",
+		"198.51.100.10/32",
+		"2001:db8::1",
+		"2001:db8::1/128",
+		"192.0.2.7/24",
+		"2001:db8:abcd::5/48",
+		"   ",
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{
+		"198.51.100.10/32",
+		"2001:db8::1/128",
+		"192.0.2.0/24",
+		"2001:db8:abcd::/48",
+	}, got)
+
+	for _, bad := range []string{
+		"0.0.0.0/0",
+		"::/0",
+		"198.51.100.0/0",
+		"2001:db8::/0",
+		"::ffff:198.51.100.1",
+		"::ffff:198.51.100.1/128",
+		"fe80::1%eth0",
+		"not-an-ip",
+	} {
+		_, err := ValidateAPITokenCIDRs([]string{bad})
+		require.ErrorIs(t, err, ErrInvalidAPITokenInput, "expected error for %q", bad)
+	}
+}
+
 func TestScopedAPITokenLifecycleCIDRAndStrictBearerNoFallback(t *testing.T) {
 	t.Parallel()
 

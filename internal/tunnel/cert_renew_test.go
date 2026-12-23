@@ -1,9 +1,11 @@
 package tunnel
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
@@ -70,10 +72,11 @@ func TestAutomaticMTLSCSRRenewalOverReverseTunnelAndRollback(t *testing.T) {
 			}
 			return 0, errors.New("unknown")
 		},
-		CertRenewHandler: func(_ context.Context, nodeID int64, identity string, req CertRenewRequest) (*CertRenewResponse, int, string, error) {
+		CertRenewHandler: func(_ context.Context, nodeID int64, identity, peerSerial string, req CertRenewRequest) (*CertRenewResponse, int, string, error) {
 			seenCSRCount.Add(1)
 			assert.Equal(t, int64(42), nodeID)
 			assert.Equal(t, agentID, identity)
+			assert.NotEmpty(t, peerSerial)
 			assert.NotContains(t, req.CSRPEM, "PRIVATE KEY")
 			csrCN, perr := ParseAndVerifyCSRSubject([]byte(req.CSRPEM))
 			if perr != nil {
@@ -166,17 +169,21 @@ func TestAutomaticMTLSCSRRenewalOverReverseTunnelAndRollback(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "status 403")
 
-	// 3. Normal renewal succeeds: replaces cert+key atomically with 0600 perms and ~90d validity.
+	// 3. Normal renewal succeeds with real live mTLS VerifyCredentials check (without displacing active session).
 	renewed, err := MaybeRenewAgentCert(ctx2, AgentCertRenewConfig{
 		CertPath:  certPath,
 		KeyPath:   keyPath,
 		Reloader:  reloader,
 		Renew:     cli2.RenewClientCert,
+		Verify:    cli2.VerifyCredentials,
 		Threshold: DefaultCertRenewThreshold,
 		Now:       func() time.Time { return now },
 	})
 	require.NoError(t, err)
 	assert.True(t, renewed)
+	activeInfo, stillConnected := reg.GetSessionInfo(42)
+	assert.True(t, stillConnected, "VerifyCredentials probe must not disconnect the active reverse tunnel")
+	assert.Equal(t, normalizePeerCertSerial(activeInfo.PeerCertSerial), activeInfo.PeerCertSerial)
 
 	_, daysLeft, ok := reloader.LeafCertInfo(now)
 	require.True(t, ok)
@@ -202,4 +209,120 @@ func TestAutomaticMTLSCSRRenewalOverReverseTunnelAndRollback(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, renewedAgain)
 	assert.Equal(t, beforeCount, seenCSRCount.Load())
+}
+
+func TestCertRenewLogsRollbackErrorsAndVerifiesOverWSS(t *testing.T) {
+	t.Parallel()
+
+	dir := filepath.Join(t.TempDir(), "pki")
+	now := time.Now().UTC()
+
+	ca, err := pki.InitCA(pki.WithClock(func() time.Time { return now }))
+	require.NoError(t, err)
+	caPath := filepath.Join(dir, "ca.crt")
+	require.NoError(t, pki.WriteSecretFile(caPath, ca.CertPEM))
+
+	srvCK, err := pki.IssueTunnelServerCert(
+		ca,
+		[]netip.Addr{netip.MustParseAddr("127.0.0.1")},
+		[]string{"localhost"},
+		pki.WithClock(func() time.Time { return now }),
+	)
+	require.NoError(t, err)
+
+	agentID := "agent-renew-wss-01"
+	oldCK, err := pki.IssueNodeClientCert(
+		ca,
+		agentID,
+		pki.WithValidity(15*24*time.Hour),
+		pki.WithClock(func() time.Time { return now }),
+	)
+	require.NoError(t, err)
+	certPath := filepath.Join(dir, "node.crt")
+	keyPath := filepath.Join(dir, "node.key")
+	require.NoError(t, pki.WriteSecretFile(certPath, oldCK.CertPEM))
+	require.NoError(t, pki.WriteSecretFile(keyPath, oldCK.KeyPEM))
+
+	reloader, err := pki.NewClientTLSReloader(caPath, certPath, keyPath)
+	require.NoError(t, err)
+
+	reg := NewRegistry(func() time.Time { return now }, nil)
+	srv, err := NewServer(ServerConfig{
+		ListenAddr:    "127.0.0.1:0",
+		CACertPEM:     ca.CertPEM,
+		ServerCertPEM: srvCK.CertPEM,
+		ServerKeyPEM:  srvCK.KeyPEM,
+		Registry:      reg,
+		ResolveNode: func(_ context.Context, identity string) (int64, error) {
+			if identity == agentID {
+				return 99, nil
+			}
+			return 0, errors.New("unknown")
+		},
+		CertRenewHandler: func(_ context.Context, _ int64, identity, _ string, req CertRenewRequest) (*CertRenewResponse, int, string, error) {
+			certPEM, signed, serr := pki.SignNodeClientCSR(
+				ca,
+				[]byte(req.CSRPEM),
+				identity,
+				pki.WithValidity(DefaultRenewedCertValidity),
+				pki.WithClock(func() time.Time { return now }),
+			)
+			if serr != nil {
+				return nil, http.StatusInternalServerError, "sign_failed", serr
+			}
+			return &CertRenewResponse{
+				NodeCertPEM: string(certPEM),
+				SerialHex:   signed.SerialNumber.Text(16),
+				NotAfter:    signed.NotAfter.UTC(),
+			}, http.StatusOK, "", nil
+		},
+		Clock: func() time.Time { return now },
+	})
+	require.NoError(t, err)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go func() { _ = srv.Serve(ctx, ln) }()
+
+	// WSS VerifyCredentials succeeds without touching the session registry.
+	wssCli, err := NewClient(ClientConfig{
+		ServerAddr: "wss://" + ln.Addr().String() + PathTunnelWS,
+		TLSProvider: func(serverName string) (*tls.Config, error) {
+			cfg, _, cerr := reloader.ClientTLSConfig(serverName)
+			return cfg, cerr
+		},
+	})
+	require.NoError(t, err)
+	require.NoError(t, wssCli.VerifyCredentials(ctx))
+	_, ok := reg.GetSessionInfo(99)
+	assert.False(t, ok, "WSS probe must not register a tunnel session")
+
+	// Rollback write error is explicitly logged (replacing keyPath with a symlink makes WriteSecretFile fail even as root).
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+	_, err = MaybeRenewAgentCert(ctx, AgentCertRenewConfig{
+		CertPath: certPath,
+		KeyPath:  keyPath,
+		Reloader: reloader,
+		Renew: func(_ context.Context, csrPEM []byte) (*CertRenewResponse, error) {
+			certPEM, signed, serr := pki.SignNodeClientCSR(ca, csrPEM, agentID, pki.WithValidity(DefaultRenewedCertValidity), pki.WithClock(func() time.Time { return now }))
+			if serr != nil {
+				return nil, serr
+			}
+			return &CertRenewResponse{NodeCertPEM: string(certPEM), SerialHex: signed.SerialNumber.Text(16), NotAfter: signed.NotAfter.UTC()}, nil
+		},
+		Verify: func(context.Context) error {
+			_ = os.Remove(keyPath)
+			_ = os.Symlink(filepath.Join(dir, "nonexistent"), keyPath)
+			return errors.New("handshake rejected")
+		},
+		Threshold: DefaultCertRenewThreshold,
+		Now:       func() time.Time { return now },
+		Logger:    logger,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "handshake rejected")
+	assert.Contains(t, logBuf.String(), "failed to roll back client key")
 }

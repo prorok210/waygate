@@ -34,12 +34,7 @@ func (s *Server) handleRoute(m *http.ServeMux, pattern string, policy routePolic
 	m.HandleFunc(pattern, func(w http.ResponseWriter, r *http.Request) {
 		minRole, listed := copied[r.Method]
 		if !listed {
-			if !isPublic {
-				if _, ok := s.requireAuth(w, r); !ok {
-					return
-				}
-			}
-			writeMethodNotAllowed(w, allowedMethods...)
+			s.handleUnlistedMethod(w, r, pattern, isPublic, allowedMethods)
 			return
 		}
 		if minRole == rolePublic {
@@ -59,6 +54,21 @@ func (s *Server) handleRoute(m *http.ServeMux, pattern string, policy routePolic
 		ctx := context.WithValue(r.Context(), authContextKey{}, ac)
 		handler(w, r.WithContext(ctx))
 	})
+}
+
+func (s *Server) handleUnlistedMethod(w http.ResponseWriter, r *http.Request, pattern string, isPublic bool, allowedMethods []string) {
+	if !isPublic {
+		ac, ok := s.requireAuth(w, r)
+		if !ok {
+			return
+		}
+		if ac.IsPAT && isStrictlyDeniedPATRoute(pattern) {
+			s.auditPATDenied(r, ac, pattern, "privileged_route_denied", "")
+			writeError(w, http.StatusForbidden, "forbidden", "API tokens cannot access privileged authentication, settings, or raw config routes")
+			return
+		}
+	}
+	writeMethodNotAllowed(w, allowedMethods...)
 }
 
 // requireRole enforces that ac.Admin.Role meets or exceeds minRole fail-closed.
