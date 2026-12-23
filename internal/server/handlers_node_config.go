@@ -13,6 +13,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/service/cluster"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/topology"
@@ -568,6 +569,13 @@ func (s *Server) routeNodeCoreSwitch(w http.ResponseWriter, r *http.Request) {
 		writeStoreError(w, err, "node not found", "")
 		return
 	}
+	if reason, err := cluster.CheckNodeRoutingProfileCoreTypeConflict(r.Context(), s.store, existing.CoreType, targetCore, existing.ID); err != nil {
+		writeStoreError(w, err, "node not found", "")
+		return
+	} else if reason != "" {
+		writeError(w, http.StatusConflict, "conflict", reason)
+		return
+	}
 	if s.nodes == nil {
 		writeServiceUnavailable(w, "node controller is not configured")
 		return
@@ -626,6 +634,10 @@ func (s *Server) writeCoreSwitchError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "node not found")
+	case errors.Is(err, store.ErrRoutingProfileCoreTypeConflict):
+		writeError(w, http.StatusConflict, "conflict", "cannot change core_type while routing profiles are bound to this node")
+	case errors.Is(err, store.ErrConflict):
+		writeError(w, http.StatusConflict, "conflict", "node conflict")
 	case errors.Is(err, clustersync.ErrConfigConflict):
 		writeError(w, http.StatusConflict, "conflict", err.Error())
 	case errors.Is(err, clustersync.ErrCoreUnavailable):

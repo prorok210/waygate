@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"testing"
 
@@ -355,4 +356,61 @@ func TestPatchNodeCoreSwitchPrevalidationAndRollbackOnUpdateFailure(t *testing.T
 	require.NoError(t, err)
 	assert.Equal(t, "patch-rollback-node", reloaded.Name)
 	assert.Equal(t, core.CoreTypeNone, reloaded.CoreType)
+}
+
+func TestNodeCoreSwitchRoutingProfileConflict(t *testing.T) {
+	nc := NewMockNodeController(t)
+	env := newTestEnv(t, func(cfg *Config) {
+		cfg.Nodes = nc
+	})
+	sess := env.fastLogin(t)
+	ctx := context.Background()
+
+	node := &store.Node{
+		Name:      "rp-conflict-node",
+		AgentAddr: "10.250.0.71:9223",
+		CoreType:  core.CoreTypeXray,
+		Enabled:   true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, node))
+
+	prof := &store.RoutingProfile{
+		Name:      "xray-rp-guard",
+		CoreType:  core.CoreTypeXray,
+		RulesJSON: `[{"action":"direct","domains":["example.com"]}]`,
+		Enabled:   true,
+	}
+	require.NoError(t, env.st.CreateRoutingProfile(ctx, prof))
+	require.NoError(t, env.st.ReplaceNodeRoutingProfiles(ctx, node.ID, []store.NodeRoutingProfile{
+		{ProfileID: prof.ID, Priority: 1},
+	}))
+
+	// POST /core/switch must return 409 BEFORE calling s.nodes.SwitchNodeCore.
+	nodeIDStr := strconv.FormatInt(node.ID, 10)
+	rec := env.doReq(http.MethodPost, "/api/v1/nodes/"+nodeIDStr+"/core/switch", map[string]any{
+		"core_type": core.CoreTypeHAProxy,
+	}, sess)
+	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "routing profile")
+	nc.AssertNotCalled(t, "SwitchNodeCore", mock.Anything, mock.Anything, mock.Anything)
+
+	// Racing persistence conflicts must map to 409 with accurate message (never 502 or duplicate-name).
+	rpErr := fmt.Errorf("store: update node: %w: %w: bound profile", store.ErrConflict, store.ErrRoutingProfileCoreTypeConflict)
+
+	w1 := httptest.NewRecorder()
+	env.srv.writeCoreSwitchError(w1, rpErr)
+	require.Equal(t, http.StatusConflict, w1.Code, w1.Body.String())
+	assert.Contains(t, w1.Body.String(), "routing profile")
+	assert.NotContains(t, w1.Body.String(), "node_core_switch_failed")
+
+	w2 := httptest.NewRecorder()
+	env.srv.writeCoreSwitchError(w2, store.ErrConflict)
+	require.Equal(t, http.StatusConflict, w2.Code, w2.Body.String())
+	assert.NotContains(t, w2.Body.String(), "node_core_switch_failed")
+
+	w3 := httptest.NewRecorder()
+	writeNodeMutationStoreError(w3, rpErr, "node not found", "node with this name already exists")
+	require.Equal(t, http.StatusConflict, w3.Code, w3.Body.String())
+	assert.Contains(t, w3.Body.String(), "routing profile")
+	assert.NotContains(t, w3.Body.String(), "already exists")
 }

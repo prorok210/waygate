@@ -72,8 +72,10 @@ func TestRoutingProfilesCRUDNodeBindingAndDeleteConflict(t *testing.T) {
 	xrayNode.CoreType = "haproxy"
 	err = st.UpdateNode(ctx, xrayNode)
 	require.ErrorIs(t, err, ErrConflict)
+	require.ErrorIs(t, err, ErrRoutingProfileCoreTypeConflict)
 	_, err = st.PersistNodeCoreSwitch(ctx, xrayNode, NodeRuntimeStatus{LastSeenAt: xrayNode.UpdatedAt})
 	require.ErrorIs(t, err, ErrConflict)
+	require.ErrorIs(t, err, ErrRoutingProfileCoreTypeConflict)
 	xrayNode.CoreType = "xray"
 
 	// Snapshot includes routing profiles and bindings.

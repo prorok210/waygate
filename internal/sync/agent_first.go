@@ -256,6 +256,15 @@ func (s *ClusterSyncer) checkCoreSwitchPatchPreconditions(ctx context.Context, e
 			return fmt.Errorf("%w: node with this name already exists", store.ErrConflict)
 		}
 	}
+	if normalizeNodeCoreType(existing.CoreType) != normalizeNodeCoreType(target.CoreType) {
+		bindings, err := s.store.ListNodeRoutingProfiles(ctx, existing.ID)
+		if err != nil {
+			return fmt.Errorf("sync: check node routing profile bindings: %w", err)
+		}
+		if len(bindings) > 0 {
+			return fmt.Errorf("%w: %w: cannot change core_type from %q to %q while %d routing profile(s) are bound to this node", store.ErrConflict, store.ErrRoutingProfileCoreTypeConflict, existing.CoreType, target.CoreType, len(bindings))
+		}
+	}
 	if target.DNSProviderID != nil {
 		if *target.DNSProviderID <= 0 {
 			return fmt.Errorf("%w: dns_provider_id must be a positive provider id", store.ErrInvalidInput)

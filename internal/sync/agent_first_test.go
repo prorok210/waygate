@@ -702,6 +702,22 @@ func TestSwitchNodeCoreWithPatchPrechecksAndRollsBackAgentOnDBFailure(t *testing
 	require.ErrorIs(t, err, store.ErrConflict)
 	assert.Empty(t, client.activateCalls, "known duplicate name must fail before touching live agent")
 
+	rp := &store.RoutingProfile{
+		Name:      "sync-rp-guard",
+		CoreType:  core.CoreTypeXray,
+		RulesJSON: `[{"action":"direct","domains":["example.com"]}]`,
+		Enabled:   true,
+	}
+	require.NoError(t, st.CreateRoutingProfile(ctx, rp))
+	require.NoError(t, st.ReplaceNodeRoutingProfiles(ctx, node.ID, []store.NodeRoutingProfile{
+		{ProfileID: rp.ID, Priority: 1},
+	}))
+	_, err = syncer.SwitchNodeCore(ctx, node.ID, core.CoreTypeHAProxy)
+	require.ErrorIs(t, err, store.ErrConflict)
+	require.ErrorIs(t, err, store.ErrRoutingProfileCoreTypeConflict)
+	assert.Empty(t, client.activateCalls, "bound routing profile must fail before touching live agent")
+	require.NoError(t, st.ReplaceNodeRoutingProfiles(ctx, node.ID, nil))
+
 	// 2. If DB persistence fails AFTER ActivateCore(haproxy) succeeds (e.g. concurrent unique-name
 	//    conflict inserted during the agent RPC), SwitchNodeCoreWithPatch MUST roll back the live
 	//    agent to previous core (xray) and leave DB completely untouched.

@@ -196,7 +196,7 @@ func validateNodeRoutingProfileCoreTypeTx(ctx context.Context, tx pgx.Tx, n *Nod
 		return mapDBError("store: check node routing profile bindings", err)
 	}
 	if bound > 0 {
-		return fmt.Errorf("store: update node: %w: cannot change core_type from %q to %q while %d routing profile(s) are bound", ErrConflict, existingCoreType, n.CoreType, bound)
+		return fmt.Errorf("store: update node: %w: %w: cannot change core_type from %q to %q while %d routing profile(s) are bound", ErrConflict, ErrRoutingProfileCoreTypeConflict, existingCoreType, n.CoreType, bound)
 	}
 	return nil
 }

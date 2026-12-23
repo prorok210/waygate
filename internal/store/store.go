@@ -27,6 +27,9 @@ var (
 	ErrNotFound = errors.New("store: not found")
 	// ErrConflict is returned when an insert or update violates a UNIQUE constraint.
 	ErrConflict = errors.New("store: conflict")
+	// ErrRoutingProfileCoreTypeConflict is returned when changing a node's core_type
+	// while routing profiles are still bound to that node.
+	ErrRoutingProfileCoreTypeConflict = errors.New("store: cannot change core_type while routing profiles are bound")
 	// ErrInvalidInput is returned when a caller supplies an invalid argument.
 	ErrInvalidInput = errors.New("store: invalid input")
 	// ErrLastAdmin is returned when attempting to delete the sole remaining admin account.

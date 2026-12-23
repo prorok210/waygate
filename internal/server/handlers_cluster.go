@@ -326,6 +326,10 @@ func (s *Server) encryptRealityPrivateKeyForNode(w http.ResponseWriter, nodeID i
 }
 
 func writeNodeMutationStoreError(w http.ResponseWriter, err error, notFoundMsg, conflictMsg string) {
+	if errors.Is(err, store.ErrRoutingProfileCoreTypeConflict) {
+		writeError(w, http.StatusConflict, "conflict", "cannot change core_type while routing profiles are bound to this node")
+		return
+	}
 	writeStoreError(w, err, notFoundMsg, conflictMsg)
 }
 
