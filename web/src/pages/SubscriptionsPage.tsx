@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
-import { cn } from '@/common/cn';
 import {
   Button,
   ConfirmDialog,
@@ -10,13 +9,10 @@ import {
   EmptyState,
   MoreVertical,
   NavSubs,
-  PillLabel,
   Plus,
-  Select,
   StatusBadge,
   SubHeaderStrip,
   Tabs,
-  TextInput,
 } from '@/common/ui';
 import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n, usePlural } from '@/i18n';
@@ -31,11 +27,12 @@ import {
   SubscriptionDeliveryDrawer,
   SubscriptionFormDrawer,
   SubscriptionMobileCard,
+  SubscriptionsToolbar,
   extractSubscriptionOnlineIps,
   formatDateShortUTC,
   useSubscriptionsPage,
 } from '@/modules/subscriptions';
-import type { SubscriptionStatusFilter, SubscriptionsTab } from '@/modules/subscriptions';
+import type { SubscriptionsTab } from '@/modules/subscriptions';
 import { usersQueries } from '@/modules/users';
 
 export function SubscriptionsPage() {
@@ -68,14 +65,6 @@ export function SubscriptionsPage() {
     enabled: page.formState.open || page.parsedSubId !== null || page.activeTab === 'mirrors',
     retry: false,
   });
-
-  const statusFilters: ReadonlyArray<{ value: SubscriptionStatusFilter; label: string }> = [
-    { value: '', label: t('subscriptions.statuses.all') },
-    { value: 'active', label: t('subscriptions.statuses.active') },
-    { value: 'disabled', label: t('subscriptions.statuses.disabled') },
-    { value: 'expired', label: t('subscriptions.statuses.expired') },
-    { value: 'limited', label: t('subscriptions.statuses.limited') },
-  ];
 
   const columns: DataTableColumn<Schemas['SubscriptionDTO']>[] = [
     {
@@ -204,58 +193,21 @@ export function SubscriptionsPage() {
   ];
 
   const toolbar = (
-    <div className="flex w-full flex-wrap items-center justify-between gap-2.5">
-      <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-        <TextInput
-          aria-label={t('subscriptions.searchLabel')}
-          name="subscription-search"
-          spellCheck={false}
-          value={page.searchText}
-          placeholder={t('subscriptions.searchPlaceholder')}
-          className="h-9 w-full text-[0.8125rem] md:h-9 md:text-[0.8125rem] sm:w-56"
-          onChange={(e) => page.setSearch(e.target.value)}
-        />
-        <Select
-          size="sm"
-          aria-label={t('subscriptions.userFilterLabel')}
-          name="user_id"
-          value={page.parsedUserId ? String(page.parsedUserId) : ''}
-          options={userFilterOptions}
-          className="w-full sm:w-44"
-          onValueChange={(next) => page.setUserFilter(next)}
-        />
-      </div>
-
-      <div
-        role="group"
-        aria-label={t('subscriptions.statusFilterLabel')}
-        className="inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1"
-      >
-        {statusFilters.map((f) => {
-          const active = page.validStatus === f.value;
-          return (
-            <button
-              key={f.value || 'all'}
-              type="button"
-              aria-pressed={active}
-              onClick={() => page.setStatusFilter(f.value)}
-              className={cn(
-                'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-sm border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
-                active
-                  ? 'waygate-pill-active border-accent-signal/35 text-fg'
-                  : 'border-transparent text-fg-secondary hover:text-fg',
-              )}
-            >
-              <PillLabel>{f.label}</PillLabel>
-            </button>
-          );
-        })}
-      </div>
-    </div>
+    <SubscriptionsToolbar
+      searchText={page.searchText}
+      selectedUserId={page.parsedUserId}
+      userFilterOptions={userFilterOptions}
+      validStatus={page.validStatus}
+      pageSize={page.pageSize}
+      onSearchChange={page.setSearch}
+      onUserFilterChange={page.setUserFilter}
+      onStatusFilterChange={page.setStatusFilter}
+      onPageSizeChange={page.setPageSize}
+    />
   );
 
   const isMirrors = page.activeTab === 'mirrors';
-  const freshnessText = plural(isMirrors ? mirrorsCount : page.filteredSubs.length, {
+  const freshnessText = plural(isMirrors ? mirrorsCount : page.totalSubs, {
     one: t(isMirrors ? 'mirrors.shownCountOne' : 'subscriptions.shownCountOne'),
     few: t(isMirrors ? 'mirrors.shownCountFew' : 'subscriptions.shownCountFew'),
     many: t(isMirrors ? 'mirrors.shownCountMany' : 'subscriptions.shownCountMany'),
@@ -307,7 +259,7 @@ export function SubscriptionsPage() {
             content: (
               <DataTable
                 variant="dense"
-                rows={page.filteredSubs}
+                rows={page.subscriptions}
                 columns={columns}
                 getRowKey={(s) => s.id}
                 onRowClick={(sub) => page.openDelivery(sub.id)}
@@ -318,6 +270,13 @@ export function SubscriptionsPage() {
                 onRetry={page.retryList}
                 isFiltered={page.isFiltered}
                 toolbar={toolbar}
+                pagination={{
+                  mode: 'client',
+                  page: page.page,
+                  pageSize: page.pageSize,
+                  totalItems: page.totalSubs,
+                  onPageChange: page.setPage,
+                }}
                 mobileSkeletonHeight={280}
                 mobileSkeletonCount={3}
                 renderMobileCard={(sub) => (

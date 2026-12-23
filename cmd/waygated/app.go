@@ -985,6 +985,9 @@ func (a *App) invalidateSubTopologyCache() {
 	if a == nil {
 		return
 	}
+	if a.syncer != nil {
+		a.syncer.InvalidatePendingCache()
+	}
 	a.subProvidersMu.Lock()
 	providers := append([]*clustersync.SubProvider(nil), a.subProviders...)
 	a.subProvidersMu.Unlock()

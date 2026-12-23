@@ -38,3 +38,5 @@ export { SubscriptionFormDrawer } from './ui/SubscriptionFormDrawer';
 export type { SubscriptionFormDrawerProps } from './ui/SubscriptionFormDrawer';
 export { SubscriptionMobileCard } from './ui/SubscriptionMobileCard';
 export type { SubscriptionMobileCardProps } from './ui/SubscriptionMobileCard';
+export { SubscriptionsToolbar } from './ui/SubscriptionsToolbar';
+export type { SubscriptionsToolbarProps } from './ui/SubscriptionsToolbar';

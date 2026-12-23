@@ -75,14 +75,16 @@ func (s *Server) routeClusterApply(w http.ResponseWriter, r *http.Request) {
 	defer cancelApply()
 	res, err := s.nodes.ApplyClusterChanges(applyCtx)
 	if err != nil {
-		if res != nil && res.AppliedCount > 0 {
+		if res != nil && (res.AppliedCount > 0 || len(res.RolledBackNodes) > 0 || len(res.RollbackFailedNodes) > 0) {
 			auditCtx, cancelAudit := detachedTimeoutContext(r.Context(), postCommitAuditTimeout)
 			_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "cluster.apply", "cluster", "cluster", map[string]any{
-				"partial":       true,
-				"applied_count": res.AppliedCount,
-				"applied_nodes": nonNilInt64Slice(res.AppliedNodes),
-				"failed_nodes":  nonNilInt64Slice(res.FailedNodes),
-				"skipped_nodes": nonNilInt64Slice(res.SkippedNodes),
+				"partial":               true,
+				"applied_count":         res.AppliedCount,
+				"applied_nodes":         nonNilInt64Slice(res.AppliedNodes),
+				"failed_nodes":          nonNilInt64Slice(res.FailedNodes),
+				"skipped_nodes":         nonNilInt64Slice(res.SkippedNodes),
+				"rolled_back_nodes":     nonNilInt64Slice(res.RolledBackNodes),
+				"rollback_failed_nodes": nonNilInt64Slice(res.RollbackFailedNodes),
 			})
 			cancelAudit()
 		}

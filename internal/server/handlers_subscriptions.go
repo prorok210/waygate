@@ -71,7 +71,7 @@ func (s *Server) handleListSubscriptions(w http.ResponseWriter, r *http.Request,
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	subs, err := s.store.ListSubscriptions(r.Context(), filter)
+	subs, total, err := s.store.ListSubscriptionsPage(r.Context(), filter)
 	if err != nil {
 		writeStoreError(w, err, "", "")
 		return
@@ -86,24 +86,36 @@ func (s *Server) handleListSubscriptions(w http.ResponseWriter, r *http.Request,
 			items[i] = maskSubscriptionDTOForViewer(items[i])
 		}
 	}
-	writeList(w, items)
+	writePagedList(w, items, total)
 }
 
 func parseSubscriptionListFilter(r *http.Request) (store.SubscriptionFilter, error) {
+	query := r.URL.Query()
 	var filter store.SubscriptionFilter
-	if rawUID := strings.TrimSpace(r.URL.Query().Get("user_id")); rawUID != "" {
+	if rawUID := strings.TrimSpace(query.Get("user_id")); rawUID != "" {
 		uid, err := parsePositiveID(rawUID)
 		if err != nil {
 			return store.SubscriptionFilter{}, errors.New("invalid user_id filter")
 		}
 		filter.UserID = &uid
 	}
-	if status := strings.TrimSpace(r.URL.Query().Get("status")); status != "" {
+	if status := strings.TrimSpace(query.Get("status")); status != "" {
 		if !isValidSubscriptionStatus(status) {
 			return store.SubscriptionFilter{}, errors.New("invalid status filter")
 		}
 		filter.Status = status
 	}
+	limit, err := parseOptionalBoundedLimit(query.Get("limit"), maxPagedListLimit)
+	if err != nil {
+		return store.SubscriptionFilter{}, err
+	}
+	offset, err := parseNonNegativeInt(query.Get("offset"))
+	if err != nil {
+		return store.SubscriptionFilter{}, errors.New("offset must be >= 0")
+	}
+	filter.Limit = limit
+	filter.Offset = offset
+	filter.Query = strings.TrimSpace(query.Get("q"))
 	return filter, nil
 }
 
@@ -178,6 +190,7 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 	}
 
 	auditMeta := subscriptionAuditMeta(created)
+	s.notifyTopologyChanged()
 	if isEffectiveActiveSubscription(created) {
 		s.maybeSyncUsersLive(w, r, "subscription.create", created.ID, auditMeta)
 	}
@@ -289,6 +302,7 @@ func (s *Server) handlePatchSubscription(w http.ResponseWriter, r *http.Request,
 	if !isEffectiveActiveSubscription(updated) || bindingsChanged {
 		s.invalidateMirrorTokenCache(updated.SubToken)
 	}
+	s.notifyTopologyChanged()
 	if subscriptionPatchAffectsLiveSync(prev, updated) || (bindingsChanged && isEffectiveActiveSubscription(updated)) {
 		s.maybeSyncUsersLive(w, r, "subscription.update", updated.ID, auditMeta)
 	}
@@ -403,6 +417,7 @@ func (s *Server) handleDeleteSubscription(w http.ResponseWriter, r *http.Request
 		"xray_email": existing.XrayEmail,
 	}
 	s.invalidateMirrorTokenCache(existing.SubToken)
+	s.notifyTopologyChanged()
 	if isEffectiveActiveSubscription(existing) {
 		s.maybeSyncUsersLive(w, r, "subscription.delete", id, auditMeta)
 	}
@@ -461,6 +476,7 @@ func (s *Server) routeSubscriptionRotateToken(w http.ResponseWriter, r *http.Req
 		"rotate_credentials": rotateCredentials,
 	}
 	s.invalidateMirrorTokenCache(oldToken)
+	s.notifyTopologyChanged()
 	if rotateCredentials && isEffectiveActiveSubscription(subRec) {
 		s.maybeSyncUsersLive(w, r, "subscription.rotate_token", id, auditMeta)
 	}

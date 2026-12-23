@@ -52,7 +52,7 @@ export const EmptyCluster = meta.story({
       http.get('/api/v1/gateways', () => HttpResponse.json({ items: [] })),
       http.get('/api/v1/alerts/events', () => HttpResponse.json({ items: [] })),
       http.get('/api/v1/alerts/mutes', () => HttpResponse.json({ items: [] })),
-      http.get('/api/v1/subscriptions', () => HttpResponse.json({ items: [] })),
+      http.get('/api/v1/subscriptions', () => HttpResponse.json({ items: [], total: 0 })),
       http.get('/api/v1/audit', () => HttpResponse.json({ items: [] })),
       http.get('/api/v1/ip/checks', () => HttpResponse.json({ items: [] })),
     );

@@ -1251,16 +1251,35 @@ func (s *Server) routeUsers(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+const maxPagedListLimit = 500
+
 func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
-	status := strings.TrimSpace(r.URL.Query().Get("status"))
+	query := r.URL.Query()
+	status := strings.TrimSpace(query.Get("status"))
 	if status != "" && !isValidAccountStatus(status) {
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid status filter")
 		return
 	}
-	search := strings.TrimSpace(r.URL.Query().Get("search"))
+	limit, err := parseOptionalBoundedLimit(query.Get("limit"), maxPagedListLimit)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	offset, err := parseNonNegativeInt(query.Get("offset"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "offset must be >= 0")
+		return
+	}
+	search := strings.TrimSpace(query.Get("q"))
+	if !query.Has("q") {
+		search = strings.TrimSpace(query.Get("search"))
+	}
 
-	users, err := s.store.ListUsers(r.Context(), store.UserFilter{
+	users, total, err := s.store.ListUsersPage(r.Context(), store.UserFilter{
 		Status: status,
+		Query:  search,
+		Limit:  limit,
+		Offset: offset,
 	})
 	if err != nil {
 		writeStoreError(w, err, "", "")
@@ -1271,16 +1290,13 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 
 	items := make([]UserDTO, 0, len(users))
 	for _, u := range users {
-		if !matchesUserSearch(u, search) {
-			continue
-		}
 		dto := userSummaryToDTO(u)
 		if u.Status == topology.UserStatusActive && len(userConnectedIPs) > 0 {
 			dto.ConnectedIP = userConnectedIPs[u.ID]
 		}
 		items = append(items, dto)
 	}
-	writeList(w, items)
+	writePagedList(w, items, total)
 }
 
 func (s *Server) snapshotConnectedIPs() map[string]string {
@@ -1312,16 +1328,6 @@ func (s *Server) resolveUserConnectedIPs(ctx context.Context) map[int64]string {
 		}
 	}
 	return byUser
-}
-
-func matchesUserSearch(u store.UserSummary, search string) bool {
-	if search == "" {
-		return true
-	}
-	q := strings.ToLower(search)
-	return strings.Contains(strings.ToLower(u.Username), q) ||
-		strings.Contains(strings.ToLower(u.DisplayName), q) ||
-		strings.Contains(strings.ToLower(u.TelegramID), q)
 }
 
 func validateOptionalText(raw string, maxRunes int, field string) (string, error) {
@@ -1434,6 +1440,7 @@ func (s *Server) handleCreateUser(w http.ResponseWriter, r *http.Request, ac *au
 		"status":                   user.Status,
 		"has_initial_subscription": subSpec != nil,
 	}
+	s.notifyTopologyChanged()
 	if subSpec != nil && user.Status == topology.UserStatusActive && subSpec.Status == topology.UserStatusActive {
 		s.maybeSyncUsersLive(w, r, "user.create", user.ID, auditMeta)
 	}
@@ -1647,6 +1654,7 @@ func (s *Server) handlePatchUser(w http.ResponseWriter, r *http.Request, ac *aut
 			s.invalidateMirrorTokenCache(subDTO.SubToken)
 		}
 	}
+	s.notifyTopologyChanged()
 	if prevStatus != user.Status && hasStatusActiveSubscription(detail.Subscriptions) {
 		s.maybeSyncUsersLive(w, r, "user.update", user.ID, auditMeta)
 	}
@@ -1692,6 +1700,7 @@ func (s *Server) handleDeleteUser(w http.ResponseWriter, r *http.Request, ac *au
 	for _, subRec := range userSubs {
 		s.invalidateMirrorTokenCache(subRec.SubToken)
 	}
+	s.notifyTopologyChanged()
 	if hadActiveSubs {
 		s.maybeSyncUsersLive(w, r, "user.delete", id, auditMeta)
 	}

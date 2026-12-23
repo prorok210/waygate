@@ -35,22 +35,22 @@ describe('domain query factories & API contracts', () => {
     expect(fetchSpy.mock.calls[0]?.[0]).toBe('/api/v1/alerts/webhook/security/status');
   });
 
-  it('sends ?status=active&search=alice for usersApi.list() and matches usersKeys.all', async () => {
+  it('sends ?status=active&q=alice&limit=25&offset=50 for usersApi.list() and matches usersKeys.all', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify({ items: [] }), {
+      new Response(JSON.stringify({ items: [], total: 0 }), {
         status: 200,
         headers: { 'Content-Type': 'application/json' },
       }),
     );
 
-    expect(usersKeys.all({ status: 'active', search: 'alice' })).toEqual([
+    expect(usersKeys.all({ status: 'active', q: 'alice', limit: 25, offset: 50 })).toEqual([
       'users',
-      { status: 'active', search: 'alice' },
+      { status: 'active', q: 'alice', limit: 25, offset: 50 },
     ]);
 
-    await usersApi.list({ status: 'active', search: 'alice' });
+    await usersApi.list({ status: 'active', q: 'alice', limit: 25, offset: 50 });
     expect(fetchSpy).toHaveBeenCalledTimes(1);
-    expect(fetchSpy.mock.calls[0]?.[0]).toBe('/api/v1/users?status=active&search=alice');
+    expect(fetchSpy.mock.calls[0]?.[0]).toBe('/api/v1/users?status=active&q=alice&limit=25&offset=50');
   });
 
   it('enforces 256 KiB byte budget on xray_json_template in settingsApi.updateCore()', async () => {

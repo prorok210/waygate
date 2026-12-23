@@ -28,24 +28,32 @@ var (
 
 // ErrorEnvelope is the canonical JSON error format across all /api/v1/* endpoints.
 // Optional diagnostic fields (NodeID, NodeName, Stage, Reason, AppliedNodes,
-// AppliedCount, FailedNodes, SkippedNodes) are populated only on authenticated
-// 502 reconcile_failed responses.
+// AppliedCount, FailedNodes, SkippedNodes, RolledBackNodes, RollbackFailedNodes)
+// are populated only on authenticated 502 reconcile_failed responses.
 type ErrorEnvelope struct {
-	Code         string  `json:"code"`
-	Error        string  `json:"error"`
-	NodeID       int64   `json:"node_id,omitempty"`
-	NodeName     string  `json:"node_name,omitempty"`
-	Stage        string  `json:"stage,omitempty"`
-	Reason       string  `json:"reason,omitempty"`
-	AppliedNodes []int64 `json:"applied_nodes,omitempty"`
-	AppliedCount *int    `json:"applied_count,omitempty"`
-	FailedNodes  []int64 `json:"failed_nodes,omitempty"`
-	SkippedNodes []int64 `json:"skipped_nodes,omitempty"`
+	Code                string  `json:"code"`
+	Error               string  `json:"error"`
+	NodeID              int64   `json:"node_id,omitempty"`
+	NodeName            string  `json:"node_name,omitempty"`
+	Stage               string  `json:"stage,omitempty"`
+	Reason              string  `json:"reason,omitempty"`
+	AppliedNodes        []int64 `json:"applied_nodes,omitempty"`
+	AppliedCount        *int    `json:"applied_count,omitempty"`
+	FailedNodes         []int64 `json:"failed_nodes,omitempty"`
+	SkippedNodes        []int64 `json:"skipped_nodes,omitempty"`
+	RolledBackNodes     []int64 `json:"rolled_back_nodes,omitempty"`
+	RollbackFailedNodes []int64 `json:"rollback_failed_nodes,omitempty"`
 }
 
 // ListEnvelope wraps every list response array in {"items": [...]}.
 type ListEnvelope[T any] struct {
 	Items []T `json:"items"`
+}
+
+// PagedListEnvelope wraps paginated list responses with the total unpaginated count.
+type PagedListEnvelope[T any] struct {
+	Items []T `json:"items"`
+	Total int `json:"total"`
 }
 
 // OKResponse is returned by logout and DELETE endpoints.
@@ -183,6 +191,16 @@ func writeList[T any](w http.ResponseWriter, items []T) {
 	writeJSON(w, http.StatusOK, ListEnvelope[T]{Items: items})
 }
 
+func writePagedList[T any](w http.ResponseWriter, items []T, total int) {
+	if items == nil {
+		items = []T{}
+	}
+	if total < 0 {
+		total = 0
+	}
+	writeJSON(w, http.StatusOK, PagedListEnvelope[T]{Items: items, Total: total})
+}
+
 func writeMethodNotAllowed(w http.ResponseWriter, allowed ...string) {
 	if len(allowed) > 0 {
 		w.Header().Set("Allow", strings.Join(allowed, ", "))
@@ -300,6 +318,18 @@ func parseClampedLimit(raw string, def, maxLimit int) (int, error) {
 	}
 	if n > maxLimit {
 		return maxLimit, nil
+	}
+	return n, nil
+}
+
+func parseOptionalBoundedLimit(raw string, maxLimit int) (int, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(trimmed)
+	if err != nil || n < 1 || n > maxLimit {
+		return 0, fmt.Errorf("limit must be an integer between 1 and %d", maxLimit)
 	}
 	return n, nil
 }

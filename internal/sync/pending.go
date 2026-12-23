@@ -49,11 +49,13 @@ type ClusterPendingChanges struct {
 
 // ClusterApplyResult reports the outcome of explicitly applying pending cluster changes.
 type ClusterApplyResult struct {
-	AppliedNodes []int64                `json:"applied_nodes"`
-	AppliedCount int                    `json:"applied_count"`
-	FailedNodes  []int64                `json:"failed_nodes"`
-	SkippedNodes []int64                `json:"skipped_nodes"`
-	Pending      *ClusterPendingChanges `json:"pending"`
+	AppliedNodes        []int64                `json:"applied_nodes"`
+	AppliedCount        int                    `json:"applied_count"`
+	FailedNodes         []int64                `json:"failed_nodes"`
+	SkippedNodes        []int64                `json:"skipped_nodes"`
+	RolledBackNodes     []int64                `json:"rolled_back_nodes,omitempty"`
+	RollbackFailedNodes []int64                `json:"rollback_failed_nodes,omitempty"`
+	Pending             *ClusterPendingChanges `json:"pending"`
 }
 
 // ValidateCluster loads a consistent cluster snapshot and validates all enabled node configs,
@@ -77,19 +79,20 @@ func (s *ClusterSyncer) ValidateCluster(ctx context.Context) error {
 	return s.ValidateClusterSnapshot(ctx, snap)
 }
 
-// ValidateClusterSnapshot runs pure in-memory dry-run compilation and validation against
-// a pre-loaded (optionally candidate-mutated) ClusterSnapshot without writing to PostgreSQL,
-// pushing to agents, or holding syncMu.
+// ValidateClusterSnapshot runs pure in-memory dry-run compilation and full node rendering
+// validation against a pre-loaded (optionally candidate-mutated) ClusterSnapshot without
+// writing to PostgreSQL, pushing to agents, or holding syncMu.
 func (s *ClusterSyncer) ValidateClusterSnapshot(ctx context.Context, snap *store.ClusterSnapshot) error {
-	return s.validateClusterSnapshot(ctx, snap, dnsValidationBlocking)
+	return s.validateClusterSnapshot(ctx, snap, dnsValidationBlocking, true)
 }
 
-// ValidateClusterSnapshotInTx runs pure in-memory dry-run compilation and validation against
-// a candidate ClusterSnapshot inside a database transaction without blocking on external DNS
-// lookups. It requires fresh cached DNS results for every non-IP external hostname and fails
-// closed with ErrDNSCacheMiss on any cache miss so callers can refresh DNS outside WithTopologyTx.
+// ValidateClusterSnapshotInTx runs fast structural-only compilation and validation against
+// a candidate ClusterSnapshot inside a database transaction without rendering full wire
+// configs or blocking on external DNS lookups. It decrypts secrets, validates cluster
+// graph/core/L4 constraints via CompileClusterWithOptions, and requires fresh cached DNS
+// results for every non-IP external hostname (failing closed with ErrDNSCacheMiss on miss).
 func (s *ClusterSyncer) ValidateClusterSnapshotInTx(ctx context.Context, snap *store.ClusterSnapshot) error {
-	return s.validateClusterSnapshot(ctx, snap, dnsValidationRequireCached)
+	return s.validateClusterSnapshot(ctx, snap, dnsValidationRequireCached, false)
 }
 
 // PrevalidateClusterSnapshotDNS resolves and SSRF-validates external REALITY destinations
@@ -124,7 +127,7 @@ func (s *ClusterSyncer) PrevalidateClusterSnapshotDNS(ctx context.Context, snap 
 	return nil
 }
 
-func (s *ClusterSyncer) validateClusterSnapshot(ctx context.Context, snap *store.ClusterSnapshot, dnsMode dnsValidationMode) error {
+func (s *ClusterSyncer) validateClusterSnapshot(ctx context.Context, snap *store.ClusterSnapshot, dnsMode dnsValidationMode, renderNodes bool) error {
 	if s == nil || s.box == nil {
 		return fmt.Errorf("%w: cluster syncer is not configured", ErrInvalidConfig)
 	}
@@ -138,6 +141,9 @@ func (s *ClusterSyncer) validateClusterSnapshot(ctx context.Context, snap *store
 	if err != nil {
 		return err
 	}
+	if !renderNodes {
+		return nil
+	}
 	topoNodes := collectEnabledTopoNodes(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains)
 	if len(topoNodes) == 0 {
 		return nil
@@ -148,7 +154,9 @@ func (s *ClusterSyncer) validateClusterSnapshot(ctx context.Context, snap *store
 
 // PendingChanges computes the list of enabled nodes whose desired structural config
 // requires explicit Apply/Restart, ordered in reverse topological order (exit -> relay -> entry).
-// Read-only: never acquires syncMu and never blocks HTTP reads on external DNS lookups.
+// Results are cached by (topology_revision, snapshot/runtime fingerprint) with singleflight
+// coalescing and returned as deep clones. Read-only: never acquires syncMu and never blocks
+// HTTP reads on external DNS lookups.
 func (s *ClusterSyncer) PendingChanges(ctx context.Context) (*ClusterPendingChanges, error) {
 	if s == nil || s.store == nil {
 		return nil, fmt.Errorf("%w: cluster syncer is not configured", ErrInvalidConfig)
@@ -157,7 +165,7 @@ func (s *ClusterSyncer) PendingChanges(ctx context.Context) (*ClusterPendingChan
 		return nil, err
 	}
 
-	return s.computePendingChanges(ctx, true)
+	return s.getPendingChangesCached(ctx)
 }
 
 // ApplyPendingChanges explicitly reconciles all pending structural changes across enabled
@@ -208,6 +216,7 @@ func (s *ClusterSyncer) applyPendingChanges(ctx context.Context, preIssueTLS boo
 		}
 	}
 
+	s.InvalidatePendingCache()
 	pending, perr := s.computePendingChanges(ctx, true)
 	if perr == nil {
 		report.Pending = pending
@@ -303,15 +312,29 @@ func (s *ClusterSyncer) applyPendingTopoNodesLocked(ctx context.Context, loaded 
 	result.AppliedCount = len(outcome.appliedNodes)
 	result.FailedNodes = outcome.failedNodes
 	result.SkippedNodes = outcome.skippedNodes
+	result.RolledBackNodes = outcome.rolledBackNodes
+	result.RollbackFailedNodes = outcome.rollbackFailedNodes
 	return result, outcome.err
 }
 
 func (s *ClusterSyncer) computePendingChanges(ctx context.Context, nonBlockingDNS bool) (*ClusterPendingChanges, error) {
+	snap, err := s.store.LoadClusterSnapshot(ctx)
+	if err != nil {
+		return nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: load cluster snapshot: %w", err),
+		}
+	}
+	return s.computePendingChangesFromSnapshot(ctx, snap, nonBlockingDNS)
+}
+
+func (s *ClusterSyncer) computePendingChangesFromSnapshot(ctx context.Context, snap *store.ClusterSnapshot, nonBlockingDNS bool) (*ClusterPendingChanges, error) {
 	dnsMode := dnsValidationBlocking
 	if nonBlockingDNS {
 		dnsMode = dnsValidationNonBlockingBestEffort
 	}
-	loaded, err := s.loadClusterStateWithConfig(ctx, loadClusterOpts{
+	loaded, err := s.buildLoadedClusterFromSnapshot(ctx, snap, loadClusterOpts{
 		decryptSecrets:    true,
 		allowUnconfigured: true,
 		dnsMode:           dnsMode,

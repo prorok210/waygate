@@ -1,12 +1,13 @@
 import { useCallback, useMemo, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import type { Schemas } from '@/api/types';
+import { DEFAULT_LIST_PAGE_SIZE, parseListOffset, parseListPageSize } from '@/common/listPaginationParams';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useOptionalAuth } from '@/modules/auth';
-import { extractSubscriptionOnlineIps, subscriptionsApi, subscriptionsKeys } from '@/modules/subscriptions';
+import { subscriptionsApi, subscriptionsKeys } from '@/modules/subscriptions';
 import { usersApi, usersKeys } from '../api/users.queries';
 import { groupSubscriptionsByUserId } from '../model/ipActivity';
 
@@ -22,7 +23,16 @@ export function useUsersPage() {
   const actionNew = searchParams.get('action') === 'new';
   const rawStatus = searchParams.get('status') ?? '';
   const statusFilter: UserStatusFilter = rawStatus === 'active' || rawStatus === 'disabled' ? rawStatus : '';
-  const searchQueryParam = searchParams.get('search') ?? '';
+  const urlSearch = searchParams.get('q') ?? searchParams.get('search') ?? '';
+  const [prevUrlSearch, setPrevUrlSearch] = useState(urlSearch);
+  const [searchText, setSearchText] = useState(urlSearch);
+  if (urlSearch !== prevUrlSearch) {
+    setPrevUrlSearch(urlSearch);
+    setSearchText(urlSearch);
+  }
+  const pageSize = parseListPageSize(searchParams.get('limit'));
+  const offset = parseListOffset(searchParams.get('offset'));
+  const page = Math.floor(offset / pageSize);
   const subParam = searchParams.get('sub') ?? '';
   const activeSubId = /^\d+$/.test(subParam) ? Number.parseInt(subParam, 10) : null;
 
@@ -44,9 +54,27 @@ export function useUsersPage() {
   const [deleteTarget, setDeleteTarget] = useState<Schemas['UserDTO'] | null>(null);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
+  const listParams = useMemo(
+    () => ({
+      status: statusFilter || undefined,
+      q: urlSearch.trim() || undefined,
+      limit: pageSize,
+      offset,
+    }),
+    [statusFilter, urlSearch, pageSize, offset],
+  );
+
   const usersQuery = useQuery({
+    queryKey: usersKeys.all(listParams),
+    queryFn: ({ signal }) => usersApi.list(listParams, { signal }),
+    placeholderData: keepPreviousData,
+  });
+
+  const allUsersForPickerQuery = useQuery({
     queryKey: usersKeys.all(),
-    queryFn: () => usersApi.list(),
+    queryFn: ({ signal }) => usersApi.list(undefined, { signal }),
+    enabled: subFormState.open,
+    retry: false,
   });
 
   const allSubsQuery = useQuery({
@@ -175,32 +203,14 @@ export function useUsersPage() {
     }
   }, [deleteTarget, deleteUserMutation]);
 
-  const allUsers = useMemo(() => usersQuery.data?.items ?? [], [usersQuery.data?.items]);
-  const activeCount = useMemo(() => allUsers.filter((u) => u.status === 'active').length, [allUsers]);
-  const disabledCount = useMemo(() => allUsers.filter((u) => u.status === 'disabled').length, [allUsers]);
+  const users = useMemo(() => usersQuery.data?.items ?? [], [usersQuery.data?.items]);
+  const totalUsers = usersQuery.data?.total ?? users.length;
+  const pickerUsers = useMemo(
+    () => allUsersForPickerQuery.data?.items ?? users,
+    [allUsersForPickerQuery.data?.items, users],
+  );
 
-  const filteredUsers = useMemo(() => {
-    const q = searchQueryParam.trim().toLowerCase();
-    return allUsers.filter((u) => {
-      if (statusFilter && u.status !== statusFilter) return false;
-      if (!q) return true;
-      const userSubs = subsByUserId.get(u.id) ?? [];
-      const matchesSub = userSubs.some(
-        (s) =>
-          s.name.toLowerCase().includes(q) ||
-          extractSubscriptionOnlineIps(s).some((ip) => ip.toLowerCase().includes(q)),
-      );
-      return (
-        u.username.toLowerCase().includes(q) ||
-        u.display_name.toLowerCase().includes(q) ||
-        u.telegram_id.toLowerCase().includes(q) ||
-        extractSubscriptionOnlineIps(u.connected_ip).some((ip) => ip.toLowerCase().includes(q)) ||
-        matchesSub
-      );
-    });
-  }, [allUsers, statusFilter, searchQueryParam, subsByUserId]);
-
-  const activeFilterCount = (statusFilter ? 1 : 0) + (searchQueryParam.trim() ? 1 : 0);
+  const activeFilterCount = (statusFilter ? 1 : 0) + (urlSearch.trim() ? 1 : 0);
   const isFiltered = activeFilterCount > 0;
 
   const errorMessage = usersQuery.isError
@@ -217,7 +227,11 @@ export function useUsersPage() {
 
   return {
     statusFilter,
-    searchQueryParam,
+    searchText,
+    page,
+    pageSize,
+    offset,
+    totalUsers,
     activeSubId,
     activeSub,
     subsByUserId,
@@ -240,18 +254,28 @@ export function useUsersPage() {
     requestDeleteUser,
     closeDeleteDialog,
     confirmDeleteUser,
-    allUsers,
-    activeCount,
-    disabledCount,
-    filteredUsers,
+    users,
+    pickerUsers,
     activeFilterCount,
     isFiltered,
     isLoading: usersQuery.isLoading,
     errorMessage,
     retryList: () => void usersQuery.refetch(),
-    setSearch: (val: string) => updateParams({ search: val || null }),
-    setStatusFilter: (val: UserStatusFilter) => updateParams({ status: val || null }),
-    resetFilters: () => updateParams({ status: null, search: null }),
+    setSearch: (val: string) => {
+      setSearchText(val);
+      updateParams({ q: val.trim() || null, search: null, offset: null });
+    },
+    setStatusFilter: (val: UserStatusFilter) => updateParams({ status: val || null, offset: null }),
+    setPageSize: (nextSize: number) =>
+      updateParams({ limit: nextSize === DEFAULT_LIST_PAGE_SIZE ? null : String(nextSize), offset: null }),
+    setPage: (nextPage: number) => {
+      const safePage = Math.max(0, nextPage);
+      updateParams({ offset: safePage === 0 ? null : String(safePage * pageSize) });
+    },
+    resetFilters: () => {
+      setSearchText('');
+      updateParams({ status: null, q: null, search: null, offset: null });
+    },
     openDelivery: (subId: number) => updateParams({ sub: String(subId) }),
     closeDelivery: () => updateParams({ sub: null }),
   };

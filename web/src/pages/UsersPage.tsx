@@ -1,7 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
-import { cn } from '@/common/cn';
 import { useMediaQuery } from '@/common/hooks/useMediaQuery';
 import {
   Button,
@@ -10,11 +9,9 @@ import {
   EmptyState,
   InlineAlertBanner,
   NavUsers,
-  PillLabel,
   Plus,
   StatusBadge,
   SubHeaderStrip,
-  TextInput,
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
@@ -28,11 +25,11 @@ import {
   UserFormDrawer,
   UserIpActivityCell,
   UserRowActions,
+  UsersToolbar,
   buildUserIpActivity,
   formatUserSubtitle,
   useUsersPage,
 } from '@/modules/users';
-import type { UserStatusFilter } from '@/modules/users';
 
 export function UsersPage() {
   const { t } = useI18n();
@@ -146,52 +143,15 @@ export function UsersPage() {
       : []),
   ];
 
-  const statusTabs: ReadonlyArray<{ value: UserStatusFilter; label: string; count: number }> = [
-    { value: '', label: t('common.all'), count: page.allUsers.length },
-    { value: 'active', label: t('users.filterActive'), count: page.activeCount },
-    { value: 'disabled', label: t('users.filterDisabled'), count: page.disabledCount },
-  ];
-
   const toolbar = (
-    <div className="flex w-full flex-wrap items-center justify-between gap-2.5">
-      <TextInput
-        aria-label={t('users.searchLabel')}
-        name="user-search"
-        spellCheck={false}
-        value={page.searchQueryParam}
-        placeholder={t('users.searchPlaceholder')}
-        className="h-9 w-full text-[0.8125rem] md:h-9 md:text-[0.8125rem] sm:w-80"
-        onChange={(e) => page.setSearch(e.target.value)}
-      />
-
-      <div className="flex flex-wrap items-center gap-2">
-        <div
-          role="group"
-          aria-label={t('users.statusFilterLabel')}
-          className="inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1"
-        >
-          {statusTabs.map((tab) => {
-            const active = page.statusFilter === tab.value;
-            return (
-              <button
-                key={tab.value || 'all'}
-                type="button"
-                aria-pressed={active}
-                onClick={() => page.setStatusFilter(tab.value)}
-                className={cn(
-                  'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-sm border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
-                  active
-                    ? 'waygate-pill-active border-accent-signal/35 text-fg'
-                    : 'border-transparent text-fg-secondary hover:text-fg',
-                )}
-              >
-                <PillLabel>{`${tab.label} (${tab.count})`}</PillLabel>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
+    <UsersToolbar
+      searchText={page.searchText}
+      statusFilter={page.statusFilter}
+      pageSize={page.pageSize}
+      onSearchChange={page.setSearch}
+      onStatusFilterChange={page.setStatusFilter}
+      onPageSizeChange={page.setPageSize}
+    />
   );
 
   return (
@@ -199,8 +159,7 @@ export function UsersPage() {
       <SubHeaderStrip
         title={t('users.title')}
         freshness={t(isMobile ? 'users.freshnessMobile' : 'users.freshness', {
-          total: page.allUsers.length,
-          active: page.activeCount,
+          total: page.totalUsers,
         })}
         actions={
           canMutate ? (
@@ -213,7 +172,7 @@ export function UsersPage() {
 
       <DataTable
         variant="dense"
-        rows={page.filteredUsers}
+        rows={page.users}
         columns={columns}
         getRowKey={(u) => u.id}
         labels={tableLabels}
@@ -222,6 +181,13 @@ export function UsersPage() {
         onRetry={page.retryList}
         isFiltered={page.isFiltered}
         toolbar={toolbar}
+        pagination={{
+          mode: 'client',
+          page: page.page,
+          pageSize: page.pageSize,
+          totalItems: page.totalUsers,
+          onPageChange: page.setPage,
+        }}
         expandable={{
           expandedKeys: page.expandedUserIds,
           onToggle: page.toggleExpandedUser,
@@ -343,7 +309,7 @@ export function UsersPage() {
         mode={page.subFormState.mode}
         subscription={page.subFormState.subscription}
         defaultUserId={page.subFormState.defaultUserId}
-        users={page.allUsers}
+        users={page.pickerUsers}
         chains={chainsQuery.data?.items}
         nodes={nodesQuery.data?.items}
         chainsLoading={chainsQuery.isLoading}

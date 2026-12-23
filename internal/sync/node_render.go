@@ -89,6 +89,7 @@ func (nc *NodeConfigService) resolveNodeDriver(node store.Node) (core.CoreDriver
 
 func (nc *NodeConfigService) renderClusterNodeConfig(loaded *loadedCluster, node store.Node) (renderedNodeConfig, error) {
 	s := nc.syncer
+	s.renderCount.Add(1)
 	drv, spec, err := nc.resolveNodeDriver(node)
 	if err != nil {
 		return renderedNodeConfig{}, err

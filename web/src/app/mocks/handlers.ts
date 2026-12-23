@@ -290,9 +290,25 @@ const coreHandlers = [
 
   // Users & Subscriptions
   http.get('/api/v1/users', ({ request }) => {
-    const status = new URL(request.url).searchParams.get('status');
-    const items = status ? MOCK_USERS.filter((u) => u.status === status) : MOCK_USERS;
-    return HttpResponse.json({ items });
+    const params = new URL(request.url).searchParams;
+    const status = params.get('status');
+    const q = (params.get('q') ?? params.get('search') ?? '').trim().toLowerCase();
+    const limitRaw = params.get('limit');
+    const offsetRaw = params.get('offset');
+    let filtered = status ? MOCK_USERS.filter((u) => u.status === status) : MOCK_USERS;
+    if (q) {
+      filtered = filtered.filter(
+        (u) =>
+          u.username.toLowerCase().includes(q) ||
+          u.display_name.toLowerCase().includes(q) ||
+          u.telegram_id.toLowerCase().includes(q),
+      );
+    }
+    const total = filtered.length;
+    const offset = offsetRaw ? Math.max(0, Number.parseInt(offsetRaw, 10) || 0) : 0;
+    const limit = limitRaw ? Number.parseInt(limitRaw, 10) : 0;
+    const items = limit > 0 ? filtered.slice(offset, offset + limit) : filtered.slice(offset);
+    return HttpResponse.json({ items, total });
   }),
   http.get('/api/v1/users/:id', ({ params }) => {
     const user = MOCK_USERS.find((u) => u.id === parseId(params.id));
@@ -328,10 +344,26 @@ const coreHandlers = [
     const url = new URL(request.url);
     const userId = url.searchParams.get('user_id');
     const status = url.searchParams.get('status');
-    let items = MOCK_SUBSCRIPTIONS;
-    if (userId) items = items.filter((s) => s.user_id === parseId(userId));
-    if (status) items = items.filter((s) => s.status === status);
-    return HttpResponse.json({ items: items.map(enrichMockSubscription) });
+    const q = (url.searchParams.get('q') ?? '').trim().toLowerCase();
+    const limitRaw = url.searchParams.get('limit');
+    const offsetRaw = url.searchParams.get('offset');
+    let filtered = MOCK_SUBSCRIPTIONS;
+    if (userId) filtered = filtered.filter((s) => s.user_id === parseId(userId));
+    if (status) filtered = filtered.filter((s) => s.status === status);
+    if (q) {
+      filtered = filtered.filter(
+        (s) =>
+          s.name.toLowerCase().includes(q) ||
+          s.username.toLowerCase().includes(q) ||
+          s.user_display_name.toLowerCase().includes(q) ||
+          s.xray_email.toLowerCase().includes(q),
+      );
+    }
+    const total = filtered.length;
+    const offset = offsetRaw ? Math.max(0, Number.parseInt(offsetRaw, 10) || 0) : 0;
+    const limit = limitRaw ? Number.parseInt(limitRaw, 10) : 0;
+    const items = limit > 0 ? filtered.slice(offset, offset + limit) : filtered.slice(offset);
+    return HttpResponse.json({ items: items.map(enrichMockSubscription), total });
   }),
   http.get('/api/v1/subscriptions/:id', ({ params }) => {
     const sub = MOCK_SUBSCRIPTIONS.find((s) => s.id === parseId(params.id));

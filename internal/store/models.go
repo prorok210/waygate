@@ -186,9 +186,12 @@ type UserSummary struct {
 	TotalTrafficLimitBytes   int64
 }
 
-// UserFilter restricts ListUsers results.
+// UserFilter restricts ListUsers and ListUsersPage results.
 type UserFilter struct {
 	Status string // optional: "active" | "disabled"
+	Query  string // optional: case-insensitive substring match (username, display_name, telegram_id)
+	Limit  int    // optional: > 0 limits returned rows
+	Offset int    // optional: >= 0 skips leading rows
 }
 
 // Subscription represents a row in the subscriptions table joined with its parent User.
@@ -213,10 +216,13 @@ type Subscription struct {
 	UpdatedAt            time.Time
 }
 
-// SubscriptionFilter restricts ListSubscriptions results.
+// SubscriptionFilter restricts ListSubscriptions and ListSubscriptionsPage results.
 type SubscriptionFilter struct {
 	UserID *int64
 	Status string // optional: "active" | "disabled" | "expired" | "limited"
+	Query  string // optional: case-insensitive substring match (name, username, display_name, xray_email)
+	Limit  int    // optional: > 0 limits returned rows
+	Offset int    // optional: >= 0 skips leading rows
 }
 
 // AppSetting represents a row in the app_settings table.

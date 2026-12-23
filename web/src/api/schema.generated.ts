@@ -1279,7 +1279,7 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get aggregated node detail view (providers, active core status, mTLS cert, chains, metrics) */
+        /** Get aggregated node detail view (DNS provider, active core status, mTLS cert, chains, metrics) */
         get: operations["getNodeDetail"];
         put?: never;
         post?: never;
@@ -2581,6 +2581,16 @@ export type components = {
             /** @example [] */
             failed_nodes?: number[];
             pending: components["schemas"]["ClusterPendingChangesResponse"];
+            /**
+             * @description Node IDs whose automatic rollback failed after a later wave failed.
+             * @example []
+             */
+            rollback_failed_nodes?: number[];
+            /**
+             * @description Node IDs from earlier waves rolled back after a later wave failed.
+             * @example []
+             */
+            rolled_back_nodes?: number[];
             /** @example [] */
             skipped_nodes?: number[];
         };
@@ -3177,6 +3187,20 @@ export type components = {
              * @example xray service restart failed: address already in use
              */
             reason?: string;
+            /**
+             * @description Optional node IDs whose automatic rollback failed after a partial cluster apply failure.
+             * @example [
+             *       2
+             *     ]
+             */
+            rollback_failed_nodes?: number[];
+            /**
+             * @description Optional node IDs rolled back after a partial cluster apply failure.
+             * @example [
+             *       1
+             *     ]
+             */
+            rolled_back_nodes?: number[];
             /**
              * @description Optional upstream node IDs skipped because a downstream hop failed during a partial cluster apply.
              * @example [
@@ -4723,8 +4747,8 @@ export type components = {
             /**
              * @description Allowed values for `select` fields. For `base_url` fields when `allowed_custom_api_origins` is configured on `waygated`, `type` becomes `select` and `options` lists the official API base URL followed by each allowlisted proxy URL.
              * @example [
-             *       "primary",
-             *       "floating"
+             *       "https://api.cloudflare.com/client/v4",
+             *       "https://dns-proxy.example.com/client/v4"
              *     ]
              */
             options?: string[];
@@ -5356,6 +5380,11 @@ export type components = {
         };
         SubscriptionListResponse: {
             items: components["schemas"]["SubscriptionDTO"][];
+            /**
+             * @description Total number of subscriptions matching the filter before limit/offset pagination.
+             * @example 128
+             */
+            total: number;
         };
         SubscriptionMirrorPreviewDTO: {
             /** @example https://sub-ru.example.com */
@@ -5765,6 +5794,11 @@ export type components = {
         };
         UserListResponse: {
             items: components["schemas"]["UserDTO"][];
+            /**
+             * @description Total number of users matching the filter before limit/offset pagination.
+             * @example 42
+             */
+            total: number;
         };
         /** @enum {string} */
         UserStatus: "active" | "disabled";
@@ -9500,6 +9534,12 @@ export interface operations {
     listSubscriptions: {
         parameters: {
             query?: {
+                /** @description Maximum number of subscriptions to return (1–500). When omitted, returns all matching subscriptions. */
+                limit?: number;
+                /** @description Non-negative pagination offset (default 0). */
+                offset?: number;
+                /** @description Case-insensitive substring filter across name, username, user_display_name, and xray_email. */
+                q?: string;
                 /** @description Filter subscriptions by status (`active`, `disabled`, `expired`, `limited`). */
                 status?: components["schemas"]["SubscriptionStatus"];
                 /** @description Filter subscriptions by parent user ID. */
@@ -9783,7 +9823,16 @@ export interface operations {
     listUsers: {
         parameters: {
             query?: {
+                /** @description Maximum number of users to return (1–500). When omitted, returns all matching users. */
+                limit?: number;
+                /** @description Non-negative pagination offset (default 0). */
+                offset?: number;
                 /** @description Case-insensitive substring filter across username, display_name, and telegram_id. */
+                q?: string;
+                /**
+                 * @deprecated
+                 * @description Legacy alias for `q` (ignored when `q` is provided).
+                 */
                 search?: string;
                 /** @description Filter users by status (`active`, `disabled`). */
                 status?: components["schemas"]["UserStatus"];

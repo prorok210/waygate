@@ -239,8 +239,12 @@ export function resolvePaginationFooter(
     };
   }
   const totalPages = Math.max(1, Math.ceil(pagination.totalItems / pagination.pageSize));
-  const startIdx = pagination.totalItems === 0 ? 0 : pagination.page * pagination.pageSize + 1;
-  const endIdx = Math.min(pagination.totalItems, (pagination.page + 1) * pagination.pageSize);
+  const rawStart = pagination.page * pagination.pageSize + 1;
+  const outOfRange = pagination.totalItems === 0 || rawStart > pagination.totalItems;
+  const startIdx = outOfRange ? 0 : rawStart;
+  const endIdx = outOfRange
+    ? 0
+    : Math.min(pagination.totalItems, (pagination.page + 1) * pagination.pageSize);
   return {
     summary: labels.showingRange(startIdx, endIdx, pagination.totalItems),
     disablePrev: pagination.page <= 0,

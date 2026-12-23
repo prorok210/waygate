@@ -65,7 +65,7 @@ function renderPage(initialEntry = '/subscriptions') {
 
 describe('SubscriptionsPage', () => {
   beforeEach(() => {
-    vi.spyOn(usersApi, 'list').mockResolvedValue({ items: sampleUsers });
+    vi.spyOn(usersApi, 'list').mockResolvedValue({ items: sampleUsers, total: sampleUsers.length });
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(mirrorsApi, 'list').mockResolvedValue({ items: [] });
@@ -78,7 +78,9 @@ describe('SubscriptionsPage', () => {
   });
 
   it('syncs URL filter params and opens Delivery Drawer from ?sub= param', async () => {
-    const listSpy = vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    const listSpy = vi
+      .spyOn(subscriptionsApi, 'list')
+      .mockResolvedValue({ items: sampleSubs, total: sampleSubs.length });
     vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(sampleSubs[0]!);
     vi.spyOn(subscriptionsApi, 'links').mockResolvedValue({
       sub_url: 'https://sub.example.com/sub/tok_example_10',
@@ -95,7 +97,10 @@ describe('SubscriptionsPage', () => {
     renderPage('/subscriptions?user_id=1&status=active&sub=10');
 
     await waitFor(() => {
-      expect(listSpy).toHaveBeenCalledWith({ user_id: 1, status: 'active' });
+      expect(listSpy).toHaveBeenCalledWith(
+        { user_id: 1, status: 'active', limit: 25, offset: 0 },
+        expect.anything(),
+      );
     });
 
     expect(await screen.findByText('Delivery & QR · laptop-main')).toBeInTheDocument();
@@ -110,7 +115,7 @@ describe('SubscriptionsPage', () => {
       traffic_limit_bytes: 0,
       traffic_used_bytes: 5 * 1024 ** 3,
     };
-    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: [unlimitedSub] });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: [unlimitedSub], total: 1 });
 
     renderPage('/subscriptions');
 
@@ -146,7 +151,7 @@ describe('SubscriptionsPage', () => {
         connected_ip: '192.0.2.10, 198.51.100.20, 203.0.113.30, 2001:db8::40',
       },
     ];
-    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: subsWithIps });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: subsWithIps, total: subsWithIps.length });
 
     renderPage('/subscriptions');
 
@@ -176,7 +181,7 @@ describe('SubscriptionsPage', () => {
 
   it('resets traffic and confirms deletion via ConfirmDialog', async () => {
     const user = userEvent.setup({ delay: null });
-    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs, total: sampleSubs.length });
     const patchSpy = vi
       .spyOn(subscriptionsApi, 'patch')
       .mockResolvedValue({ ...sampleSubs[0]!, traffic_used_bytes: 0 });
@@ -214,7 +219,15 @@ describe('SubscriptionsPage', () => {
         xray_email: 'alice.ops/mobile-edge',
       },
     ];
-    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: multiSubs });
+    const listSpy = vi.spyOn(subscriptionsApi, 'list').mockImplementation(async (params) => {
+      const q = (params?.q ?? '').trim().toLowerCase();
+      const filtered = q
+        ? multiSubs.filter((s) => s.name.toLowerCase().includes(q) || s.xray_email.toLowerCase().includes(q))
+        : multiSubs;
+      const offset = params?.offset ?? 0;
+      const limit = params?.limit ?? filtered.length;
+      return { items: filtered.slice(offset, offset + limit), total: filtered.length };
+    });
 
     renderWithRoutes([{ path: '/subscriptions', element: <SubscriptionsPage /> }], {
       route: '/subscriptions',
@@ -235,22 +248,61 @@ describe('SubscriptionsPage', () => {
 
     await user.type(searchInput, 'laptop ');
     expect(searchInput).toHaveValue('laptop ');
-    expect(within(table).getByText('laptop-main')).toBeInTheDocument();
-    expect(within(table).queryByText('mobile-edge')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenLastCalledWith({ q: 'laptop', limit: 25, offset: 0 }, expect.anything());
+      expect(within(table).getByText('laptop-main')).toBeInTheDocument();
+      expect(within(table).queryByText('mobile-edge')).not.toBeInTheDocument();
+    });
 
     await user.click(screen.getByRole('link', { name: 'External Search Mobile' }));
     await waitFor(() => {
       expect(searchInput).toHaveValue('mobile');
+      expect(within(table).getByText('mobile-edge')).toBeInTheDocument();
+      expect(within(table).queryByText('laptop-main')).not.toBeInTheDocument();
     });
-    expect(within(table).getByText('mobile-edge')).toBeInTheDocument();
-    expect(within(table).queryByText('laptop-main')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: 'External Clear Search' }));
     await waitFor(() => {
       expect(searchInput).toHaveValue('');
+      expect(within(table).getByText('laptop-main')).toBeInTheDocument();
+      expect(within(table).getByText('mobile-edge')).toBeInTheDocument();
     });
-    expect(within(table).getByText('laptop-main')).toBeInTheDocument();
-    expect(within(table).getByText('mobile-edge')).toBeInTheDocument();
+  });
+
+  it('paginates subscriptions via SQL limit/offset and resets offset on filter change', async () => {
+    const user = userEvent.setup({ delay: null });
+    const manySubs: Schemas['SubscriptionDTO'][] = Array.from({ length: 30 }, (_, idx) => ({
+      ...sampleSubs[0]!,
+      id: idx + 1,
+      name: `device-${String(idx + 1).padStart(2, '0')}`,
+      xray_email: `alice.ops/device-${String(idx + 1).padStart(2, '0')}`,
+    }));
+    const listSpy = vi.spyOn(subscriptionsApi, 'list').mockImplementation(async (params) => {
+      const q = (params?.q ?? '').trim().toLowerCase();
+      const filtered = q ? manySubs.filter((s) => s.name.includes(q)) : manySubs;
+      const offset = params?.offset ?? 0;
+      const limit = params?.limit ?? filtered.length;
+      return { items: filtered.slice(offset, offset + limit), total: filtered.length };
+    });
+
+    renderPage('/subscriptions');
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByText('device-01')).toBeInTheDocument();
+    expect(within(table).queryByText('device-26')).not.toBeInTheDocument();
+    expect(screen.getByText('Showing 1–25 of 30')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => {
+      expect(within(table).getByText('device-26')).toBeInTheDocument();
+      expect(screen.getByText('Showing 26–30 of 30')).toBeInTheDocument();
+    });
+    expect(listSpy).toHaveBeenLastCalledWith({ limit: 25, offset: 25 }, expect.anything());
+
+    await user.click(screen.getByRole('button', { name: 'Active' }));
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenLastCalledWith({ status: 'active', limit: 25, offset: 0 }, expect.anything());
+    });
   });
 
   it('renders SubscriptionChainsBadge with 0-chain pill, direct chain links, and +more overflow popover', async () => {
@@ -284,7 +336,10 @@ describe('SubscriptionsPage', () => {
         ],
       },
     ];
-    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: subsWithChains });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({
+      items: subsWithChains,
+      total: subsWithChains.length,
+    });
 
     renderPage('/subscriptions');
 
@@ -309,7 +364,7 @@ describe('SubscriptionsPage', () => {
 
   it('opens Delivery Drawer on row click while preserving username link and row action buttons', async () => {
     const user = userEvent.setup({ delay: null });
-    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs, total: sampleSubs.length });
     vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(sampleSubs[0]!);
     vi.spyOn(subscriptionsApi, 'links').mockResolvedValue({
       sub_url: 'https://sub.example.com/sub/tok_example_10',
@@ -357,7 +412,7 @@ describe('SubscriptionsPage', () => {
 
   it('opens ?tab=mirrors, renders managed mirrors and saves manual mirror URLs', async () => {
     const user = userEvent.setup({ delay: null });
-    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs, total: sampleSubs.length });
     vi.spyOn(mirrorsApi, 'list').mockResolvedValue({
       items: [
         {
@@ -476,7 +531,7 @@ describe('SubscriptionsPage', () => {
 
   it('closes MirrorFormDrawer and opens Defaults & Zones when clicking Bind DNS zone link', async () => {
     const user = userEvent.setup({ delay: null });
-    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs, total: sampleSubs.length });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({
       items: [
         {
@@ -530,7 +585,7 @@ describe('SubscriptionsPage', () => {
 
   it('enforces unsaved-changes ConfirmDialog when leaving dirty Defaults & Zones via section or tab switch', async () => {
     const user = userEvent.setup({ delay: null });
-    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs, total: sampleSubs.length });
     vi.spyOn(mirrorsApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(mirrorsApi, 'getSettings').mockResolvedValue({
       zones: [],
@@ -590,7 +645,7 @@ describe('SubscriptionsPage', () => {
   });
 
   it('shows mirror count in SubHeaderStrip freshness text when Mirrors tab is active', async () => {
-    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: sampleSubs, total: sampleSubs.length });
     vi.spyOn(mirrorsApi, 'list').mockResolvedValue({
       items: [
         {

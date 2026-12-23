@@ -85,8 +85,8 @@ export const Loading = meta.story({
 export const EmptyUsers = meta.story({
   beforeEach({ msw }) {
     msw.use(
-      http.get('/api/v1/users', () => HttpResponse.json({ items: [] })),
-      http.get('/api/v1/subscriptions', () => HttpResponse.json({ items: [] })),
+      http.get('/api/v1/users', () => HttpResponse.json({ items: [], total: 0 })),
+      http.get('/api/v1/subscriptions', () => HttpResponse.json({ items: [], total: 0 })),
       ...handlers,
     );
   },
@@ -130,8 +130,10 @@ export const DeleteUserError = meta.story({
 export const LongStringsAndManyIps = meta.story({
   beforeEach({ msw }) {
     msw.use(
-      http.get('/api/v1/users', () => HttpResponse.json({ items: LONG_USERS })),
-      http.get('/api/v1/subscriptions', () => HttpResponse.json({ items: LONG_SUBS })),
+      http.get('/api/v1/users', () => HttpResponse.json({ items: LONG_USERS, total: LONG_USERS.length })),
+      http.get('/api/v1/subscriptions', () =>
+        HttpResponse.json({ items: LONG_SUBS, total: LONG_SUBS.length }),
+      ),
       ...handlers,
     );
   },

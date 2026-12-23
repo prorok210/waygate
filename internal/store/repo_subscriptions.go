@@ -140,9 +140,7 @@ func (s *Store) GetSubscriptionByXrayEmail(ctx context.Context, xrayEmail string
 	return sub, nil
 }
 
-// ListSubscriptions returns subscriptions matching filter joined with parent user fields,
-// ordered deterministically by username ASC, name ASC, id ASC.
-func (s *Store) ListSubscriptions(ctx context.Context, filter SubscriptionFilter) ([]Subscription, error) {
+func buildSubscriptionFilterWhere(filter SubscriptionFilter) (string, []any) {
 	var where []string
 	var args []any
 	if filter.UserID != nil {
@@ -153,16 +151,49 @@ func (s *Store) ListSubscriptions(ctx context.Context, filter SubscriptionFilter
 		args = append(args, filter.Status)
 		where = append(where, fmt.Sprintf("s.status = $%d", len(args)))
 	}
-
-	query := `SELECT ` + subscriptionSelectColumns + subscriptionFromJoin
-	if len(where) > 0 {
-		query += ` WHERE ` + strings.Join(where, " AND ")
+	if q := strings.TrimSpace(filter.Query); q != "" {
+		args = append(args, escapeILIKEPattern(q))
+		placeholder := len(args)
+		where = append(where, fmt.Sprintf(
+			`(s.name ILIKE $%d ESCAPE '\' OR u.username ILIKE $%d ESCAPE '\' OR u.display_name ILIKE $%d ESCAPE '\' OR s.xray_email ILIKE $%d ESCAPE '\')`,
+			placeholder, placeholder, placeholder, placeholder,
+		))
 	}
-	query += ` ORDER BY u.username ASC, s.name ASC, s.id ASC`
+	if len(where) == 0 {
+		return "", args
+	}
+	return ` WHERE ` + strings.Join(where, " AND "), args
+}
 
-	rows, err := s.pool.Query(ctx, query, args...)
+// ListSubscriptions returns subscriptions matching filter joined with parent user fields,
+// ordered deterministically by username ASC, name ASC, id ASC.
+func (s *Store) ListSubscriptions(ctx context.Context, filter SubscriptionFilter) ([]Subscription, error) {
+	items, _, err := s.listSubscriptions(ctx, filter, false)
+	return items, err
+}
+
+// ListSubscriptionsPage returns a paginated page of subscriptions matching filter together
+// with the total unpaginated count, ordered deterministically by username ASC, name ASC, id ASC.
+func (s *Store) ListSubscriptionsPage(ctx context.Context, filter SubscriptionFilter) ([]Subscription, int, error) {
+	return s.listSubscriptions(ctx, filter, true)
+}
+
+func (s *Store) listSubscriptions(ctx context.Context, filter SubscriptionFilter, withTotal bool) ([]Subscription, int, error) {
+	whereClause, args := buildSubscriptionFilterWhere(filter)
+	total := 0
+	if withTotal {
+		countQuery := `SELECT COUNT(*)` + subscriptionFromJoin + whereClause
+		if err := s.pool.QueryRow(ctx, countQuery, args...).Scan(&total); err != nil {
+			return nil, 0, mapDBError("store: count subscriptions", err)
+		}
+	}
+
+	query := `SELECT ` + subscriptionSelectColumns + subscriptionFromJoin + whereClause + ` ORDER BY u.username ASC, s.name ASC, s.id ASC`
+	query, queryArgs := appendLimitOffset(query, args, filter.Limit, filter.Offset)
+
+	rows, err := s.pool.Query(ctx, query, queryArgs...)
 	if err != nil {
-		return nil, mapDBError("store: list subscriptions", err)
+		return nil, 0, mapDBError("store: list subscriptions", err)
 	}
 	defer rows.Close()
 
@@ -170,14 +201,17 @@ func (s *Store) ListSubscriptions(ctx context.Context, filter SubscriptionFilter
 	for rows.Next() {
 		sub, err := scanSubscription(rows)
 		if err != nil {
-			return nil, fmt.Errorf("store: scan subscription: %w", err)
+			return nil, 0, fmt.Errorf("store: scan subscription: %w", err)
 		}
 		out = append(out, *sub)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate subscriptions: %w", err)
+		return nil, 0, fmt.Errorf("store: iterate subscriptions: %w", err)
 	}
-	return out, nil
+	if !withTotal {
+		total = len(out)
+	}
+	return out, total, nil
 }
 
 // UpdateSubscription updates an existing subscription's mutable fields.

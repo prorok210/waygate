@@ -1135,7 +1135,7 @@ paths:
     get:
       tags: [Nodes]
       operationId: getNodeDetail
-      summary: Get aggregated node detail view (providers, active core status, mTLS cert, chains, metrics)
+      summary: Get aggregated node detail view (DNS provider, active core status, mTLS cert, chains, metrics)
       security:
         - sessionCookie: []
       parameters:
@@ -1704,12 +1704,35 @@ paths:
           description: Filter users by status (`active`, `disabled`).
           schema:
             $ref: "#/components/schemas/UserStatus"
-        - name: search
+        - name: q
           in: query
           required: false
           description: Case-insensitive substring filter across username, display_name, and telegram_id.
           schema:
             type: string
+        - name: search
+          in: query
+          required: false
+          deprecated: true
+          description: Legacy alias for `q` (ignored when `q` is provided).
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of users to return (1–500). When omitted, returns all matching users.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+        - name: offset
+          in: query
+          required: false
+          description: Non-negative pagination offset (default 0).
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
       responses:
         "200":
           description: VPN user accounts list.
@@ -1894,6 +1917,28 @@ paths:
           description: Filter subscriptions by status (`active`, `disabled`, `expired`, `limited`).
           schema:
             $ref: "#/components/schemas/SubscriptionStatus"
+        - name: q
+          in: query
+          required: false
+          description: Case-insensitive substring filter across name, username, user_display_name, and xray_email.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Maximum number of subscriptions to return (1–500). When omitted, returns all matching subscriptions.
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+        - name: offset
+          in: query
+          required: false
+          description: Non-negative pagination offset (default 0).
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
       responses:
         "200":
           description: VPN subscriptions list.
@@ -4874,6 +4919,20 @@ components:
             format: int64
           description: Optional upstream node IDs skipped because a downstream hop failed during a partial cluster apply.
           example: [4]
+        rolled_back_nodes:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: Optional node IDs rolled back after a partial cluster apply failure.
+          example: [1]
+        rollback_failed_nodes:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: Optional node IDs whose automatic rollback failed after a partial cluster apply failure.
+          example: [2]
 
     OKResponse:
       type: object
@@ -7151,21 +7210,31 @@ components:
 
     UserListResponse:
       type: object
-      required: [items]
+      required: [items, total]
       properties:
         items:
           type: array
           items:
             $ref: "#/components/schemas/UserDTO"
+        total:
+          type: integer
+          minimum: 0
+          description: Total number of users matching the filter before limit/offset pagination.
+          example: 42
 
     SubscriptionListResponse:
       type: object
-      required: [items]
+      required: [items, total]
       properties:
         items:
           type: array
           items:
             $ref: "#/components/schemas/SubscriptionDTO"
+        total:
+          type: integer
+          minimum: 0
+          description: Total number of subscriptions matching the filter before limit/offset pagination.
+          example: 128
 
     InitialSubscriptionRequest:
       type: object
@@ -7976,6 +8045,20 @@ components:
             type: integer
             format: int64
           example: []
+        rolled_back_nodes:
+          type: array
+          description: Node IDs from earlier waves rolled back after a later wave failed.
+          items:
+            type: integer
+            format: int64
+          example: []
+        rollback_failed_nodes:
+          type: array
+          description: Node IDs whose automatic rollback failed after a later wave failed.
+          items:
+            type: integer
+            format: int64
+          example: []
         pending:
           $ref: "#/components/schemas/ClusterPendingChangesResponse"
 
@@ -8364,7 +8447,9 @@ components:
             base URL followed by each allowlisted proxy URL.
           items:
             type: string
-          example: [primary, floating]
+          example:
+            - https://api.cloudflare.com/client/v4
+            - https://dns-proxy.example.com/client/v4
 
     ProviderCapabilitiesDTO:
       type: object

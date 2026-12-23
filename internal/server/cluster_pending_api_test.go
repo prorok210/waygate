@@ -200,10 +200,12 @@ func TestClusterPendingAndApplyEndpoints(t *testing.T) {
 		sess := env.fastLogin(t)
 
 		partialRes := &clustersync.ClusterApplyResult{
-			AppliedNodes: []int64{10},
-			AppliedCount: 1,
-			FailedNodes:  []int64{20},
-			SkippedNodes: []int64{30},
+			AppliedNodes:        []int64{10},
+			AppliedCount:        1,
+			FailedNodes:         []int64{20},
+			SkippedNodes:        []int64{30},
+			RolledBackNodes:     []int64{5},
+			RollbackFailedNodes: []int64{7},
 		}
 		nc.EXPECT().ApplyClusterChanges(mock.Anything).Return(partialRes, &clustersync.ReconcileError{
 			NodeID:   20,
@@ -226,6 +228,10 @@ func TestClusterPendingAndApplyEndpoints(t *testing.T) {
 		assert.Equal(t, []int64{10}, errEnv.AppliedNodes)
 		assert.Equal(t, []int64{20}, errEnv.FailedNodes)
 		assert.Equal(t, []int64{30}, errEnv.SkippedNodes)
+		assert.Equal(t, []int64{5}, errEnv.RolledBackNodes)
+		assert.Equal(t, []int64{7}, errEnv.RollbackFailedNodes)
+		assert.Contains(t, rec.Body.String(), `"rolled_back_nodes":[5]`)
+		assert.Contains(t, rec.Body.String(), `"rollback_failed_nodes":[7]`)
 
 		audits, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Action: "cluster.apply"})
 		require.NoError(t, err)
@@ -235,6 +241,8 @@ func TestClusterPendingAndApplyEndpoints(t *testing.T) {
 		assert.Contains(t, audits[0].MetaJSON, `"applied_nodes":"[10]"`)
 		assert.Contains(t, audits[0].MetaJSON, `"failed_nodes":"[20]"`)
 		assert.Contains(t, audits[0].MetaJSON, `"skipped_nodes":"[30]"`)
+		assert.Contains(t, audits[0].MetaJSON, `"rolled_back_nodes":"[5]"`)
+		assert.Contains(t, audits[0].MetaJSON, `"rollback_failed_nodes":"[7]"`)
 	})
 }
 

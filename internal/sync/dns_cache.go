@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -44,6 +45,7 @@ type dnsResolveCache struct {
 	closed     bool
 	entries    map[string]dnsCacheEntry
 	refreshing map[string]struct{}
+	version    atomic.Uint64
 }
 
 func newDNSResolveCache(
@@ -175,6 +177,15 @@ func (c *dnsResolveCache) store(host string, ips []netip.Addr, err error) {
 		err:       err,
 		expiresAt: now.Add(ttl),
 	}
+	c.version.Add(1)
+}
+
+// Version returns a monotonic counter incremented on every DNS cache write.
+func (c *dnsResolveCache) Version() uint64 {
+	if c == nil {
+		return 0
+	}
+	return c.version.Load()
 }
 
 func (c *dnsResolveCache) evictOneLocked(now time.Time) {

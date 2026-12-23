@@ -165,7 +165,7 @@ describe('PR-4 audit regressions', () => {
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
-    vi.spyOn(usersApi, 'list').mockResolvedValue({ items: [] });
+    vi.spyOn(usersApi, 'list').mockResolvedValue({ items: [], total: 0 });
 
     const { unmount } = renderWithProviders(
       <AuthProvider skipInitialBoot initialAdmin={VIEWER_ADMIN}>

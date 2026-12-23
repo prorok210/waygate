@@ -4,16 +4,22 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
 	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
 )
 
-const maxDAGWaveConcurrency = 16
+const (
+	maxDAGWaveConcurrency = 16
+	nodeRollbackTimeout   = 15 * time.Second
+)
 
 type nodeLockEntry struct {
 	mu   sync.Mutex
@@ -163,10 +169,26 @@ const (
 )
 
 type topoWaveOutcome struct {
-	appliedNodes []int64
-	failedNodes  []int64
-	skippedNodes []int64
-	err          error
+	appliedNodes        []int64
+	failedNodes         []int64
+	skippedNodes        []int64
+	rolledBackNodes     []int64
+	rollbackFailedNodes []int64
+	err                 error
+}
+
+type nodeDeploySnapshot struct {
+	node            store.Node
+	coreType        string
+	caps            core.CoreCapabilities
+	config          string
+	configHash      string
+	prevCoreVersion string
+	prevLastHash    string
+	prevStructHash  string
+	prevLastError   string
+	prevAppliedMem  nodeAppliedConfig
+	hasAppliedMem   bool
 }
 
 func (s *ClusterSyncer) runDAGWave(
@@ -222,8 +244,10 @@ func (s *ClusterSyncer) pushTopoWaves(
 }
 
 // pushTopoWavesDetailed pushes rendered node configs wave by wave in reverse topological DAG
-// order and returns exact per-node outcomes (applied, failed, skipped) along with aggregated
-// wave errors instead of stopping at or dropping partial state on firstErr.
+// order and returns exact per-node outcomes (applied, failed, skipped, rolled back) along with
+// aggregated wave and rollback errors. If wave k fails after earlier waves applied nodes that
+// had restorable pre-apply config snapshots, those earlier waves are rolled back in reverse
+// wave order (k-1..0) under a bounded detached rollback context.
 func (s *ClusterSyncer) pushTopoWavesDetailed(
 	ctx context.Context,
 	loaded *loadedCluster,
@@ -239,6 +263,7 @@ func (s *ClusterSyncer) pushTopoWavesDetailed(
 		skippedNodes: []int64{},
 	}
 	var allErrs []error
+	appliedSnapshots := make([][]nodeDeploySnapshot, len(waves))
 
 	for waveIdx, wave := range waves {
 		if err := ctx.Err(); err != nil {
@@ -248,15 +273,253 @@ func (s *ClusterSyncer) pushTopoWavesDetailed(
 				Reason: SanitizeReconcileText(err.Error()),
 				Err:    err,
 			})
+			s.rollbackPriorWaves(ctx, appliedSnapshots[:waveIdx], &outcome, &allErrs)
+			outcome.appliedNodes = excludeNodeIDs(outcome.appliedNodes, outcome.rolledBackNodes)
 			break
 		}
+		preWave := make([]*nodeDeploySnapshot, len(wave))
+		waveMutatedFlags := make([]bool, len(wave))
+		var preWaveMu sync.Mutex
 		waveErrs, waveStatus := s.runDAGWave(wave, renderedByID, downstreamDeps, blockedNodes, nil, func(item renderedNodeConfig) error {
-			return s.reconcileTopoNodeLocked(ctx, loaded, item)
+			snap, mutated, err := s.getReconciler().reconcileTopoNodeWithSnapshotLocked(ctx, loaded, item)
+			if snap != nil || mutated {
+				preWaveMu.Lock()
+				for i, n := range wave {
+					if n.ID == item.node.ID {
+						preWave[i] = snap
+						waveMutatedFlags[i] = mutated
+						break
+					}
+				}
+				preWaveMu.Unlock()
+			}
+			return err
 		})
 		recordTopoWaveResults(wave, renderedByID, waveErrs, waveStatus, pendingByID, blockedNodes, &outcome, &allErrs)
+		mutatedOK, mutatedAfterPushFail := s.collectMutatedWaveSnapshots(wave, waveStatus, preWave, waveMutatedFlags)
+		if waveHasFailure(waveStatus) && (hasAnySnapshots(appliedSnapshots[:waveIdx]) || len(mutatedOK) > 0 || len(mutatedAfterPushFail) > 0) {
+			waveMutated := make([]nodeDeploySnapshot, 0, len(mutatedOK)+len(mutatedAfterPushFail))
+			waveMutated = append(waveMutated, mutatedOK...)
+			waveMutated = append(waveMutated, mutatedAfterPushFail...)
+			appliedSnapshots[waveIdx] = waveMutated
+			if waveIdx+1 < len(waves) {
+				appendSkippedWaves(&outcome.skippedNodes, waves[waveIdx+1:], renderedByID, pendingByID)
+			}
+			s.rollbackPriorWaves(ctx, appliedSnapshots[:waveIdx+1], &outcome, &allErrs)
+			outcome.appliedNodes = excludeNodeIDs(outcome.appliedNodes, outcome.rolledBackNodes)
+			break
+		}
+		appliedSnapshots[waveIdx] = mutatedOK
 	}
 	outcome.err = errors.Join(allErrs...)
 	return outcome
+}
+
+func waveHasFailure(statuses []waveNodeStatus) bool {
+	for _, st := range statuses {
+		if st == waveNodeFailed {
+			return true
+		}
+	}
+	return false
+}
+
+func hasAnySnapshots(waves [][]nodeDeploySnapshot) bool {
+	for _, w := range waves {
+		if len(w) > 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func excludeNodeIDs(ids, excluded []int64) []int64 {
+	if len(excluded) == 0 || len(ids) == 0 {
+		return ids
+	}
+	drop := make(map[int64]struct{}, len(excluded))
+	for _, id := range excluded {
+		drop[id] = struct{}{}
+	}
+	out := make([]int64, 0, len(ids))
+	for _, id := range ids {
+		if _, ok := drop[id]; !ok {
+			out = append(out, id)
+		}
+	}
+	return out
+}
+
+func (s *ClusterSyncer) snapshotNodeDeployConfig(ctx context.Context, client AgentClient, item renderedNodeConfig) *nodeDeploySnapshot {
+	if s == nil || client == nil || strings.TrimSpace(item.node.LastConfigHash) == "" {
+		return nil
+	}
+	coreClient, ok := client.(CoreAgentClient)
+	if !ok {
+		return nil
+	}
+	rpcCtx, cancel := s.withAgentTimeout(ctx)
+	resp, gerr := coreClient.GetCoreConfig(rpcCtx)
+	cancel()
+	if gerr != nil || resp == nil || strings.TrimSpace(resp.Config) == "" || strings.TrimSpace(resp.ConfigHash) == "" {
+		return nil
+	}
+	prevMem, hasMem := s.getAppliedConfig(item.node.ID)
+	snap := nodeDeploySnapshot{
+		node:            item.node,
+		coreType:        firstNonEmpty(strings.TrimSpace(resp.CoreType), item.coreType),
+		caps:            item.caps,
+		config:          resp.Config,
+		configHash:      strings.TrimSpace(resp.ConfigHash),
+		prevCoreVersion: firstNonEmpty(item.node.LastCoreVersion, item.node.LastXrayVersion, strings.TrimSpace(resp.CoreVersion)),
+		prevLastHash:    strings.TrimSpace(item.node.LastConfigHash),
+		prevStructHash:  strings.TrimSpace(item.node.LastStructuralHash),
+		prevLastError:   item.node.LastError,
+		prevAppliedMem:  prevMem,
+		hasAppliedMem:   hasMem,
+	}
+	return &snap
+}
+
+func (s *ClusterSyncer) collectMutatedWaveSnapshots(
+	wave []store.Node,
+	statuses []waveNodeStatus,
+	preWave []*nodeDeploySnapshot,
+	mutatedFlags []bool,
+) (mutatedOK, mutatedAfterPushFail []nodeDeploySnapshot) {
+	if len(preWave) == 0 {
+		return nil, nil
+	}
+	for idx, node := range wave {
+		if preWave[idx] == nil {
+			continue
+		}
+		snap := *preWave[idx]
+		cur, hasCur := s.getAppliedConfig(node.ID)
+		hashChanged := hasCur && cur.fullHash != "" && !strings.EqualFold(cur.fullHash, snap.configHash)
+		explicitMutated := idx < len(mutatedFlags) && mutatedFlags[idx]
+		switch statuses[idx] {
+		case waveNodeOK:
+			if hashChanged || (explicitMutated && !hasCur) {
+				mutatedOK = append(mutatedOK, snap)
+			}
+		case waveNodeFailed:
+			if explicitMutated || hashChanged {
+				mutatedAfterPushFail = append(mutatedAfterPushFail, snap)
+			}
+		}
+	}
+	return mutatedOK, mutatedAfterPushFail
+}
+
+func (s *ClusterSyncer) rollbackPriorWaves(
+	parentCtx context.Context,
+	appliedWaves [][]nodeDeploySnapshot,
+	outcome *topoWaveOutcome,
+	allErrs *[]error,
+) {
+	if !hasAnySnapshots(appliedWaves) {
+		return
+	}
+	baseCtx := parentCtx
+	if baseCtx == nil {
+		baseCtx = context.Background()
+	}
+	detachedBase := context.WithoutCancel(baseCtx)
+
+	for waveIdx := len(appliedWaves) - 1; waveIdx >= 0; waveIdx-- {
+		wave := appliedWaves[waveIdx]
+		if len(wave) == 0 {
+			continue
+		}
+		waveErrs := make([]error, len(wave))
+		var eg errgroup.Group
+		eg.SetLimit(maxDAGWaveConcurrency)
+
+		for idx, snap := range wave {
+			eg.Go(func() error {
+				nodeCtx, cancel := context.WithTimeout(detachedBase, nodeRollbackTimeout)
+				defer cancel()
+				waveErrs[idx] = s.rollbackNodeSnapshot(nodeCtx, snap)
+				return nil
+			})
+		}
+		_ = eg.Wait()
+
+		for idx, snap := range wave {
+			if waveErrs[idx] != nil {
+				outcome.rollbackFailedNodes = append(outcome.rollbackFailedNodes, snap.node.ID)
+				*allErrs = append(*allErrs, waveErrs[idx])
+				continue
+			}
+			outcome.rolledBackNodes = append(outcome.rolledBackNodes, snap.node.ID)
+		}
+	}
+	s.InvalidatePendingCache()
+}
+
+func (s *ClusterSyncer) rollbackNodeSnapshot(ctx context.Context, snap nodeDeploySnapshot) error {
+	unlock := s.lockNode(snap.node.ID)
+	defer unlock()
+
+	client, err := s.clientFactory.ClientForNode(snap.node)
+	if err != nil {
+		return newNodeRollbackError(snap.node, ConciseTransportReason(err), err)
+	}
+	coreClient, ok := client.(CoreAgentClient)
+	if !ok {
+		nerr := fmt.Errorf("sync: rollback node %q requires CoreAgentClient", snap.node.Name)
+		return newNodeRollbackError(snap.node, "agent does not support core config rollback", nerr)
+	}
+	rpcCtx, cancel := s.withAgentTimeout(ctx)
+	resp, aerr := coreClient.ApplyCoreConfig(rpcCtx, &proto.ApplyCoreConfigRequest{
+		CoreType:       snap.coreType,
+		Config:         snap.config,
+		ExpectedHash:   snap.configHash,
+		GracefulReload: snap.caps.SupportsGracefulReload,
+	})
+	cancel()
+	if aerr != nil {
+		wrapped := fmt.Errorf("sync: rollback node %q: %w", snap.node.Name, aerr)
+		return newNodeRollbackError(snap.node, ConciseTransportReason(aerr), wrapped)
+	}
+	if resp == nil || !resp.Applied || !strings.EqualFold(strings.TrimSpace(resp.ConfigHash), snap.configHash) {
+		reason := "agent rejected config rollback"
+		if resp != nil && strings.TrimSpace(resp.Error) != "" {
+			reason = SanitizeReconcileText(resp.Error)
+		}
+		wrapped := fmt.Errorf("sync: rollback node %q failed: %s", snap.node.Name, reason)
+		return newNodeRollbackError(snap.node, reason, wrapped)
+	}
+
+	if snap.hasAppliedMem {
+		s.recordAppliedConfig(snap.node.ID, snap.prevAppliedMem)
+	} else {
+		s.clearAppliedConfig(snap.node.ID)
+	}
+	if uerr := s.store.UpdateNodeAppliedStatus(
+		ctx,
+		snap.node.ID,
+		s.now().UTC(),
+		snap.prevCoreVersion,
+		snap.prevLastHash,
+		snap.prevStructHash,
+		snap.prevLastError,
+	); uerr != nil {
+		wrapped := fmt.Errorf("sync: restore node %q status after rollback: %w", snap.node.Name, uerr)
+		return newNodeRollbackError(snap.node, "failed to restore node status after rollback", wrapped)
+	}
+	return nil
+}
+
+func newNodeRollbackError(node store.Node, reason string, err error) *ReconcileError {
+	return &ReconcileError{
+		NodeID:   node.ID,
+		NodeName: node.Name,
+		Stage:    ReconcileStageRollback,
+		Reason:   reason,
+		Err:      err,
+	}
 }
 
 func isWaveTargetNode(nodeID int64, pendingByID map[int64]bool) bool {

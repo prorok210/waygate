@@ -69,35 +69,49 @@ func (r *Reconciler) scheduleSingboxQuotaReload(nodeID int64) {
 	s.singboxReloadMu.Unlock()
 }
 
-func (r *Reconciler) reconcileTopoNodeLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) error {
+func (r *Reconciler) reconcileTopoNodeWithSnapshotLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) (*nodeDeploySnapshot, bool, error) {
 	s := r.syncer
 	matchKind, prevFullHash := s.getNodeConfig().classifyTopoNodeMatch(item)
 	if matchKind == topoMatchChanged {
 		updatedNode, primed, err := s.getTelemetry().primeNodeRuntimeInfo(ctx, item.node)
 		if err != nil {
-			return err
+			return nil, false, err
 		}
 		if primed {
 			localLoaded := r.cloneLoadedClusterWithUpdatedNode(loaded, updatedNode)
 			updatedItem, rerr := s.getNodeConfig().renderClusterNodeConfig(localLoaded, updatedNode)
 			if rerr != nil {
-				return rerr
+				return nil, false, rerr
 			}
 			item = updatedItem
 		}
-		_, _, err = r.pushItemWithOptions(ctx, item, false)
-		return err
+		client, err := s.clientFactory.ClientForNode(item.node)
+		if err != nil {
+			_ = s.recordNodeTransportError(ctx, item.node, err)
+			return nil, false, newNodeApplyError(item.node, ConciseTransportReason(err), err)
+		}
+		if client == nil {
+			nerr := fmt.Errorf("sync: client factory returned nil client for node %q", item.node.Name)
+			_ = s.recordNodeTransportError(ctx, item.node, nerr)
+			return nil, false, newNodeApplyError(item.node, SanitizeReconcileText(nerr.Error()), nerr)
+		}
+		snap := s.snapshotNodeDeployConfig(ctx, client, item)
+		_, _, mutated, err := r.pushItemWithClient(ctx, client, item, false)
+		return snap, mutated, err
 	}
 
 	client, health, err := s.getTelemetry().fetchNodeHealth(ctx, item.node, "reconcile")
 	if err != nil {
-		return err
+		return nil, false, err
 	}
 	if !healthCoreRunning(health, item.coreType) {
-		_, _, err := r.pushItemWithClient(ctx, client, item, false)
-		return err
+		snap := s.snapshotNodeDeployConfig(ctx, client, item)
+		_, _, mutated, err := r.pushItemWithClient(ctx, client, item, false)
+		return snap, mutated, err
 	}
-	return r.reconcileHealthyTopoNodeLocked(ctx, loaded, client, item, health, matchKind, prevFullHash)
+	snap := s.snapshotNodeDeployConfig(ctx, client, item)
+	mutated, err := r.reconcileHealthyTopoNodeLocked(ctx, loaded, client, item, health, matchKind, prevFullHash)
+	return snap, mutated, err
 }
 
 func (r *Reconciler) cloneLoadedClusterWithUpdatedNode(loaded *loadedCluster, updatedNode store.Node) *loadedCluster {
@@ -149,34 +163,34 @@ func (r *Reconciler) reconcileHealthyTopoNodeLocked(
 	health *proto.HealthResponse,
 	matchKind topoMatchKind,
 	prevFullHash string,
-) error {
+) (bool, error) {
 	healthHash := strings.TrimSpace(health.ConfigHash)
 	wireVerified := (matchKind == topoMatchWireBaseline && (healthHash == "" || hashMatchesItem(healthHash, item))) ||
 		(matchKind == topoMatchWirePersisted && hashMatchesItem(healthHash, item))
 	if wireVerified {
 		r.markNodeConverged(ctx, item, health, firstNonEmpty(healthHash, prevFullHash))
-		return nil
+		return false, nil
 	}
 
 	if matchKind == topoMatchUserOnlyDrift && item.caps.SupportsLiveUserSync {
 		if hashMatchesItem(healthHash, item) {
 			if err := r.pushNodeUsersLiveLocked(ctx, loaded, item.node, true); err != nil {
-				return err
+				return false, err
 			}
 			r.markNodeConverged(ctx, item, health, healthHash)
-			return nil
+			return false, nil
 		}
 		if healthHash == "" || strings.EqualFold(healthHash, prevFullHash) {
 			if err := r.pushNodeUsersLiveLocked(ctx, loaded, item.node, false); err != nil {
-				return err
+				return false, err
 			}
-			_, _, err := r.pushItemWithClient(ctx, client, item, true)
-			return err
+			_, _, mutated, err := r.pushItemWithClient(ctx, client, item, true)
+			return mutated, err
 		}
 	}
 
-	_, _, err := r.pushItemWithClient(ctx, client, item, false)
-	return err
+	_, _, mutated, err := r.pushItemWithClient(ctx, client, item, false)
+	return mutated, err
 }
 
 func (r *Reconciler) recordAppliedItem(item renderedNodeConfig, fullHash string) {
@@ -919,7 +933,7 @@ func (r *Reconciler) reconcileNodeDriftLocked(ctx context.Context, loaded *loade
 	// no config on disk yet (e.g. replaced agent).
 	if !coreDown {
 		if !pendingState.hasUnappliedSpecEdits && healthHash == "" {
-			_, _, err = r.pushItemWithClient(ctx, client, item, false)
+			_, _, _, err = r.pushItemWithClient(ctx, client, item, false)
 			return err
 		}
 		return nil
@@ -930,7 +944,7 @@ func (r *Reconciler) reconcileNodeDriftLocked(ctx context.Context, loaded *loade
 	// push the confirmed target config and start it immediately;
 	// if unapplied CP structural edits await explicit approval, restart only the existing disk config.
 	if !pendingState.hasUnappliedSpecEdits {
-		_, _, err = r.pushItemWithClient(ctx, client, item, false)
+		_, _, _, err = r.pushItemWithClient(ctx, client, item, false)
 		return err
 	}
 
@@ -1130,15 +1144,16 @@ func (r *Reconciler) pushItemWithOptions(ctx context.Context, item renderedNodeC
 		_ = s.recordNodeTransportError(ctx, item.node, nerr)
 		return "", "", newNodeApplyError(item.node, SanitizeReconcileText(nerr.Error()), nerr)
 	}
-	return r.pushItemWithClient(ctx, client, item, noRestart)
+	ver, observedHash, _, err := r.pushItemWithClient(ctx, client, item, noRestart)
+	return ver, observedHash, err
 }
 
-func (r *Reconciler) pushItemWithClient(ctx context.Context, client AgentClient, item renderedNodeConfig, noRestart bool) (string, string, error) {
+func (r *Reconciler) pushItemWithClient(ctx context.Context, client AgentClient, item renderedNodeConfig, noRestart bool) (ver, observedHash string, mutated bool, err error) {
 	s := r.syncer
 	if err := r.ensureNodeTLSCertsBeforeApply(ctx, item.node); err != nil {
 		s.clearAppliedConfig(item.node.ID)
 		_ = s.recordNodeTransportError(ctx, item.node, err)
-		return "", "", &ReconcileError{
+		return "", "", false, &ReconcileError{
 			NodeID:   item.node.ID,
 			NodeName: item.node.Name,
 			Stage:    ReconcileStageApply,
@@ -1151,7 +1166,7 @@ func (r *Reconciler) pushItemWithClient(ctx context.Context, client AgentClient,
 		s.clearAppliedConfig(item.node.ID)
 		_ = s.recordNodeTransportError(ctx, item.node, err)
 		wrapped := fmt.Errorf("sync: push config to node %q: %w", item.node.Name, err)
-		return "", "", &ReconcileError{
+		return "", "", false, &ReconcileError{
 			NodeID:   item.node.ID,
 			NodeName: item.node.Name,
 			Stage:    classifyTransportErrorStage(err),
@@ -1162,7 +1177,7 @@ func (r *Reconciler) pushItemWithClient(ctx context.Context, client AgentClient,
 
 	now := s.now().UTC()
 	ver = firstNonEmpty(ver, item.node.LastCoreVersion, item.node.LastXrayVersion)
-	observedHash := firstNonEmpty(strings.TrimSpace(respHash), item.node.ObservedConfigHash)
+	observedHash = firstNonEmpty(strings.TrimSpace(respHash), item.node.ObservedConfigHash)
 
 	if !applied {
 		if prev, ok := s.getAppliedConfig(item.node.ID); ok && !strings.EqualFold(prev.fullHash, strings.TrimSpace(respHash)) {
@@ -1175,7 +1190,7 @@ func (r *Reconciler) pushItemWithClient(ctx context.Context, client AgentClient,
 		r.recordRejectedApplyStatus(ctx, item.node, now, ver, observedHash, msg)
 		s.emitNodeStatusFromModel(ctx, item.node, false, &now, ver, msg)
 		wrapped := fmt.Errorf("%w: node %q (rolled_back=%t): %s", ErrConfigApplyFailed, item.node.Name, rolledBack, msg)
-		return ver, observedHash, &ReconcileError{
+		return ver, observedHash, false, &ReconcileError{
 			NodeID:     item.node.ID,
 			NodeName:   item.node.Name,
 			Stage:      ClassifyAgentApplyStage(respErr, rolledBack),
@@ -1190,7 +1205,7 @@ func (r *Reconciler) pushItemWithClient(ctx context.Context, client AgentClient,
 		r.recordRejectedApplyStatus(ctx, item.node, now, ver, observedHash, msg)
 		s.emitNodeStatusFromModel(ctx, item.node, false, &now, ver, msg)
 		wrapped := fmt.Errorf("%w: node %q: %s", ErrConfigApplyFailed, item.node.Name, msg)
-		return ver, observedHash, &ReconcileError{
+		return ver, observedHash, true, &ReconcileError{
 			NodeID:   item.node.ID,
 			NodeName: item.node.Name,
 			Stage:    ReconcileStageApply,
@@ -1204,7 +1219,7 @@ func (r *Reconciler) pushItemWithClient(ctx context.Context, client AgentClient,
 	warnErr := sanitizeSyncText(respErr)
 	if err := s.store.UpdateNodeAppliedStatus(ctx, item.node.ID, now, ver, expectedHash, item.structuralHash, warnErr); err != nil {
 		wrapped := fmt.Errorf("sync: persist status for node %q: %w", item.node.Name, err)
-		return ver, expectedHash, &ReconcileError{
+		return ver, expectedHash, true, &ReconcileError{
 			NodeID:   item.node.ID,
 			NodeName: item.node.Name,
 			Stage:    ReconcileStageApply,
@@ -1213,7 +1228,7 @@ func (r *Reconciler) pushItemWithClient(ctx context.Context, client AgentClient,
 		}
 	}
 	s.emitNodeStatusFromModel(ctx, item.node, true, &now, ver, warnErr)
-	return ver, expectedHash, nil
+	return ver, expectedHash, true, nil
 }
 
 func (r *Reconciler) recordRejectedApplyStatus(ctx context.Context, node store.Node, now time.Time, ver, observedHash, errMsg string) {
