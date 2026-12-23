@@ -1,0 +1,253 @@
+{
+  "components": {
+    "auth-stepupdialog": {
+      "id": "auth-stepupdialog",
+      "name": "StepUpDialog",
+      "path": "./src/modules/auth/ui/StepUpDialog.stories.tsx",
+      "import": "import { StepUpDialog } from './StepUpDialog';\nimport { fn } from 'storybook/test';\nimport { ApiError } from '@/api/client';",
+      "stories": {
+        "auth-stepupdialog--password-only": {
+          "id": "auth-stepupdialog--password-only",
+          "name": "Password Only",
+          "snippet": "const PasswordOnly = () => (\n  <StepUpDialog\n    open\n    requiresTotp={false}\n    username=\"ops-admin\"\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n      elevated_until: '2026-12-22T03:30:00Z',\n      elevated_seconds_remaining: 600,\n    }))}\n    onSuccess={fn()}\n    onCancel={fn()}\n  />\n);",
+          "template": [
+            "const PasswordOnly = () => (\n  <StepUpDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "requiresTotp",
+              "text": "\n    requiresTotp={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "username",
+              "text": "\n    username=\"ops-admin\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onVerify",
+              "text": "\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n      elevated_until: '2026-12-22T03:30:00Z',\n      elevated_seconds_remaining: 600,\n    }))}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSuccess",
+              "text": "\n    onSuccess={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCancel",
+              "text": "\n    onCancel={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "requiresTotp",
+                "username",
+                "onVerify",
+                "onSuccess",
+                "onCancel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "auth-stepupdialog--with-two-factor": {
+          "id": "auth-stepupdialog--with-two-factor",
+          "name": "With Two Factor",
+          "snippet": "const WithTwoFactor = () => (\n  <StepUpDialog\n    open\n    requiresTotp\n    username=\"ops-admin\"\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n      elevated_until: '2026-12-22T03:30:00Z',\n      elevated_seconds_remaining: 600,\n    }))}\n    onSuccess={fn()}\n    onCancel={fn()}\n  />\n);",
+          "template": [
+            "const WithTwoFactor = () => (\n  <StepUpDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "requiresTotp",
+              "text": "\n    requiresTotp",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "username",
+              "text": "\n    username=\"ops-admin\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onVerify",
+              "text": "\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n      elevated_until: '2026-12-22T03:30:00Z',\n      elevated_seconds_remaining: 600,\n    }))}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSuccess",
+              "text": "\n    onSuccess={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCancel",
+              "text": "\n    onCancel={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "requiresTotp",
+                "username",
+                "onVerify",
+                "onSuccess",
+                "onCancel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "auth-stepupdialog--invalid-password-error": {
+          "id": "auth-stepupdialog--invalid-password-error",
+          "name": "Invalid Password Error",
+          "snippet": "const InvalidPasswordError = () => (\n  <StepUpDialog\n    open\n    requiresTotp={false}\n    username=\"ops-admin\"\n    onVerify={fn(async () => {\n      throw new ApiError({\n        status: 400,\n        code: 'invalid_credentials',\n        error: 'invalid current password',\n      });\n    })}\n    onSuccess={fn()}\n    onCancel={fn()}\n  />\n);",
+          "template": [
+            "const InvalidPasswordError = () => (\n  <StepUpDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "requiresTotp",
+              "text": "\n    requiresTotp={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "username",
+              "text": "\n    username=\"ops-admin\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onVerify",
+              "text": "\n    onVerify={fn(async () => {\n      throw new ApiError({\n        status: 400,\n        code: 'invalid_credentials',\n        error: 'invalid current password',\n      });\n    })}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSuccess",
+              "text": "\n    onSuccess={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCancel",
+              "text": "\n    onCancel={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "requiresTotp",
+                "username",
+                "onVerify",
+                "onSuccess",
+                "onCancel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "auth-stepupdialog--russian-locale": {
+          "id": "auth-stepupdialog--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <StepUpDialog\n    open\n    requiresTotp\n    username=\"ops-admin\"\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n      elevated_until: '2026-12-22T03:30:00Z',\n      elevated_seconds_remaining: 600,\n    }))}\n    onSuccess={fn()}\n    onCancel={fn()}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <StepUpDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "requiresTotp",
+              "text": "\n    requiresTotp",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "username",
+              "text": "\n    username=\"ops-admin\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onVerify",
+              "text": "\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n      elevated_until: '2026-12-22T03:30:00Z',\n      elevated_seconds_remaining: 600,\n    }))}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSuccess",
+              "text": "\n    onSuccess={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCancel",
+              "text": "\n    onCancel={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "requiresTotp",
+                "username",
+                "onVerify",
+                "onSuccess",
+                "onCancel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
