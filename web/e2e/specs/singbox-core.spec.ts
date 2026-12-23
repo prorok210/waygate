@@ -95,7 +95,9 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await expect(page.getByTestId('singbox-inbound-drawer-form')).toBeVisible();
     await page.getByLabel('Port Hopping Range').fill('20000-20020');
     await selectRadixOption(page, page.getByRole('combobox', { name: /^Masquerade$/i }), 'file');
-    await page.getByRole('textbox', { name: /Local directory/i }).fill('/var/lib/waygate-agent/masquerade/cover-site');
+    await page
+      .getByRole('textbox', { name: /Local directory/i })
+      .fill('/var/lib/waygate-agent/masquerade/cover-site');
     await page.getByTestId('singbox-inbound-drawer-apply-btn').click();
     await expect(page.getByTestId('singbox-inbound-row-hy2-8443')).toBeVisible();
 
