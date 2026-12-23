@@ -1,1 +1,0 @@
-import{a as e,n as t}from"./rolldown-runtime-Dxh6kD9_.js";import{t as n}from"./react-Dl6wxFMh.js";import{bn as r,xn as i}from"./ui-DFZcTsAz.js";function a(e){let t=i();return o.useCallback(n=>t.navigate({...n,from:n.from??e?.from}),[e?.from,t])}var o;function s(){return(s=t((()=>{r(),o=e(n(),1)})))()}export{a as n,s as t};

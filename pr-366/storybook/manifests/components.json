@@ -213,6 +213,16 @@
         "$ref": "../services/core/story-docs/ui-telemetrychart.json#/components/ui-telemetrychart"
       }
     },
+    "account-passkeyscard": {
+      "id": "account-passkeyscard",
+      "name": "PasskeysCard",
+      "docgen": {
+        "$ref": "../services/core/docgen/account-passkeyscard.json#/components/account-passkeyscard"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/account-passkeyscard.json#/components/account-passkeyscard"
+      }
+    },
     "account-totpsecuritycard": {
       "id": "account-totpsecuritycard",
       "name": "TotpSecurityCard",
@@ -241,6 +251,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/audit-auditfiltersbar.json#/components/audit-auditfiltersbar"
+      }
+    },
+    "auth-softlockdialog": {
+      "id": "auth-softlockdialog",
+      "name": "SoftLockDialog",
+      "docgen": {
+        "$ref": "../services/core/docgen/auth-softlockdialog.json#/components/auth-softlockdialog"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/auth-softlockdialog.json#/components/auth-softlockdialog"
       }
     },
     "auth-stepupdialog": {
@@ -853,6 +873,16 @@
         "$ref": "../services/core/story-docs/shell-appshell.json#/components/shell-appshell"
       }
     },
+    "modules-subscriptions-accessgroupstab": {
+      "id": "modules-subscriptions-accessgroupstab",
+      "name": "AccessGroupsTab",
+      "docgen": {
+        "$ref": "../services/core/docgen/modules-subscriptions-accessgroupstab.json#/components/modules-subscriptions-accessgroupstab"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/modules-subscriptions-accessgroupstab.json#/components/modules-subscriptions-accessgroupstab"
+      }
+    },
     "subscriptions-onlineipslist": {
       "id": "subscriptions-onlineipslist",
       "name": "OnlineIpsList",
@@ -893,6 +923,16 @@
         "$ref": "../services/core/story-docs/subscriptions-subscriptiondeliveryhero.json#/components/subscriptions-subscriptiondeliveryhero"
       }
     },
+    "modules-subscriptions-subscriptiondevicessection": {
+      "id": "modules-subscriptions-subscriptiondevicessection",
+      "name": "SubscriptionDevicesSection",
+      "docgen": {
+        "$ref": "../services/core/docgen/modules-subscriptions-subscriptiondevicessection.json#/components/modules-subscriptions-subscriptiondevicessection"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/modules-subscriptions-subscriptiondevicessection.json#/components/modules-subscriptions-subscriptiondevicessection"
+      }
+    },
     "subscriptions-subscriptionformdrawer": {
       "id": "subscriptions-subscriptionformdrawer",
       "name": "SubscriptionFormDrawer",
@@ -901,6 +941,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/subscriptions-subscriptionformdrawer.json#/components/subscriptions-subscriptionformdrawer"
+      }
+    },
+    "modules-subscriptions-subscriptionsbulkbar": {
+      "id": "modules-subscriptions-subscriptionsbulkbar",
+      "name": "SubscriptionsBulkBar",
+      "docgen": {
+        "$ref": "../services/core/docgen/modules-subscriptions-subscriptionsbulkbar.json#/components/modules-subscriptions-subscriptionsbulkbar"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/modules-subscriptions-subscriptionsbulkbar.json#/components/modules-subscriptions-subscriptionsbulkbar"
       }
     },
     "subscriptions-subscriptionstoolbar": {
