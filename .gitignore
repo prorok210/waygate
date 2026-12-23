@@ -34,6 +34,7 @@ AGENTS.local.md
 .env.*
 !.env.example
 deploy/docker/secrets/
+deploy/docker/data/
 
 # Editor & OS noise
 .DS_Store

@@ -9,8 +9,8 @@ Shared guidelines for working on Waygate. Before modifying domain-specific code,
 
 Waygate is a self-hosted management system for multi-hop VPN and proxy infrastructure:
 
-- **Control Plane (`waygated`)** — manages nodes (with host-native IPv4/IPv6 auto-detection & drift reporting), multi-hop routing chains (`1..16` hops), users, multi-format subscriptions (VLESS, sing-box, Clash/Mihomo, Xray JSON, HTML portal with QR), Managed Subscription Mirrors, external gateways, telemetry, alerts, read-only Telegram notifications/bot, IP health checks, and Cloudflare DNS sync (A/AAAA + ACME DNS-01 TXT).
-- **Node Agent (`waygate-agent`)** — lightweight per-node daemon communicating over HTTP/JSON TLS 1.3 mTLS (outbound reverse tunnel or direct mode), validating and supervising modular proxy cores (**Xray**, **sing-box**, **HAProxy**, or agent-first `none`), serving managed subscription mirrors, running route probes, and collecting host metrics.
+- **Control Plane (`waygated`)** — manages nodes, 1–16 hop routing chains, users, multi-format subscriptions, managed HTTPS mirrors, external gateways, telemetry, alerts, read-only Telegram updates, IP health checks, and Cloudflare DNS sync.
+- **Node Agent (`waygate-agent`)** — per-node daemon speaking HTTP/JSON over TLS 1.3 mTLS (outbound reverse tunnel or legacy direct mode), supervising **Xray**, **sing-box**, **HAProxy**, or agent-only `none`, serving mirrors, running probes, and collecting host metrics.
 - **Web UI (`web/`)** — administrative SPA console (EN / RU) for cluster operations, nodes, chains, gateways, users, subscriptions, mirrors, alerts, settings, and audit logging.
 
 **Tech Stack:** Go 1.27 (`CGO_ENABLED=0`), PostgreSQL 16+ (`pgx/v5`), OpenAPI 3.0.3, React 19, TypeScript 5.9, Vite, Tailwind CSS v4, TanStack (Router, Query, Form), Vitest, Storybook 11, Playwright.
@@ -20,10 +20,10 @@ Waygate is a self-hosted management system for multi-hop VPN and proxy infrastru
 - `cmd/` — binary entrypoints (`waygated`, `waygate-agent`) and composition root.
 - `internal/` — Go backend domain logic and services. See [`internal/AGENTS.md`](internal/AGENTS.md).
 - `web/` — React + TypeScript SPA, design tokens, Storybook, MSW mocks, visual UI verifier, and Playwright E2E suite. See [`web/AGENTS.md`](web/AGENTS.md).
-- `docs/` — [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`DEPLOYMENT.md`](docs/DEPLOYMENT.md), [`API.md`](docs/API.md), [`SECURITY_MODEL.md`](docs/SECURITY_MODEL.md), and [`openapi.yaml`](docs/openapi.yaml).
-- `configs/` — reference configuration examples (SSOT, validated by AST tests).
+- `docs/` — [`GETTING_STARTED.md`](docs/GETTING_STARTED.md), [`ARCHITECTURE.md`](docs/ARCHITECTURE.md), [`DEPLOYMENT.md`](docs/DEPLOYMENT.md), [`API.md`](docs/API.md), [`SECURITY_MODEL.md`](docs/SECURITY_MODEL.md), and [`openapi.yaml`](docs/openapi.yaml).
+- `configs/` — reference configuration examples validated by AST tests.
 - `deploy/` — hardened systemd units (`systemd/`), cloud-init node template (`cloud-init/`), packaging scripts (`packaging/`), and multi-arch Dockerfiles (`docker/`).
-- `scripts/` — helper and gate scripts (`install-agent.sh`, `pre-commit.sh`, `docs-check.sh`).
+- `scripts/` — helper and gate scripts (`quickstart.sh`, `install-agent.sh`, `pre-commit.sh`, `docs-check.sh`).
 - `tools/` — isolated `go.mod` for dev tools (`golangci-lint`, `mockery`).
 
 `docs/openapi.yaml` is the single source of truth for the Admin HTTP contract (`/api/v1/*`).
