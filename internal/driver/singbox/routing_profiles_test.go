@@ -244,7 +244,7 @@ func TestSingboxRoutingProfiles_RuleSetsTemplateAndFailClosedGuards(t *testing.T
 
 	// 1b. Template with non-canonical Route / Rule_Set keys preserves rule_set cleanly
 	// and strips the non-canonical "Route" key so rendered output passes ValidateWireConfig.
-	caseTmpl := `{"Route":{"Rule_Set":[{"tag":"custom-ads","type":"inline","rules":[{"domain_suffix":["ads.example.com"]}]}]}}`
+	caseTmpl := `{"Route":{"Rule_Set":[{"Tag":"custom-ads","type":"inline","rules":[{"domain_suffix":["ads.example.com"]}]}]}}`
 	caseNode := makeSingboxRoutingTestNode(t, 3, "sb-rs-case", "192.0.2.22", core.ConfigModeTemplate, caseTmpl)
 	renderedCase, err := drv.Render(core.RenderContext{State: baseState(caseNode, rsRules, topology.ChainModeDirect), NodeName: caseNode.Name, Registry: reg})
 	require.NoError(t, err)

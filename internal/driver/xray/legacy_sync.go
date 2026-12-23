@@ -2,7 +2,6 @@ package xray
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/prorok210/waygate/internal/core"
@@ -99,7 +98,7 @@ func applyLegacyMaskToCoreConfig(n *topology.NodeConfig, parsedCfg *XrayCoreConf
 	if mask.ClientTransport {
 		ct, err := topology.NormalizeClientTransport(n.ClientTransport)
 		if err != nil {
-			return errors.New("client_transport must be 'xhttp' or 'vision'")
+			return fmt.Errorf("client_transport must be 'xhttp' or 'vision': %w", err)
 		}
 		n.ClientTransport = ct
 		parsedCfg.ClientTransport = ct
@@ -107,7 +106,7 @@ func applyLegacyMaskToCoreConfig(n *topology.NodeConfig, parsedCfg *XrayCoreConf
 	if mask.TransitTransport {
 		tt, err := topology.NormalizeTransitTransport(n.TransitTransport)
 		if err != nil {
-			return errors.New("transit_transport must be 'xhttp' or 'vision'")
+			return fmt.Errorf("transit_transport must be 'xhttp' or 'vision': %w", err)
 		}
 		n.TransitTransport = tt
 		parsedCfg.TransitTransport = tt

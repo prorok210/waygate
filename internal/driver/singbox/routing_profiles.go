@@ -294,14 +294,20 @@ func validateReferencedSingboxRuleSets(doc map[string]any, refs []string) error 
 	defined := make(map[string]struct{})
 	if routeMap := core.MapVal(doc["route"]); routeMap != nil {
 		for _, rs := range core.SliceOfMaps(routeMap["rule_set"]) {
-			if tag := strings.TrimSpace(core.StrVal(rs["tag"])); tag != "" {
-				defined[tag] = struct{}{}
+			tagVal, ok, err := topology.LookupCaseInsensitiveField(rs, "tag")
+			if err != nil {
+				return fmt.Errorf("singbox: routing profile rule_set tag invalid: %w", err)
+			}
+			if ok {
+				if tag := strings.TrimSpace(core.StrVal(tagVal)); tag != "" {
+					defined[tag] = struct{}{}
+				}
 			}
 		}
 	}
 	for _, ref := range refs {
 		if _, ok := defined[ref]; !ok {
-			return fmt.Errorf("core: singbox routing profile references undefined rule_set %q; declare it in route.rule_set using config_mode 'template'", ref)
+			return fmt.Errorf("singbox: routing profile references undefined rule_set %q; declare it in route.rule_set using config_mode 'template'", ref)
 		}
 	}
 	return nil
