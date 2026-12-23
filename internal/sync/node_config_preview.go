@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/core"
-	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/topology"
 )
@@ -25,14 +24,15 @@ type NodeSubscriptionPreviews struct {
 	SyntheticInbounds []string `json:"synthetic_inbounds,omitempty"`
 }
 
-func buildNodeSubscriptionPreviews(prep *preparedCandidate) *NodeSubscriptionPreviews {
+func buildNodeSubscriptionPreviews(reg *core.Registry, prep *preparedCandidate) *NodeSubscriptionPreviews {
 	if prep == nil || prep.loaded == nil ||
 		(prep.coreType != core.CoreTypeXray && prep.coreType != core.CoreTypeSingbox) ||
 		prep.configMode == core.ConfigModeRaw {
 		return nil
 	}
+	reg = effectiveCoreRegistry(reg)
 
-	previewNodes, matchingChains, syntheticInbounds := buildPreviewNodesAndChains(prep)
+	previewNodes, matchingChains, syntheticInbounds := buildPreviewNodesAndChains(reg, prep)
 	synthetic := len(syntheticInbounds) > 0
 	bindings := buildPreviewBindings(matchingChains)
 	state := prep.loaded.state
@@ -43,7 +43,7 @@ func buildNodeSubscriptionPreviews(prep *preparedCandidate) *NodeSubscriptionPre
 		Fingerprint:   state.Fingerprint,
 		SpiderX:       state.SpiderX,
 	}
-	compiled, ok := topology.CompileSubscriptionTopologyWithResolver(previewNodes, matchingChains, xrayOpts, driver.DefaultRegistry().NodeParserResolver())
+	compiled, ok := topology.CompileSubscriptionTopologyWithResolver(previewNodes, matchingChains, xrayOpts, reg.NodeParserResolver())
 	if !ok {
 		return &NodeSubscriptionPreviews{
 			EndpointsCount:    0,
@@ -63,7 +63,7 @@ func buildNodeSubscriptionPreviews(prep *preparedCandidate) *NodeSubscriptionPre
 	return renderSubscriptionPreviews(subEps, synthetic, syntheticInbounds)
 }
 
-func buildPreviewNodesAndChains(prep *preparedCandidate) ([]topology.NodeConfig, []topology.ChainConfig, []string) {
+func buildPreviewNodesAndChains(reg *core.Registry, prep *preparedCandidate) ([]topology.NodeConfig, []topology.ChainConfig, []string) {
 	state := prep.loaded.state
 	nodeID := prep.node.ID
 	previewNodes := make([]topology.NodeConfig, len(state.Nodes))
@@ -71,7 +71,7 @@ func buildPreviewNodesAndChains(prep *preparedCandidate) ([]topology.NodeConfig,
 
 	matchingChains := selectChainsTerminatingOnNode(state.Chains, previewNodes, nodeID)
 	coveredTags := collectCoveredInboundTags(matchingChains)
-	enabledInbounds := resolveEnabledPreviewInbounds(prep, nodeID)
+	enabledInbounds := resolveEnabledPreviewInbounds(reg, prep, nodeID)
 
 	var syntheticInbounds []string
 	nextID := max(maxChainIDInSlice(state.Chains), 1_000_000) + 1
@@ -108,9 +108,9 @@ func maxChainIDInSlice(chains []topology.ChainConfig) int64 {
 	return maxID
 }
 
-func resolveEnabledPreviewInbounds(prep *preparedCandidate, nodeID int64) []core.ClientInboundDescriptor {
+func resolveEnabledPreviewInbounds(reg *core.Registry, prep *preparedCandidate, nodeID int64) []core.ClientInboundDescriptor {
 	if nc, ok := prep.loaded.nodeContexts[nodeID]; ok {
-		if descs, err := core.ResolveNodeClientInbounds(driver.DefaultRegistry(), nc); err == nil {
+		if descs, err := core.ResolveNodeClientInbounds(effectiveCoreRegistry(reg), nc); err == nil {
 			var enabled []core.ClientInboundDescriptor
 			for _, d := range descs {
 				if d.Enabled {

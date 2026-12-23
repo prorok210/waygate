@@ -71,15 +71,15 @@ func (r *Reconciler) scheduleSingboxQuotaReload(nodeID int64) {
 
 func (r *Reconciler) reconcileTopoNodeLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) error {
 	s := r.syncer
-	matchKind, prevFullHash := s.nodeConfig.classifyTopoNodeMatch(item)
+	matchKind, prevFullHash := s.getNodeConfig().classifyTopoNodeMatch(item)
 	if matchKind == topoMatchChanged {
-		updatedNode, primed, err := s.telemetry.primeNodeRuntimeInfo(ctx, item.node)
+		updatedNode, primed, err := s.getTelemetry().primeNodeRuntimeInfo(ctx, item.node)
 		if err != nil {
 			return err
 		}
 		if primed {
 			localLoaded := r.cloneLoadedClusterWithUpdatedNode(loaded, updatedNode)
-			updatedItem, rerr := s.nodeConfig.renderClusterNodeConfig(localLoaded, updatedNode)
+			updatedItem, rerr := s.getNodeConfig().renderClusterNodeConfig(localLoaded, updatedNode)
 			if rerr != nil {
 				return rerr
 			}
@@ -89,7 +89,7 @@ func (r *Reconciler) reconcileTopoNodeLocked(ctx context.Context, loaded *loaded
 		return err
 	}
 
-	client, health, err := s.telemetry.fetchNodeHealth(ctx, item.node, "reconcile")
+	client, health, err := s.getTelemetry().fetchNodeHealth(ctx, item.node, "reconcile")
 	if err != nil {
 		return err
 	}
@@ -243,7 +243,7 @@ func (r *Reconciler) reconcileClusterLocked(ctx context.Context) error {
 	if len(waves) == 0 {
 		return nil
 	}
-	rendered, err := s.nodeConfig.renderGraphNodes(loaded, flattenTopoWaves(waves))
+	rendered, err := s.getNodeConfig().renderGraphNodes(loaded, flattenTopoWaves(waves))
 	if err != nil {
 		return err
 	}
@@ -277,7 +277,7 @@ func (r *Reconciler) SyncNode(ctx context.Context, nodeID int64) (string, error)
 	if normalizeNodeCoreType(node.CoreType) == core.CoreTypeNone {
 		return "", fmt.Errorf("%w: %s", ErrCoreNotConfigured, node.Name)
 	}
-	primedNode, _, err := s.telemetry.primeNodeRuntimeInfo(ctx, *node)
+	primedNode, _, err := s.getTelemetry().primeNodeRuntimeInfo(ctx, *node)
 	if err != nil {
 		return "", err
 	}
@@ -286,7 +286,7 @@ func (r *Reconciler) SyncNode(ctx context.Context, nodeID int64) (string, error)
 	if err != nil {
 		return "", err
 	}
-	item, err := s.nodeConfig.renderClusterNodeConfig(loaded, primedNode)
+	item, err := s.getNodeConfig().renderClusterNodeConfig(loaded, primedNode)
 	if err != nil {
 		return "", fmt.Errorf("sync: build config for node %q: %w", node.Name, err)
 	}
@@ -318,7 +318,7 @@ func (r *Reconciler) maybeApplyDriftedConfigOnRestartLocked(ctx context.Context,
 		return false, "", fmt.Errorf("sync: load cluster state before restart on node %q: %w", node.Name, err)
 	}
 	desiredChainSig := loaded.nodeChainRoutingSig(node.Name)
-	desiredStructSig := computeNodeStructuralSigWithMirrors(node, loaded.state, desiredChainSig, loaded.haproxyMirrors[node.ID])
+	desiredStructSig := computeNodeStructuralSigWithMirrorsAndRegistry(s.effectiveRegistry(), node, loaded.state, desiredChainSig, loaded.haproxyMirrors[node.ID])
 	if !r.nodeHasStructuralDrift(node, desiredChainSig, desiredStructSig) {
 		return false, "", nil
 	}
@@ -380,7 +380,7 @@ func (r *Reconciler) nodeNeedsFullConfigForRouting(
 	if err != nil {
 		return true
 	}
-	item, err := s.nodeConfig.renderClusterNodeConfig(decrypted, node)
+	item, err := s.getNodeConfig().renderClusterNodeConfig(decrypted, node)
 	if err != nil {
 		return true
 	}
@@ -393,7 +393,7 @@ func (r *Reconciler) syncNodeFullConfigLocked(ctx context.Context, node store.No
 	if err != nil {
 		return "", fmt.Errorf("sync: load decrypted node state for %q: %w", node.Name, err)
 	}
-	item, err := s.nodeConfig.renderClusterNodeConfig(decrypted, node)
+	item, err := s.getNodeConfig().renderClusterNodeConfig(decrypted, node)
 	if err != nil {
 		return "", fmt.Errorf("sync: build node config for %q: %w", node.Name, err)
 	}
@@ -432,7 +432,7 @@ func (r *Reconciler) syncSingleNodeUsersOrDriftLocked(
 	revokedEmails []string,
 ) error {
 	s := r.syncer
-	_, spec, derr := s.nodeConfig.resolveNodeDriver(node)
+	_, spec, derr := s.getNodeConfig().resolveNodeDriver(node)
 	if derr != nil {
 		return derr
 	}
@@ -440,7 +440,7 @@ func (r *Reconciler) syncSingleNodeUsersOrDriftLocked(
 		return r.handleNonLiveNodeUserRevocationLocked(ctx, snap, loaded, node, spec, revokedEmails)
 	}
 	nodeChainSig := loaded.nodeChainRoutingSig(node.Name)
-	nodeStructSig := computeNodeStructuralSigWithMirrors(node, loaded.state, nodeChainSig, loaded.haproxyMirrors[node.ID])
+	nodeStructSig := computeNodeStructuralSigWithMirrorsAndRegistry(s.effectiveRegistry(), node, loaded.state, nodeChainSig, loaded.haproxyMirrors[node.ID])
 	if r.nodeNeedsFullConfigForRouting(ctx, snap, node, nodeChainSig, nodeStructSig) {
 		return r.handleMultiChainXrayUserSyncLocked(ctx, loaded, node, nodeStructSig, revokedEmails)
 	}
@@ -467,7 +467,7 @@ func (r *Reconciler) nodeStructSigChanged(
 	if prev.nodeStructSig != "" && prev.nodeStructSig != nodeStructSig {
 		// Compare using prev.chainRoutingSig so user-only routing churn on multi-chain
 		// nodes does not masquerade as a transport/port change.
-		sigWithPrevChain := computeNodeStructuralSigWithMirrors(node, loaded.state, prev.chainRoutingSig, loaded.haproxyMirrors[node.ID])
+		sigWithPrevChain := computeNodeStructuralSigWithMirrorsAndRegistry(s.effectiveRegistry(), node, loaded.state, prev.chainRoutingSig, loaded.haproxyMirrors[node.ID])
 		structChanged = sigWithPrevChain != prev.nodeStructSig
 	}
 	return prev, true, structChanged, baselineChanged
@@ -488,7 +488,7 @@ func (r *Reconciler) handleNonLiveNodeUserRevocationLocked(
 	}
 	nodeEmails := collectNodeScopedEmails(snap, node.ID)
 	nodeChainSig := loaded.nodeChainRoutingSig(node.Name)
-	nodeStructSig := computeNodeStructuralSigWithMirrors(node, loaded.state, nodeChainSig, loaded.haproxyMirrors[node.ID])
+	nodeStructSig := computeNodeStructuralSigWithMirrorsAndRegistry(s.effectiveRegistry(), node, loaded.state, nodeChainSig, loaded.haproxyMirrors[node.ID])
 	prev, hasPrev, nodeStructChanged, baselineChanged := r.nodeStructSigChanged(node, loaded, nodeStructSig)
 
 	kickEmails, usersChanged := r.resolveSingboxRevocationDelta(
@@ -772,7 +772,7 @@ func desiredNodeUsersHash(loaded *loadedCluster, nodeName string) (string, bool)
 
 func (r *Reconciler) pushNodeUsersLiveLocked(ctx context.Context, loaded *loadedCluster, node store.Node, clearErrorOnSuccess bool) error {
 	s := r.syncer
-	_, spec, derr := s.nodeConfig.resolveNodeDriver(node)
+	_, spec, derr := s.getNodeConfig().resolveNodeDriver(node)
 	if derr != nil {
 		return derr
 	}
@@ -865,7 +865,7 @@ func (r *Reconciler) ReconcileDrift(ctx context.Context) error {
 
 func (r *Reconciler) reconcileNodeDriftLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) error {
 	s := r.syncer
-	client, health, err := s.telemetry.fetchNodeHealth(ctx, item.node, "drift")
+	client, health, err := s.getTelemetry().fetchNodeHealth(ctx, item.node, "drift")
 	if err != nil {
 		return err
 	}
@@ -875,9 +875,9 @@ func (r *Reconciler) reconcileNodeDriftLocked(ctx context.Context, loaded *loade
 	healthHash := strings.TrimSpace(health.ConfigHash)
 	observedHash := firstNonEmpty(healthHash, item.node.ObservedConfigHash)
 	installedJSON, hasInstalled := encodeInstalledCoresJSON(health.InstalledCores)
-	detV4, detV6, detSource, hasDetected := s.telemetry.resolveReportedDetectedIPs(item.node.ID, health)
+	detV4, detV6, detSource, hasDetected := s.getTelemetry().resolveReportedDetectedIPs(item.node.ID, health)
 	coreRunning := healthCoreRunning(health, item.coreType)
-	s.telemetry.persistNodeRuntimeStatusAndNotifyAutoIP(ctx, item.node, store.NodeRuntimeStatus{
+	s.getTelemetry().persistNodeRuntimeStatusAndNotifyAutoIP(ctx, item.node, store.NodeRuntimeStatus{
 		LastSeenAt:         now,
 		AgentVersion:       strings.TrimSpace(health.AgentVersion),
 		LastXrayVersion:    ver,
@@ -904,7 +904,7 @@ func (r *Reconciler) reconcileNodeDriftLocked(ctx context.Context, loaded *loade
 	// client lists drifted since the last known disk hash), reconcile live users via gRPC
 	// and persist the updated config on disk with NoRestart: true so user CRUD and
 	// quota transitions never trigger disruptive restarts.
-	if !coreDown && hashDrifted && item.caps.SupportsLiveUserSync && s.nodeConfig.isUserOnlyDrift(item.node, healthHash, item.structuralHash) {
+	if !coreDown && hashDrifted && item.caps.SupportsLiveUserSync && s.getNodeConfig().isUserOnlyDrift(item.node, healthHash, item.structuralHash) {
 		if err := r.pushNodeUsersLiveLocked(ctx, loaded, item.node, false); err != nil {
 			return err
 		}
@@ -951,7 +951,7 @@ func (r *Reconciler) recoverStoppedCoreLocked(
 	if healthHash == "" {
 		return nil
 	}
-	_, spec, err := s.nodeConfig.resolveNodeDriver(item.node)
+	_, spec, err := s.getNodeConfig().resolveNodeDriver(item.node)
 	if err != nil {
 		return err
 	}
@@ -983,7 +983,7 @@ func (r *Reconciler) recoverStoppedCoreLocked(
 		r.markNodeConverged(ctx, item, &proto.HealthResponse{CoreVersion: recVer, ConfigHash: healthHash}, firstNonEmpty(healthHash, item.hash))
 	}
 	s.emitNodeStatusFromModel(ctx, item.node, true, &now, recVer, "")
-	if item.caps.SupportsLiveUserSync && (!hashDrifted || s.nodeConfig.isUserOnlyDrift(item.node, healthHash, item.structuralHash)) {
+	if item.caps.SupportsLiveUserSync && (!hashDrifted || s.getNodeConfig().isUserOnlyDrift(item.node, healthHash, item.structuralHash)) {
 		return r.pushNodeUsersLiveLocked(ctx, loaded, item.node, true)
 	}
 	return nil
@@ -1011,7 +1011,7 @@ func (r *Reconciler) RestartNode(ctx context.Context, nodeID int64) (string, err
 	if normalizeNodeCoreType(node.CoreType) == core.CoreTypeNone {
 		return "", fmt.Errorf("%w: %s", ErrCoreNotConfigured, node.Name)
 	}
-	_, spec, err := s.nodeConfig.resolveNodeDriver(*node)
+	_, spec, err := s.getNodeConfig().resolveNodeDriver(*node)
 	if err != nil {
 		return "", err
 	}
@@ -1258,7 +1258,7 @@ func (r *Reconciler) EnsureClusterTLSCerts(ctx context.Context) error {
 		return nil
 	}
 	for _, n := range nodes {
-		if normalizeNodeCoreType(n.CoreType) == core.CoreTypeNone || isUnconfiguredInitialCoreSwitchNode(n) {
+		if normalizeNodeCoreType(n.CoreType) == core.CoreTypeNone || isUnconfiguredInitialCoreSwitchNode(r.syncer.effectiveRegistry(), n) {
 			continue
 		}
 		if err := r.ensureNodeTLSCertsIssuedUnlocked(ctx, mgr, n); err != nil {

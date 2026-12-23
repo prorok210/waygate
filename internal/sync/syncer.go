@@ -254,10 +254,7 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 	if cfg.ClientFactory == nil {
 		return nil, fmt.Errorf("%w: agent client factory is required", ErrInvalidConfig)
 	}
-	reg := cfg.Registry
-	if reg == nil {
-		reg = driver.DefaultRegistry()
-	}
+	reg := effectiveCoreRegistry(cfg.Registry)
 	timeout := cfg.AgentTimeout
 	if timeout <= 0 {
 		timeout = proto.DefaultClientTimeout
@@ -604,11 +601,18 @@ const (
 	topoMatchUserOnlyDrift
 )
 
-func (s *ClusterSyncer) effectiveRegistry() *core.Registry {
-	if s != nil && s.registry != nil {
-		return s.registry
+func effectiveCoreRegistry(reg *core.Registry) *core.Registry {
+	if reg != nil {
+		return reg
 	}
 	return driver.DefaultRegistry()
+}
+
+func (s *ClusterSyncer) effectiveRegistry() *core.Registry {
+	if s == nil {
+		return effectiveCoreRegistry(nil)
+	}
+	return effectiveCoreRegistry(s.registry)
 }
 
 func newNodeApplyError(node store.Node, reason string, err error) *ReconcileError {

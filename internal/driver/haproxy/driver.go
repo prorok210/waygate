@@ -26,6 +26,7 @@ var (
 	_ core.L4EdgeValidator             = (*Driver)(nil)
 	_ core.ConfigRedactor              = (*Driver)(nil)
 	_ core.ExpectedInboundTagsProvider = (*Driver)(nil)
+	_ core.TopologyNodeParserProvider  = (*Driver)(nil)
 )
 
 // Driver implements core.CoreDriver for HAProxy L4 TCP passthrough & SNI routing nodes.

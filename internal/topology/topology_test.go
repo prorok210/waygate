@@ -186,6 +186,29 @@ func TestDownstreamDependenciesAndFailurePropagation(t *testing.T) {
 	assert.False(t, HasFailedDownstreamHop(5, deps, failed), "independent branch exit must not be blocked")
 }
 
+type stubTestParser struct{}
+
+func (stubTestParser) ParseHints(_ NodeConfig) (NodeHints, error) {
+	return NodeHints{
+		CoreType:              CoreTypeXray,
+		SecurityMode:          SecurityModeReality,
+		TransitSecurityMode:   SecurityModeReality,
+		PrimaryInboundEnabled: true,
+	}, nil
+}
+
+func (stubTestParser) ValidateNode(vn CompiledNode) (CompiledNode, error) {
+	vn.SecurityMode = SecurityModeReality
+	vn.TransitSecurityMode = SecurityModeReality
+	vn.ClientTransport = FirstNonEmpty(vn.Cfg.ClientTransport, ClientTransportXHTTP)
+	vn.TransitTransport = FirstNonEmpty(vn.Cfg.TransitTransport, TransitTransportXHTTP)
+	vn.Fingerprint = FirstNonEmpty(vn.Cfg.Fingerprint, DefaultFingerprint)
+	vn.SpiderX = FirstNonEmpty(vn.Cfg.SpiderX, DefaultSpiderX)
+	return vn, nil
+}
+
+func stubTestResolver(string) (CoreNodeParser, bool) { return stubTestParser{}, true }
+
 func TestCompiledClusterSinglePassIndexesAndConcurrentReads(t *testing.T) {
 	t.Parallel()
 
@@ -245,7 +268,8 @@ func TestCompiledClusterSinglePassIndexesAndConcurrentReads(t *testing.T) {
 		},
 	}
 
-	compiled, err := CompileCluster(state, false)
+	opts := CompileOptions{ResolveNodeParser: stubTestResolver}
+	compiled, err := CompileClusterWithOptions(state, opts)
 	require.NoError(t, err)
 
 	// Single-pass indexes must match legacy standalone helpers.
@@ -255,7 +279,7 @@ func TestCompiledClusterSinglePassIndexesAndConcurrentReads(t *testing.T) {
 	assert.True(t, compiled.NodeHasFreedomEgress(1)) // chain 11 ends on node 1
 
 	sigFromCompiled := compiled.NodeChainRoutingSig("entry-1")
-	sigFromState := ComputeNodeChainRoutingSig(state, "entry-1")
+	sigFromState := ComputeNodeChainRoutingSigWithOptions(state, "entry-1", opts)
 	assert.NotEmpty(t, sigFromCompiled)
 	assert.Equal(t, sigFromState, sigFromCompiled)
 

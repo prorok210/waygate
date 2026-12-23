@@ -9,7 +9,6 @@ import (
 	"github.com/prorok210/waygate/internal/certs"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
-	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
 )
@@ -83,10 +82,7 @@ func NewNodeTLSCertManager(cfg NodeTLSCertManagerConfig) (*NodeTLSCertManager, e
 	if cfg.Store == nil || cfg.Box == nil {
 		return nil, fmt.Errorf("%w: store and crypto box are required", ErrInvalidConfig)
 	}
-	reg := cfg.Registry
-	if reg == nil {
-		reg = driver.DefaultRegistry()
-	}
+	reg := effectiveCoreRegistry(cfg.Registry)
 
 	var agentResolver certs.NodeAgentResolver
 	if cfg.Clients != nil {

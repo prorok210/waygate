@@ -10,7 +10,6 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
-	"github.com/prorok210/waygate/internal/driver"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/pki"
@@ -842,12 +841,18 @@ func parseProviderMetaOrEmpty(raw string) map[string]string {
 	return m
 }
 
-func nodeToDTO(n store.Node) NodeDTO {
-	return NodeToDTO(n)
+func nodeToDTO(reg *core.Registry, n store.Node) NodeDTO {
+	return NodeToDTOWithRegistry(reg, n)
 }
 
 // NodeToDTO maps a store.Node into its public API NodeDTO representation.
 func NodeToDTO(n store.Node) NodeDTO {
+	return NodeToDTOWithRegistry(resolveCoreRegistry(nil), n)
+}
+
+// NodeToDTOWithRegistry maps a store.Node into its public API NodeDTO representation using reg.
+func NodeToDTOWithRegistry(reg *core.Registry, n store.Node) NodeDTO {
+	reg = resolveCoreRegistry(reg)
 	coreType, configMode, clientTransport, transitTransport, connMode := normalizeNodeDTODefaults(n)
 	lastCoreVersion, lastXrayVersion := resolveNodeDTOVersions(n, coreType)
 	coreConfigured := coreType != core.CoreTypeNone
@@ -869,8 +874,8 @@ func NodeToDTO(n store.Node) NodeDTO {
 		AgentVersion:       strings.TrimSpace(n.AgentVersion),
 		InstalledCores:     parseInstalledCoresOrEmpty(n.InstalledCoresJSON),
 		CoreConfig:         normalizeNodeCoreConfigDTO(n, coreType, clientTransport, transitTransport),
-		ClientInbounds:     resolveNodeClientInboundsDTO(n, coreType),
-		TransitInbounds:    resolveNodeTransitInboundsDTO(n, coreType),
+		ClientInbounds:     resolveNodeClientInboundsDTO(reg, n, coreType),
+		TransitInbounds:    resolveNodeTransitInboundsDTO(reg, n, coreType),
 		ConfigMode:         configMode,
 		PublicIPv4:         n.PublicIPv4,
 		PublicIPv6:         n.PublicIPv6,
@@ -948,26 +953,26 @@ func resolveNodeTrafficStatsModeDTO(n store.Node, coreType string) string {
 	}
 }
 
-func resolveNodeClientInboundsDTO(n store.Node, coreType string) []core.ClientInboundDescriptor {
+func resolveNodeClientInboundsDTO(reg *core.Registry, n store.Node, coreType string) []core.ClientInboundDescriptor {
 	if coreType == core.CoreTypeNone || coreType == core.CoreTypeHAProxy {
 		return []core.ClientInboundDescriptor{}
 	}
 	nc := storeNodeToGraphConfig(n)
 	nc.CoreType = coreType
-	descs, err := core.ResolveNodeClientInbounds(driver.DefaultRegistry(), core.NodeContextFromNode(nc))
+	descs, err := core.ResolveNodeClientInbounds(reg, core.NodeContextFromNode(nc))
 	if err != nil || len(descs) == 0 {
 		return []core.ClientInboundDescriptor{}
 	}
 	return descs
 }
 
-func resolveNodeTransitInboundsDTO(n store.Node, coreType string) []core.TransitInboundDescriptor {
+func resolveNodeTransitInboundsDTO(reg *core.Registry, n store.Node, coreType string) []core.TransitInboundDescriptor {
 	if coreType == core.CoreTypeNone || coreType == core.CoreTypeHAProxy {
 		return []core.TransitInboundDescriptor{}
 	}
 	nc := storeNodeToGraphConfig(n)
 	nc.CoreType = coreType
-	descs, err := core.ResolveNodeTransitInbounds(driver.DefaultRegistry(), core.NodeContextFromNode(nc))
+	descs, err := core.ResolveNodeTransitInbounds(reg, core.NodeContextFromNode(nc))
 	if err != nil || len(descs) == 0 {
 		return []core.TransitInboundDescriptor{}
 	}
@@ -1014,7 +1019,7 @@ func resolveNodeDTOVersions(n store.Node, coreType string) (lastCoreVersion, las
 }
 
 func (s *Server) enrichNodeDTO(n store.Node) NodeDTO {
-	dto := nodeToDTO(n)
+	dto := nodeToDTO(s.effectiveCoreRegistry(), n)
 	if dto.ConnectionMode != store.NodeConnectionModeReverse {
 		return dto
 	}

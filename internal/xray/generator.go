@@ -96,7 +96,12 @@ func MarshalDeterministic(cfg *Config) ([]byte, error) {
 // GenerateNodeConfig builds, validates, and deterministically serializes the Xray JSON
 // configuration for the named node, returning the JSON bytes and its SHA-256 ConfigHash.
 func GenerateNodeConfig(state topology.ClusterState, nodeName string) ([]byte, string, error) {
-	cfg, err := BuildNodeConfig(state, nodeName)
+	return GenerateNodeConfigWithOptions(state, nodeName, topology.CompileOptions{RequireGatewayConfig: true})
+}
+
+// GenerateNodeConfigWithOptions is like GenerateNodeConfig using explicit topology.CompileOptions.
+func GenerateNodeConfigWithOptions(state topology.ClusterState, nodeName string, opts topology.CompileOptions) ([]byte, string, error) {
+	cfg, err := BuildNodeConfigWithOptions(state, nodeName, opts)
 	if err != nil {
 		return nil, "", err
 	}
@@ -114,6 +119,10 @@ func BuildNodeConfig(state topology.ClusterState, nodeName string) (*Config, err
 
 func BuildInboundUsers(state topology.ClusterState, nodeName string) ([]topology.InboundUserList, error) {
 	return topology.BuildGraphInboundUsers(state, nodeName)
+}
+
+func BuildInboundUsersWithOptions(state topology.ClusterState, nodeName string, opts topology.CompileOptions) ([]topology.InboundUserList, error) {
+	return topology.BuildGraphInboundUsersWithOptions(state, nodeName, opts)
 }
 
 func assembleConfig(inbounds []InboundConfig, outbounds []json.RawMessage, rules []RoutingRule, domainStrategy string) *Config {

@@ -80,7 +80,7 @@ func (q *QuotaEngine) ApplyNodeTraffic(ctx context.Context, ts int64, nodes []me
 	}
 	q.notifyDeactivatedTokens(res.DeactivatedTokens)
 	if res.ActiveStatusChanged {
-		return s.reconciler.syncUsersLiveWithRevoked(ctx, res.DeactivatedEmails)
+		return s.getReconciler().syncUsersLiveWithRevoked(ctx, res.DeactivatedEmails)
 	}
 	return nil
 }
@@ -201,7 +201,7 @@ func (q *QuotaEngine) ApplyTrafficAndQuotas(ctx context.Context, deltas []metric
 	}
 	q.notifyDeactivatedTokens(deactivatedTokens)
 	if activeStatusChanged {
-		return s.reconciler.syncUsersLiveWithRevoked(ctx, deactivatedEmails)
+		return s.getReconciler().syncUsersLiveWithRevoked(ctx, deactivatedEmails)
 	}
 	return nil
 }

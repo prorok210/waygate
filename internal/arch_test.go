@@ -52,23 +52,25 @@ func TestArchitectureImportDirections(t *testing.T) {
 		}
 	})
 
-	t.Run("internal/driver has zero init() functions", func(t *testing.T) {
+	t.Run("internal/driver, internal/core, and internal/topology have zero init() functions", func(t *testing.T) {
 		fset := token.NewFileSet()
-		driverRoot := filepath.Join(repoRoot, "internal", "driver")
-		err := filepath.WalkDir(driverRoot, func(path string, d fs.DirEntry, walkErr error) error {
-			if walkErr != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
-				return walkErr
-			}
-			file, parseErr := parser.ParseFile(fset, path, nil, 0)
-			require.NoError(t, parseErr)
-			for _, decl := range file.Decls {
-				fn, ok := decl.(*ast.FuncDecl)
-				if ok && fn.Recv == nil && fn.Name.Name == "init" {
-					t.Errorf("forbidden init() function in %s", path)
+		for _, sub := range []string{"driver", "core", "topology"} {
+			root := filepath.Join(repoRoot, "internal", sub)
+			err := filepath.WalkDir(root, func(path string, d fs.DirEntry, walkErr error) error {
+				if walkErr != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {
+					return walkErr
 				}
-			}
-			return nil
-		})
-		require.NoError(t, err)
+				file, parseErr := parser.ParseFile(fset, path, nil, 0)
+				require.NoError(t, parseErr)
+				for _, decl := range file.Decls {
+					fn, ok := decl.(*ast.FuncDecl)
+					if ok && fn.Recv == nil && fn.Name.Name == "init" {
+						t.Errorf("forbidden init() function in %s", path)
+					}
+				}
+				return nil
+			})
+			require.NoError(t, err)
+		}
 	})
 }

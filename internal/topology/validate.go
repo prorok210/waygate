@@ -603,8 +603,9 @@ func NormalizeSniffingDestOverride(vals []string) ([]string, error) {
 }
 
 const (
+	MaxTransitTCPKeepAliveSec   int   = 86_400
 	maxTransitXMuxHKeepAliveSec int64 = 86_400
-	maxTransitTCPKeepAliveSec   int   = 86_400
+	maxTransitTCPKeepAliveSec   int   = MaxTransitTCPKeepAliveSec
 	maxTransitXMuxRangeVal      int64 = 1_000_000
 )
 

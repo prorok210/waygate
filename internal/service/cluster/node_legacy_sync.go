@@ -28,15 +28,20 @@ type LegacyNodeFieldMask struct {
 	RealityShortID   bool
 }
 
+func effectiveRegistry(reg *core.Registry) *core.Registry {
+	if reg != nil {
+		return reg
+	}
+	return driver.DefaultRegistry()
+}
+
 // SyncNodeCoreAndLegacy normalizes node.CoreConfigJSON via the registered driver and
 // synchronizes structured core_config fields with legacy store.Node columns.
 func SyncNodeCoreAndLegacy(reg *core.Registry, node *store.Node, coreConfigExplicit bool, mask LegacyNodeFieldMask) error {
 	if node == nil {
 		return nil
 	}
-	if reg == nil {
-		reg = driver.DefaultRegistry()
-	}
+	reg = effectiveRegistry(reg)
 	coreType := NormalizeCoreTypeForDiff(node.CoreType)
 	node.CoreType = coreType
 	if coreType == core.CoreTypeNone {

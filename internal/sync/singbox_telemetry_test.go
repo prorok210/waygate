@@ -591,12 +591,12 @@ func TestSingboxOfficialBuildWithoutV2RayAPI(t *testing.T) {
 	customOff := *persistedOff
 	customOff.InstalledCoresJSON = `[{"type":"singbox","available":true,"version":"1.11.4","build_tags":{"known":true,"has_v2ray_api":true,"has_clash_api":true}}]`
 	assert.Equal(t,
-		computeNodeStructuralSigWithMirrors(unknownOff, topology.ClusterState{}, "", core.HAProxyMirrorConfig{}),
-		computeNodeStructuralSigWithMirrors(*persistedOff, topology.ClusterState{}, "", core.HAProxyMirrorConfig{}),
+		computeNodeStructuralSigWithMirrorsAndRegistry(nil, unknownOff, topology.ClusterState{}, "", core.HAProxyMirrorConfig{}),
+		computeNodeStructuralSigWithMirrorsAndRegistry(nil, *persistedOff, topology.ClusterState{}, "", core.HAProxyMirrorConfig{}),
 	)
 	assert.NotEqual(t,
-		computeNodeStructuralSigWithMirrors(*persistedOff, topology.ClusterState{}, "", core.HAProxyMirrorConfig{}),
-		computeNodeStructuralSigWithMirrors(customOff, topology.ClusterState{}, "", core.HAProxyMirrorConfig{}),
+		computeNodeStructuralSigWithMirrorsAndRegistry(nil, *persistedOff, topology.ClusterState{}, "", core.HAProxyMirrorConfig{}),
+		computeNodeStructuralSigWithMirrorsAndRegistry(nil, customOff, topology.ClusterState{}, "", core.HAProxyMirrorConfig{}),
 	)
 
 	// CollectOnce uses clash_api /connections on official build (v2ray_api disabled) for both per-user

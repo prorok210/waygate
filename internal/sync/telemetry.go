@@ -295,7 +295,7 @@ func (t *TelemetryFetcher) FetchNodeSnapshot(ctx context.Context, target metrics
 	coreType := normalizeNodeCoreType(node.CoreType)
 	var spec core.CoreSpec
 	if coreType != core.CoreTypeNone {
-		_, spec, err = s.nodeConfig.resolveNodeDriver(*node)
+		_, spec, err = s.getNodeConfig().resolveNodeDriver(*node)
 		if err != nil {
 			return metrics.NodeSnapshot{}, err
 		}
@@ -371,7 +371,7 @@ func (t *TelemetryFetcher) buildAndPersistNodeSnapshot(
 		return metrics.NodeSnapshot{}, err
 	}
 
-	transitEval, err := s.prober.resolveSnapshotTransitEval(ctx, node, health, client, coreUnconfigured)
+	transitEval, err := s.getProber().resolveSnapshotTransitEval(ctx, node, health, client, coreUnconfigured)
 	if err != nil {
 		return metrics.NodeSnapshot{}, err
 	}
@@ -389,7 +389,7 @@ func (t *TelemetryFetcher) buildAndPersistNodeSnapshot(
 		TransitOK:        transitEval.ok,
 		TransitDegraded:  transitEval.degraded,
 		TransitDetail:    transitEval.detail,
-		IPHealthy:        s.prober.evaluateIPHealthy(ctx, node),
+		IPHealthy:        s.getProber().evaluateIPHealthy(ctx, node),
 		ActiveUsers:      activeUsers,
 		CPUPct:           mresp.System.CPUPct,
 		MemUsedBytes:     mresp.System.MemUsedBytes,

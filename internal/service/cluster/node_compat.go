@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/prorok210/waygate/internal/core"
-	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
 )
@@ -63,6 +62,12 @@ func BuildCandidateGraphNodes(allNodes []store.Node, candidate store.Node) []top
 
 // CheckNodeEnabledChainAddressConflicts checks whether candidate node address removals break active chains.
 func CheckNodeEnabledChainAddressConflicts(node *store.Node, chains []store.Chain) string {
+	return CheckNodeEnabledChainAddressConflictsWithRegistry(nil, node, chains)
+}
+
+// CheckNodeEnabledChainAddressConflictsWithRegistry behaves like CheckNodeEnabledChainAddressConflicts using reg.
+func CheckNodeEnabledChainAddressConflictsWithRegistry(reg *core.Registry, node *store.Node, chains []store.Chain) string {
+	reg = effectiveRegistry(reg)
 	for _, c := range chains {
 		hops := append([]store.ChainHop(nil), c.Hops...)
 		slices.SortFunc(hops, func(a, b store.ChainHop) int {
@@ -72,7 +77,7 @@ func CheckNodeEnabledChainAddressConflicts(node *store.Node, chains []store.Chai
 			if !h.IsNode() || h.NodeID == nil || *h.NodeID != node.ID {
 				continue
 			}
-			if reason := checkNodeHopAddressConflict(node, c, h); reason != "" {
+			if reason := checkNodeHopAddressConflict(reg, node, c, h); reason != "" {
 				return reason
 			}
 			if reason := checkNodeOutgoingHopAddressConflict(node, c.Name, hops, i); reason != "" {
@@ -146,9 +151,7 @@ func findInboundPortOwner(inbounds []core.ClientInboundDescriptor, port int) str
 
 // CheckNodeTransitInboundRefs verifies no chain references a removed/disabled transit inbound on candidate.
 func CheckNodeTransitInboundRefs(reg *core.Registry, candidate *store.Node, chains []store.Chain) (string, error) {
-	if reg == nil {
-		reg = driver.DefaultRegistry()
-	}
+	reg = effectiveRegistry(reg)
 	inbounds, err := core.ResolveNodeTransitInbounds(reg, core.NodeContextFromNode(StoreNodeToGraphConfig(*candidate)))
 	if err != nil {
 		return "", err
@@ -196,9 +199,7 @@ func CheckNodeClientInboundRefs(
 	}
 	candByID[candidate.ID] = *candidate
 
-	if reg == nil {
-		reg = driver.DefaultRegistry()
-	}
+	reg = effectiveRegistry(reg)
 	inbounds, err := core.ResolveNodeClientInbounds(reg, core.NodeContextFromNode(StoreNodeToGraphConfig(*candidate)))
 	if err != nil {
 		return "", err
@@ -262,9 +263,7 @@ func ValidateCandidateClusterGraph(ctx context.Context, st *store.Store, reg *co
 	if err != nil {
 		return fmt.Errorf("failed to load cluster chains: %w", err)
 	}
-	if reg == nil {
-		reg = driver.DefaultRegistry()
-	}
+	reg = effectiveRegistry(reg)
 	nodeConfigs := BuildCandidateGraphNodes(allNodes, *candidate)
 
 	chainConfigs := make([]topology.ChainConfig, 0, len(allChains))
@@ -340,7 +339,7 @@ func checkNodeOutgoingHopAddressConflict(node *store.Node, chainName string, hop
 	return ""
 }
 
-func nodeAllowsLoopbackOnlyHop0(node *store.Node, clientInboundTag string) bool {
+func nodeAllowsLoopbackOnlyHop0(reg *core.Registry, node *store.Node, clientInboundTag string) bool {
 	if node == nil {
 		return false
 	}
@@ -348,7 +347,7 @@ func nodeAllowsLoopbackOnlyHop0(node *store.Node, clientInboundTag string) bool 
 	if coreType != "" && coreType != core.CoreTypeXray {
 		return false
 	}
-	inbounds, err := core.ResolveNodeClientInbounds(driver.DefaultRegistry(), core.NodeContextFromNode(StoreNodeToGraphConfig(*node)))
+	inbounds, err := core.ResolveNodeClientInbounds(effectiveRegistry(reg), core.NodeContextFromNode(StoreNodeToGraphConfig(*node)))
 	if err == nil {
 		if desc, found := core.FindClientInbound(inbounds, clientInboundTag); found {
 			if !strings.EqualFold(strings.TrimSpace(desc.SecurityMode), topology.SecurityModeNone) {
@@ -370,10 +369,10 @@ func nodeAllowsLoopbackOnlyHop0(node *store.Node, clientInboundTag string) bool 
 	return strings.TrimSpace(cfg.CDNHost) != "" || strings.TrimSpace(node.PublicDomain) != ""
 }
 
-func checkNodeHopAddressConflict(node *store.Node, c store.Chain, h store.ChainHop) string {
+func checkNodeHopAddressConflict(reg *core.Registry, node *store.Node, c store.Chain, h store.ChainHop) string {
 	chainName := c.Name
 	if h.HopOrder == 0 {
-		if node.PublicIPv4 == "" && node.PublicIPv6 == "" && !nodeAllowsLoopbackOnlyHop0(node, c.ClientInboundTag) {
+		if node.PublicIPv4 == "" && node.PublicIPv6 == "" && !nodeAllowsLoopbackOnlyHop0(reg, node, c.ClientInboundTag) {
 			return fmt.Sprintf("cannot remove all public IPs while node is entry hop of enabled chain %q", chainName)
 		}
 		return ""

@@ -10,7 +10,7 @@ import (
 func parseSingboxCoreHints(n topology.NodeConfig) (topology.NodeHints, error) {
 	cfg, err := ParseSingboxCoreConfig(n.CoreConfigJSON)
 	if err != nil {
-		return topology.NodeHints{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+		return topology.NodeHints{}, fmt.Errorf("singbox: node %q: %w", n.Name, err)
 	}
 	hints := topology.NodeHints{
 		CoreType:               topology.CoreTypeSingbox,
@@ -159,12 +159,12 @@ func validateSingboxNodeFields(vn topology.CompiledNode) (topology.CompiledNode,
 	}
 	if n.RealityShortID != "" {
 		if err := topology.ValidateShortID(n.RealityShortID); err != nil {
-			return topology.CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+			return topology.CompiledNode{}, fmt.Errorf("singbox: node %q: %w", n.Name, err)
 		}
 	}
 	if n.RealitySNI != "" {
 		if err := topology.ValidateSNI(n.RealitySNI); err != nil {
-			return topology.CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+			return topology.CompiledNode{}, fmt.Errorf("singbox: node %q: %w", n.Name, err)
 		}
 	}
 	if err := validateSingboxNodeInboundsTLS(n, hints); err != nil {
@@ -173,7 +173,7 @@ func validateSingboxNodeFields(vn topology.CompiledNode) (topology.CompiledNode,
 
 	fp, err := topology.NormalizeFingerprint(n.Fingerprint)
 	if err != nil {
-		return topology.CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+		return topology.CompiledNode{}, fmt.Errorf("singbox: node %q: %w", n.Name, err)
 	}
 	vn.Fingerprint = topology.FirstNonEmpty(fp, topology.DefaultFingerprint)
 	vn.SpiderX = topology.DefaultSpiderX
@@ -194,7 +194,7 @@ func validateSingboxNodeLegacyPorts(n topology.NodeConfig) error {
 		{"transit_port", n.TransitPort},
 	} {
 		if pair.val < 0 || pair.val > 65535 {
-			return fmt.Errorf("xray: node %q invalid %s %d", n.Name, pair.name, pair.val)
+			return fmt.Errorf("singbox: node %q invalid %s %d", n.Name, pair.name, pair.val)
 		}
 	}
 	return nil
@@ -206,10 +206,10 @@ func validateSingboxNodeInboundsTLS(n topology.NodeConfig, hints topology.NodeHi
 			continue
 		}
 		if strings.TrimSpace(inb.TLSCertFile) == "" {
-			return fmt.Errorf("xray: node %q client_inbound %q (security_mode=tls) requires tls_cert_file", n.Name, inb.Tag)
+			return fmt.Errorf("singbox: node %q client_inbound %q (security_mode=tls) requires tls_cert_file", n.Name, inb.Tag)
 		}
 		if strings.TrimSpace(inb.TLSKeyFile) == "" {
-			return fmt.Errorf("xray: node %q client_inbound %q (security_mode=tls) requires tls_key_file", n.Name, inb.Tag)
+			return fmt.Errorf("singbox: node %q client_inbound %q (security_mode=tls) requires tls_key_file", n.Name, inb.Tag)
 		}
 	}
 	for _, tin := range hints.TransitInbounds {
@@ -217,10 +217,10 @@ func validateSingboxNodeInboundsTLS(n topology.NodeConfig, hints topology.NodeHi
 			continue
 		}
 		if strings.TrimSpace(tin.TLSCertFile) == "" {
-			return fmt.Errorf("xray: node %q transit_inbound %q (security_mode=tls) requires tls_cert_file", n.Name, tin.Tag)
+			return fmt.Errorf("singbox: node %q transit_inbound %q (security_mode=tls) requires tls_cert_file", n.Name, tin.Tag)
 		}
 		if strings.TrimSpace(tin.TLSKeyFile) == "" {
-			return fmt.Errorf("xray: node %q transit_inbound %q (security_mode=tls) requires tls_key_file", n.Name, tin.Tag)
+			return fmt.Errorf("singbox: node %q transit_inbound %q (security_mode=tls) requires tls_key_file", n.Name, tin.Tag)
 		}
 	}
 	return nil

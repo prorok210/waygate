@@ -21,6 +21,7 @@ import (
 	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/server"
@@ -479,13 +480,16 @@ func TestDeleteLastChainOneToZeroUniversalNode(t *testing.T) {
 	require.Len(t, cfgAfter2.Inbounds, 1)
 	assert.Equal(t, "api", cfgAfter2.Inbounds[0].Tag)
 
-	rawDisabled1, _, err := xray.GenerateNodeConfig(topology.ClusterState{
+	rawDisabled1, _, err := xray.GenerateNodeConfigWithOptions(topology.ClusterState{
 		Nodes: []topology.NodeConfig{{ID: n1.ID, Name: n1.Name, PublicIPv4: n1.PublicIPv4, WGIP: n1.WGIP, Enabled: true}},
 		Chains: []topology.ChainConfig{{
 			ID: 1, Name: "disabled-ref", EgressMode: topology.ChainModeDirect, Enabled: false,
 			Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: n1.ID}},
 		}},
-	}, n1.Name)
+	}, n1.Name, topology.CompileOptions{
+		RequireGatewayConfig: true,
+		ResolveNodeParser:    driver.DefaultRegistry().NodeParserResolver(),
+	})
 	require.NoError(t, err)
 	wireDisabled1, err := json.Marshal(json.RawMessage(rawDisabled1))
 	require.NoError(t, err)

@@ -16,7 +16,6 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
-	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/service/cluster"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
@@ -210,7 +209,7 @@ func applyPtrValue[T any](dst, src *T) {
 	}
 }
 
-func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
+func buildNodeFromCreateRequest(reg *core.Registry, req createNodeRequest) (*store.Node, error) {
 	sniMux, err := resolveCreateNodeSNIMux(req)
 	if err != nil {
 		return nil, err
@@ -259,7 +258,7 @@ func buildNodeFromCreateRequest(req createNodeRequest) (*store.Node, error) {
 		Enabled:             defaultBoolPtr(req.Enabled, true),
 	}
 	legacyMask := legacyNodeMaskFromCreate(req)
-	if err := syncNodeCoreAndLegacy(driver.DefaultRegistry(), n, req.CoreConfig != nil, legacyMask); err != nil {
+	if err := syncNodeCoreAndLegacy(reg, n, req.CoreConfig != nil, legacyMask); err != nil {
 		return nil, err
 	}
 	return n, nil
@@ -337,7 +336,7 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 		return
 	}
 
-	node, err := buildNodeFromCreateRequest(req)
+	node, err := buildNodeFromCreateRequest(s.effectiveCoreRegistry(), req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -429,7 +428,7 @@ func (s *Server) routeNodeByID(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func applyPatchNodeFields(node *store.Node, req patchNodeRequest) error {
+func applyPatchNodeFields(reg *core.Registry, node *store.Node, req patchNodeRequest) error {
 	if req.BehindSNIMux != nil && req.ExitSNIMux != nil && *req.BehindSNIMux != *req.ExitSNIMux {
 		return errors.New("behind_sni_mux and exit_sni_mux cannot have conflicting values")
 	}
@@ -467,7 +466,7 @@ func applyPatchNodeFields(node *store.Node, req patchNodeRequest) error {
 		return err
 	}
 	legacyMask := legacyNodeMaskFromPatch(req)
-	return syncNodeCoreAndLegacy(driver.DefaultRegistry(), node, req.CoreConfig != nil, legacyMask)
+	return syncNodeCoreAndLegacy(reg, node, req.CoreConfig != nil, legacyMask)
 }
 
 func applyPatchNodeConnectionMode(node *store.Node, raw *string) error {
@@ -672,7 +671,7 @@ func (s *Server) executeLockedNodePatch(
 	prevIPv4 := canonicalMonitorIP(node.PublicIPv4)
 	prevIPv6 := canonicalMonitorIP(node.PublicIPv6)
 
-	if err := applyPatchNodeFields(node, req); err != nil {
+	if err := applyPatchNodeFields(s.effectiveCoreRegistry(), node, req); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return lockedNodePatchResult{}, false
 	}
@@ -970,7 +969,7 @@ func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("cannot disable node while enabled chain %q uses it", chains[0].Name))
 		return false
 	}
-	if reason := cluster.CheckNodeEnabledChainAddressConflicts(node, chains); reason != "" {
+	if reason := cluster.CheckNodeEnabledChainAddressConflictsWithRegistry(s.effectiveCoreRegistry(), node, chains); reason != "" {
 		writeError(w, http.StatusConflict, "conflict", reason)
 		return false
 	}

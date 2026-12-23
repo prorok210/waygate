@@ -135,7 +135,7 @@ func (nc *NodeConfigService) renderClusterNodeConfig(loaded *loadedCluster, node
 		legacyRaw:       legacyRaw,
 		legacyHash:      legacyHash,
 		chainRoutingSig: chainSig,
-		nodeStructSig:   computeNodeStructuralSigWithMirrors(node, loaded.state, chainSig, loaded.haproxyMirrors[node.ID]),
+		nodeStructSig:   computeNodeStructuralSigWithMirrorsAndRegistry(nc.syncer.effectiveRegistry(), node, loaded.state, chainSig, loaded.haproxyMirrors[node.ID]),
 		usersHash:       usersHash,
 	}, nil
 }
@@ -192,7 +192,14 @@ func isLegacyEndpointNotFoundError(err error) bool {
 //
 //nolint:unparam // 4-tuple return preserved for existing test assertions
 func renderNodeConfig(state topology.ClusterState, nodeName string) (wireRaw []byte, wireHash string, structuralHash string, err error) {
-	cfg, err := xray.BuildNodeConfig(state, nodeName)
+	return renderNodeConfigWithRegistry(nil, state, nodeName)
+}
+
+func renderNodeConfigWithRegistry(reg *core.Registry, state topology.ClusterState, nodeName string) (wireRaw []byte, wireHash string, structuralHash string, err error) {
+	cfg, err := xray.BuildNodeConfigWithOptions(state, nodeName, topology.CompileOptions{
+		RequireGatewayConfig: true,
+		ResolveNodeParser:    effectiveCoreRegistry(reg).NodeParserResolver(),
+	})
 	if err != nil {
 		return nil, "", "", err
 	}

@@ -359,10 +359,10 @@ func resolveCoreRegistry(reg *core.Registry) *core.Registry {
 }
 
 func (s *Server) effectiveCoreRegistry() *core.Registry {
-	if s != nil && s.coreRegistry != nil {
-		return s.coreRegistry
+	if s == nil {
+		return resolveCoreRegistry(nil)
 	}
-	return driver.DefaultRegistry()
+	return resolveCoreRegistry(s.coreRegistry)
 }
 
 func resolveServerProviderResolver(cfg Config, catalog ProviderCatalog) ProviderResolver {

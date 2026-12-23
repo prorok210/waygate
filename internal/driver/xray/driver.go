@@ -68,7 +68,7 @@ func (d *Driver) ValidateNode(nc core.NodeContext) error {
 	if err != nil {
 		return err
 	}
-	if _, err := topology.ExtractNodeManagedTLSSpecs(n); err != nil {
+	if _, err := topology.ExtractNodeManagedTLSSpecsWithResolver(n, NewParserResolver()); err != nil {
 		return err
 	}
 	if mode == core.ConfigModeTemplate {
@@ -95,7 +95,7 @@ func (d *Driver) ManagedTLSSpecs(nc core.NodeContext) ([]core.ManagedTLSCertSpec
 	if nc.EffectiveCoreType() != core.CoreTypeXray {
 		return nil, fmt.Errorf("core: xray driver cannot inspect core_type %q", nc.EffectiveCoreType())
 	}
-	specs, err := topology.ExtractNodeManagedTLSSpecs(nc.NormalizedNode())
+	specs, err := topology.ExtractNodeManagedTLSSpecsWithResolver(nc.NormalizedNode(), NewParserResolver())
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +163,10 @@ func (d *Driver) renderResolved(state topology.ClusterState, compiled *topology.
 	if compiled != nil {
 		managedCfg, err = xraywire.BuildNodeConfigFromCompiled(state, compiled, nc.Node.Name)
 	} else {
-		managedCfg, err = xraywire.BuildNodeConfig(state, nc.Node.Name)
+		managedCfg, err = xraywire.BuildNodeConfigWithOptions(state, nc.Node.Name, topology.CompileOptions{
+			RequireGatewayConfig: true,
+			ResolveNodeParser:    NewParserResolver(),
+		})
 	}
 	if err != nil {
 		return core.RenderedConfig{}, err
@@ -1662,6 +1665,7 @@ var (
 	_ core.ConfigRedactor              = (*Driver)(nil)
 	_ core.ExpectedInboundTagsProvider = (*Driver)(nil)
 	_ core.NodeConfigSynchronizer      = (*Driver)(nil)
+	_ core.TopologyNodeParserProvider  = (*Driver)(nil)
 )
 
 // SyncNodeConfig synchronizes structured Xray core_config_json fields onto legacy NodeConfig fields.

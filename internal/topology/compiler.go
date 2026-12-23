@@ -15,11 +15,16 @@ import (
 // user lists on multi-chain (node, port) pairs for nodeName. Changes to secondary-chain user
 // lists alter Xray routing.rules and therefore require a node restart instead of live user sync.
 func ComputeNodeChainRoutingSig(state ClusterState, nodeName string) string {
+	return ComputeNodeChainRoutingSigWithOptions(state, nodeName, CompileOptions{})
+}
+
+// ComputeNodeChainRoutingSigWithOptions computes the routing signature using explicit CompileOptions.
+func ComputeNodeChainRoutingSigWithOptions(state ClusterState, nodeName string, opts CompileOptions) string {
 	node, err := FindNode(state.Nodes, nodeName)
 	if err != nil || !node.Enabled {
 		return ""
 	}
-	compiled, err := CompileCluster(state, false)
+	compiled, err := CompileClusterWithOptions(state, opts)
 	if err != nil {
 		return ""
 	}
@@ -144,18 +149,6 @@ func coreSupportsL4PassthroughWithOpts(coreType string, opts CompileOptions) boo
 	return CoreSupportsL4Passthrough(coreType)
 }
 
-func isBuiltInOrParsedCore(coreType string, resolve CoreNodeParserResolver) bool {
-	switch coreType {
-	case "", CoreTypeNone, CoreTypeXray, CoreTypeHAProxy, CoreTypeSingbox:
-		return true
-	}
-	if resolve == nil {
-		return false
-	}
-	parser, hasParser := resolve(coreType)
-	return hasParser && parser != nil
-}
-
 type CompiledChain struct {
 	Cfg                     ChainConfig
 	Hops                    []ChainHopConfig // sorted by HopOrder 0..len-1
@@ -242,17 +235,38 @@ func (cc *CompiledCluster) NodeHasFreedomEgress(nodeID int64) bool {
 	return cc.FreedomEgressNodes[nodeID]
 }
 
+func isBuiltInCore(coreType string) bool {
+	switch coreType {
+	case "", CoreTypeXray, CoreTypeHAProxy, CoreTypeSingbox:
+		return true
+	}
+	return false
+}
+
+func isParsedCore(coreType string, resolve CoreNodeParserResolver) bool {
+	if coreType == CoreTypeNone {
+		return true
+	}
+	if resolve == nil {
+		return false
+	}
+	parser, hasParser := resolve(coreType)
+	return hasParser && parser != nil
+}
+
 func validateNodeRecordWithOptions(n NodeConfig, opts CompileOptions) (CompiledNode, error) {
 	coreType, err := NormalizeCoreType(n.CoreType)
+	hasCustomCap := false
 	if err != nil {
 		customType := strings.ToLower(strings.TrimSpace(n.CoreType))
 		if opts.ResolveCapabilities == nil || customType == "" {
-			return CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+			return CompiledNode{}, fmt.Errorf("topology: node %q: %w", n.Name, err)
 		}
 		if _, ok := opts.ResolveCapabilities(customType); !ok {
-			return CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+			return CompiledNode{}, fmt.Errorf("topology: node %q: %w", n.Name, err)
 		}
 		coreType = customType
+		hasCustomCap = true
 	}
 	if !n.Enabled || coreType == CoreTypeNone {
 		return CompiledNode{Cfg: n, CoreType: coreType}, nil
@@ -262,24 +276,32 @@ func validateNodeRecordWithOptions(n NodeConfig, opts CompileOptions) (CompiledN
 		return CompiledNode{}, err
 	}
 	if err := ValidateWGIP(n.WGIP); err != nil {
-		return CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
+		return CompiledNode{}, fmt.Errorf("topology: node %q: %w", n.Name, err)
 	}
-	if !isBuiltInOrParsedCore(coreType, opts.ResolveNodeParser) {
-		return CompiledNode{
-			Cfg:      n,
-			CoreType: coreType,
-			Hints: NodeHints{
-				CoreType:              coreType,
-				SecurityMode:          SecurityModeReality,
-				TransitSecurityMode:   SecurityModeReality,
-				PrimaryInboundEnabled: true,
-			},
-			HasV4:        hasV4,
-			HasV6:        hasV6,
-			SecurityMode: SecurityModeReality,
-		}, nil
+	var parser CoreNodeParser
+	var hasParser bool
+	if opts.ResolveNodeParser != nil {
+		parser, hasParser = opts.ResolveNodeParser(coreType)
 	}
-	hints, err := ParseNodeCoreHintsWithResolver(n, opts.ResolveNodeParser)
+	if !hasParser || parser == nil {
+		if hasCustomCap && !isBuiltInCore(coreType) {
+			return CompiledNode{
+				Cfg:      n,
+				CoreType: coreType,
+				Hints: NodeHints{
+					CoreType:              coreType,
+					SecurityMode:          SecurityModeReality,
+					TransitSecurityMode:   SecurityModeReality,
+					PrimaryInboundEnabled: true,
+				},
+				HasV4:        hasV4,
+				HasV6:        hasV6,
+				SecurityMode: SecurityModeReality,
+			}, nil
+		}
+		return CompiledNode{}, fmt.Errorf("topology: node %q: no core node parser registered for core_type %q", n.Name, coreType)
+	}
+	hints, err := parser.ParseHints(n)
 	if err != nil {
 		return CompiledNode{}, err
 	}
@@ -290,139 +312,7 @@ func validateNodeRecordWithOptions(n NodeConfig, opts CompileOptions) (CompiledN
 		HasV4:    hasV4,
 		HasV6:    hasV6,
 	}
-	if coreType == CoreTypeHAProxy {
-		return vn, nil
-	}
-	if opts.ResolveNodeParser != nil {
-		if parser, ok := opts.ResolveNodeParser(coreType); ok && parser != nil {
-			return parser.ValidateNode(vn)
-		}
-	}
-	return validateXrayNodeFields(vn)
-}
-
-func validateXrayNodeFields(vn CompiledNode) (CompiledNode, error) {
-	n := vn.Cfg
-	hints := vn.Hints
-	ct, tt, err := resolveValidatedXrayTransports(n, hints)
-	if err != nil {
-		return CompiledNode{}, err
-	}
-	fp, spx, err := resolveValidatedXrayClientParams(n, hints)
-	if err != nil {
-		return CompiledNode{}, err
-	}
-	secMode := FirstNonEmpty(hints.SecurityMode, SecurityModeReality)
-	tSecMode := FirstNonEmpty(hints.TransitSecurityMode, SecurityModeReality)
-	if err := validateXrayNodeSecurityCombos(n.Name, ct, tt, secMode, tSecMode, hints.XHTTPDownload, hints.PrimaryInboundEnabled); err != nil {
-		return CompiledNode{}, err
-	}
-	vn.SecurityMode = secMode
-	vn.ClientTransport = ct
-	vn.TransitTransport = tt
-	vn.TransitSecurityMode = tSecMode
-	vn.Fingerprint = fp
-	vn.SpiderX = spx
-	return validateXrayNodePolicyFields(vn)
-}
-
-func resolveValidatedXrayTransports(n NodeConfig, hints NodeHints) (ct, tt string, err error) {
-	ct, err = NormalizeClientTransport(n.ClientTransport)
-	if err != nil {
-		return "", "", fmt.Errorf("xray: node %q: %w", n.Name, err)
-	}
-	if hints.ClientTransport != "" {
-		ct = hints.ClientTransport
-	}
-	tt, err = NormalizeTransitTransport(n.TransitTransport)
-	if err != nil {
-		return "", "", fmt.Errorf("xray: node %q: %w", n.Name, err)
-	}
-	if hints.TransitTransport != "" {
-		tt = hints.TransitTransport
-	}
-	return ct, tt, nil
-}
-
-func resolveValidatedXrayClientParams(n NodeConfig, hints NodeHints) (fp, spx string, err error) {
-	fp, err = NormalizeFingerprint(n.Fingerprint)
-	if err != nil {
-		return "", "", fmt.Errorf("xray: node %q: %w", n.Name, err)
-	}
-	if hints.Fingerprint != "" {
-		fp = hints.Fingerprint
-	}
-	spx, err = NormalizeSpiderX(n.SpiderX)
-	if err != nil {
-		return "", "", fmt.Errorf("xray: node %q: %w", n.Name, err)
-	}
-	if hints.SpiderX != "" {
-		spx = hints.SpiderX
-	}
-	return fp, spx, nil
-}
-
-func validateXrayNodeSecurityCombos(
-	nodeName, ct, tt, secMode, tSecMode string,
-	dl *ParsedXHTTPDownload,
-	primaryEnabled bool,
-) error {
-	if primaryEnabled && secMode == SecurityModeNone && ct == ClientTransportVision {
-		return fmt.Errorf("xray: node %q cannot use client_transport %q with security_mode %q", nodeName, ct, secMode)
-	}
-	if tSecMode == SecurityModeNone && tt == TransitTransportVision {
-		return fmt.Errorf("xray: node %q cannot use transit_transport %q with transit_security_mode %q", nodeName, tt, tSecMode)
-	}
-	if primaryEnabled && dl != nil && dl.Enabled && ct != ClientTransportXHTTP {
-		return fmt.Errorf("xray: node %q xhttp_download requires client_transport %q (got %q)", nodeName, ClientTransportXHTTP, ct)
-	}
-	return nil
-}
-
-func validateXrayNodePolicyFields(vn CompiledNode) (CompiledNode, error) {
-	n := vn.Cfg
-	hints := vn.Hints
-	ds, err := NormalizeDomainStrategy(n.DomainStrategy)
-	if err != nil {
-		return CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
-	}
-	sm, err := NormalizeSniffingMode(n.SniffingMode)
-	if err != nil {
-		return CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
-	}
-	sdo, err := NormalizeSniffingDestOverride(n.SniffingDestOverride)
-	if err != nil {
-		return CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
-	}
-	bpi, err := NormalizeBlockPrivateIPs(n.BlockPrivateIPs)
-	if err != nil {
-		return CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
-	}
-	xmux, err := NormalizeXHTTPXMux(n.TransitXHTTPXMux)
-	if err != nil {
-		return CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
-	}
-	if hints.TransitXMux != nil {
-		xmux = hints.TransitXMux
-	}
-	if err := ValidateTransitTCPKeepAliveInterval(n.TransitTCPKeepAliveInterval); err != nil {
-		return CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
-	}
-	var kaPtr *int
-	if n.TransitTCPKeepAliveInterval != nil {
-		v := *n.TransitTCPKeepAliveInterval
-		kaPtr = &v
-	} else if hints.TCPKeepAlive != nil {
-		v := *hints.TCPKeepAlive
-		kaPtr = &v
-	}
-	vn.DomainStrategy = ds
-	vn.SniffingMode = sm
-	vn.SniffingDestOverride = sdo
-	vn.BlockPrivateIPs = bpi
-	vn.TransitXMux = xmux
-	vn.TransitKeepAlive = kaPtr
-	return vn, nil
+	return parser.ValidateNode(vn)
 }
 
 func CompileCluster(state ClusterState, requireGatewayOutbound bool) (CompiledCluster, error) {
@@ -618,7 +508,7 @@ func resolveAndValidateChainTopology(
 		return -1, ResolvedClientInbound{}, nil, nil, fmt.Errorf("xray: chain %d has no client-terminating hop", c.ID)
 	}
 	termVN := nodesByID[hops[terminatingIdx].NodeID]
-	if !isBuiltInOrParsedCore(termVN.CoreType, opts.ResolveNodeParser) && strings.TrimSpace(c.ClientInboundTag) != "" {
+	if !isParsedCore(termVN.CoreType, opts.ResolveNodeParser) && strings.TrimSpace(c.ClientInboundTag) != "" {
 		return -1, ResolvedClientInbound{}, nil, nil, fmt.Errorf("xray: chain %d cannot select client_inbound_tag %q on core_type %q", c.ID, c.ClientInboundTag, termVN.CoreType)
 	}
 	inb, err := ResolveNodeClientInbound(termVN, c.ClientInboundTag, td)
@@ -789,7 +679,7 @@ func validatePostTerminationTransitTags(chainID int64, h ChainHopConfig, vn Comp
 			return fmt.Errorf("xray: chain %d hop %d cannot specify fallback_transit_inbound_tag when transit_family is %q", chainID, h.HopOrder, TransitFamilyWG0)
 		}
 	}
-	if !isBuiltInOrParsedCore(vn.CoreType, resolve) {
+	if !isParsedCore(vn.CoreType, resolve) {
 		if h.TransitInboundTag != "" {
 			return fmt.Errorf("xray: chain %d hop %d cannot select transit_inbound_tag %q on core_type %q", chainID, h.HopOrder, h.TransitInboundTag, vn.CoreType)
 		}
@@ -834,7 +724,7 @@ func validatePostTerminationTransitHop(
 	if err := validatePostTerminationTransitTags(chainID, *h, vn, opts.ResolveNodeParser); err != nil {
 		return err
 	}
-	if !isBuiltInOrParsedCore(vn.CoreType, opts.ResolveNodeParser) {
+	if !isParsedCore(vn.CoreType, opts.ResolveNodeParser) {
 		return validateStandardIPTransitFamily(chainID, *h, prevNode, vn.Cfg)
 	}
 	tin, err := resolveEffectiveNodeTransitInbound(prevCoreType, vn, h.TransitFamily, h.TransitInboundTag, td)
@@ -1618,10 +1508,14 @@ func MergePortClients(chainsOnPort []CompiledChain, usersByChain map[int64][]VLE
 }
 
 func BuildGraphInboundUsers(state ClusterState, nodeName string) ([]InboundUserList, error) {
+	return BuildGraphInboundUsersWithOptions(state, nodeName, CompileOptions{})
+}
+
+func BuildGraphInboundUsersWithOptions(state ClusterState, nodeName string, opts CompileOptions) ([]InboundUserList, error) {
 	if _, err := FindNode(state.Nodes, nodeName); err != nil {
 		return nil, err
 	}
-	compiled, err := CompileCluster(state, false)
+	compiled, err := CompileClusterWithOptions(state, opts)
 	if err != nil {
 		return nil, err
 	}

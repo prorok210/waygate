@@ -1639,7 +1639,7 @@ func TestResolveTransitProbeTargetDomainCDNAndALPN(t *testing.T) {
 	}
 
 	// Domain cdn_host populates TargetHost + TargetFamily + ALPN with empty TargetIP.
-	reqDom, addrDom, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
+	reqDom, addrDom, errMsg := resolveTransitProbeTargetWithRegistry(nil, 0, "", anchor, resolvedProbeHop{
 		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "cdn-dom"},
 		node: exitNode,
 	}, "cdn-dom", topology.TransitFamilyIPv6, nil)
@@ -1653,7 +1653,7 @@ func TestResolveTransitProbeTargetDomainCDNAndALPN(t *testing.T) {
 	assert.Equal(t, []string{"h2", "http/1.1"}, reqDom.ALPN)
 
 	// IP literal cdn_host populates TargetIP with empty TargetHost.
-	reqIP, addrIP, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
+	reqIP, addrIP, errMsg := resolveTransitProbeTargetWithRegistry(nil, 0, "", anchor, resolvedProbeHop{
 		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "cdn-ip"},
 		node: exitNode,
 	}, "cdn-ip", topology.TransitFamilyIPv4, nil)
@@ -1664,7 +1664,7 @@ func TestResolveTransitProbeTargetDomainCDNAndALPN(t *testing.T) {
 	assert.Empty(t, reqIP.TargetFamily)
 
 	// Direct IP named REALITY inbound uses node IP + named port + named SNI.
-	reqVis, addrVis, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
+	reqVis, addrVis, errMsg := resolveTransitProbeTargetWithRegistry(nil, 0, "", anchor, resolvedProbeHop{
 		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "sb-vis"},
 		node: exitNode,
 	}, "sb-vis", topology.TransitFamilyIPv4, nil)
@@ -1701,7 +1701,7 @@ func TestResolveTransitProbeTargetAnyTLSSingbox(t *testing.T) {
 		Enabled: true,
 	}
 
-	req, addr, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
+	req, addr, errMsg := resolveTransitProbeTargetWithRegistry(nil, 0, "", anchor, resolvedProbeHop{
 		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "anytls-8445"},
 		node: *exitNode,
 	}, "anytls-8445", topology.TransitFamilyIPv4, nil)

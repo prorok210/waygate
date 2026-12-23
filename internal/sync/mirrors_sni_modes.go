@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/prorok210/waygate/internal/core"
-	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
@@ -177,12 +176,19 @@ func needsAgentPrivilegedBind(listenMode string, listenPort int) bool {
 	return listenMode != store.MirrorListenModeHAProxySNI
 }
 
-func checkStaticNodePortCollision(node store.Node, cfg nodeMirrorPorts, listenPort int) *nodePortCollision {
+func (m *MirrorManager) effectiveRegistry() *core.Registry {
+	if m == nil {
+		return effectiveCoreRegistry(nil)
+	}
+	return effectiveCoreRegistry(m.registry)
+}
+
+func checkStaticNodePortCollision(reg *core.Registry, node store.Node, cfg nodeMirrorPorts, listenPort int) *nodePortCollision {
 	switch cfg.coreType {
 	case core.CoreTypeXray:
 		return checkXrayStaticPortCollision(node.Name, cfg, listenPort)
 	case core.CoreTypeSingbox:
-		return checkSingboxStaticPortCollision(node, listenPort)
+		return checkSingboxStaticPortCollision(reg, node, listenPort)
 	case core.CoreTypeHAProxy:
 		if listenPort == cfg.haproxyDefaultPort {
 			return &nodePortCollision{
@@ -195,8 +201,8 @@ func checkStaticNodePortCollision(node store.Node, cfg nodeMirrorPorts, listenPo
 	return nil
 }
 
-func checkSingboxStaticPortCollision(node store.Node, listenPort int) *nodePortCollision {
-	reg := driver.DefaultRegistry()
+func checkSingboxStaticPortCollision(reg *core.Registry, node store.Node, listenPort int) *nodePortCollision {
+	reg = effectiveCoreRegistry(reg)
 	nc := core.NodeContextFromNode(storeNodeToXrayNodeConfig(node))
 	if clientInbs, err := core.ResolveNodeClientInbounds(reg, nc); err == nil {
 		for _, inb := range clientInbs {
@@ -427,7 +433,7 @@ func (m *MirrorManager) matchChainEntryPortCollision(
 		return nil
 	}
 	if hops[0].IsNode() && hops[0].NodeIDValue() == node.ID {
-		ep := effectiveXrayChainListenPort(node, c)
+		ep := effectiveXrayChainListenPort(m.effectiveRegistry(), node, c)
 		if listenPort == ep {
 			return chainEntryCollision(node.Name, c.Name, listenPort)
 		}
@@ -436,7 +442,7 @@ func (m *MirrorManager) matchChainEntryPortCollision(
 		*nodeByID = m.loadNodeMapBestEffort(ctx)
 	}
 	if xrayHopPrecededByHAProxy(hops, node.ID, *nodeByID) {
-		targetPort := resolveXrayL4TargetPortBestEffort(node, c.EntryPort, c.ClientInboundTag)
+		targetPort := resolveXrayL4TargetPortBestEffort(m.effectiveRegistry(), node, c.EntryPort, c.ClientInboundTag)
 		if targetPort > 0 && listenPort == targetPort {
 			return chainEntryCollision(node.Name, c.Name, listenPort)
 		}
@@ -485,7 +491,7 @@ func (m *MirrorManager) checkDedicatedPortCollisions(
 	cfg nodeMirrorPorts,
 	listenPort int,
 ) (*nodePortCollision, error) {
-	if col := checkStaticNodePortCollision(node, cfg, listenPort); col != nil {
+	if col := checkStaticNodePortCollision(m.effectiveRegistry(), node, cfg, listenPort); col != nil {
 		return col, nil
 	}
 	return m.checkChainEntryPortCollision(ctx, node, cfg, listenPort)
@@ -560,11 +566,11 @@ func chainTouchesNodeID(hops []store.ChainHop, nodeID int64) bool {
 	return false
 }
 
-func resolveXrayL4TargetPortBestEffort(node store.Node, entryPort int, clientInboundTag string) int {
+func resolveXrayL4TargetPortBestEffort(reg *core.Registry, node store.Node, entryPort int, clientInboundTag string) int {
 	port, err := topology.EffectiveChainL4TargetPortWithResolver(storeNodeToXrayNodeConfig(node), topology.ChainConfig{
 		EntryPort:        entryPort,
 		ClientInboundTag: clientInboundTag,
-	}, driver.DefaultRegistry().NodeParserResolver())
+	}, effectiveCoreRegistry(reg).NodeParserResolver())
 	if err == nil && port > 0 {
 		return port
 	}
@@ -580,9 +586,9 @@ func resolveXrayL4TargetPortBestEffort(node store.Node, entryPort int, clientInb
 	return topology.DefaultPublicPort
 }
 
-func effectiveXrayChainListenPort(node store.Node, c store.Chain) int {
+func effectiveXrayChainListenPort(reg *core.Registry, node store.Node, c store.Chain) int {
 	if strings.TrimSpace(c.ClientInboundTag) != "" {
-		return resolveXrayL4TargetPortBestEffort(node, c.EntryPort, c.ClientInboundTag)
+		return resolveXrayL4TargetPortBestEffort(reg, node, c.EntryPort, c.ClientInboundTag)
 	}
 	if c.EntryPort > 0 {
 		return c.EntryPort
@@ -590,7 +596,7 @@ func effectiveXrayChainListenPort(node store.Node, c store.Chain) int {
 	return topology.DefaultPublicPort
 }
 
-func chainTerminatingDownstreamSNIs(c store.Chain, nodeID int64, nodeByID map[int64]store.Node) []string {
+func chainTerminatingDownstreamSNIs(reg *core.Registry, c store.Chain, nodeID int64, nodeByID map[int64]store.Node) []string {
 	if !c.Enabled || c.EgressMode == topology.ChainModeBlackhole {
 		return nil
 	}
@@ -606,7 +612,7 @@ func chainTerminatingDownstreamSNIs(c store.Chain, nodeID int64, nodeByID map[in
 	if !ok {
 		return nil
 	}
-	if inbounds, err := core.ResolveNodeClientInbounds(driver.DefaultRegistry(), core.NodeContextFromNode(storeNodeToXrayNodeConfig(termNode))); err == nil {
+	if inbounds, err := core.ResolveNodeClientInbounds(effectiveCoreRegistry(reg), core.NodeContextFromNode(storeNodeToXrayNodeConfig(termNode))); err == nil {
 		if desc, found := core.FindClientInbound(inbounds, c.ClientInboundTag); found {
 			if normSNI := normalizeMirrorDomainInput(desc.SNI); normSNI != "" {
 				return []string{normSNI}
@@ -632,7 +638,7 @@ func (m *MirrorManager) checkHAProxyChainSNICollision(ctx context.Context, nodeI
 	}
 	normDomain := normalizeMirrorDomainInput(domain)
 	for _, c := range chains {
-		if containsFoldedDomain(chainTerminatingDownstreamSNIs(c, nodeID, nodeByID), normDomain) {
+		if containsFoldedDomain(chainTerminatingDownstreamSNIs(m.effectiveRegistry(), c, nodeID, nodeByID), normDomain) {
 			return fmt.Errorf("%w: mirror domain %s conflicts with chain %q downstream SNI on :443", ErrMirrorConflict, normDomain, c.Name)
 		}
 	}

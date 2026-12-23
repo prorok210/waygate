@@ -1,7 +1,9 @@
-package xray
+package xray_test
 
 import (
 	"testing"
+
+	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -48,7 +50,7 @@ func TestValidateClientInboundTag(t *testing.T) {
 }
 
 func TestMultiClientInboundsRenderAndSubscriptions(t *testing.T) {
-	kp, err := GenerateRealityKeypair()
+	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	node := topology.NodeConfig{
@@ -161,7 +163,7 @@ func TestMultiClientInboundsRenderAndSubscriptions(t *testing.T) {
 	cfg, err := BuildNodeConfig(state, node.Name)
 	require.NoError(t, err)
 
-	inbByTag := make(map[string]InboundConfig, len(cfg.Inbounds))
+	inbByTag := make(map[string]xray.InboundConfig, len(cfg.Inbounds))
 	for _, inb := range cfg.Inbounds {
 		inbByTag[inb.Tag] = inb
 	}
@@ -173,7 +175,7 @@ func TestMultiClientInboundsRenderAndSubscriptions(t *testing.T) {
 	require.NotNil(t, primary.StreamSettings)
 	require.NotNil(t, primary.StreamSettings.Sockopt)
 	assert.True(t, primary.StreamSettings.Sockopt.AcceptProxyProtocol)
-	primarySettings, ok := primary.Settings.(VLESSInboundSettings)
+	primarySettings, ok := primary.Settings.(xray.VLESSInboundSettings)
 	require.True(t, ok)
 	require.Len(t, primarySettings.Clients, 1)
 	assert.Empty(t, primarySettings.Clients[0].Flow)
@@ -188,7 +190,7 @@ func TestMultiClientInboundsRenderAndSubscriptions(t *testing.T) {
 	}
 	require.NotNil(t, visionInb.StreamSettings.RealitySettings)
 	assert.Equal(t, "vision.example.com:443", visionInb.StreamSettings.RealitySettings.Dest)
-	visionSettings, ok := visionInb.Settings.(VLESSInboundSettings)
+	visionSettings, ok := visionInb.Settings.(xray.VLESSInboundSettings)
 	require.True(t, ok)
 	require.Len(t, visionSettings.Clients, 1)
 	assert.Equal(t, topology.VLESSFlowVision, visionSettings.Clients[0].Flow)
@@ -203,7 +205,7 @@ func TestMultiClientInboundsRenderAndSubscriptions(t *testing.T) {
 	require.NotNil(t, wsInb.StreamSettings.WSSettings)
 	assert.Equal(t, "/ws-custom", wsInb.StreamSettings.WSSettings.Path)
 	assert.Equal(t, "cdn.example.com", wsInb.StreamSettings.WSSettings.Host)
-	wsSettings, ok := wsInb.Settings.(VLESSInboundSettings)
+	wsSettings, ok := wsInb.Settings.(xray.VLESSInboundSettings)
 	require.True(t, ok)
 	require.Len(t, wsSettings.Clients, 1)
 	assert.Empty(t, wsSettings.Clients[0].Flow)
@@ -230,7 +232,7 @@ func TestMultiClientInboundsRenderAndSubscriptions(t *testing.T) {
 	assert.Empty(t, liveByTag["client-in-cdn-ws--v4"].Users[0].Flow)
 
 	// Subscriptions reflect each inbound's transport, flow, SNI, port, and CDN.
-	eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, bindings, topology.SubscriptionOptions{})
+	eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, bindings, topology.SubscriptionOptions{})
 	require.Len(t, eps, 4)
 
 	epByID := make(map[int64]topology.SubscriptionEndpoint, len(eps))
@@ -262,7 +264,7 @@ func TestMultiClientInboundsRenderAndSubscriptions(t *testing.T) {
 }
 
 func TestNamedInboundWireTagDoubleDashCollisionImmunity(t *testing.T) {
-	kp, err := GenerateRealityKeypair()
+	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	node := topology.NodeConfig{
@@ -313,7 +315,7 @@ func TestNamedInboundWireTagDoubleDashCollisionImmunity(t *testing.T) {
 }
 
 func TestHAProxyMultiSNIAndCoexistenceGuardsOnNamedInbounds(t *testing.T) {
-	kp, err := GenerateRealityKeypair()
+	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	haNode := topology.NodeConfig{
@@ -386,7 +388,7 @@ func TestHAProxyMultiSNIAndCoexistenceGuardsOnNamedInbounds(t *testing.T) {
 	}
 	cfg, err := BuildNodeConfig(stateOK, xrayNode.Name)
 	require.NoError(t, err)
-	tags := make(map[string]InboundConfig)
+	tags := make(map[string]xray.InboundConfig)
 	for _, inb := range cfg.Inbounds {
 		tags[inb.Tag] = inb
 	}
@@ -397,7 +399,7 @@ func TestHAProxyMultiSNIAndCoexistenceGuardsOnNamedInbounds(t *testing.T) {
 	assert.True(t, tags["client-in-vision-2443--l4-wg"].StreamSettings.Sockopt.AcceptProxyProtocol)
 
 	// Subscription for HAProxy chain publishes HAProxy's entry_port (8443), NOT Xray's 2443.
-	eps := topology.BuildSubscriptionEndpointsFromChains(stateOK.Nodes, stateOK.Chains, bindings, topology.SubscriptionOptions{})
+	eps := buildSubscriptionEndpointsFromChains(stateOK.Nodes, stateOK.Chains, bindings, topology.SubscriptionOptions{})
 	var haEp, directEp topology.SubscriptionEndpoint
 	for _, ep := range eps {
 		if ep.ChainID == 11 {
@@ -502,14 +504,14 @@ func TestRealityHelpersAndRoutingSigWithClientInbounds(t *testing.T) {
 			]
 		}`,
 	}
-	assert.True(t, topology.NodeHasEnabledRealityInbound(node))
-	dests := topology.CollectNodeExternalRealityDests(node)
+	assert.True(t, nodeHasEnabledRealityInbound(node))
+	dests := collectNodeExternalRealityDests(node)
 	assert.Contains(t, dests, "r.example.com:443")
 	assert.Contains(t, dests, "off.example.com:443")
 
 	node.PublicIPv4 = "198.51.100.40"
 	node.Enabled = true
-	kp, err := GenerateRealityKeypair()
+	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 	node.RealityPrivateKey = kp.PrivateKey
 	node.RealityPublicKey = kp.PublicKey
@@ -523,14 +525,14 @@ func TestRealityHelpersAndRoutingSigWithClientInbounds(t *testing.T) {
 		{XrayEmail: "a@example.com", ChainID: 1, ClientUUID: "11111111-1111-4111-8111-111111111111", Status: topology.UserStatusActive, Enabled: true},
 		{XrayEmail: "b@example.com", ChainID: 2, ClientUUID: "11111111-1111-4111-8111-111111111112", Status: topology.UserStatusActive, Enabled: true},
 	}
-	sigNamed := topology.ComputeNodeChainRoutingSig(topology.ClusterState{Nodes: []topology.NodeConfig{node}, Chains: []topology.ChainConfig{c1, c2}, Bindings: binds}, node.Name)
-	sigSplit := topology.ComputeNodeChainRoutingSig(topology.ClusterState{Nodes: []topology.NodeConfig{node}, Chains: []topology.ChainConfig{c1, c2Primary}, Bindings: binds}, node.Name)
+	sigNamed := computeNodeChainRoutingSig(topology.ClusterState{Nodes: []topology.NodeConfig{node}, Chains: []topology.ChainConfig{c1, c2}, Bindings: binds}, node.Name)
+	sigSplit := computeNodeChainRoutingSig(topology.ClusterState{Nodes: []topology.NodeConfig{node}, Chains: []topology.ChainConfig{c1, c2Primary}, Bindings: binds}, node.Name)
 	assert.NotEmpty(t, sigNamed)
 	assert.NotEqual(t, sigNamed, sigSplit)
 }
 
 func TestXrayPrimaryInboundDisabledZeroInbounds(t *testing.T) {
-	kp, err := GenerateRealityKeypair()
+	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	exitNode := topology.NodeConfig{
@@ -551,8 +553,8 @@ func TestXrayPrimaryInboundDisabledZeroInbounds(t *testing.T) {
 			"tls_sni": "unused-primary.example.com"
 		}`,
 	}
-	assert.False(t, topology.NodeHasEnabledRealityInbound(exitNode))
-	specs, err := topology.ExtractNodeManagedTLSSpecs(exitNode)
+	assert.False(t, nodeHasEnabledRealityInbound(exitNode))
+	specs, err := extractNodeManagedTLSSpecs(exitNode)
 	require.NoError(t, err)
 	assert.Empty(t, specs)
 

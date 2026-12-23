@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/core"
-	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
@@ -154,10 +153,10 @@ func (nc *NodeConfigService) GetNodeConfig(ctx context.Context, nodeID int64, re
 	if secretsMasked {
 		renderedText = string(prep.rendered.RedactedWireConfig)
 		if deployedText != "" {
-			deployedText = redactConfigTextForCore(prep.coreType, deployedText)
+			deployedText = redactConfigTextForCore(s.effectiveRegistry(), prep.coreType, deployedText)
 		}
 		if templateText != "" {
-			templateText = redactTemplateTextForCore(prep.coreType, templateText)
+			templateText = redactTemplateTextForCore(s.effectiveRegistry(), prep.coreType, templateText)
 		}
 	}
 
@@ -219,7 +218,7 @@ func (nc *NodeConfigService) PreviewNodeConfig(ctx context.Context, nodeID int64
 		StructuralHash:       prep.rendered.StructuralHash,
 		ConfigFormat:         prep.spec.ConfigFormat,
 		SecretsMasked:        secretsMasked,
-		SubscriptionPreviews: buildNodeSubscriptionPreviews(prep),
+		SubscriptionPreviews: buildNodeSubscriptionPreviews(s.effectiveRegistry(), prep),
 	}, nil
 }
 
@@ -360,7 +359,7 @@ func (nc *NodeConfigService) UpdateNodeConfig(ctx context.Context, nodeID int64,
 		return result, nil
 	}
 	if saved != nil && saved.Enabled {
-		if err := s.reconciler.EnsureNodeTLSCertsDetached(ctx, *saved); err != nil {
+		if err := s.getReconciler().EnsureNodeTLSCertsDetached(ctx, *saved); err != nil {
 			result.ApplyError = sanitizeSyncError(err)
 			return result, nil
 		}
@@ -487,7 +486,7 @@ func (nc *NodeConfigService) applyUpdatedNodeConfigDetachedLocked(applyCtx conte
 		return false
 	}
 
-	primedNode, _, err := s.telemetry.primeNodeRuntimeInfo(applyCtx, *fresh)
+	primedNode, _, err := s.getTelemetry().primeNodeRuntimeInfo(applyCtx, *fresh)
 	if err != nil {
 		result.ApplyError = sanitizeSyncError(err)
 		return false
@@ -504,12 +503,12 @@ func (nc *NodeConfigService) applyUpdatedNodeConfigDetachedLocked(applyCtx conte
 		return false
 	}
 	if syncEmptyCerts {
-		if err := s.reconciler.syncPersistedNodeTLSCertsBeforeApply(applyCtx, item.node, true); err != nil {
+		if err := s.getReconciler().syncPersistedNodeTLSCertsBeforeApply(applyCtx, item.node, true); err != nil {
 			result.ApplyError = sanitizeSyncError(err)
 			return false
 		}
 	}
-	_, appliedHash, err := s.reconciler.pushItemWithOptions(applyCtx, item, false)
+	_, appliedHash, err := s.getReconciler().pushItemWithOptions(applyCtx, item, false)
 	if err != nil {
 		result.ApplyError = sanitizeSyncError(err)
 		return false
@@ -563,11 +562,11 @@ func (nc *NodeConfigService) buildDryRunWireConfig(prep *preparedCandidate) (str
 	if prep.coreType != core.CoreTypeXray || prep.configMode == core.ConfigModeRaw || prep.loaded == nil {
 		return string(prep.rendered.WireConfig), nil
 	}
-	previewNodes, matchingChains, syntheticInbounds := buildPreviewNodesAndChains(prep)
+	reg := s.effectiveRegistry()
+	previewNodes, matchingChains, syntheticInbounds := buildPreviewNodesAndChains(reg, prep)
 	if len(syntheticInbounds) == 0 {
 		return string(prep.rendered.WireConfig), nil
 	}
-	reg := s.effectiveRegistry()
 	synthState := prep.loaded.state
 	synthState.Nodes = previewNodes
 	// Merge real chains + synthetic direct chains for unbound inbounds.
@@ -707,6 +706,7 @@ func (nc *NodeConfigService) prepareAndRenderCandidate(
 			nodeContexts:   nodeContexts,
 			compiled:       compiled,
 			haproxyMirrors: haproxyMirrors,
+			registry:       reg,
 		},
 		rendered:   rendered,
 		legacyHash: legacyHash,
@@ -978,7 +978,7 @@ func (nc *NodeConfigService) fetchDeployedNodeConfig(ctx context.Context, node s
 	return "", strings.TrimSpace(health.ConfigHash), "agent does not support config inspection (/agent/v1/core/config)"
 }
 
-func redactConfigTextForCore(coreType, raw string) string {
+func redactConfigTextForCore(reg *core.Registry, coreType, raw string) string {
 	if raw == "" {
 		return ""
 	}
@@ -986,20 +986,20 @@ func redactConfigTextForCore(coreType, raw string) string {
 	if ct == core.CoreTypeNone || ct == core.CoreTypeHAProxy {
 		return raw
 	}
-	redacted, err := core.RedactCoreConfig(driver.DefaultRegistry(), ct, []byte(raw))
+	redacted, err := core.RedactCoreConfig(effectiveCoreRegistry(reg), ct, []byte(raw))
 	if err == nil {
 		return string(redacted)
 	}
 	return redactedConfigPlaceholder
 }
 
-func redactTemplateTextForCore(coreType, tmpl string) string {
+func redactTemplateTextForCore(reg *core.Registry, coreType, tmpl string) string {
 	if tmpl == "" {
 		return ""
 	}
 	ct := normalizeNodeCoreType(coreType)
 	if ct == core.CoreTypeXray || ct == core.CoreTypeSingbox {
-		redacted, err := core.RedactCoreConfig(driver.DefaultRegistry(), ct, []byte(tmpl))
+		redacted, err := core.RedactCoreConfig(effectiveCoreRegistry(reg), ct, []byte(tmpl))
 		if err == nil {
 			return string(redacted)
 		}
@@ -1153,7 +1153,7 @@ func (nc *NodeConfigService) validateCandidateDedicatedMirrorPorts(ctx context.C
 		if !mir.Enabled || mir.ListenMode != store.MirrorListenModeDedicatedPort {
 			continue
 		}
-		if col := checkStaticNodePortCollision(candidateNode, portCfg, mir.ListenPort); col != nil {
+		if col := checkStaticNodePortCollision(nc.syncer.effectiveRegistry(), candidateNode, portCfg, mir.ListenPort); col != nil {
 			return fmt.Errorf("%w: %s (mirror %q)", ErrConfigConflict, col.message, mir.Domain)
 		}
 	}

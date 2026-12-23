@@ -12,7 +12,6 @@ import (
 	"golang.org/x/sync/singleflight"
 
 	"github.com/prorok210/waygate/internal/core"
-	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/topology"
@@ -45,6 +44,7 @@ type GeneralSettings struct {
 // SubProviderConfig configures SubProvider.
 type SubProviderConfig struct {
 	Store               *store.Store
+	Registry            *core.Registry
 	SubBaseURL          string
 	SubMirrorURLs       []string
 	SubPrefix           string
@@ -66,6 +66,7 @@ type SubProviderConfig struct {
 // REALITY private keys or gateway secrets.
 type SubProvider struct {
 	store               *store.Store
+	registry            *core.Registry
 	baseURL             string
 	mirrorURLs          []string
 	prefix              string
@@ -122,6 +123,7 @@ func NewSubProvider(cfg SubProviderConfig) (*SubProvider, error) {
 	}
 	return &SubProvider{
 		store:               cfg.Store,
+		registry:            cfg.Registry,
 		baseURL:             baseURL,
 		mirrorURLs:          mirrorURLs,
 		prefix:              prefix,
@@ -135,6 +137,13 @@ func NewSubProvider(cfg SubProviderConfig) (*SubProvider, error) {
 		now:                 clock,
 		topoTTL:             topoTTL,
 	}, nil
+}
+
+func (p *SubProvider) effectiveRegistry() *core.Registry {
+	if p == nil {
+		return effectiveCoreRegistry(nil)
+	}
+	return effectiveCoreRegistry(p.registry)
 }
 
 // Invalidate bumps the topology cache revision and drops any cached cluster
@@ -467,7 +476,7 @@ func (p *SubProvider) fetchAndCompileTopology(
 
 	var compiled *topology.CompiledSubscriptionTopology
 	if len(chainConfigs) > 0 {
-		if c, ok := topology.CompileSubscriptionTopologyWithResolver(nodeConfigs, chainConfigs, xrayOpts, driver.DefaultRegistry().NodeParserResolver()); ok {
+		if c, ok := topology.CompileSubscriptionTopologyWithResolver(nodeConfigs, chainConfigs, xrayOpts, p.effectiveRegistry().NodeParserResolver()); ok {
 			compiled = c
 		}
 		p.topoCompiles.Add(1)

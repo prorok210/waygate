@@ -131,7 +131,7 @@ func TestValidateCandidateTransitInboundRefsAndMirrorCollision(t *testing.T) {
 
 	// Mirror static collision check detects named transit inbound port.
 	portCfg := effectiveNodeMirrorPorts(*exitNode)
-	col := checkStaticNodePortCollision(*exitNode, portCfg, 8445)
+	col := checkStaticNodePortCollision(driver.DefaultRegistry(), *exitNode, portCfg, 8445)
 	require.NotNil(t, col)
 	assert.Equal(t, "port_conflicts_xray_transit_inbound_port", col.code)
 }

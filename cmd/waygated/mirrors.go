@@ -71,6 +71,7 @@ func (a *App) buildSubHandler(o *appOptions, subPrefix string, trustedProxies []
 
 	subProvider, err := clustersync.NewSubProvider(clustersync.SubProviderConfig{
 		Store:               a.store,
+		Registry:            a.coreRegistry,
 		SubBaseURL:          a.cfg.SubBaseURL,
 		SubMirrorURLs:       append([]string(nil), a.cfg.SubMirrorURLs...),
 		SubPrefix:           prefix,
@@ -195,6 +196,7 @@ func (a *App) initMirrors(ctx context.Context, o *appOptions, resolveIPs func(co
 		Store:     a.store,
 		Box:       a.box,
 		Clients:   a.agentClientFactory,
+		Registry:  a.coreRegistry,
 		Providers: providerResolver,
 		ACME:      acmeMgr,
 		HasTunnelSession: func(nodeID int64) bool {

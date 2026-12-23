@@ -278,7 +278,7 @@ func (s *ClusterSyncer) logAllReconcileErrors(ctx context.Context, err error, se
 func (s *ClusterSyncer) applyPendingTopoNodesLocked(ctx context.Context, loaded *loadedCluster) (*ClusterApplyResult, error) {
 	waves := filterTopoWaves(
 		collectEnabledTopoWaves(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains),
-		func(n store.Node) bool { return !isUnconfiguredInitialCoreSwitchNode(n) },
+		func(n store.Node) bool { return !isUnconfiguredInitialCoreSwitchNode(s.effectiveRegistry(), n) },
 	)
 	result := &ClusterApplyResult{
 		AppliedNodes: []int64{},
@@ -327,7 +327,7 @@ func (s *ClusterSyncer) computePendingChanges(ctx context.Context, nonBlockingDN
 		return out, nil
 	}
 	for _, n := range topoNodes {
-		if isUnconfiguredInitialCoreSwitchNode(n) {
+		if isUnconfiguredInitialCoreSwitchNode(s.effectiveRegistry(), n) {
 			continue
 		}
 		item, rErr := s.renderClusterNodeConfig(loaded, n)
@@ -360,7 +360,7 @@ func (s *ClusterSyncer) computePendingChanges(ctx context.Context, nonBlockingDN
 	return out, nil
 }
 
-func isUnconfiguredInitialCoreSwitchNode(n store.Node) bool {
+func isUnconfiguredInitialCoreSwitchNode(reg *core.Registry, n store.Node) bool {
 	if strings.TrimSpace(n.LastConfigHash) != "" || strings.TrimSpace(n.LastStructuralHash) != "" {
 		return false
 	}
@@ -371,7 +371,7 @@ func isUnconfiguredInitialCoreSwitchNode(n store.Node) bool {
 	configMode := normalizeNodeConfigMode(n.ConfigMode)
 	return (coreType == core.CoreTypeXray || coreType == core.CoreTypeSingbox) &&
 		configMode != core.ConfigModeRaw &&
-		nodeRequiresRealityPrivateKeyForCore(coreType, n.CoreConfigJSON)
+		nodeRequiresRealityPrivateKeyForCore(reg, coreType, n.CoreConfigJSON)
 }
 
 type nodePendingState struct {

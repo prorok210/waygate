@@ -153,10 +153,15 @@ func EffectiveHAProxyEntryPort(entryPort int, n NodeConfig) int {
 
 // ResolveXrayL4TargetPortBestEffort resolves the downstream target port on a terminating node for an L4 chain.
 func ResolveXrayL4TargetPortBestEffort(node NodeConfig, entryPort int, clientInboundTag string) int {
-	port, err := EffectiveChainL4TargetPort(node, ChainConfig{
+	return ResolveXrayL4TargetPortBestEffortWithResolver(node, entryPort, clientInboundTag, nil)
+}
+
+// ResolveXrayL4TargetPortBestEffortWithResolver is like ResolveXrayL4TargetPortBestEffort using an explicit CoreNodeParserResolver.
+func ResolveXrayL4TargetPortBestEffortWithResolver(node NodeConfig, entryPort int, clientInboundTag string, resolve CoreNodeParserResolver) int {
+	port, err := EffectiveChainL4TargetPortWithResolver(node, ChainConfig{
 		EntryPort:        entryPort,
 		ClientInboundTag: clientInboundTag,
-	})
+	}, resolve)
 	if err == nil && port > 0 {
 		return port
 	}
@@ -165,10 +170,15 @@ func ResolveXrayL4TargetPortBestEffort(node NodeConfig, entryPort int, clientInb
 
 // ResolveL4ProbePort resolves the TCP probe target port for an outgoing L4 edge from an HAProxy node.
 func ResolveL4ProbePort(entryPort int, clientInboundTag string, nextNode NodeConfig) int {
+	return ResolveL4ProbePortWithResolver(entryPort, clientInboundTag, nextNode, nil)
+}
+
+// ResolveL4ProbePortWithResolver is like ResolveL4ProbePort using an explicit CoreNodeParserResolver.
+func ResolveL4ProbePortWithResolver(entryPort int, clientInboundTag string, nextNode NodeConfig, resolve CoreNodeParserResolver) int {
 	if normalizeCoreTypeDefault(nextNode.CoreType) == CoreTypeHAProxy {
 		return EffectiveHAProxyEntryPort(entryPort, nextNode)
 	}
-	return ResolveXrayL4TargetPortBestEffort(nextNode, entryPort, clientInboundTag)
+	return ResolveXrayL4TargetPortBestEffortWithResolver(nextNode, entryPort, clientInboundTag, resolve)
 }
 
 // HasL4ClientInboundForChainHop reports whether activeInbounds contains the required L4 client listener(s).
@@ -435,21 +445,22 @@ func resolveProbeEdgeMeta(
 	srcCore := normalizeCoreTypeDefault(srcNode.CoreType)
 	transitTag := ResolveEffectiveTransitTagWithResolver(srcCore, nextNode, fam, nextHop.TransitInboundTag, resolve)
 	if srcCore == CoreTypeHAProxy {
-		return transitTag, "", ResolveL4ProbePort(entryPort, clientInboundTag, nextNode)
+		return transitTag, "", ResolveL4ProbePortWithResolver(entryPort, clientInboundTag, nextNode, resolve)
 	}
 	fbTag := ""
 	if fam != TransitFamilyWG0 {
 		fbTag = strings.TrimSpace(nextHop.FallbackTransitInboundTag)
 	}
-	return transitTag, fbTag, resolveHopProbePortWithResolver(nextNode, transitTag, fam, resolve)
+	return transitTag, fbTag, ResolveHopProbePortWithResolver(nextNode, transitTag, fam, resolve)
 }
 
 // ResolveHopProbePort resolves the effective probe port for a transit hop key.
 func ResolveHopProbePort(nextNode NodeConfig, transitInboundTag, family string) int {
-	return resolveHopProbePortWithResolver(nextNode, transitInboundTag, family, nil)
+	return ResolveHopProbePortWithResolver(nextNode, transitInboundTag, family, nil)
 }
 
-func resolveHopProbePortWithResolver(nextNode NodeConfig, transitInboundTag, family string, resolve CoreNodeParserResolver) int {
+// ResolveHopProbePortWithResolver is like ResolveHopProbePort using an explicit CoreNodeParserResolver.
+func ResolveHopProbePortWithResolver(nextNode NodeConfig, transitInboundTag, family string, resolve CoreNodeParserResolver) int {
 	if target, need, ok := ResolveHopProbeEndpointWithResolver(nextNode, transitInboundTag, PrimaryTransitFamily(family), resolve); ok && need {
 		return target.Port
 	}
@@ -488,9 +499,9 @@ func resolveOutgoingProbeEndpoint(
 			return TransitProbeEndpoint{}, false, false
 		}
 		if IsPreferTransitFamily(fam) {
-			return buildPreferL4ProbeEndpoint(entryPort, clientInboundTag, nextNode, fam)
+			return buildPreferL4ProbeEndpoint(entryPort, clientInboundTag, nextNode, fam, resolve)
 		}
-		target, ok := buildL4ProbeEndpoint(entryPort, clientInboundTag, nextNode, fam)
+		target, ok := buildL4ProbeEndpoint(entryPort, clientInboundTag, nextNode, fam, resolve)
 		return target, ok, ok
 	}
 	if fbTag != "" {
@@ -537,11 +548,11 @@ func buildFallbackInboundProbeEndpoint(
 	return primary, true, true
 }
 
-func buildPreferL4ProbeEndpoint(entryPort int, clientInboundTag string, nextNode NodeConfig, fam string) (TransitProbeEndpoint, bool, bool) {
+func buildPreferL4ProbeEndpoint(entryPort int, clientInboundTag string, nextNode NodeConfig, fam string, resolve CoreNodeParserResolver) (TransitProbeEndpoint, bool, bool) {
 	primaryFam := PrimaryTransitFamily(fam)
 	fallbackFam := FallbackTransitFamily(fam)
-	primary, ok1 := buildL4ProbeEndpoint(entryPort, clientInboundTag, nextNode, primaryFam)
-	fallback, ok2 := buildL4ProbeEndpoint(entryPort, clientInboundTag, nextNode, fallbackFam)
+	primary, ok1 := buildL4ProbeEndpoint(entryPort, clientInboundTag, nextNode, primaryFam, resolve)
+	fallback, ok2 := buildL4ProbeEndpoint(entryPort, clientInboundTag, nextNode, fallbackFam, resolve)
 	if !ok1 || !ok2 {
 		return TransitProbeEndpoint{}, false, false
 	}
@@ -552,14 +563,14 @@ func buildPreferL4ProbeEndpoint(entryPort int, clientInboundTag string, nextNode
 	return primary, true, true
 }
 
-func buildL4ProbeEndpoint(entryPort int, clientInboundTag string, nextNode NodeConfig, family string) (TransitProbeEndpoint, bool) {
+func buildL4ProbeEndpoint(entryPort int, clientInboundTag string, nextNode NodeConfig, family string, resolve CoreNodeParserResolver) (TransitProbeEndpoint, bool) {
 	ip := haproxyEdgeTargetAddr(nextNode, family)
 	if ip == "" {
 		return TransitProbeEndpoint{}, false
 	}
 	return TransitProbeEndpoint{
 		IP:      ip,
-		Port:    ResolveL4ProbePort(entryPort, clientInboundTag, nextNode),
+		Port:    ResolveL4ProbePortWithResolver(entryPort, clientInboundTag, nextNode, resolve),
 		TCPOnly: true,
 	}, true
 }
@@ -594,24 +605,13 @@ func ResolveHopProbeEndpointWithResolver(nextNode NodeConfig, transitInboundTag,
 	if ct == CoreTypeSingbox {
 		return resolveSingboxPrimaryHopProbeEndpoint(nextNode, family, resolve)
 	}
-	var xCfg struct {
-		TransitPort         int      `json:"transit_port"`
-		TransitSecurityMode string   `json:"transit_security_mode"`
-		TransitCDNHost      string   `json:"transit_cdn_host"`
-		TransitCDNPort      int      `json:"transit_cdn_port"`
-		TransitSNI          string   `json:"transit_sni"`
-		RealitySNI          string   `json:"reality_sni"`
-		TransitALPN         []string `json:"transit_alpn"`
-	}
-	if ct == CoreTypeXray {
-		raw := strings.TrimSpace(nextNode.CoreConfigJSON)
-		if raw != "" && raw != "{}" {
-			_ = json.Unmarshal([]byte(raw), &xCfg)
-		}
+	hints, err := ParseNodeCoreHintsWithResolver(nextNode, resolve)
+	if err != nil {
+		return TransitProbeEndpoint{}, false, false
 	}
 	transitPort := nextNode.TransitPort
-	if xCfg.TransitPort > 0 {
-		transitPort = xCfg.TransitPort
+	if hints.TransitPort > 0 {
+		transitPort = hints.TransitPort
 	}
 	if transitPort == 0 {
 		transitPort = DefaultTransitPort
@@ -626,7 +626,7 @@ func ResolveHopProbeEndpointWithResolver(nextNode NodeConfig, transitInboundTag,
 		}
 		return TransitProbeEndpoint{IP: ip, Port: transitPort, TCPOnly: true}, true, true
 	}
-	return buildPublicHopProbeEndpoint(nextNode, xCfg.TransitSecurityMode, xCfg.TransitCDNHost, xCfg.TransitCDNPort, xCfg.TransitSNI, xCfg.RealitySNI, xCfg.TransitALPN, transitPort, family)
+	return buildPublicHopProbeEndpoint(nextNode, hints.TransitSecurityMode, hints.TransitCDNHost, hints.TransitCDNPort, hints.TransitSNI, hints.RealitySNI, hints.TransitALPN, transitPort, family)
 }
 
 func resolveSingboxPrimaryHopProbeEndpoint(nextNode NodeConfig, family string, resolve CoreNodeParserResolver) (TransitProbeEndpoint, bool, bool) {

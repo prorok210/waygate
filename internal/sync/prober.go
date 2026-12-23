@@ -16,7 +16,6 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/prorok210/waygate/internal/core"
-	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/proto"
@@ -536,12 +535,7 @@ func checkGraphNodeInboundsForCoreWithRegistry(reg *core.Registry, node *store.N
 	if node == nil {
 		return false
 	}
-	var resolve topology.CoreNodeParserResolver
-	if reg != nil {
-		resolve = reg.NodeParserResolver()
-	} else {
-		resolve = driver.DefaultRegistry().NodeParserResolver()
-	}
+	resolve := effectiveCoreRegistry(reg).NodeParserResolver()
 	return topology.CheckNodeActiveInboundsWithResolver(
 		storeNodeToXrayNodeConfig(*node),
 		storeChainsToTopology(chains),
@@ -638,12 +632,7 @@ func collectGraphOutgoingProbeTargetsWithRegistry(
 	allNodes []store.Node,
 	resolveDialer dialerOutboundResolver,
 ) ([]transitProbeTarget, bool) {
-	var resolve topology.CoreNodeParserResolver
-	if reg != nil {
-		resolve = reg.NodeParserResolver()
-	} else {
-		resolve = driver.DefaultRegistry().NodeParserResolver()
-	}
+	resolve := effectiveCoreRegistry(reg).NodeParserResolver()
 	rawTargets, ok := topology.CollectOutgoingProbeTargetsWithResolver(nodeID, storeChainsToTopology(chains), storeNodesToTopology(allNodes), resolve)
 	if !ok {
 		return nil, false
@@ -726,11 +715,11 @@ func resolveTopologyHopDialerChain(chainID int64, gwHops []topology.ChainHopConf
 }
 
 func resolveEffectiveTransitTagForSync(prevCoreType string, nextNode store.Node, family, rawTag string) string {
-	return topology.ResolveEffectiveTransitTagWithResolver(prevCoreType, storeNodeToXrayNodeConfig(nextNode), family, rawTag, driver.DefaultRegistry().NodeParserResolver())
+	return topology.ResolveEffectiveTransitTagWithResolver(prevCoreType, storeNodeToXrayNodeConfig(nextNode), family, rawTag, effectiveCoreRegistry(nil).NodeParserResolver())
 }
 
 func resolveHopProbePortForKey(nextNode store.Node, transitInboundTag, family string) int {
-	return topology.ResolveHopProbePort(storeNodeToXrayNodeConfig(nextNode), transitInboundTag, family)
+	return topology.ResolveHopProbePortWithResolver(storeNodeToXrayNodeConfig(nextNode), transitInboundTag, family, effectiveCoreRegistry(nil).NodeParserResolver())
 }
 
 func buildHopProbeTarget(nextNode store.Node, family string) (transitProbeTarget, bool, bool) {
@@ -738,7 +727,7 @@ func buildHopProbeTarget(nextNode store.Node, family string) (transitProbeTarget
 }
 
 func buildHopProbeTargetForInbound(nextNode store.Node, transitInboundTag, family string) (transitProbeTarget, bool, bool) {
-	ep, need, ok := topology.ResolveHopProbeEndpointWithResolver(storeNodeToXrayNodeConfig(nextNode), transitInboundTag, family, driver.DefaultRegistry().NodeParserResolver())
+	ep, need, ok := topology.ResolveHopProbeEndpointWithResolver(storeNodeToXrayNodeConfig(nextNode), transitInboundTag, family, effectiveCoreRegistry(nil).NodeParserResolver())
 	if !ok || !need {
 		return transitProbeTarget{}, need, ok
 	}
@@ -1003,14 +992,12 @@ type NodeProbeTarget struct {
 // (port + SNI) that node exposes across enabled, non-blackhole chains where it serves
 // as hop 0. Loopback-only (security_mode="none") and UDP-only inbounds are skipped.
 func ResolveNodeProbeTargets(node store.Node, chains []store.Chain, allNodes []store.Node) []NodeProbeTarget {
-	return ResolveNodeProbeTargetsWithRegistry(driver.DefaultRegistry(), node, chains, allNodes)
+	return ResolveNodeProbeTargetsWithRegistry(effectiveCoreRegistry(nil), node, chains, allNodes)
 }
 
 // ResolveNodeProbeTargetsWithRegistry behaves like ResolveNodeProbeTargets using reg.
 func ResolveNodeProbeTargetsWithRegistry(reg *core.Registry, node store.Node, chains []store.Chain, allNodes []store.Node) []NodeProbeTarget {
-	if reg == nil {
-		reg = driver.DefaultRegistry()
-	}
+	reg = effectiveCoreRegistry(reg)
 	coreType := normalizeNodeCoreType(node.CoreType)
 	if node.ID <= 0 || len(chains) == 0 || coreType == core.CoreTypeNone {
 		return nil
@@ -1026,7 +1013,7 @@ func ResolveNodeProbeTargetsWithRegistry(reg *core.Registry, node store.Node, ch
 		if !isActiveProbeEntryChain(c, node.ID) {
 			continue
 		}
-		port, sni, ok := resolveChainNodeProbeTarget(node, coreType, ownInbounds, c, nodeByID)
+		port, sni, ok := resolveChainNodeProbeTarget(reg, node, coreType, ownInbounds, c, nodeByID)
 		if !ok || port < 1 || port > 65535 {
 			continue
 		}
@@ -1072,6 +1059,7 @@ func sortedProbeTargetsFromMap(byPort map[int]string) []NodeProbeTarget {
 }
 
 func resolveChainNodeProbeTarget(
+	reg *core.Registry,
 	node store.Node,
 	coreType string,
 	ownInbounds []core.ClientInboundDescriptor,
@@ -1082,7 +1070,7 @@ func resolveChainNodeProbeTarget(
 		port := effectiveHAProxyEntryPort(c.EntryPort, node)
 		sni := ""
 		if nodeByID != nil {
-			if snis := chainTerminatingDownstreamSNIs(c, node.ID, nodeByID); len(snis) > 0 {
+			if snis := chainTerminatingDownstreamSNIs(reg, c, node.ID, nodeByID); len(snis) > 0 {
 				sni = snis[0]
 			}
 		}
@@ -1176,7 +1164,7 @@ func IsNodeIPHealthy(ctx context.Context, st *store.Store, node *store.Node) boo
 	if st == nil {
 		return true
 	}
-	return evaluateIPHealthyWithStoreAndRegistry(ctx, st, driver.DefaultRegistry(), node)
+	return evaluateIPHealthyWithStoreAndRegistry(ctx, st, effectiveCoreRegistry(nil), node)
 }
 
 func (p *Prober) evaluateIPHealthy(ctx context.Context, node *store.Node) bool {
@@ -1188,7 +1176,7 @@ func (p *Prober) evaluateIPHealthy(ctx context.Context, node *store.Node) bool {
 }
 
 func evaluateIPHealthyWithStore(ctx context.Context, st ipHealthStore, node *store.Node) bool {
-	return evaluateIPHealthyWithStoreAndRegistry(ctx, st, driver.DefaultRegistry(), node)
+	return evaluateIPHealthyWithStoreAndRegistry(ctx, st, effectiveCoreRegistry(nil), node)
 }
 
 func evaluateIPHealthyWithStoreAndRegistry(ctx context.Context, st ipHealthStore, reg *core.Registry, node *store.Node) bool {

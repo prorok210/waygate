@@ -15,7 +15,6 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
-	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
@@ -421,7 +420,7 @@ func (c *Service) probeGatewayToNodeTransition(
 		edge := newTransitionProbeResult(to.hop.HopOrder, from, to, tf)
 		edge.ViaGatewayID = probeInt64Ptr(from.gw.ID)
 		edge.ViaGatewayName = from.gw.Name
-		edge.Target = formatNodeTransitTargetForInbound(to.node, tf, to.hop.TransitInboundTag)
+		edge.Target = formatNodeTransitTargetForInbound(c.effectiveRegistry(), to.node, tf, to.hop.TransitInboundTag)
 		edge.OK = false
 		edge.Status = "failed"
 		edge.Error = "wg0 transit cannot follow a gateway hop"
@@ -430,7 +429,7 @@ func (c *Service) probeGatewayToNodeTransition(
 		edge := newTransitionProbeResult(to.hop.HopOrder, from, to, tf)
 		edge.ViaGatewayID = probeInt64Ptr(from.gw.ID)
 		edge.ViaGatewayName = from.gw.Name
-		edge.Target = formatNodeTransitTargetForInbound(to.node, tf, to.hop.TransitInboundTag)
+		edge.Target = formatNodeTransitTargetForInbound(c.effectiveRegistry(), to.node, tf, to.hop.TransitInboundTag)
 		edge.OK = false
 		edge.Status = "skipped"
 		edge.Skipped = true
@@ -510,7 +509,7 @@ func (c *Service) probeFallbackTransitInboundEdge(
 ) ChainHopProbeResult {
 	edge := newTransitionProbeResult(hopOrder, from, to, tf)
 	primaryTag := strings.TrimSpace(to.hop.TransitInboundTag)
-	if desc, ok := resolveEffectiveTransitInboundDescriptor(&anchorNode, to.node, tf, primaryTag); ok && desc.Tag != "" {
+	if desc, ok := resolveEffectiveTransitInboundDescriptor(c.effectiveRegistry(), &anchorNode, to.node, tf, primaryTag); ok && desc.Tag != "" {
 		primaryTag = desc.Tag
 	}
 	primaryLabel := firstNonEmptyProbeLabel(primaryTag, "primary")
@@ -557,7 +556,7 @@ func (c *Service) probePreferWithFallbackInboundEdge(
 	primaryFam := topology.PrimaryTransitFamily(tf)
 	secondaryFam := topology.FallbackTransitFamily(tf)
 	primaryTag := strings.TrimSpace(to.hop.TransitInboundTag)
-	if desc, ok := resolveEffectiveTransitInboundDescriptor(&anchorNode, to.node, tf, primaryTag); ok && desc.Tag != "" {
+	if desc, ok := resolveEffectiveTransitInboundDescriptor(c.effectiveRegistry(), &anchorNode, to.node, tf, primaryTag); ok && desc.Tag != "" {
 		primaryTag = desc.Tag
 	}
 	primaryLabel := firstNonEmptyProbeLabel(primaryTag, "primary")
@@ -744,7 +743,7 @@ func (c *Service) probeConcreteTransitTarget(
 	dialers []json.RawMessage,
 	payloadCfg chainPayloadProbeConfig,
 ) transitProbeOutcome {
-	req, addr, resolveErr := resolveTransitProbeTarget(entryPort, clientInboundTag, anchorNode, to, inboundTag, concreteFamily, dialers)
+	req, addr, resolveErr := resolveTransitProbeTargetWithRegistry(c.effectiveRegistry(), entryPort, clientInboundTag, anchorNode, to, inboundTag, concreteFamily, dialers)
 	if resolveErr != "" {
 		return transitProbeOutcome{targetAddr: addr, errMsg: resolveErr}
 	}
@@ -775,6 +774,7 @@ func (c *Service) probeConcreteTransitTarget(
 }
 
 func resolveHopProbeEndpointMeta(
+	reg *core.Registry,
 	entryPort int,
 	clientInboundTag string,
 	anchorNode store.Node,
@@ -784,13 +784,13 @@ func resolveHopProbeEndpointMeta(
 ) (int, *core.TransitInboundDescriptor, bool) {
 	isL4Passthrough := strings.EqualFold(strings.TrimSpace(anchorNode.CoreType), core.CoreTypeHAProxy)
 	if isL4Passthrough {
-		return effectiveL4TargetPortForInbound(entryPort, clientInboundTag, to.node), nil, true
+		return effectiveL4TargetPortForInbound(reg, entryPort, clientInboundTag, to.node), nil, true
 	}
 	port := effectiveNodeTransitPort(to.node)
 	if tf == topology.TransitFamilyWG0 {
 		return port, nil, false
 	}
-	resolved, ok := resolveEffectiveTransitInboundDescriptor(&anchorNode, to.node, tf, inboundTag)
+	resolved, ok := resolveEffectiveTransitInboundDescriptor(reg, &anchorNode, to.node, tf, inboundTag)
 	if !ok {
 		return port, nil, false
 	}
@@ -800,7 +800,8 @@ func resolveHopProbeEndpointMeta(
 	return port, &resolved, false
 }
 
-func resolveTransitProbeTarget(
+func resolveTransitProbeTargetWithRegistry(
+	reg *core.Registry,
 	entryPort int,
 	clientInboundTag string,
 	anchorNode store.Node,
@@ -809,7 +810,7 @@ func resolveTransitProbeTarget(
 	tf string,
 	dialers []json.RawMessage,
 ) (req proto.ProbeTransitRequest, targetAddr, errMsg string) {
-	port, tin, isL4Passthrough := resolveHopProbeEndpointMeta(entryPort, clientInboundTag, anchorNode, to, inboundTag, tf)
+	port, tin, isL4Passthrough := resolveHopProbeEndpointMeta(reg, entryPort, clientInboundTag, anchorNode, to, inboundTag, tf)
 
 	var host string
 	switch tf {
@@ -880,12 +881,12 @@ func overrideTransitProbeHost(targetIP string, tin *core.TransitInboundDescripto
 	return targetIP
 }
 
-func resolveNodeTransitInboundDescriptor(n store.Node, tag string) (core.TransitInboundDescriptor, bool) {
-	return resolveEffectiveTransitInboundDescriptor(nil, n, "", tag)
+func resolveNodeTransitInboundDescriptor(reg *core.Registry, n store.Node, tag string) (core.TransitInboundDescriptor, bool) {
+	return resolveEffectiveTransitInboundDescriptor(reg, nil, n, "", tag)
 }
 
-func resolveEffectiveTransitInboundDescriptor(from *store.Node, to store.Node, tf, tag string) (core.TransitInboundDescriptor, bool) {
-	descs, err := core.ResolveNodeTransitInbounds(driver.DefaultRegistry(), core.NodeContextFromNode(storeNodeToGraphNodeConfig(to)))
+func resolveEffectiveTransitInboundDescriptor(reg *core.Registry, from *store.Node, to store.Node, tf, tag string) (core.TransitInboundDescriptor, bool) {
+	descs, err := core.ResolveNodeTransitInbounds(effectiveRegistry(reg), core.NodeContextFromNode(storeNodeToGraphNodeConfig(to)))
 	if err != nil {
 		return core.TransitInboundDescriptor{}, false
 	}
@@ -1003,11 +1004,11 @@ func effectiveNodeTransitPort(n store.Node) int {
 	return topology.DefaultTransitPort
 }
 
-func formatNodeTransitTargetForInbound(n store.Node, tf, tag string) string {
+func formatNodeTransitTargetForInbound(reg *core.Registry, n store.Node, tf, tag string) string {
 	portNum := effectiveNodeTransitPort(n)
 	host := ""
 	if tf != topology.TransitFamilyWG0 {
-		if tin, ok := resolveNodeTransitInboundDescriptor(n, tag); ok {
+		if tin, ok := resolveNodeTransitInboundDescriptor(reg, n, tag); ok {
 			if tin.PublishedPort > 0 {
 				portNum = tin.PublishedPort
 			}

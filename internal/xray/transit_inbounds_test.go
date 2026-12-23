@@ -1,8 +1,10 @@
-package xray
+package xray_test
 
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -60,11 +62,11 @@ func TestValidateTransitInboundTag(t *testing.T) {
 func TestMultiTransitInboundsCoexistenceAndIsolation(t *testing.T) {
 	t.Parallel()
 
-	kp1, err := GenerateRealityKeypair()
+	kp1, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
-	kp2, err := GenerateRealityKeypair()
+	kp2, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
-	kp3, err := GenerateRealityKeypair()
+	kp3, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	xrayEntry := topology.NodeConfig{
@@ -195,19 +197,19 @@ func TestMultiTransitInboundsCoexistenceAndIsolation(t *testing.T) {
 	}
 
 	// Managed ACME TLS specs include named transit inbound.
-	specs, err := topology.ExtractNodeManagedTLSSpecs(exitNode)
+	specs, err := extractNodeManagedTLSSpecs(exitNode)
 	require.NoError(t, err)
 	require.Len(t, specs, 1)
 	assert.Equal(t, "grpc-tr.example.com", specs[0].Domain)
 	assert.Equal(t, topology.TLSACMEChallengeDNS01, specs[0].ChallengeType)
 
 	// External REALITY dests include named transit inbound.
-	assert.Contains(t, topology.CollectNodeExternalRealityDests(exitNode), "vision.example.com:443")
+	assert.Contains(t, collectNodeExternalRealityDests(exitNode), "vision.example.com:443")
 
 	// Exit node renders 3 distinct transit listeners with isolated routing rules.
 	exitCfg, err := BuildNodeConfig(state, exitNode.Name)
 	require.NoError(t, err)
-	inbByTag := make(map[string]InboundConfig, len(exitCfg.Inbounds))
+	inbByTag := make(map[string]xray.InboundConfig, len(exitCfg.Inbounds))
 	for _, inb := range exitCfg.Inbounds {
 		inbByTag[inb.Tag] = inb
 		assert.NotEqual(t, "alice@example.com", inb.Tag)
@@ -247,7 +249,7 @@ func TestMultiTransitInboundsCoexistenceAndIsolation(t *testing.T) {
 	assert.True(t, foundGRPCRule)
 
 	// Verify sing-box entry node plans dial ports 8445 (vision, chrome fp) and 8446 (grpc, tls).
-	sbPlan, err := driversingbox.BuildSingboxNodePlan(state, sbEntry.Name)
+	sbPlan, err := driversingbox.BuildSingboxNodePlanWithOptions(state, sbEntry.Name, testCompileOpts(true))
 	require.NoError(t, err)
 	outByTag := make(map[string]driversingbox.NextHopOutboundPlan, len(sbPlan.NextHopOutbounds))
 	for _, ob := range sbPlan.NextHopOutbounds {
@@ -268,7 +270,7 @@ func TestMultiTransitInboundsCoexistenceAndIsolation(t *testing.T) {
 	assert.Equal(t, "2001:db8::3", outByTag["hop-c3-h1"].Address)
 
 	// Subscriptions strictly exclude transit inbounds (only entry node endpoints are published).
-	eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
+	eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
 	for _, ep := range eps {
 		assert.NotEqual(t, exitNode.Name, ep.NodeName, "exit transit node must never leak into subscriptions")
 		assert.NotEqual(t, 8445, ep.Port)
@@ -288,7 +290,7 @@ func TestMultiTransitInboundsCoexistenceAndIsolation(t *testing.T) {
 func TestMultiTransitInboundsFailClosedValidation(t *testing.T) {
 	t.Parallel()
 
-	kp, err := GenerateRealityKeypair()
+	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	sbNode := topology.NodeConfig{
@@ -371,7 +373,7 @@ func TestMultiTransitInboundsFailClosedValidation(t *testing.T) {
 					},
 				}},
 			}
-			_, err := driversingbox.BuildSingboxNodePlan(state, sbNode.Name)
+			_, err := driversingbox.BuildSingboxNodePlanWithOptions(state, sbNode.Name, testCompileOpts(true))
 			require.Error(t, err)
 			assert.Contains(t, err.Error(), tc.want)
 		})
@@ -381,7 +383,7 @@ func TestMultiTransitInboundsFailClosedValidation(t *testing.T) {
 func TestSingboxToXrayAutoSelectsCompatibleTransitInbound(t *testing.T) {
 	t.Parallel()
 
-	kp, err := GenerateRealityKeypair()
+	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	sbNode := topology.NodeConfig{
@@ -434,16 +436,13 @@ func TestSingboxToXrayAutoSelectsCompatibleTransitInbound(t *testing.T) {
 		}},
 	}
 
-	plan, err := driversingbox.BuildSingboxNodePlan(state, sbNode.Name)
+	plan, err := driversingbox.BuildSingboxNodePlanWithOptions(state, sbNode.Name, testCompileOpts(true))
 	require.NoError(t, err)
 	require.Len(t, plan.NextHopOutbounds, 1)
 	assert.Equal(t, topology.TransitTransportGRPC, plan.NextHopOutbounds[0].Transport)
 	assert.Equal(t, 8447, plan.NextHopOutbounds[0].Port)
 
-	xrayCfg, err := BuildNodeConfigWithOptions(state, xrayExit.Name, topology.CompileOptions{
-		RequireGatewayConfig: true,
-		ResolveNodeParser:    driversingbox.NewParserResolver(),
-	})
+	xrayCfg, err := BuildNodeConfigWithOptions(state, xrayExit.Name, testCompileOpts(true))
 	require.NoError(t, err)
 	var found bool
 	for _, inb := range xrayCfg.Inbounds {
@@ -518,7 +517,7 @@ func TestSingboxTransitInboundsConfigValidation(t *testing.T) {
 func TestSingboxNamedTransitWSAndGRPCDefaultPathsMatchDialers(t *testing.T) {
 	t.Parallel()
 
-	kp, err := GenerateRealityKeypair()
+	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	xrayEntry := topology.NodeConfig{
@@ -586,7 +585,7 @@ func TestSingboxNamedTransitWSAndGRPCDefaultPathsMatchDialers(t *testing.T) {
 		},
 	}
 
-	exitPlan, err := driversingbox.BuildSingboxNodePlan(state, sbExit.Name)
+	exitPlan, err := driversingbox.BuildSingboxNodePlanWithOptions(state, sbExit.Name, testCompileOpts(true))
 	require.NoError(t, err)
 	inbByTag := map[string]driversingbox.TransitInboundPlan{}
 	for _, tin := range exitPlan.TransitInbounds {
@@ -597,10 +596,7 @@ func TestSingboxNamedTransitWSAndGRPCDefaultPathsMatchDialers(t *testing.T) {
 	assert.Equal(t, driversingbox.SingboxDefaultTransitWSPath, inbByTag["transit-sb-ws-v4"].WSPath)
 	assert.Equal(t, driversingbox.SingboxDefaultTransitGRPC, inbByTag["transit-sb-grpc-v4"].GRPCServiceName)
 
-	xrayCfg, err := BuildNodeConfigWithOptions(state, xrayEntry.Name, topology.CompileOptions{
-		RequireGatewayConfig: true,
-		ResolveNodeParser:    driversingbox.NewParserResolver(),
-	})
+	xrayCfg, err := BuildNodeConfigWithOptions(state, xrayEntry.Name, testCompileOpts(true))
 	require.NoError(t, err)
 	var hopWSPath string
 	for _, raw := range xrayCfg.Outbounds {
@@ -620,7 +616,7 @@ func TestSingboxNamedTransitWSAndGRPCDefaultPathsMatchDialers(t *testing.T) {
 	}
 	assert.Equal(t, driversingbox.SingboxDefaultTransitWSPath, hopWSPath)
 
-	sbEntryPlan, err := driversingbox.BuildSingboxNodePlan(state, sbEntry.Name)
+	sbEntryPlan, err := driversingbox.BuildSingboxNodePlanWithOptions(state, sbEntry.Name, testCompileOpts(true))
 	require.NoError(t, err)
 	require.Len(t, sbEntryPlan.NextHopOutbounds, 1)
 	assert.Equal(t, driversingbox.SingboxDefaultTransitGRPC, sbEntryPlan.NextHopOutbounds[0].GRPCServiceName)

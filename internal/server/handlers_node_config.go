@@ -604,7 +604,7 @@ func (s *Server) routeNodeCoreSwitch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.publishClusterPendingUpdated()
-	writeJSON(w, http.StatusOK, buildNodeCoreSwitchResponse(id, res))
+	writeJSON(w, http.StatusOK, buildNodeCoreSwitchResponse(s.effectiveCoreRegistry(), id, res))
 }
 
 func (s *Server) validateSwitchCoreType(raw string) (string, error) {
@@ -647,14 +647,14 @@ func (s *Server) writeCoreSwitchError(w http.ResponseWriter, err error) {
 	}
 }
 
-func buildNodeCoreSwitchResponse(nodeID int64, res *clustersync.CoreSwitchResult) NodeCoreSwitchResponse {
+func buildNodeCoreSwitchResponse(reg *core.Registry, nodeID int64, res *clustersync.CoreSwitchResult) NodeCoreSwitchResponse {
 	installed := []proto.InstalledCoreInfo{}
 	if res != nil && len(res.InstalledCores) > 0 {
 		installed = res.InstalledCores
 	}
 	var nodeDTO NodeDTO
 	if res != nil && res.Node != nil {
-		nodeDTO = nodeToDTO(*res.Node)
+		nodeDTO = nodeToDTO(reg, *res.Node)
 	}
 	return NodeCoreSwitchResponse{
 		OK:               true,

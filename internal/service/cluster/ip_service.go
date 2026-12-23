@@ -54,6 +54,7 @@ type IPService struct {
 	Monitor   *ipmgmt.Monitor
 	Providers ProviderByIDResolver
 	Audit     *auth.AuditLogger
+	Registry  *core.Registry
 
 	nodeOpsMu sync.Mutex
 	nodeBusy  map[int64]bool
@@ -83,7 +84,7 @@ func (s *IPService) executeIPChecks(ctx context.Context, nodeID int64) ([]ipmgmt
 		if err != nil {
 			return nil, err
 		}
-		return s.Monitor.CheckNode(ctx, ToMonitoredNodeWithCluster(*n, chains, allNodes, true))
+		return s.Monitor.CheckNode(ctx, ToMonitoredNodeWithClusterAndRegistry(s.Registry, *n, chains, allNodes, true))
 	}
 	nodes, err := s.Store.ListNodes(ctx, store.NodeFilter{})
 	if err != nil {
@@ -95,7 +96,7 @@ func (s *IPService) executeIPChecks(ctx context.Context, nodeID int64) ([]ipmgmt
 	}
 	monitored := make([]ipmgmt.MonitoredNode, 0, len(nodes))
 	for _, n := range nodes {
-		monitored = append(monitored, ToMonitoredNodeWithCluster(n, chains, nodes, false))
+		monitored = append(monitored, ToMonitoredNodeWithClusterAndRegistry(s.Registry, n, chains, nodes, false))
 	}
 	return s.Monitor.RunOnce(ctx, monitored)
 }
@@ -148,6 +149,11 @@ func matchPersistedIPCheckID(cached []store.IPCheck, matchedIDs map[int64]bool, 
 
 // ToMonitoredNodeWithCluster projects a store.Node and its chain topology into an ipmgmt.MonitoredNode.
 func ToMonitoredNodeWithCluster(n store.Node, chains []store.Chain, allNodes []store.Node, forceEnabled bool) ipmgmt.MonitoredNode {
+	return ToMonitoredNodeWithClusterAndRegistry(nil, n, chains, allNodes, forceEnabled)
+}
+
+// ToMonitoredNodeWithClusterAndRegistry behaves like ToMonitoredNodeWithCluster using reg.
+func ToMonitoredNodeWithClusterAndRegistry(reg *core.Registry, n store.Node, chains []store.Chain, allNodes []store.Node, forceEnabled bool) ipmgmt.MonitoredNode {
 	enabled := n.Enabled
 	if forceEnabled {
 		enabled = true
@@ -164,7 +170,7 @@ func ToMonitoredNodeWithCluster(n store.Node, chains []store.Chain, allNodes []s
 			Enabled:    enabled,
 		}
 	}
-	targets := clustersync.ResolveNodeProbeTargets(n, chains, allNodes)
+	targets := clustersync.ResolveNodeProbeTargetsWithRegistry(effectiveRegistry(reg), n, chains, allNodes)
 	ports := make([]int, 0, len(targets))
 	portTargets := make([]ipmgmt.PortProbeTarget, 0, len(targets))
 	for _, t := range targets {
