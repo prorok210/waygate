@@ -14,6 +14,8 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/go-webauthn/webauthn/webauthn"
+
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ratelimit"
 	"github.com/prorok210/waygate/internal/store"
@@ -207,6 +209,9 @@ type ManagerConfig struct {
 	ChallengeTTL         time.Duration
 	StepUpGraceWindow    time.Duration
 	Issuer               string
+	WebAuthnRPID         string
+	WebAuthnRPOrigins    []string
+	WebAuthnRPName       string
 	Now                  func() time.Time
 	Argon2MaxConcurrency int
 	Argon2AcquireTimeout time.Duration
@@ -269,6 +274,7 @@ type Manager struct {
 	replay               *totpReplayGuard
 	totpBackoff          *ratelimit.AccountBackoff
 	stepUpBackoff        *ratelimit.AccountBackoff
+	webauthn             *webauthn.WebAuthn
 	hashSem              chan struct{}
 	hashAcquireTimeout   time.Duration
 
@@ -352,6 +358,11 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 		Now:        nowFn,
 	})
 
+	wa, err := initWebAuthn(cfg)
+	if err != nil {
+		return nil, err
+	}
+
 	return &Manager{
 		store:                cfg.Store,
 		cipher:               cfg.Cipher,
@@ -366,6 +377,7 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 		replay:               newTOTPReplayGuard(),
 		totpBackoff:          totpBackoff,
 		stepUpBackoff:        stepUpBackoff,
+		webauthn:             wa,
 		onTOTPBackoff:        cfg.OnTOTPBackoff,
 		stepUpFailures:       make(map[int64]int),
 		stepUpFailAdmin:      make(map[int64]int64),
@@ -1157,9 +1169,13 @@ func (m *Manager) Logout(ctx context.Context, r *http.Request, actor string) err
 	return nil
 }
 
-// CleanupExpiredSessions deletes expired sessions from PostgreSQL.
+// CleanupExpiredSessions deletes expired sessions and expired WebAuthn challenges from PostgreSQL.
 func (m *Manager) CleanupExpiredSessions(ctx context.Context) (int64, error) {
-	return m.store.DeleteExpiredSessions(ctx, m.Now())
+	now := m.Now()
+	if ps, ok := m.store.(webAuthnStore); ok {
+		_, _ = ps.DeleteExpiredWebAuthnChallenges(ctx, now)
+	}
+	return m.store.DeleteExpiredSessions(ctx, now)
 }
 
 // ListSessions returns active (non-expired) sessions for adminID ordered by most recently seen,

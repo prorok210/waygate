@@ -154,6 +154,28 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
         </FormField>
 
         <FormField
+          id="subpage-announce-url"
+          label={t('settings.subPage.announceUrlLabel')}
+          optional
+          optionalLabel={t('common.optional')}
+          error={state.fieldErrors.announce_url}
+          helperText={t('settings.subPage.announceUrlHelper')}
+        >
+          <TextInput
+            id="subpage-announce-url"
+            name="announce_url"
+            type="url"
+            spellCheck={false}
+            disabled={!canMutate}
+            value={state.form.announce_url}
+            onChange={(event) => state.updateField('announce_url', event.target.value)}
+            placeholder={t('settings.subPage.announceUrlPlaceholder')}
+            monospace
+            hasError={Boolean(state.fieldErrors.announce_url)}
+          />
+        </FormField>
+
+        <FormField
           id="subpage-support-url"
           label={t('settings.subPage.supportUrlLabel')}
           optional

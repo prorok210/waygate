@@ -218,6 +218,63 @@ export const MOCK_USERS: Schemas['UserDTO'][] = [
   },
 ];
 
+export const MOCK_ACCESS_GROUPS: Schemas['AccessGroupDTO'][] = [
+  {
+    id: 1,
+    name: 'eu-standard',
+    description: 'Standard European relay squad with monthly quota defaults',
+    default_traffic_limit_bytes: 107_374_182_400,
+    default_reset_strategy: 'month',
+    chain_ids: [1, 2],
+    subscription_count: 2,
+    created_at: '2026-11-10T09:00:00Z',
+    updated_at: '2026-12-01T12:00:00Z',
+  },
+  {
+    id: 2,
+    name: 'backup-unassigned',
+    description: 'Fallback routing group ready for assignment',
+    default_traffic_limit_bytes: 0,
+    default_reset_strategy: 'none',
+    chain_ids: [3],
+    subscription_count: 0,
+    created_at: '2026-11-18T14:00:00Z',
+    updated_at: '2026-12-01T12:00:00Z',
+  },
+];
+
+export const MOCK_SUBSCRIPTION_DEVICES: Record<number, Schemas['SubscriptionDeviceDTO'][]> = {
+  1: [
+    {
+      id: 101,
+      hwid_prefix: 'a1b2c3d4',
+      device_label: 'MacBook Pro',
+      user_agent: 'Happ/2.3.1 (macOS 15)',
+      first_seen_at: '2026-11-25T10:15:00Z',
+      last_seen_at: '2026-12-02T14:40:00Z',
+    },
+    {
+      id: 102,
+      hwid_prefix: 'e5f60718',
+      device_label: 'iPhone 16',
+      user_agent: 'Streisand/1.6.9 (iOS 19)',
+      first_seen_at: '2026-11-28T08:05:00Z',
+      last_seen_at: '2026-12-02T14:12:00Z',
+    },
+  ],
+  2: [
+    {
+      id: 201,
+      hwid_prefix: '99aabbcc',
+      device_label: '',
+      user_agent: 'v2rayNG/1.9.10 (Android 15)',
+      first_seen_at: '2026-12-01T19:00:00Z',
+      last_seen_at: '2026-12-02T13:20:00Z',
+    },
+  ],
+  3: [],
+};
+
 export const MOCK_SUBSCRIPTIONS: MockSubscriptionDTO[] = [
   {
     id: 1,
@@ -225,6 +282,8 @@ export const MOCK_SUBSCRIPTIONS: MockSubscriptionDTO[] = [
     username: 'alice',
     user_display_name: 'Alice Novak',
     user_status: 'active',
+    access_group_id: 1,
+    access_group_name: 'eu-standard',
     name: 'macbook-pro',
     note: 'Multi-device EU relay',
     status: 'active',
@@ -233,6 +292,10 @@ export const MOCK_SUBSCRIPTIONS: MockSubscriptionDTO[] = [
     sub_token: 'example-sub-token-alice-01',
     sub_url: 'https://sub.example.com/sub/example-sub-token-alice-01',
     chain_ids: [1, 2, 3],
+    effective_chain_ids: [1, 2, 3],
+    max_devices: 3,
+    hwid_mode: 'warn',
+    device_count: 2,
     chains: [
       {
         chain_id: 1,
@@ -269,6 +332,8 @@ export const MOCK_SUBSCRIPTIONS: MockSubscriptionDTO[] = [
     username: 'boris',
     user_display_name: 'Boris Volkov',
     user_status: 'active',
+    access_group_id: 1,
+    access_group_name: 'eu-standard',
     name: 'iphone-16',
     note: 'Unlimited mobile profile',
     status: 'active',
@@ -277,6 +342,10 @@ export const MOCK_SUBSCRIPTIONS: MockSubscriptionDTO[] = [
     sub_token: 'example-sub-token-boris-02',
     sub_url: 'https://sub.example.com/sub/example-sub-token-boris-02',
     chain_ids: [1],
+    effective_chain_ids: [1, 2],
+    max_devices: 2,
+    hwid_mode: 'enforce',
+    device_count: 1,
     chains: [
       {
         chain_id: 1,
@@ -301,6 +370,8 @@ export const MOCK_SUBSCRIPTIONS: MockSubscriptionDTO[] = [
     username: 'claire',
     user_display_name: 'Claire Chen',
     user_status: 'disabled',
+    access_group_id: null,
+    access_group_name: '',
     name: 'travel-router',
     note: '50 GiB cap reached',
     status: 'limited',
@@ -309,6 +380,10 @@ export const MOCK_SUBSCRIPTIONS: MockSubscriptionDTO[] = [
     sub_token: 'example-sub-token-claire-03',
     sub_url: 'https://sub.example.com/sub/example-sub-token-claire-03',
     chain_ids: [2],
+    effective_chain_ids: [2],
+    max_devices: 0,
+    hwid_mode: 'off',
+    device_count: 0,
     chains: [
       {
         chain_id: 2,

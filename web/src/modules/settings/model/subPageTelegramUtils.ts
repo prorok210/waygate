@@ -10,16 +10,19 @@ import {
 export const SUB_PAGE_APPS: ReadonlyArray<{ id: Schemas['SubPageAppId']; label: string }> = [
   { id: 'happ', label: 'Happ' },
   { id: 'v2rayng', label: 'v2rayNG' },
+  { id: 'v2raytun', label: 'v2rayTun' },
   { id: 'hiddify', label: 'Hiddify' },
   { id: 'streisand', label: 'Streisand' },
   { id: 'shadowrocket', label: 'Shadowrocket' },
-  { id: 'clash', label: 'Clash' },
+  { id: 'clash', label: 'Clash Verge / Mihomo' },
+  { id: 'singbox', label: 'sing-box' },
 ];
 
 export interface SubPageFormState {
   title: string;
   subtitle: string;
   announcement: string;
+  announce_url: string;
   support_url: string;
   default_lang: 'en' | 'ru';
   default_theme: 'system' | 'dark' | 'light';
@@ -32,6 +35,7 @@ export const DEFAULT_SUBPAGE_FORM: SubPageFormState = {
   title: '',
   subtitle: '',
   announcement: '',
+  announce_url: '',
   support_url: '',
   default_lang: 'en',
   default_theme: 'system',
@@ -45,6 +49,7 @@ export function toSubPageFormState(dto: Schemas['SubscriptionPageSettingsDTO']):
     title: dto.title,
     subtitle: dto.subtitle,
     announcement: dto.announcement,
+    announce_url: dto.announce_url ?? '',
     support_url: dto.support_url,
     default_lang: dto.default_lang,
     default_theme: dto.default_theme,
@@ -58,6 +63,10 @@ export type SubPageFieldIssue =
   | { kind: 'titleControl' }
   | { kind: 'subtitleControl' }
   | { kind: 'announcementControl' }
+  | { kind: 'announceUrlChars' }
+  | { kind: 'announceUrlScheme' }
+  | { kind: 'announceUrlCredentials' }
+  | { kind: 'announceUrlInvalid' }
   | { kind: 'supportUrlChars' }
   | { kind: 'supportUrlScheme' }
   | { kind: 'supportUrlCredentials' }
@@ -84,6 +93,24 @@ export function validateSubPageForm(
   }
   if (hasAsciiControlChars(form.announcement)) {
     errors.announcement = { kind: 'announcementControl' };
+  }
+
+  const announceUrl = form.announce_url.trim();
+  if (announceUrl.length > 0) {
+    if (hasAsciiControlChars(announceUrl) || /[ \t"'<>\\`]/.test(announceUrl)) {
+      errors.announce_url = { kind: 'announceUrlChars' };
+    } else {
+      try {
+        const parsed = new URL(announceUrl);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          errors.announce_url = { kind: 'announceUrlScheme' };
+        } else if (parsed.username || parsed.password) {
+          errors.announce_url = { kind: 'announceUrlCredentials' };
+        }
+      } catch {
+        errors.announce_url = { kind: 'announceUrlInvalid' };
+      }
+    }
   }
 
   const supportUrl = form.support_url.trim();
@@ -130,6 +157,7 @@ export function validateSubPageForm(
     title: form.title.trim(),
     subtitle: form.subtitle.trim(),
     announcement: form.announcement.trim(),
+    announce_url: announceUrl,
     support_url: supportUrl,
     default_lang: form.default_lang,
     default_theme: form.default_theme,

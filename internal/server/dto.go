@@ -22,10 +22,11 @@ import (
 
 // HealthResponse is returned by GET /api/v1/health.
 type HealthResponse struct {
-	Status      string `json:"status"`
-	Version     string `json:"version"`
-	Commit      string `json:"commit"`
-	WebEmbedded bool   `json:"web_embedded"`
+	Status          string `json:"status"`
+	Version         string `json:"version"`
+	Commit          string `json:"commit"`
+	WebEmbedded     bool   `json:"web_embedded"`
+	PasskeysEnabled bool   `json:"passkeys_enabled"`
 }
 
 // ReadyResponse is returned by GET /api/v1/ready.
@@ -67,6 +68,17 @@ type MeResponse struct {
 	ElevatedUntil            *time.Time         `json:"elevated_until,omitempty"`
 	ElevatedSecondsRemaining int                `json:"elevated_seconds_remaining"`
 	RecoveryCodesRemaining   int                `json:"recovery_codes_remaining"`
+	PasskeysEnabled          bool               `json:"passkeys_enabled"`
+	PasskeysCount            int                `json:"passkeys_count"`
+}
+
+// PasskeyDTO is the secret-free representation of a registered WebAuthn passkey.
+type PasskeyDTO = auth.PasskeyInfo
+
+// PasskeyBeginResponse carries the single-use ceremony token and WebAuthn options payload.
+type PasskeyBeginResponse struct {
+	ChallengeToken string `json:"challenge_token"`
+	Options        any    `json:"options"`
 }
 
 // StepUpResponse is returned by POST /api/v1/auth/step-up.
@@ -508,6 +520,8 @@ type SubscriptionDTO struct {
 	Username             string                 `json:"username"`
 	UserDisplayName      string                 `json:"user_display_name"`
 	UserStatus           string                 `json:"user_status"`
+	AccessGroupID        *int64                 `json:"access_group_id"`
+	AccessGroupName      string                 `json:"access_group_name"`
 	Name                 string                 `json:"name"`
 	XrayEmail            string                 `json:"xray_email"`
 	VLESSUUID            string                 `json:"vless_uuid"`
@@ -518,9 +532,13 @@ type SubscriptionDTO struct {
 	TrafficLimitBytes    int64                  `json:"traffic_limit_bytes"`
 	TrafficUsedBytes     int64                  `json:"traffic_used_bytes"`
 	TrafficResetStrategy string                 `json:"traffic_reset_strategy"`
+	MaxDevices           int                    `json:"max_devices"`
+	HWIDMode             string                 `json:"hwid_mode"`
+	DeviceCount          int                    `json:"device_count"`
 	LastResetAt          *time.Time             `json:"last_reset_at"`
 	ExpireAt             *time.Time             `json:"expire_at"`
 	ChainIDs             []int64                `json:"chain_ids"`
+	EffectiveChainIDs    []int64                `json:"effective_chain_ids"`
 	Chains               []SubscriptionChainDTO `json:"chains"`
 	ConnectedIP          string                 `json:"connected_ip,omitempty"`
 	Note                 string                 `json:"note"`
@@ -589,6 +607,7 @@ type SubscriptionPageSettingsDTO struct {
 	Subtitle              string   `json:"subtitle"`
 	SupportURL            string   `json:"support_url"`
 	Announcement          string   `json:"announcement"`
+	AnnounceURL           string   `json:"announce_url,omitempty"`
 	DefaultLang           string   `json:"default_lang"`
 	DefaultTheme          string   `json:"default_theme"`
 	EnabledApps           []string `json:"enabled_apps"`
@@ -1252,12 +1271,18 @@ func subscriptionToDTO(s store.Subscription, subPreviewer SubPreviewer) Subscrip
 			}
 		}
 	}
+	hwidMode := s.HWIDMode
+	if hwidMode == "" {
+		hwidMode = store.HWIDModeOff
+	}
 	return SubscriptionDTO{
 		ID:                   s.ID,
 		UserID:               s.UserID,
 		Username:             s.Username,
 		UserDisplayName:      s.UserDisplayName,
 		UserStatus:           s.UserStatus,
+		AccessGroupID:        s.AccessGroupID,
+		AccessGroupName:      s.AccessGroupName,
 		Name:                 s.Name,
 		XrayEmail:            s.XrayEmail,
 		VLESSUUID:            s.VLESSUUID,
@@ -1268,9 +1293,12 @@ func subscriptionToDTO(s store.Subscription, subPreviewer SubPreviewer) Subscrip
 		TrafficLimitBytes:    s.TrafficLimitBytes,
 		TrafficUsedBytes:     s.TrafficUsedBytes,
 		TrafficResetStrategy: s.TrafficResetStrategy,
+		MaxDevices:           s.MaxDevices,
+		HWIDMode:             hwidMode,
 		LastResetAt:          s.LastResetAt,
 		ExpireAt:             s.ExpireAt,
 		ChainIDs:             []int64{},
+		EffectiveChainIDs:    []int64{},
 		Chains:               []SubscriptionChainDTO{},
 		Note:                 s.Note,
 		CreatedAt:            s.CreatedAt,

@@ -23,14 +23,18 @@ const (
 )
 
 type subTopologyCacheEntry struct {
-	revision  uint64
-	loadedAt  time.Time
-	xrayOpts  topology.SubscriptionOptions
-	compiled  *topology.CompiledSubscriptionTopology
-	hasChains bool
+	revision    uint64
+	loadedAt    time.Time
+	xrayOpts    topology.SubscriptionOptions
+	compiled    *topology.CompiledSubscriptionTopology
+	groupChains []store.AccessGroupChain
+	hasChains   bool
 }
 
-var _ sub.Provider = (*SubProvider)(nil)
+var (
+	_ sub.Provider      = (*SubProvider)(nil)
+	_ sub.DeviceTracker = (*SubProvider)(nil)
+)
 
 // GeneralSettings holds runtime-updatable subscription metadata.
 type GeneralSettings struct {
@@ -463,6 +467,10 @@ func (p *SubProvider) fetchAndCompileTopology(
 	if err != nil {
 		return nil, fmt.Errorf("sync: list chains for subscription: %w", err)
 	}
+	groupChains, err := p.store.ListAllAccessGroupChains(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("sync: list access group chains for subscription: %w", err)
+	}
 	var nodeConfigs []topology.NodeConfig
 	if len(chains) > 0 {
 		nodes, err := p.store.ListNodes(ctx, store.NodeFilter{EnabledOnly: true})
@@ -483,11 +491,12 @@ func (p *SubProvider) fetchAndCompileTopology(
 	}
 
 	entry := &subTopologyCacheEntry{
-		revision:  rev,
-		loadedAt:  p.now().UTC(),
-		xrayOpts:  xrayOpts,
-		compiled:  compiled,
-		hasChains: len(chainConfigs) > 0,
+		revision:    rev,
+		loadedAt:    p.now().UTC(),
+		xrayOpts:    xrayOpts,
+		compiled:    compiled,
+		groupChains: groupChains,
+		hasChains:   len(chainConfigs) > 0,
 	}
 	if cacheResult {
 		p.topoMu.Lock()
@@ -512,12 +521,13 @@ func (p *SubProvider) buildProfileEndpoints(ctx context.Context, s *store.Subscr
 	if scErr != nil {
 		return nil, fmt.Errorf("sync: list subscription chains: %w", scErr)
 	}
-	if len(subChains) == 0 {
+	effective := mergeEffectiveSubscriptionChains([]store.Subscription{*s}, subChains, entry.groupChains)
+	if len(effective) == 0 {
 		return nil, nil
 	}
 
-	bindings := make([]topology.SubscriptionBinding, 0, len(subChains))
-	for _, sc := range subChains {
+	bindings := make([]topology.SubscriptionBinding, 0, len(effective))
+	for _, sc := range effective {
 		bindings = append(bindings, topology.SubscriptionBinding{
 			XrayEmail:  s.XrayEmail,
 			SubToken:   s.SubToken,
@@ -752,6 +762,30 @@ func buildSubscriptionMirrorURLs(mirrorBaseURLs []string, prefix, subToken strin
 		return nil
 	}
 	return out
+}
+
+// CheckAndRecordDevice tracks a hashed HWID against subscription limits atomically.
+func (p *SubProvider) CheckAndRecordDevice(ctx context.Context, subToken, hwidHash, hwidPrefix, userAgent string, now time.Time) (sub.DeviceCheckResult, error) {
+	if p == nil || p.store == nil {
+		return sub.DeviceCheckResult{Allowed: true}, nil
+	}
+	res, err := p.store.CheckAndRecordSubscriptionDevice(ctx, subToken, hwidHash, hwidPrefix, "", userAgent, now)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return sub.DeviceCheckResult{}, sub.ErrNotFound
+		}
+		return sub.DeviceCheckResult{}, fmt.Errorf("sync: check subscription device: %w", err)
+	}
+	var warning string
+	if res.Exceeded && res.HWIDMode == store.HWIDModeWarn {
+		warning = sub.WarningDeviceLimitExceeded
+	}
+	return sub.DeviceCheckResult{
+		Allowed:  res.Allowed,
+		Warning:  warning,
+		Count:    res.TotalDevices,
+		MaxCount: res.MaxDevices,
+	}, nil
 }
 
 func mapStoreUserStatus(raw string) sub.UserStatus {

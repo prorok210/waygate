@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect } from 'react';
+import { Suspense, lazy, useCallback, useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { normalizePath } from '@/common/router';
@@ -7,6 +7,9 @@ import { useI18n } from '@/i18n';
 import { isAuthPath, useAuth } from '@/modules/auth';
 import { SSEProvider, useSSE, useSyncWarningToast } from '@/modules/live';
 import { AppShell } from '@/modules/shell';
+import type { Schemas } from '@/api/types';
+
+const SoftLockDialog = lazy(() => import('@/modules/auth').then((m) => ({ default: m.SoftLockDialog })));
 
 function RouteSkeleton() {
   const { t } = useI18n();
@@ -110,14 +113,52 @@ async function authSignOut(
 }
 
 export function AuthenticatedApp({ onUnauthorized }: { onUnauthorized: () => void }) {
-  const { refreshSession } = useAuth();
+  const { admin, isSoftLocked, passkeysEnabled, passkeysCount, unlockSession, clearSession, refreshSession } =
+    useAuth();
+  const { toast } = useToast();
+  const { t } = useI18n();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+
   const handleRoleChanged = useCallback(() => {
     void refreshSession();
   }, [refreshSession]);
 
+  const handleUnlock = useCallback(
+    (nextAdmin: Schemas['AdminIdentity'], nextCsrfToken: string) => {
+      const { switchedAdmin } = unlockSession(nextAdmin, nextCsrfToken);
+      if (switchedAdmin) {
+        queryClient.clear();
+        void navigate({ to: '/', replace: true, ignoreBlocker: true });
+        toast({
+          severity: 'info',
+          title: t('auth.softLockSwitchedTitle', { username: nextAdmin.username }),
+          description: t('auth.softLockSwitchedDescription'),
+        });
+      }
+      void refreshSession();
+    },
+    [navigate, queryClient, refreshSession, t, toast, unlockSession],
+  );
+
+  const handleSignOut = useCallback(() => {
+    void authSignOut(queryClient, clearSession, navigate);
+  }, [clearSession, navigate, queryClient]);
+
   return (
-    <SSEProvider enabled onUnauthorized={onUnauthorized} onRoleChanged={handleRoleChanged}>
-      <AuthenticatedShell />
+    <SSEProvider enabled={!isSoftLocked} onUnauthorized={onUnauthorized} onRoleChanged={handleRoleChanged}>
+      <AuthenticatedShell key={admin?.id} />
+      {isSoftLocked && admin ? (
+        <Suspense fallback={null}>
+          <SoftLockDialog
+            open={isSoftLocked}
+            username={admin.username}
+            passkeysEnabled={passkeysEnabled && passkeysCount > 0}
+            onUnlock={handleUnlock}
+            onSignOut={handleSignOut}
+          />
+        </Suspense>
+      ) : null}
     </SSEProvider>
   );
 }

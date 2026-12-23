@@ -23,6 +23,14 @@ export const accountApi = {
       openapiClient.DELETE('/api/v1/auth/sessions/{id}', { params: { path: { id: Number(id) } } }),
     ),
   revokeOtherSessions: () => unwrapOpenApi(openapiClient.POST('/api/v1/auth/sessions/revoke-others')),
+  listPasskeys: (options?: RequestOptions) =>
+    unwrapOpenApi(openapiClient.GET('/api/v1/auth/passkeys', options)),
+  beginPasskeyRegister: () =>
+    unwrapOpenApi(openapiClient.POST('/api/v1/auth/passkeys/register/begin', { body: {} })),
+  finishPasskeyRegister: (body: Schemas['PasskeyRegisterFinishRequest']) =>
+    unwrapOpenApi(openapiClient.POST('/api/v1/auth/passkeys/register/finish', { body })),
+  deletePasskey: (id: number) =>
+    unwrapOpenApi(openapiClient.DELETE('/api/v1/auth/passkeys/{id}', { params: { path: { id } } })),
 };
 
 export const accountQueries = {
@@ -30,5 +38,10 @@ export const accountQueries = {
     queryOptions({
       queryKey: accountKeys.sessions(),
       queryFn: ({ signal }) => accountApi.listSessions({ signal }),
+    }),
+  passkeys: () =>
+    queryOptions({
+      queryKey: accountKeys.passkeys(),
+      queryFn: ({ signal }) => accountApi.listPasskeys({ signal }),
     }),
 };

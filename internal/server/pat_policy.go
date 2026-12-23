@@ -80,6 +80,9 @@ var patRouteScopes = map[string]map[string]string{
 	"/api/v1/chains/{id}/probe": {
 		http.MethodPost: auth.ScopeReadChains,
 	},
+	"/api/v1/chains/validate": {
+		http.MethodPost: auth.ScopeReadChains,
+	},
 	"/api/v1/gateways": {
 		http.MethodGet: auth.ScopeReadGateways,
 	},
@@ -109,6 +112,24 @@ var patRouteScopes = map[string]map[string]string{
 	},
 	"/api/v1/subscriptions/{id}/subscription": {
 		http.MethodGet: auth.ScopeReadSubscriptions,
+	},
+	"/api/v1/subscriptions/bulk": {
+		http.MethodPost: auth.ScopeWriteSubscriptions,
+	},
+	"/api/v1/subscriptions/{id}/devices": {
+		http.MethodGet: auth.ScopeReadSubscriptions,
+	},
+	"/api/v1/subscriptions/{id}/devices/{deviceId}": {
+		http.MethodDelete: auth.ScopeWriteSubscriptions,
+	},
+	"/api/v1/access-groups": {
+		http.MethodGet:  auth.ScopeReadSubscriptions,
+		http.MethodPost: auth.ScopeWriteSubscriptions,
+	},
+	"/api/v1/access-groups/{id}": {
+		http.MethodGet:    auth.ScopeReadSubscriptions,
+		http.MethodPatch:  auth.ScopeWriteSubscriptions,
+		http.MethodDelete: auth.ScopeWriteSubscriptions,
 	},
 	"/api/v1/mirrors": {
 		http.MethodGet: auth.ScopeReadMirrors,
@@ -159,6 +180,14 @@ func (s *Server) enforcePATPolicy(w http.ResponseWriter, r *http.Request, ac *au
 		s.auditPATDenied(r, ac, pattern, "privileged_route_denied", "")
 		writeError(w, http.StatusForbidden, "forbidden", "API tokens cannot access privileged authentication, settings, or raw config routes")
 		return false
+	}
+	if pattern == "/api/v1/search" && r.Method == http.MethodGet {
+		if _, hasAny := searchScopesForAuth(ac); !hasAny {
+			s.auditPATDenied(r, ac, pattern, "missing_scope", "read_*")
+			writeError(w, http.StatusForbidden, "insufficient_scope", "API token lacks any read scope required for search")
+			return false
+		}
+		return true
 	}
 	methods, ok := patRouteScopes[pattern]
 	if !ok {

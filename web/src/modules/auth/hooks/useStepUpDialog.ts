@@ -1,10 +1,13 @@
 import { useCallback, useState } from 'react';
 import { ApiError } from '@/api/client';
 import type { Schemas } from '@/api/types';
+import type { InlineAlertSeverity } from '@/common/ui';
+import { getPasskeyAssertion, isPasskeyCancelledError, isWebAuthnSupported } from '@/common/webauthn';
 import { useI18n } from '@/i18n';
 import { authApi } from '../api/auth.queries';
 
 export interface StepUpDialogError {
+  severity?: InlineAlertSeverity;
   code: string;
   message: string;
   retryAfterSec?: number;
@@ -12,12 +15,21 @@ export interface StepUpDialogError {
 
 export interface UseStepUpDialogOptions {
   requiresTotp: boolean;
+  passkeysAvailable?: boolean;
   onVerify?: (payload: Schemas['StepUpRequest']) => Promise<Schemas['StepUpResponse'] | void>;
+  onPasskeyVerify?: () => Promise<Schemas['StepUpResponse'] | void>;
   onSuccess: (expiresAt?: string) => void;
   onCancel: () => void;
 }
 
-export function useStepUpDialog({ requiresTotp, onVerify, onSuccess, onCancel }: UseStepUpDialogOptions) {
+export function useStepUpDialog({
+  requiresTotp,
+  passkeysAvailable = false,
+  onVerify,
+  onPasskeyVerify,
+  onSuccess,
+  onCancel,
+}: UseStepUpDialogOptions) {
   const { t } = useI18n();
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
@@ -25,6 +37,10 @@ export function useStepUpDialog({ requiresTotp, onVerify, onSuccess, onCancel }:
   const [totpError, setTotpError] = useState<string | undefined>(undefined);
   const [apiError, setApiError] = useState<StepUpDialogError | null>(null);
   const [isPending, setIsPending] = useState(false);
+  const [passkeyPending, setPasskeyPending] = useState(false);
+
+  const canUsePasskey = passkeysAvailable && (Boolean(onPasskeyVerify) || isWebAuthnSupported());
+  const busy = isPending || passkeyPending;
 
   const handlePasswordChange = useCallback((value: string) => {
     setPassword(value);
@@ -40,15 +56,60 @@ export function useStepUpDialog({ requiresTotp, onVerify, onSuccess, onCancel }:
 
   const handleOpenChange = useCallback(
     (nextOpen: boolean) => {
-      if (!nextOpen && !isPending) {
+      if (!nextOpen && !busy) {
         onCancel();
       }
     },
-    [isPending, onCancel],
+    [busy, onCancel],
   );
 
+  const submitPasskeyStepUp = useCallback(async () => {
+    if (busy || !canUsePasskey) return;
+    setPasskeyPending(true);
+    setApiError(null);
+    try {
+      const res = onPasskeyVerify
+        ? await onPasskeyVerify()
+        : await (async () => {
+            const begin = await authApi.beginPasskeyStepUp();
+            const credential = await getPasskeyAssertion(begin.options);
+            return authApi.finishPasskeyStepUp({
+              challenge_token: begin.challenge_token,
+              credential,
+            });
+          })();
+      onSuccess(res?.elevated_until ?? res?.step_up_expires_at);
+    } catch (err) {
+      if (isPasskeyCancelledError(err)) {
+        setApiError({ severity: 'info', message: t('auth.passkeyCancelled'), code: '' });
+      } else if (err instanceof ApiError) {
+        setApiError({
+          severity: err.status === 429 ? 'warning' : 'error',
+          code: err.status === 429 ? t('auth.rateLimitedCode') : err.code.toUpperCase(),
+          message:
+            err.code === 'passkey_clone_detected'
+              ? t('auth.passkeyCloneWarning')
+              : err.code === 'passkeys_disabled'
+                ? t('auth.passkeyDisabled')
+                : err.code === 'invalid_challenge'
+                  ? t('auth.passkeyInvalidChallenge')
+                  : err.code === 'no_passkeys'
+                    ? t('auth.passkeyNoneRegistered')
+                    : err.status === 429
+                      ? t('auth.tooManyVerifyAttempts')
+                      : t('auth.passkeyFailed'),
+          retryAfterSec: err.retryAfterSec ?? undefined,
+        });
+      } else {
+        setApiError({ severity: 'error', code: '', message: t('auth.passkeyFailed') });
+      }
+    } finally {
+      setPasskeyPending(false);
+    }
+  }, [busy, canUsePasskey, onPasskeyVerify, onSuccess, t]);
+
   const submitStepUp = useCallback(async () => {
-    if (isPending) return;
+    if (busy) return;
 
     let valid = true;
     if (password.length === 0) {
@@ -107,7 +168,7 @@ export function useStepUpDialog({ requiresTotp, onVerify, onSuccess, onCancel }:
     } finally {
       setIsPending(false);
     }
-  }, [isPending, onSuccess, onVerify, password, requiresTotp, t, totpCode]);
+  }, [busy, onSuccess, onVerify, password, requiresTotp, t, totpCode]);
 
   return {
     password,
@@ -116,9 +177,13 @@ export function useStepUpDialog({ requiresTotp, onVerify, onSuccess, onCancel }:
     totpError,
     apiError,
     isPending,
+    passkeyPending,
+    canUsePasskey,
+    busy,
     handlePasswordChange,
     handleTotpChange,
     handleOpenChange,
     submitStepUp,
+    submitPasskeyStepUp,
   };
 }

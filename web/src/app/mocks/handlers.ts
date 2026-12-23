@@ -31,6 +31,7 @@ import {
   resetMockGeneralSettings,
 } from './handlersOps';
 import { resetMockSecurityStore, securityHandlers } from './handlersSecurity';
+import { pr11Handlers, resetMockPR11Store } from './handlersPR11';
 import { listMockMirrors, resetMockMirrorStore } from './mirrorStore';
 import { resetMockIpStore } from './ipStore';
 import { resetMockNodeStore } from './nodeStore';
@@ -57,6 +58,7 @@ export function resetMockState(): void {
   resetMockGeneralSettings();
   resetMockPendingStore();
   resetMockSecurityStore();
+  resetMockPR11Store();
 }
 
 function buildMockEffectiveMirrorOrigins(): string[] {
@@ -439,6 +441,7 @@ function mockSubFormats(url: string) {
 }
 
 export const handlers = [
+  ...pr11Handlers,
   ...coreHandlers,
   ...clusterHandlers,
   ...nodeHandlers,

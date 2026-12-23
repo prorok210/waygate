@@ -26,6 +26,14 @@ function formatSubPageIssue(issue: SubPageFieldIssue, t: ReturnType<typeof useI1
       return t('settings.subPage.validation.subtitleControl');
     case 'announcementControl':
       return t('settings.subPage.validation.announcementControl');
+    case 'announceUrlChars':
+      return t('settings.subPage.validation.announceUrlChars');
+    case 'announceUrlScheme':
+      return t('settings.subPage.validation.announceUrlScheme');
+    case 'announceUrlCredentials':
+      return t('settings.subPage.validation.announceUrlCredentials');
+    case 'announceUrlInvalid':
+      return t('settings.subPage.validation.announceUrlInvalid');
     case 'supportUrlChars':
       return t('settings.subPage.validation.supportUrlChars');
     case 'supportUrlScheme':
@@ -85,6 +93,7 @@ export function useSubPagePreview(onDirtyChange: (dirty: boolean) => void) {
     (draft.title !== baseline.title ||
       draft.subtitle !== baseline.subtitle ||
       draft.announcement !== baseline.announcement ||
+      draft.announce_url !== baseline.announce_url ||
       draft.support_url !== baseline.support_url ||
       draft.default_lang !== baseline.default_lang ||
       draft.default_theme !== baseline.default_theme ||

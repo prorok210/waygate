@@ -1070,6 +1070,7 @@ func pageConfigToDTO(cfg sub.PageConfig, fallbackTemplateHTML string) Subscripti
 		Subtitle:              cfg.Subtitle,
 		SupportURL:            cfg.SupportURL,
 		Announcement:          cfg.Announcement,
+		AnnounceURL:           cfg.AnnounceURL,
 		DefaultLang:           lang,
 		DefaultTheme:          theme,
 		EnabledApps:           apps,

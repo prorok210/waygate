@@ -157,6 +157,7 @@ func (s *ClusterSyncer) computePendingFingerprint(snap *store.ClusterSnapshot, n
 		hashPendingGateways(h, snap.Gateways)
 		hashPendingSubscriptions(h, snap.Subscriptions, now)
 		hashPendingSubChains(h, snap.SubscriptionChains)
+		hashPendingAccessGroupChains(h, snap.AccessGroupChains)
 		hashPendingMirrors(h, snap.Mirrors)
 	}
 	s.hashPendingRuntimeInputs(h)
@@ -286,6 +287,7 @@ func hashPendingSubscriptions(h hash.Hash, subs []store.Subscription, now time.T
 	for _, sub := range subs {
 		writeHashInt64(h, sub.ID)
 		writeHashInt64(h, sub.UserID)
+		writeHashInt64(h, derefInt64(sub.AccessGroupID))
 		writeHashString(h, sub.UserStatus)
 		writeHashString(h, sub.Status)
 		writeHashString(h, effectiveSubscriptionStatus(sub, now))
@@ -301,6 +303,14 @@ func hashPendingSubChains(h hash.Hash, bindings []store.SubscriptionChain) {
 		writeHashInt64(h, sc.SubscriptionID)
 		writeHashInt64(h, sc.ChainID)
 		writeHashString(h, sc.ClientUUID)
+	}
+}
+
+func hashPendingAccessGroupChains(h hash.Hash, links []store.AccessGroupChain) {
+	writeHashInt(h, len(links))
+	for _, l := range links {
+		writeHashInt64(h, l.GroupID)
+		writeHashInt64(h, l.ChainID)
 	}
 }
 

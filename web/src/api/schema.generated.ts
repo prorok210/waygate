@@ -2,6 +2,43 @@
 /* eslint-disable */
 
 export type paths = {
+    "/api/v1/access-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List reusable access groups (squads) */
+        get: operations["listAccessGroups"];
+        put?: never;
+        /** Create a reusable access group */
+        post: operations["createAccessGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/access-groups/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get an access group by ID */
+        get: operations["getAccessGroup"];
+        put?: never;
+        post?: never;
+        /** Delete an unassigned access group */
+        delete: operations["deleteAccessGroup"];
+        options?: never;
+        head?: never;
+        /** Update an access group and propagate chain membership changes */
+        patch: operations["updateAccessGroup"];
+        trace?: never;
+    };
     "/api/v1/admins": {
         parameters: {
             query?: never;
@@ -361,6 +398,166 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/passkeys": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List registered passkeys for the current admin
+         * @description Returns secret-free metadata for the authenticated admin's WebAuthn passkeys (never public keys or raw credential IDs). Denied for API tokens.
+         */
+        get: operations["listPasskeys"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a registered passkey owned by the current admin
+         * @description Requires an active step-up verification window. Scoped strictly to the authenticated admin's ID. Denied for API tokens.
+         */
+        delete: operations["deletePasskey"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/login/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a passwordless discoverable WebAuthn login ceremony
+         * @description Public same-origin endpoint protected by auth rate limiting. Issues a single-use 5-minute challenge token.
+         */
+        post: operations["beginPasskeyLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/login/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete a passwordless discoverable WebAuthn login ceremony
+         * @description Atomically consumes the challenge, verifies the assertion signature, user verification flag, origin, RP ID, and sign count, then issues session and CSRF cookies.
+         */
+        post: operations["finishPasskeyLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/register/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a WebAuthn passkey registration ceremony
+         * @description Requires an active step-up verification window. Issues a single-use 5-minute challenge token bound to the current admin and session. Denied for API tokens.
+         */
+        post: operations["beginPasskeyRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/register/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete a WebAuthn passkey registration ceremony
+         * @description Requires an active step-up verification window. Atomically consumes the single-use challenge, verifies attestation/origin/RP ID, and stores the passkey. Denied for API tokens.
+         */
+        post: operations["finishPasskeyRegistration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/step-up/begin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a 1-touch WebAuthn step-up verification ceremony
+         * @description Issues a single-use 5-minute assertion challenge scoped to the current admin's registered passkeys and session. Denied for API tokens.
+         */
+        post: operations["beginPasskeyStepUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/passkeys/step-up/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Complete a 1-touch WebAuthn step-up verification ceremony
+         * @description Atomically consumes the challenge, verifies the assertion and UV flag, obeys per-account step-up backoff, and extends `step_up_expires_at` on the active session. Denied for API tokens.
+         */
+        post: operations["finishPasskeyStepUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/sessions": {
         parameters: {
             query?: never;
@@ -621,6 +818,23 @@ export type paths = {
         put?: never;
         /** Probe transit hops and optional gateway egress for a routing chain */
         post: operations["probeChain"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chains/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Dry-run validate a routing chain topology against the current cluster graph */
+        post: operations["validateChainTopology"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1699,6 +1913,23 @@ export type paths = {
         patch: operations["updateRoutingProfile"];
         trace?: never;
     };
+    "/api/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Bounded RBAC/PAT-scoped server-side search across cluster entities */
+        get: operations["searchEntities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/settings": {
         parameters: {
             query?: never;
@@ -1882,6 +2113,40 @@ export type paths = {
         patch: operations["updateSubscription"];
         trace?: never;
     };
+    "/api/v1/subscriptions/{id}/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List hashed HWID devices observed for a subscription */
+        get: operations["listSubscriptionDevices"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subscriptions/{id}/devices/{deviceId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Revoke a recorded HWID device binding for a subscription */
+        delete: operations["deleteSubscriptionDevice"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/subscriptions/{id}/rotate-token": {
         parameters: {
             query?: never;
@@ -1922,6 +2187,23 @@ export type paths = {
         get: operations["getSubscriptionLinks"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/subscriptions/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Execute a bounded atomic bulk action over up to 200 subscriptions */
+        post: operations["bulkUpdateSubscriptions"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2042,6 +2324,24 @@ export type paths = {
 export type webhooks = Record<string, never>;
 export type components = {
     schemas: {
+        AccessGroupDTO: {
+            chain_ids: number[];
+            /** Format: date-time */
+            created_at: string;
+            default_reset_strategy: components["schemas"]["TrafficResetStrategy"];
+            /** Format: int64 */
+            default_traffic_limit_bytes: number;
+            description: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            subscription_count: number;
+            /** Format: date-time */
+            updated_at: string;
+        };
+        AccessGroupsListResponse: {
+            items: components["schemas"]["AccessGroupDTO"][];
+        };
         AdminDTO: {
             /**
              * Format: date-time
@@ -2373,6 +2673,23 @@ export type components = {
             /** @example example.com */
             zone_name: string;
         };
+        /** @enum {string} */
+        BulkSubscriptionAction: "assign_access_group" | "set_chains" | "extend_expiry_days" | "reset_traffic" | "set_status";
+        BulkSubscriptionsRequest: {
+            /** Format: int64 */
+            access_group_id?: number | null;
+            action: components["schemas"]["BulkSubscriptionAction"];
+            chain_ids?: number[];
+            extend_days?: number;
+            /** @enum {string} */
+            status?: "active" | "disabled";
+            subscription_ids: number[];
+        };
+        BulkSubscriptionsResponse: {
+            action: components["schemas"]["BulkSubscriptionAction"];
+            subscription_ids: number[];
+            updated_count: number;
+        };
         ChainDTO: {
             /**
              * @description Optional named client inbound tag on the chain's terminating node (`""` selects the node's primary/default inbound). Must match an enabled entry in the terminating node's `client_inbounds`.
@@ -2582,6 +2899,13 @@ export type components = {
         };
         /** @enum {string} */
         ChainProbeStatus: "ok" | "degraded" | "failed";
+        ChainValidationIssueDTO: {
+            code: string;
+            field: string;
+            hop_index?: number | null;
+            message: string;
+            severity: components["schemas"]["ValidationIssueSeverity"];
+        };
         ChangePasswordRequest: {
             /**
              * Format: password
@@ -2864,6 +3188,14 @@ export type components = {
         };
         CoreSpecListResponse: {
             items: components["schemas"]["CoreSpecDTO"][];
+        };
+        CreateAccessGroupRequest: {
+            chain_ids?: number[];
+            default_reset_strategy?: components["schemas"]["TrafficResetStrategy"];
+            /** Format: int64 */
+            default_traffic_limit_bytes?: number;
+            description?: string;
+            name: string;
         };
         CreateAdminRequest: {
             /** Format: password */
@@ -3174,6 +3506,8 @@ export type components = {
             rules?: components["schemas"]["RoutingRuleConfig"][];
         };
         CreateSubscriptionRequest: {
+            /** Format: int64 */
+            access_group_id?: number | null;
             /** @description Optional explicit routing chain IDs. */
             chain_ids?: number[];
             /**
@@ -3181,6 +3515,8 @@ export type components = {
              * @example 2027-01-01T00:00:00Z
              */
             expire_at?: string | null;
+            hwid_mode?: components["schemas"]["HWIDMode"];
+            max_devices?: number;
             /**
              * @description Device/subscription label (max 64 bytes, no `/` or `\`; empty or whitespace-only normalizes to `"default"`).
              * @example phone
@@ -3371,6 +3707,8 @@ export type components = {
         HealthResponse: {
             /** @example none */
             commit: string;
+            /** @example false */
+            passkeys_enabled?: boolean;
             /** @example ok */
             status: string;
             /** @example dev */
@@ -3432,7 +3770,14 @@ export type components = {
             /** Format: int64 */
             swap_used_bytes: number;
         };
+        /**
+         * @description Device-binding enforcement mode for requests supplying the X-HWID header. "enforce" rejects new unbound devices sending X-HWID with HTTP 403 once unique devices reach max_devices; requests that omit X-HWID (such as browser portal HTML views or clients without HWID support) are allowed. Duplicate X-HWID headers are rejected with HTTP 400 and HEAD requests do not mutate device slots.
+         * @enum {string}
+         */
+        HWIDMode: "off" | "warn" | "enforce";
         InitialSubscriptionRequest: {
+            /** Format: int64 */
+            access_group_id?: number | null;
             /** @description Optional explicit routing chain IDs. */
             chain_ids?: number[];
             /**
@@ -3440,6 +3785,8 @@ export type components = {
              * @example 2027-01-01T00:00:00Z
              */
             expire_at?: string | null;
+            hwid_mode?: components["schemas"]["HWIDMode"];
+            max_devices?: number;
             /**
              * @description Device/subscription label (max 64 bytes, no `/` or `\`; empty or whitespace-only normalizes to `"default"`).
              * @example default
@@ -3630,6 +3977,10 @@ export type components = {
              * @description Alias of step_up_expires_at indicating when session elevation expires (omitted when inactive).
              */
             elevated_until?: string;
+            /** @example 0 */
+            passkeys_count?: number;
+            /** @example false */
+            passkeys_enabled?: boolean;
             /** @example 8 */
             recovery_codes_remaining: number;
             /**
@@ -4584,6 +4935,53 @@ export type components = {
             /** @example true */
             ok: boolean;
         };
+        PasskeyAssertionFinishRequest: {
+            challenge_token: string;
+            credential: {
+                [key: string]: unknown;
+            };
+        };
+        PasskeyBeginResponse: {
+            challenge_token: string;
+            options: {
+                [key: string]: unknown;
+            };
+        };
+        PasskeyDTO: {
+            aaguid: string;
+            backup_eligible: boolean;
+            backup_state: boolean;
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /** @example Hardware Key */
+            label: string;
+            /** Format: date-time */
+            last_used_at?: string | null;
+            transports: string[];
+        };
+        PasskeyListResponse: {
+            items: components["schemas"]["PasskeyDTO"][];
+        };
+        PasskeyRegisterFinishRequest: {
+            challenge_token: string;
+            credential: {
+                [key: string]: unknown;
+            };
+            label: string;
+        };
+        PatchAccessGroupRequest: {
+            chain_ids?: number[];
+            default_reset_strategy?: components["schemas"]["TrafficResetStrategy"];
+            /** Format: int64 */
+            default_traffic_limit_bytes?: number;
+            description?: string;
+            name?: string;
+        };
         PatchAlertRuleRequest: {
             duration_sec?: number;
             enabled?: boolean;
@@ -4694,6 +5092,11 @@ export type components = {
             rules?: components["schemas"]["RoutingRuleConfig"][];
         };
         PatchSubscriptionRequest: {
+            /**
+             * Format: int64
+             * @description Explicit `null` detaches the subscription from its access group.
+             */
+            access_group_id?: number | null;
             /** @description Replaces explicit routing chain bindings when provided (`[]` unbinds all chains). */
             chain_ids?: number[];
             /**
@@ -4701,6 +5104,8 @@ export type components = {
              * @description Explicit `null` clears expiration.
              */
             expire_at?: string | null;
+            hwid_mode?: components["schemas"]["HWIDMode"];
+            max_devices?: number;
             /** @description Device/subscription label (max 64 bytes, no `/` or `\`; empty or whitespace-only normalizes to `"default"`). */
             name?: string;
             note?: string;
@@ -5049,6 +5454,54 @@ export type components = {
              * @example 1
              */
             node_id?: number;
+        };
+        SearchChainDTO: {
+            enabled: boolean;
+            entry_port: number;
+            hop_count: number;
+            /** Format: int64 */
+            id: number;
+            label: string;
+            name: string;
+        };
+        SearchGatewayDTO: {
+            endpoint: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            protocol: string;
+        };
+        SearchNodeDTO: {
+            core_type: string;
+            enabled: boolean;
+            endpoint: string;
+            /** Format: int64 */
+            id: number;
+            name: string;
+        };
+        SearchResponse: {
+            chains: components["schemas"]["SearchChainDTO"][];
+            gateways: components["schemas"]["SearchGatewayDTO"][];
+            nodes: components["schemas"]["SearchNodeDTO"][];
+            query: string;
+            subscriptions: components["schemas"]["SearchSubscriptionDTO"][];
+            users: components["schemas"]["SearchUserDTO"][];
+        };
+        SearchSubscriptionDTO: {
+            /** Format: int64 */
+            id: number;
+            name: string;
+            status: string;
+            /** Format: int64 */
+            user_id: number;
+            username: string;
+        };
+        SearchUserDTO: {
+            display_name: string;
+            /** Format: int64 */
+            id: number;
+            status: string;
+            username: string;
         };
         /** @description Payload for `POST /api/v1/alerts/webhook/security` (at least one of `host` or `node` is required). */
         SecurityWebhookEventRequest: {
@@ -5432,7 +5885,7 @@ export type components = {
             step_up_expires_at: string;
         };
         /** @enum {string} */
-        SubPageAppId: "happ" | "v2rayng" | "hiddify" | "streisand" | "shadowrocket" | "clash";
+        SubPageAppId: "happ" | "v2rayng" | "v2raytun" | "hiddify" | "streisand" | "shadowrocket" | "clash" | "singbox";
         SubscriptionChainDTO: {
             /**
              * Format: int64
@@ -5446,8 +5899,31 @@ export type components = {
             /** @example 11111111-2222-4333-8444-555555555555 */
             client_uuid: string;
         };
+        SubscriptionDeviceDTO: {
+            device_label: string;
+            /** Format: date-time */
+            first_seen_at: string;
+            hwid_prefix: string;
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            last_seen_at: string;
+            user_agent: string;
+        };
+        SubscriptionDevicesResponse: {
+            hwid_mode: components["schemas"]["HWIDMode"];
+            items: components["schemas"]["SubscriptionDeviceDTO"][];
+            max_devices: number;
+        };
         SubscriptionDTO: {
-            /** @description Bound routing chain IDs ordered by chain ID. */
+            /**
+             * Format: int64
+             * @example null
+             */
+            access_group_id?: number | null;
+            /** @example  */
+            access_group_name?: string;
+            /** @description Explicit per-subscription routing chain IDs ordered by chain ID. */
             chain_ids: number[];
             /** @description Resolved chain bindings including per-chain `client_uuid`. */
             chains: components["schemas"]["SubscriptionChainDTO"][];
@@ -5461,11 +5937,16 @@ export type components = {
              * @example 2026-01-01T00:00:00Z
              */
             created_at: string;
+            /** @example 0 */
+            device_count?: number;
+            /** @description Effective chain IDs combining explicit bindings and inherited access group chains. */
+            effective_chain_ids?: number[];
             /**
              * Format: date-time
              * @example 2027-01-01T00:00:00Z
              */
             expire_at: string | null;
+            hwid_mode?: components["schemas"]["HWIDMode"];
             /**
              * Format: int64
              * @example 1
@@ -5476,6 +5957,8 @@ export type components = {
              * @example null
              */
             last_reset_at: string | null;
+            /** @example 0 */
+            max_devices?: number;
             /**
              * @description Optional configured mirror subscription URLs for this subscription token.
              * @example [
@@ -5557,6 +6040,7 @@ export type components = {
             html: string;
         };
         SubscriptionPageSettingsDTO: {
+            announce_url?: string;
             announcement: string;
             custom_template_enabled: boolean;
             custom_template_html: string;
@@ -5845,6 +6329,8 @@ export type components = {
             zones: components["schemas"]["BoundMirrorZoneInput"][];
         };
         UpdateSubscriptionPageSettingsRequest: {
+            /** @description Optional announcement link (`http` or `https` URL with host, no userinfo or control/unsafe characters). */
+            announce_url?: string;
             /** @description Optional announcement banner (trimmed; all ASCII control characters `< 0x20` or `0x7f`, including `\n` and `\t`, rejected). */
             announcement?: string;
             custom_template_enabled?: boolean;
@@ -5860,7 +6346,7 @@ export type components = {
              * @enum {string}
              */
             default_theme?: "" | "system" | "dark" | "light";
-            /** @description Enabled client app cards (`happ`, `v2rayng`, `hiddify`, `streisand`, `shadowrocket`, `clash`); passing `[]` resets to all 6 apps. */
+            /** @description Enabled client app cards (`happ`, `v2rayng`, `v2raytun`, `hiddify`, `streisand`, `shadowrocket`, `clash`, `singbox`); passing `[]` resets to all apps. */
             enabled_apps?: components["schemas"]["SubPageAppId"][];
             /** @description Page subtitle (trimmed; all ASCII control characters `< 0x20` or `0x7f`, including `\n` and `\t`, rejected). */
             subtitle?: string;
@@ -5959,6 +6445,26 @@ export type components = {
         };
         /** @enum {string} */
         UserStatus: "active" | "disabled";
+        ValidateChainRequest: {
+            /** Format: int64 */
+            chain_id?: number | null;
+            client_inbound_tag?: string;
+            /** @enum {string} */
+            egress_mode?: "direct" | "gateway" | "blackhole";
+            enabled?: boolean;
+            entry_port?: number;
+            /** Format: int64 */
+            gateway_id?: number | null;
+            hops?: components["schemas"]["ChainHopInput"][];
+            label?: string;
+            name?: string;
+        };
+        ValidateChainResponse: {
+            issues: components["schemas"]["ChainValidationIssueDTO"][];
+            valid: boolean;
+        };
+        /** @enum {string} */
+        ValidationIssueSeverity: "error" | "warning";
         XrayClientInboundConfig: {
             accept_proxy_protocol?: boolean;
             /** @default false */
@@ -6377,6 +6883,143 @@ export type components = {
 };
 export type $defs = Record<string, never>;
 export interface operations {
+    listAccessGroups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Access groups ordered by name. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessGroupsListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createAccessGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAccessGroupRequest"];
+            };
+        };
+        responses: {
+            /** @description Access group created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessGroupDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getAccessGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Access group details. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessGroupDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteAccessGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Access group deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateAccessGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchAccessGroupRequest"];
+            };
+        };
+        responses: {
+            /** @description Access group updated. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccessGroupDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     listAdmins: {
         parameters: {
             query?: never;
@@ -7039,6 +7682,245 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    listPasskeys: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Registered passkeys list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deletePasskey: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Passkey removed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    beginPasskeyLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EmptyObject"];
+            };
+        };
+        responses: {
+            /** @description Assertion ceremony options and challenge token. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyBeginResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    finishPasskeyLogin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyAssertionFinishRequest"];
+            };
+        };
+        responses: {
+            /** @description Login succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LoginResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    beginPasskeyRegistration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EmptyObject"];
+            };
+        };
+        responses: {
+            /** @description Registration ceremony options and challenge token. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyBeginResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    finishPasskeyRegistration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyRegisterFinishRequest"];
+            };
+        };
+        responses: {
+            /** @description Passkey registered. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    beginPasskeyStepUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EmptyObject"];
+            };
+        };
+        responses: {
+            /** @description Step-up assertion options and challenge token. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PasskeyBeginResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    finishPasskeyStepUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasskeyAssertionFinishRequest"];
+            };
+        };
+        responses: {
+            /** @description Step-up verification succeeded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepUpResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
     listAuthSessions: {
         parameters: {
             query?: never;
@@ -7515,6 +8397,34 @@ export interface operations {
             500: components["responses"]["InternalError"];
             502: components["responses"]["BadGateway"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    validateChainTopology: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ValidateChainRequest"];
+            };
+        };
+        responses: {
+            /** @description Structured validation outcome with errors, warnings, and hop indices. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ValidateChainResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
         };
     };
     applyClusterChanges: {
@@ -9553,6 +10463,33 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    searchEntities: {
+        parameters: {
+            query?: {
+                limit?: number;
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Matching navigation items grouped by entity type. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     getCoreSettings: {
         parameters: {
             query?: never;
@@ -10031,6 +10968,62 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    listSubscriptionDevices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Positive numeric VPN subscription ID. */
+                id: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Recorded hashed HWID device bindings (never returns raw HWID values). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionDevicesResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteSubscriptionDevice: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                deviceId: number;
+                /** @description Positive numeric VPN subscription ID. */
+                id: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Device binding removed. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     rotateSubscriptionToken: {
         parameters: {
             query?: never;
@@ -10089,6 +11082,36 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    bulkUpdateSubscriptions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkSubscriptionsRequest"];
+            };
+        };
+        responses: {
+            /** @description Bulk action completed atomically. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkSubscriptionsResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
         };
     };
