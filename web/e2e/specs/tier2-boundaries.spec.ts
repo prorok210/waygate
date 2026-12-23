@@ -1377,7 +1377,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/alerts?tab=webhook`);
       await expect(page.getByRole('heading', { name: 'Security Webhook Receiver' })).toBeVisible();
-      await expect(page.getByText(/HTTP 503/)).toBeVisible();
+      await expect(page.getByText(/currently disabled on the control plane/i)).toBeVisible();
 
       const adminWebhook = await page.request.post(`${harness.adminApiUrl}/api/v1/alerts/webhook/security`, {
         headers: {

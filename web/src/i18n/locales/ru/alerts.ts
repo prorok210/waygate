@@ -7,7 +7,7 @@ export const alertsRu = {
   subtitle: 'События алертов, пороговые правила и активные заглушения',
   freshness: '{{sse}} · активных в окне: {{firing}} · на паузе: {{mutes}}',
   newRule: 'Новое правило',
-  newCustomRule: 'Новое пользовательское правило',
+  newCustomRule: 'Новое правило',
   newMute: 'Заглушить',
   tabsAriaLabel: 'Разделы алертов',
   tabs: {
@@ -215,7 +215,7 @@ export const alertsRu = {
     subtitle:
       'Параметры входящих алертов безопасности хостов (fail2ban, CrowdSec, SSH guard). Секреты API не возвращает.',
     disabledMessage:
-      'Входящий security webhook сейчас отключён на сервере. Запросы возвращают HTTP 503 до настройки в конфиге.',
+      'Входящий security webhook сейчас отключён на сервере. Входящие запросы отклоняются до включения в конфигурации сервера.',
     tileStatus: 'Статус',
     tileEndpoint: 'Путь эндпоинта',
     tileAuthHeader: 'Заголовок авторизации',

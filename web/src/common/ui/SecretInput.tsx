@@ -20,6 +20,7 @@ export interface SecretInputProps {
   revealed?: boolean;
   onToggleReveal?: () => void;
   readOnly?: boolean;
+  disabled?: boolean;
   copyable?: boolean;
   redacted?: boolean;
   hasError?: boolean;
@@ -42,6 +43,7 @@ export function SecretInput({
   revealed: controlledRevealed,
   onToggleReveal,
   readOnly = false,
+  disabled = false,
   copyable = false,
   redacted = false,
   hasError = false,
@@ -88,6 +90,7 @@ export function SecretInput({
         hasError
           ? 'border-crit hover:border-crit focus-within:border-crit focus-within:ring-1 focus-within:ring-crit/35'
           : 'border-line-control hover:border-line-control-hover focus-within:border-focus-ring focus-within:ring-1 focus-within:ring-focus-ring/35',
+        disabled && 'cursor-not-allowed opacity-50',
         className,
       )}
     >
@@ -106,13 +109,14 @@ export function SecretInput({
           value={value}
           onChange={onChange}
           readOnly={readOnly}
+          disabled={disabled}
           placeholder={placeholder}
           autoComplete={autoComplete}
           spellCheck={false}
           aria-invalid={hasError || undefined}
           aria-describedby={ariaDescribedBy}
           render={(props) => <input {...props} aria-describedby={dedupeIdList(props['aria-describedby'])} />}
-          className="waygate-input-inner mono min-w-0 flex-1 bg-transparent py-2 text-[1rem] text-fg outline-none placeholder:text-fg-muted focus:outline-none focus-visible:outline-none md:text-[0.8125rem]"
+          className="waygate-input-inner mono min-w-0 flex-1 bg-transparent py-2 text-[1rem] text-fg outline-none placeholder:text-fg-muted focus:outline-none focus-visible:outline-none disabled:cursor-not-allowed md:text-[0.8125rem]"
         />
       )}
 

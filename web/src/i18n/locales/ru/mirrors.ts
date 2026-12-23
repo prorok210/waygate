@@ -163,7 +163,7 @@ export const mirrorsRu = {
   },
   dialogs: {
     deleteTitle: 'Удалить зеркало «{{domain}}»?',
-    deleteDescription: 'Удалит зеркало из базы данных и немедленно остановит его HTTPS-слушатель на агенте.',
+    deleteDescription: 'Удалит зеркало из базы данных и немедленно остановит его HTTPS-сервер на агенте.',
     cleanupDnsLabel: 'Также удалить автоматически созданные DNS-записи A/AAAA для этого зеркала',
     cleanupDnsHelper: 'Использует привязанный DNS-провайдер для удаления записей A/AAAA.',
     deleteConfirm: 'Удалить зеркало',
@@ -195,7 +195,7 @@ export const mirrorsRu = {
     listenPortHelper:
       'Стандартный HTTPS-порт — 443 на узлах без прокси-ядра. Рядом с Xray или sing-box используйте свободный порт 1024–65535.',
     listenPortXrayHelper:
-      'Порт 443 может быть занят Xray, sing-box или внешним SNI-прокси. Укажите свободный порт (например, 8443 или 2096), не пересекающийся с активными слушателями и цепочками.',
+      'Порт 443 может быть занят Xray, sing-box или внешним SNI-прокси. Укажите свободный порт (например, 8443 или 2096), не пересекающийся с активными портами прослушивания и цепочками.',
     listenPortShared443Helper: 'Режим HAProxy SNI всегда работает на стандартном HTTPS-порту 443.',
     tlsModeLabel: 'Режим TLS',
     acmeProviderLabel: 'ACME-провайдер',
@@ -210,6 +210,7 @@ export const mirrorsRu = {
       'TLS-ALPN-01 требует прямого публичного доступа по TCP :443 к агенту без проксирования Cloudflare.',
     acmeLastErrorBanner: 'Последняя ошибка ACME: {{error}}',
     autoRenewNote: 'Сертификат обновляется автоматически за 30 дней до истечения.',
+    dnsAutomationTitle: 'Автоматизация DNS',
     dnsSectionTitle: 'Автоматизация DNS и ACME DNS-01',
     dnsProviderLabel: 'DNS-провайдер',
     dnsProviderNone: 'Ручной DNS (без провайдера)',

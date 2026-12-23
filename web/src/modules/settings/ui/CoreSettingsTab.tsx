@@ -35,6 +35,7 @@ interface TemplateEditorCardProps {
   value: string;
   error?: string;
   placeholder: string;
+  disabled?: boolean;
   onChange: (value: string) => void;
 }
 
@@ -45,6 +46,7 @@ function TemplateEditorCard({
   value,
   error,
   placeholder,
+  disabled = false,
   onChange,
 }: TemplateEditorCardProps) {
   const { t, lang } = useI18n();
@@ -77,6 +79,7 @@ function TemplateEditorCard({
           monospace
           rows={9}
           spellCheck={false}
+          disabled={disabled}
           value={value}
           onChange={(event) => onChange(event.target.value)}
           placeholder={placeholder}
@@ -108,6 +111,7 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
+    if (!canMutate) return;
     state.submitCore();
     if (hasTemplateError) {
       setExpertOpen(true);
@@ -182,6 +186,7 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
                 name="default_fingerprint"
                 list="waygate-fingerprint-options"
                 spellCheck={false}
+                disabled={!canMutate}
                 value={state.form.default_fingerprint}
                 onChange={(event) => state.updateField('default_fingerprint', event.target.value)}
                 placeholder={t('settings.core.fingerprintPlaceholder')}
@@ -206,6 +211,7 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
               name="xhttp_path"
               monospace
               spellCheck={false}
+              disabled={!canMutate}
               value={state.form.xhttp_path}
               onChange={(event) => state.updateField('xhttp_path', event.target.value)}
               placeholder={t('settings.core.xhttpPathPlaceholder')}
@@ -221,6 +227,7 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
             <Select
               id="core-xhttp-mode"
               name="xhttp_mode"
+              disabled={!canMutate}
               value={state.form.xhttp_mode}
               onChange={(event) => state.updateField('xhttp_mode', event.target.value)}
               hasError={Boolean(state.fieldErrors.xhttp_mode)}
@@ -244,6 +251,7 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
               name="x_padding_bytes"
               monospace
               spellCheck={false}
+              disabled={!canMutate}
               value={state.form.x_padding_bytes}
               onChange={(event) => state.updateField('x_padding_bytes', event.target.value)}
               placeholder={t('settings.core.xPaddingPlaceholder')}
@@ -300,6 +308,7 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
               value={state.form.clash_template}
               error={state.fieldErrors.clash_template}
               placeholder={t('settings.core.clashPlaceholder')}
+              disabled={!canMutate}
               onChange={(value) => state.updateField('clash_template', value)}
             />
 
@@ -310,6 +319,7 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
               value={state.form.singbox_template}
               error={state.fieldErrors.singbox_template}
               placeholder={t('settings.core.singboxPlaceholder')}
+              disabled={!canMutate}
               onChange={(value) => state.updateField('singbox_template', value)}
             />
 
@@ -320,6 +330,7 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
               value={state.form.xray_json_template}
               error={state.fieldErrors.xray_json_template}
               placeholder={t('settings.core.xrayPlaceholder')}
+              disabled={!canMutate}
               onChange={(value) => state.updateField('xray_json_template', value)}
             />
           </div>

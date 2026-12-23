@@ -96,20 +96,19 @@ export function NodeMirrorsCompactList({
                 expiry.level === 'expired' ||
                 expiry.level === 'expiring';
 
-              return (
-                <button
-                  key={mirror.id}
-                  type="button"
-                  data-testid={`node-mirror-row-${mirror.id}`}
-                  onClick={() => onEditMirror(mirror)}
-                  title={mirror.acme_last_error || mirror.last_error || mirror.url}
-                  className={cn(
-                    'inline-flex max-w-[13rem] min-w-0 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 py-1 text-[0.75rem] font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
-                    hasWarning
-                      ? 'border-warn/35 bg-warn-tint/20 text-fg hover:border-warn/60'
-                      : 'border-line-hairline bg-elevated/70 text-fg hover:border-line-control-hover hover:text-accent-signal',
-                  )}
-                >
+              const chipClasses = cn(
+                'inline-flex max-w-[13rem] min-w-0 items-center gap-1.5 rounded-md border px-2.5 py-1 text-[0.75rem] font-medium transition-colors',
+                canMutate &&
+                  'cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                hasWarning
+                  ? cn('border-warn/35 bg-warn-tint/20 text-fg', canMutate && 'hover:border-warn/60')
+                  : cn(
+                      'border-line-hairline bg-elevated/70 text-fg',
+                      canMutate && 'hover:border-line-control-hover hover:text-accent-signal',
+                    ),
+              );
+              const chipContent = (
+                <>
                   <LiveDot tone={dotTone} live={dotTone === 'ok' || dotTone === 'info'} size="sm" />
                   <span translate="no" className="type-mono-sm truncate">
                     {mirror.domain || mirror.url}
@@ -123,7 +122,29 @@ export function NodeMirrorsCompactList({
                       {expiry.daysLeft ?? 0}d
                     </span>
                   ) : null}
+                </>
+              );
+
+              return canMutate ? (
+                <button
+                  key={mirror.id}
+                  type="button"
+                  data-testid={`node-mirror-row-${mirror.id}`}
+                  onClick={() => onEditMirror(mirror)}
+                  title={mirror.acme_last_error || mirror.last_error || mirror.url}
+                  className={chipClasses}
+                >
+                  {chipContent}
                 </button>
+              ) : (
+                <div
+                  key={mirror.id}
+                  data-testid={`node-mirror-row-${mirror.id}`}
+                  title={mirror.acme_last_error || mirror.last_error || mirror.url}
+                  className={chipClasses}
+                >
+                  {chipContent}
+                </div>
               );
             })}
 
@@ -151,10 +172,11 @@ export function NodeMirrorsCompactList({
                       <DropdownMenuItem
                         key={mirror.id}
                         value={String(mirror.id)}
+                        disabled={!canMutate}
                         icon={
                           <LiveDot tone={dotTone} live={dotTone === 'ok' || dotTone === 'info'} size="sm" />
                         }
-                        onSelect={() => onEditMirror(mirror)}
+                        onSelect={canMutate ? () => onEditMirror(mirror) : undefined}
                       >
                         <span translate="no" className="type-mono-sm">
                           {mirror.domain || mirror.url}

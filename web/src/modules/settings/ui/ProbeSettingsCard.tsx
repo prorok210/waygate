@@ -37,6 +37,7 @@ export function ProbeSettingsCard({ onDirtyChange }: ProbeSettingsCardProps) {
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
+    if (!canMutate) return;
     state.submitProbeSettings();
   };
 
@@ -56,6 +57,7 @@ export function ProbeSettingsCard({ onDirtyChange }: ProbeSettingsCardProps) {
           >
             <Select
               id="settings-probe-node-select"
+              disabled={!canMutate}
               value={state.form.nodeId}
               options={nodeOptions}
               onValueChange={state.updateNodeId}
@@ -75,6 +77,7 @@ export function ProbeSettingsCard({ onDirtyChange }: ProbeSettingsCardProps) {
               name="probe_url"
               type="url"
               spellCheck={false}
+              disabled={!canMutate}
               value={state.form.probeUrl}
               onChange={(event) => state.updateProbeUrl(event.target.value)}
               placeholder={t('settings.probe.urlPlaceholder')}

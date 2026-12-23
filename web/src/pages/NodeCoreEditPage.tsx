@@ -94,21 +94,7 @@ export function NodeCoreEditPage() {
 
   const goBackToCoreTab = () => {
     allowLeaveRef.current = true;
-    if (!canMutate) {
-      return (
-        <EmptyState
-          icon={<NavNodes size={20} />}
-          title={t('nav.viewerBannerTitle')}
-          description={t('nav.viewerBannerDescription')}
-          primaryAction={{
-            label: t('nodes.detail.backToNodes'),
-            onClick: goBackToCoreTab,
-          }}
-        />
-      );
-    }
-
-    if (validNodeId === null) {
+    if (!canMutate || validNodeId === null) {
       void navigate({ to: '/nodes' });
       return;
     }

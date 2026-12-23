@@ -1117,4 +1117,35 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
       window.matchMedia = originalMatchMedia;
     }
   });
+
+  it('keeps useBlocker active after edit-mode save when the user modifies the chain again', async () => {
+    vi.spyOn(chainsApi, 'get').mockResolvedValue(SAMPLE_CHAINS[0]!);
+    const patchSpy = vi.spyOn(chainsApi, 'patch').mockResolvedValue({
+      ...SAMPLE_CHAINS[0]!,
+      label: 'EU Relay Updated',
+      updated_at: '2026-02-01T00:00:00Z',
+    });
+
+    renderChainDetail('/chains/1');
+    expect(await screen.findByRole('heading', { name: 'eu-xhttp-relay' })).toBeInTheDocument();
+
+    const labelInput = screen.getByLabelText(/Display Label/i);
+    fireEvent.change(labelInput, { target: { value: 'EU Relay Updated' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save to plan' }));
+
+    await waitFor(() => expect(patchSpy).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(screen.queryByText('Modified (Unsaved)')).not.toBeInTheDocument());
+
+    fireEvent.change(labelInput, { target: { value: 'EU Relay Second Edit' } });
+    expect(screen.getByText('Modified (Unsaved)')).toBeInTheDocument();
+
+    const breadcrumb = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    fireEvent.click(within(breadcrumb).getByRole('link', { name: 'Chains' }));
+
+    const dirtyDialog = await screen.findByRole('alertdialog');
+    expect(within(dirtyDialog).getByText('Discard unsaved chain changes?')).toBeInTheDocument();
+    fireEvent.click(within(dirtyDialog).getByRole('button', { name: 'Keep Editing' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
+    expect(screen.getByTestId('detail-pathname')).toHaveTextContent('/chains/1');
+  });
 });

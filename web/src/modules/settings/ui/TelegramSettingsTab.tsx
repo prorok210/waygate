@@ -27,6 +27,7 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
+    if (!canMutate) return;
     state.submitTelegram();
   };
 
@@ -83,12 +84,15 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
           />
         </div>
 
-        <label className="waygate-touch-target flex cursor-pointer items-center gap-2.5 rounded-md bg-capsule/60 px-3.5 py-2.5">
+        <label
+          className={`waygate-touch-target flex items-center gap-2.5 rounded-md bg-capsule/60 px-3.5 py-2.5 ${!canMutate ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+        >
           <input
             type="checkbox"
             checked={state.activeForm.enabled}
+            disabled={!canMutate}
             onChange={(event) => state.handleToggleEnabled(event.target.checked)}
-            className="size-4 shrink-0 accent-accent"
+            className="size-4 shrink-0 accent-accent disabled:cursor-not-allowed"
           />
           <span className="type-table text-fg">{t('settings.telegram.enableDelivery')}</span>
         </label>
@@ -119,6 +123,7 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
                 id="telegram-bot-token"
                 name="bot_token"
                 value={state.botToken}
+                disabled={!canMutate}
                 readOnly={state.clearToken}
                 onChange={(event) => state.handleBotTokenChange(event.target.value)}
                 autoComplete="off"
@@ -138,7 +143,7 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
               <input
                 type="checkbox"
                 checked={state.clearToken}
-                disabled={!state.canClearToken}
+                disabled={!canMutate || !state.canClearToken}
                 onChange={(event) => state.handleClearTokenToggle(event.target.checked)}
                 className="size-4 shrink-0 accent-accent disabled:cursor-not-allowed disabled:opacity-45"
               />
@@ -156,6 +161,7 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
               <Select
                 id="telegram-api-base-url"
                 name="api_base_url"
+                disabled={!canMutate}
                 value={state.activeForm.api_base_url || 'https://api.telegram.org'}
                 hasError={Boolean(state.apiBaseUrlError)}
                 onChange={(event) => state.handleApiBaseUrlChange(event.target.value)}

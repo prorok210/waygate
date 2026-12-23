@@ -150,8 +150,6 @@ export interface NodeDetailHeaderProps {
   mirrorsSlot?: ReactNode;
   onOpenCoreTab?: () => void;
   onOpenProvidersTab?: () => void;
-  canRevokeCert?: boolean;
-  onRevokeCert?: () => void;
 }
 
 export function NodeDetailHeader({

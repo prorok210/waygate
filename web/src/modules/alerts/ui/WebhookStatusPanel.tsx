@@ -154,7 +154,7 @@ export function WebhookStatusPanel({ status, loading, error, onRetry }: WebhookS
       </div>
 
       {!status.enabled ? (
-        <InlineAlertBanner severity="warning" code="503" message={t('alerts.webhook.disabledMessage')} />
+        <InlineAlertBanner severity="warning" message={t('alerts.webhook.disabledMessage')} />
       ) : null}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">

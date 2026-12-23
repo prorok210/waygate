@@ -426,11 +426,8 @@ export function useOptionalAuth(): OptionalAuthState {
   if (!ctx) {
     return DEFAULT_OPTIONAL_AUTH;
   }
-  if (ctx.status === 'booting') {
-    return BOOTING_OPTIONAL_AUTH;
-  }
   if (!ctx.admin) {
-    return DEFAULT_OPTIONAL_AUTH;
+    return BOOTING_OPTIONAL_AUTH;
   }
   return {
     admin: ctx.admin,

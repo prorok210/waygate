@@ -20,6 +20,7 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
+    if (!canMutate) return;
     state.submitGeneral();
   };
 
@@ -101,6 +102,7 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
               <TextInput
                 id="general-profile-title"
                 name="profile_title"
+                disabled={!canMutate}
                 value={state.form.profile_title}
                 onChange={(event) => state.updateField('profile_title', event.target.value)}
                 placeholder={t('settings.general.profileTitlePlaceholder')}
@@ -122,6 +124,7 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
                 inputMode="numeric"
                 min={1}
                 max={720}
+                disabled={!canMutate}
                 value={state.form.profile_update_hours}
                 onChange={(event) => state.updateField('profile_update_hours', event.target.value)}
                 monospace
@@ -142,6 +145,7 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
                 name="sub_base_url"
                 type="url"
                 spellCheck={false}
+                disabled={!canMutate}
                 value={state.form.sub_base_url}
                 onChange={(event) => state.updateField('sub_base_url', event.target.value)}
                 placeholder={t('settings.general.subBaseUrlPlaceholder')}
@@ -161,6 +165,7 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
                 id="general-sub-prefix"
                 name="sub_prefix"
                 spellCheck={false}
+                disabled={!canMutate}
                 value={state.form.sub_prefix}
                 onChange={(event) => state.updateField('sub_prefix', event.target.value)}
                 placeholder={t('settings.general.subPrefixPlaceholder')}

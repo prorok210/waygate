@@ -28,6 +28,7 @@ export interface ChainMetadataFormProps {
   onEnabledChange: (enabled: boolean) => void;
   onEgressModeChange: (mode: Schemas['ChainEgressMode']) => void;
   onGatewayChange: (gatewayId: number | null) => void;
+  canMutate?: boolean;
 }
 
 export function ChainMetadataForm({
@@ -50,6 +51,7 @@ export function ChainMetadataForm({
   onEnabledChange,
   onEgressModeChange,
   onGatewayChange,
+  canMutate = true,
 }: ChainMetadataFormProps) {
   const { t } = useI18n();
 
@@ -82,6 +84,7 @@ export function ChainMetadataForm({
           <TextInput
             id="chain-name-input"
             monospace
+            disabled={!canMutate}
             hasError={Boolean(nameError)}
             value={draft.name}
             placeholder={t('chains.fieldChainNamePlaceholder')}
@@ -99,6 +102,7 @@ export function ChainMetadataForm({
         >
           <TextInput
             id="chain-label-input"
+            disabled={!canMutate}
             hasError={Boolean(labelError)}
             value={draft.label}
             placeholder={t('chains.fieldDisplayLabelPlaceholder')}
@@ -119,7 +123,7 @@ export function ChainMetadataForm({
             pattern="[0-9]*"
             maxLength={5}
             monospace
-            disabled={isDirectNamedInbound}
+            disabled={!canMutate || isDirectNamedInbound}
             hasError={Boolean(portError)}
             placeholder={String(defaultEntryPort)}
             value={
@@ -131,15 +135,18 @@ export function ChainMetadataForm({
         </FormField>
 
         <div className="flex flex-col gap-1.5">
-          <span className="type-table text-fg">{t('chains.fieldEnabledLabel')}</span>
+          <span className="type-table min-h-[1.25rem] leading-tight text-fg">
+            {t('chains.fieldEnabledLabel')}
+          </span>
           <button
             type="button"
             role="switch"
             aria-checked={draft.enabled}
+            disabled={!canMutate}
             data-testid="chain-enabled-switch"
             onClick={() => onEnabledChange(!draft.enabled)}
             className={cn(
-              'waygate-touch-target inline-flex h-11 items-center justify-between gap-3 rounded-md border px-3 text-left transition-[border-color,background-color] duration-150 md:h-10',
+              'waygate-touch-target inline-flex h-11 items-center justify-between gap-3 rounded-md border px-3 text-left transition-[border-color,background-color] duration-150 disabled:cursor-not-allowed disabled:opacity-60 md:h-10',
               draft.enabled
                 ? 'border-ok/40 bg-ok-tint/50 text-fg'
                 : 'border-line-control bg-input text-fg-secondary',
@@ -197,9 +204,10 @@ export function ChainMetadataForm({
                   key={mode}
                   type="button"
                   aria-pressed={active}
+                  disabled={!canMutate}
                   onClick={() => onEgressModeChange(mode)}
                   className={cn(
-                    'waygate-touch-target h-8 rounded-sm border px-2.5 text-[0.8125rem] font-medium transition-[background-color,color,border-color] duration-150 ease-out',
+                    'waygate-touch-target h-8 rounded-sm border px-2.5 text-[0.8125rem] font-medium transition-[background-color,color,border-color] duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-60',
                     active
                       ? 'border-accent-signal/55 bg-accent-tint/60 text-fg'
                       : 'border-transparent bg-transparent text-fg-secondary hover:bg-elevated/60 hover:text-fg',
@@ -221,6 +229,7 @@ export function ChainMetadataForm({
           >
             <Select
               id="chain-egress-gateway-select"
+              disabled={!canMutate}
               hasError={Boolean(gatewayError)}
               value={draft.gatewayId !== null ? String(draft.gatewayId) : ''}
               onValueChange={(rawVal) => {
@@ -248,6 +257,7 @@ export function ChainMetadataForm({
             <Select
               id="chain-client-inbound-select"
               data-testid="chain-client-inbound-select"
+              disabled={!canMutate}
               hasError={Boolean(inboundError)}
               value={selectedTag}
               onValueChange={(val) => onClientInboundTagChange?.(val)}
@@ -284,13 +294,15 @@ export function ChainMetadataForm({
                   port: primaryInbound.listen_port,
                 })}
               </span>
-              <Link
-                to="/nodes/$id/core/edit"
-                params={{ id: String(terminatingNode.id) }}
-                className="type-meta font-medium text-accent-signal hover:underline"
-              >
-                {t('chains.clientInboundAddOnNodeLink')}
-              </Link>
+              {canMutate ? (
+                <Link
+                  to="/nodes/$id/core/edit"
+                  params={{ id: String(terminatingNode.id) }}
+                  className="type-meta font-medium text-accent-signal hover:underline"
+                >
+                  {t('chains.clientInboundAddOnNodeLink')}
+                </Link>
+              ) : null}
             </div>
           </div>
         ) : null}

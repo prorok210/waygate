@@ -1,6 +1,15 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { AuthProvider, useAuth } from '../hooks/AuthContext';
+import { AuthProvider, useAuth, useOptionalAuth } from '../hooks/AuthContext';
+
+function OptionalAuthProbeView() {
+  const auth = useOptionalAuth();
+  return (
+    <div data-testid="optional-auth-flags">
+      {`owner=${auth.isOwner},operator=${auth.isOperator},viewer=${auth.isViewer},mutate=${auth.canMutate}`}
+    </div>
+  );
+}
 
 function AuthProbeView() {
   const { status, returnUrl, clearReturnUrl } = useAuth();
@@ -128,5 +137,53 @@ describe('AuthContext captureReturnUrl', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Clear Return URL' }));
     expect(screen.getByTestId('return-url')).toHaveTextContent('none');
+  });
+
+  it('useOptionalAuth fails closed when AuthProvider has no admin and stays permissive without a provider', async () => {
+    const outside = render(<OptionalAuthProbeView />);
+    expect(screen.getByTestId('optional-auth-flags')).toHaveTextContent(
+      'owner=true,operator=true,viewer=false,mutate=true',
+    );
+    outside.unmount();
+
+    let resolveHealth: ((res: Response) => void) | undefined;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/health') {
+        return new Promise<Response>((resolve) => {
+          resolveHealth = resolve;
+        });
+      }
+      return new Response(JSON.stringify({ code: 'unauthorized', error: 'Session required' }), {
+        status: 401,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    render(
+      <AuthProvider>
+        <AuthProbeView />
+        <OptionalAuthProbeView />
+      </AuthProvider>,
+    );
+
+    expect(screen.getByTestId('auth-status')).toHaveTextContent('booting');
+    expect(screen.getByTestId('optional-auth-flags')).toHaveTextContent(
+      'owner=false,operator=false,viewer=false,mutate=false',
+    );
+
+    resolveHealth?.(
+      new Response(JSON.stringify({ status: 'ok', version: '2.0.0' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      }),
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('auth-status')).toHaveTextContent('unauthenticated');
+    });
+    expect(screen.getByTestId('optional-auth-flags')).toHaveTextContent(
+      'owner=false,operator=false,viewer=false,mutate=false',
+    );
   });
 });

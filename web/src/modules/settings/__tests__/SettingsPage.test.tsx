@@ -20,7 +20,17 @@ function SubscriptionsRedirectProbe() {
   return <div data-testid="subscriptions-redirect-target">{`${loc.pathname}${searchStr}`}</div>;
 }
 
-function renderSettingsPage(initialEntry = '/settings', admin?: Schemas['AdminIdentity']) {
+const DEFAULT_TEST_OWNER: Schemas['AdminIdentity'] = {
+  id: 1,
+  username: 'admin-ops',
+  role: 'owner',
+  totp_enabled: false,
+};
+
+function renderSettingsPage(
+  initialEntry = '/settings',
+  admin: Schemas['AdminIdentity'] | null = DEFAULT_TEST_OWNER,
+) {
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: { retry: false, gcTime: 0 },
@@ -32,7 +42,7 @@ function renderSettingsPage(initialEntry = '/settings', admin?: Schemas['AdminId
     <I18nProvider>
       <QueryClientProvider client={queryClient}>
         <ToastProvider>
-          <AuthProvider skipInitialBoot initialAdmin={admin ?? null}>
+          <AuthProvider skipInitialBoot initialAdmin={admin}>
             <TestMemoryRouter
               initialEntries={[initialEntry]}
               routes={[

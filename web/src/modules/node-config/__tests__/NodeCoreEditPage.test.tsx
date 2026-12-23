@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useLocation } from '@tanstack/react-router';
+import { AuthProvider } from '@/modules/auth';
 import { chainsApi } from '@/modules/chains';
 import { nodesApi } from '@/modules/nodes';
 import { NodeCoreEditPage } from '@/pages/NodeCoreEditPage';
@@ -131,5 +132,29 @@ describe('NodeCoreEditPage (/nodes/$id/core/edit)', () => {
     expect(await screen.findByText('sing-box is not installed on standby-fi-04')).toBeInTheDocument();
     expect(screen.getByTestId('guard-install-core-btn')).toHaveTextContent('Install sing-box');
     expect(screen.queryByRole('button', { name: /Activate & Apply/i })).not.toBeInTheDocument();
+  });
+
+  it('navigates viewer back to /nodes when clicking Back to Nodes', async () => {
+    const user = userEvent.setup({ delay: null });
+    vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
+
+    const { wrapper } = renderWithProviders(
+      <AuthProvider
+        skipInitialBoot
+        initialAdmin={{ id: 2, username: 'viewer', role: 'viewer', totp_enabled: false }}
+      >
+        <LocationProbe />
+        <NodeCoreEditPage />
+      </AuthProvider>,
+      {
+        initialEntries: ['/nodes/1/core/edit'],
+        routePath: '/nodes/$id/core/edit',
+      },
+    );
+    render(wrapper);
+
+    expect(await screen.findByText('Read-only viewer session')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Back to Nodes' }));
+    await waitFor(() => expect(screen.getByTestId('core-edit-loc')).toHaveTextContent('/nodes'));
   });
 });

@@ -11,7 +11,7 @@ export const coresSingboxRu = {
   noInboundsHint: 'Добавьте хотя бы один клиентский вход с помощью кнопки «Добавить вход».',
   drawerCreateTitle: 'Добавить вход sing-box',
   drawerEditTitle: 'Редактировать вход: {{tag}}',
-  drawerSubtitle: 'Настройте слушатель, параметры протокола, TLS/REALITY и опции CDN.',
+  drawerSubtitle: 'Настройте порт прослушивания, параметры протокола, TLS/REALITY и опции CDN.',
   drawerProtocolLockedHint: 'Протокол нельзя изменить после создания входа.',
   protocolSelectAria: 'Выберите протокол входа sing-box',
   protocolHy2Desc: 'QUIC с обфускацией salamander, port hopping и лимитами скорости',

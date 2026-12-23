@@ -4,7 +4,7 @@ export const alertsEn = {
   subtitle: 'Inspect alert transitions, configure threshold rules, and manage active mutes',
   freshness: 'Stream {{sse}} · {{firing}} firing in window · {{mutes}} active mutes',
   newRule: 'New Rule',
-  newCustomRule: 'New Custom Rule',
+  newCustomRule: 'New Rule',
   newMute: 'Create Mute',
   tabsAriaLabel: 'Alerts sections',
   tabs: {
@@ -212,7 +212,7 @@ export const alertsEn = {
     subtitle:
       'Read-only configuration for inbound host security alerts (e.g., fail2ban, CrowdSec, or SSH guard). Secrets are never returned by the API.',
     disabledMessage:
-      'Inbound security webhook is currently disabled on the control plane. Requests to the endpoint return HTTP 503 until configured in server config.',
+      'Inbound security webhook is currently disabled on the control plane. Incoming webhook requests are rejected until enabled in server configuration.',
     tileStatus: 'Status',
     tileEndpoint: 'Endpoint Path',
     tileAuthHeader: 'Auth Header',

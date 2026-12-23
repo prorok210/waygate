@@ -245,7 +245,7 @@ export const nodesRu = {
     publishIpv6: 'Публиковать IPv6 в подписках',
     clientTransport: 'Клиентский транспорт',
     transitTransport: 'Транзитный транспорт',
-    dnsProvider: 'DNS провайдер',
+    dnsProvider: 'DNS-провайдер',
     dnsProviderMeta: 'Метаданные DNS-провайдера',
     ...nodesAddDrawerDnsRu,
     metaSchemaEmptyHelper:

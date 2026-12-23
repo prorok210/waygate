@@ -34,7 +34,7 @@ export const coresTransitRu = {
   transitTlsKeyFile: 'Файл приватного ключа TLS транзита',
   transitNoneListenAddr: 'Loopback-адрес прослушивания транзита',
   transitNoneNotice:
-    'Транзитный слушатель привязывается строго к loopback, чтобы TLS завершался на локальном обратном прокси или туннеле.',
+    'Транзитный сервер привязывается строго к loopback, чтобы TLS завершался на локальном обратном прокси или туннеле.',
   transitCdnHost: 'CDN / Edge-хост транзита',
   transitCdnHostPlaceholder: 'cdn-transit.example.com',
   transitCdnHostHint:

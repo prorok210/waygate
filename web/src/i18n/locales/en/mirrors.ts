@@ -207,6 +207,7 @@ export const mirrorsEn = {
       'TLS-ALPN-01 requires public TCP :443 reaching this agent directly without Cloudflare orange-cloud proxy.',
     acmeLastErrorBanner: 'Last ACME error: {{error}}',
     autoRenewNote: 'Certificates renew automatically 30 days before expiry.',
+    dnsAutomationTitle: 'DNS Automation',
     dnsSectionTitle: 'DNS Automation & ACME DNS-01',
     dnsProviderLabel: 'DNS Provider',
     dnsProviderNone: 'Manual DNS (no provider)',

@@ -47,6 +47,7 @@ export interface LiveFleetListProps {
   rowErrors: Readonly<Record<number, string>>;
   onSyncNode: (nodeId: number) => void;
   onRequestRestart: (node: Schemas['NodeDTO']) => void;
+  canMutate?: boolean;
   error?: string | null;
   onRetry?: () => void;
   className?: string;
@@ -64,6 +65,7 @@ export function LiveFleetList({
   rowErrors,
   onSyncNode,
   onRequestRestart,
+  canMutate = true,
   error,
   onRetry,
   className,
@@ -195,58 +197,60 @@ export function LiveFleetList({
                       ) : null}
                     </div>
 
-                    <div className="flex shrink-0 items-center gap-1">
-                      {isAgentOnly ? (
-                        <Button
-                          variant="secondary"
-                          size="sm"
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            void navigate({
-                              to: '/nodes/$id',
-                              params: { id: String(node.id) },
-                              search: { tab: 'core' },
-                            });
-                          }}
-                        >
-                          {t('overview.liveFleetConfigureCore')}
-                        </Button>
-                      ) : (
-                        <>
+                    {canMutate ? (
+                      <div className="flex shrink-0 items-center gap-1">
+                        {isAgentOnly ? (
                           <Button
-                            variant="ghost"
+                            variant="secondary"
                             size="sm"
-                            loading={isSyncing}
-                            disabled={isBusy}
-                            aria-label={t('overview.liveFleetSyncAria', { name: node.name })}
-                            title={t('overview.liveFleetSync')}
-                            className="size-7 px-0"
                             onClick={(event) => {
                               event.stopPropagation();
-                              onSyncNode(node.id);
+                              void navigate({
+                                to: '/nodes/$id',
+                                params: { id: String(node.id) },
+                                search: { tab: 'core' },
+                              });
                             }}
                           >
-                            {!isSyncing ? <Refresh size={13} /> : null}
+                            {t('overview.liveFleetConfigureCore')}
                           </Button>
+                        ) : (
+                          <>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              loading={isSyncing}
+                              disabled={isBusy}
+                              aria-label={t('overview.liveFleetSyncAria', { name: node.name })}
+                              title={t('overview.liveFleetSync')}
+                              className="size-7 px-0"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onSyncNode(node.id);
+                              }}
+                            >
+                              {!isSyncing ? <Refresh size={13} /> : null}
+                            </Button>
 
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            loading={isRestarting}
-                            disabled={isBusy}
-                            aria-label={t('overview.liveFleetRestartAria', { name: node.name })}
-                            title={t('overview.liveFleetRestart')}
-                            className="size-7 px-0"
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              onRequestRestart(node);
-                            }}
-                          >
-                            {!isRestarting ? <Rollback size={13} /> : null}
-                          </Button>
-                        </>
-                      )}
-                    </div>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              loading={isRestarting}
+                              disabled={isBusy}
+                              aria-label={t('overview.liveFleetRestartAria', { name: node.name })}
+                              title={t('overview.liveFleetRestart')}
+                              className="size-7 px-0"
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onRequestRestart(node);
+                              }}
+                            >
+                              {!isRestarting ? <Rollback size={13} /> : null}
+                            </Button>
+                          </>
+                        )}
+                      </div>
+                    ) : null}
                   </div>
 
                   {hasStatusBadges ? (

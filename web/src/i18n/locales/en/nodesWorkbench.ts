@@ -49,7 +49,7 @@ export const nodesWorkbenchEn = {
   previewTabConfig: 'config.json',
   previewTabVless: 'VLESS',
   previewTabClash: 'Clash',
-  previewTabSingbox: 'Sing-box',
+  previewTabSingbox: 'sing-box',
   previewTabXray: 'Xray JSON',
   previewSyntheticBadge: 'Sample chain',
   previewSyntheticInboundsBanner: 'Includes sample preview endpoints for unbound inbounds: {{list}}',

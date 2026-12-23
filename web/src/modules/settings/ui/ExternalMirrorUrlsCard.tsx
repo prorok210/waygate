@@ -186,7 +186,7 @@ export function ExternalMirrorUrlsCard({ onDirtyChange }: ExternalMirrorUrlsCard
                 data-testid="external-mirror-url-item"
                 className="flex items-center justify-between gap-2 rounded-lg border border-line-hairline bg-input px-3 py-2"
               >
-                <span translate="no" className="type-mono-sm min-w-0 truncate text-fg">
+                <span translate="no" className="type-mono-sm min-w-0 break-all whitespace-normal text-fg">
                   {url}
                 </span>
                 <div className="flex shrink-0 items-center gap-1">

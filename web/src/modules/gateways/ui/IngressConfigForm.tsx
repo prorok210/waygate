@@ -39,11 +39,9 @@ export function IngressConfigForm({
   const [internalState, setInternalState] = useState<IngressBuilderState>(() =>
     createDefaultIngressState(initialProtocol),
   );
-  const [localError] = useState<string | null>(null);
-
   const isControlled = value !== undefined && onChange !== undefined;
   const state = isControlled ? value : internalState;
-  const buildError = onValidationError !== undefined ? (externalError ?? null) : localError;
+  const buildError = onValidationError !== undefined ? (externalError ?? null) : null;
 
   const commitState = (next: IngressBuilderState) => {
     onValidationError?.(null);

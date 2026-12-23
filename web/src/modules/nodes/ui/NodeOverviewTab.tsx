@@ -126,8 +126,6 @@ export function NodeOverviewTab({
         hostInfoError={Boolean(hostInfoError)}
         onRetryHostInfo={onRefreshHostInfo}
         onOpenCoreTab={onOpenCoreTab}
-        canRevokeCert={canRevokeCert}
-        onRevokeCert={onRevokeCert}
       />
 
       {/* 2. Symmetric Endpoints + Linked Resources Row */}

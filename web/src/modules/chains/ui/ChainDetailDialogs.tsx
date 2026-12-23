@@ -4,7 +4,7 @@ import { useI18n, usePlural } from '@/i18n';
 import { ApplyChangesModal, useClusterPending } from '@/modules/cluster';
 
 export interface ChainDetailGuardViewProps {
-  kind: 'invalid-id' | 'loading' | 'not-found' | 'error';
+  kind: 'invalid-id' | 'loading' | 'not-found' | 'error' | 'viewer-forbidden';
   chainId?: number | null;
   errorMessage?: string;
   onBack: () => void;
@@ -26,6 +26,16 @@ export function ChainDetailGuardView({
         <Skeleton variant="card" />
         <Skeleton variant="chart" />
       </div>
+    );
+  }
+  if (kind === 'viewer-forbidden') {
+    return (
+      <EmptyState
+        icon={<NavChains size={20} />}
+        title={t('nav.viewerBannerTitle')}
+        description={t('nav.viewerBannerDescription')}
+        primaryAction={{ label: t('chains.backToChains'), onClick: onBack }}
+      />
     );
   }
   if (kind === 'invalid-id') {
