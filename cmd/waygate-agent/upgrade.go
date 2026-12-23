@@ -176,7 +176,7 @@ func runUpgradeWithDeps(ctx context.Context, args []string, deps upgradeDeps, st
 	if restarted {
 		_, _ = fmt.Fprintln(stdout, "restarted waygate-agent service")
 	} else {
-		_, _ = fmt.Fprintln(stdout, "restart skipped (systemctl unavailable on this host)")
+		_, _ = fmt.Fprintln(stdout, "restart skipped (systemctl unavailable or waygate-agent service inactive)")
 	}
 	return nil
 }

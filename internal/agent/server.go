@@ -1202,7 +1202,10 @@ func (s *Server) triggerDelayedRestart() {
 		timer := time.NewTimer(defaultSelfUpdateRestartDelay)
 		defer timer.Stop()
 		<-timer.C
-		if !s.keepCoreOnExit && s.core.Status(context.Background()).CoreRunning {
+		statusCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		coreRunning := !s.keepCoreOnExit && s.core.Status(statusCtx).CoreRunning
+		cancel()
+		if coreRunning {
 			s.restartMu.Lock()
 			s.restartQueued = false
 			s.restartMu.Unlock()

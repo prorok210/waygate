@@ -873,7 +873,10 @@ func handleAgentTarEntry(hdr *tar.Header, tr io.Reader, dstPath string, found *b
 	if hdr.Typeflag != tar.TypeReg {
 		return fmt.Errorf("%w: tar waygate-agent entry must be a regular file", ErrSelfUpdateInvalidRequest)
 	}
-	if hdr.Size <= 0 || hdr.Size > maxSelfUpdateBinaryBytes {
+	if hdr.Size <= 0 {
+		return fmt.Errorf("%w: tar waygate-agent entry must be non-empty", ErrSelfUpdateInvalidRequest)
+	}
+	if hdr.Size > maxSelfUpdateBinaryBytes {
 		return ErrSelfUpdateTooLarge
 	}
 	if *found {
@@ -1002,7 +1005,7 @@ func (u *SelfUpdater) verifyCandidateSmoke(ctx context.Context, binaryPath, targ
 	out, err := runBoundedCommand(ctx, u.execTimeout, binaryPath, "version")
 	if err != nil {
 		if msg := SanitizeText(out, 160); msg != "" {
-			return fmt.Errorf("%w: %s", ErrSelfUpdateSmokeFailed, msg)
+			return fmt.Errorf("%w: %s: %w", ErrSelfUpdateSmokeFailed, msg, err)
 		}
 		return fmt.Errorf("%w: %w", ErrSelfUpdateSmokeFailed, err)
 	}
@@ -1043,9 +1046,9 @@ func (u *SelfUpdater) swapWithBackupAndVerify(
 	}
 	if postErr != nil {
 		if rbErr := atomicSwapFile(backupPath, targetPath); rbErr != nil {
-			return fmt.Errorf("%w: post-swap check failed (%s); rollback failed (%s)", ErrSelfUpdateSmokeFailed, SanitizeError(postErr), SanitizeError(rbErr))
+			return fmt.Errorf("%w: post-swap check failed (%w); rollback failed (%w)", ErrSelfUpdateSmokeFailed, postErr, rbErr)
 		}
-		return fmt.Errorf("%w: post-swap check failed (rolled back): %s", ErrSelfUpdateSmokeFailed, SanitizeError(postErr))
+		return fmt.Errorf("%w: post-swap check failed (rolled back): %w", ErrSelfUpdateSmokeFailed, postErr)
 	}
 	return nil
 }
