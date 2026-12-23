@@ -261,6 +261,25 @@ func (s *Store) DeleteExternalGateway(ctx context.Context, id int64) error {
 		return fmt.Errorf("store: delete external gateway: %w: gateway is referenced by %d chain(s)", ErrConflict, refCount)
 	}
 
+	var profileRefCount int
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM routing_profiles rp
+		WHERE jsonb_typeof(rp.rules_json) = 'array'
+		  AND EXISTS (
+			SELECT 1
+			FROM jsonb_array_elements(rp.rules_json) AS rule
+			WHERE rule->>'action' = 'gateway'
+			  AND rule->'gateway_id' = to_jsonb($1::bigint)
+		  )`,
+		id,
+	).Scan(&profileRefCount); err != nil {
+		return mapDBError("store: check external gateway routing profile references", err)
+	}
+	if profileRefCount > 0 {
+		return fmt.Errorf("store: delete external gateway: %w: gateway is referenced by %d routing profile(s)", ErrConflict, profileRefCount)
+	}
+
 	tag, err := tx.Exec(ctx, `DELETE FROM external_gateways WHERE id = $1`, id)
 	if err != nil {
 		return mapDeleteDBError("store: delete external gateway", err)
@@ -414,7 +433,88 @@ func validateAndNormalizeNodeHop(idx int, prev *ChainHop, h *ChainHop, seenNodes
 	return validateNodeHopPlacementFields(idx, h)
 }
 
+func validateNodeHopPoolAndProtocol(idx int, h *ChainHop) error {
+	poolGroup, err := normalizeStorePoolGroup(idx, h.PoolGroup)
+	if err != nil {
+		return err
+	}
+	h.PoolGroup = poolGroup
+
+	strategy, err := normalizeStorePoolStrategy(idx, poolGroup, h.PoolStrategy)
+	if err != nil {
+		return err
+	}
+	h.PoolStrategy = strategy
+
+	tp, err := normalizeStoreTransitProtocol(idx, h.TransitFamily, h.TransitProtocol)
+	if err != nil {
+		return err
+	}
+	h.TransitProtocol = tp
+	return nil
+}
+
+func normalizeStorePoolGroup(idx int, raw string) (string, error) {
+	poolGroup := strings.TrimSpace(strings.ToLower(raw))
+	if poolGroup == "" {
+		return "", nil
+	}
+	if idx == 0 {
+		return "", fmt.Errorf("%w: hop 0 pool_group must be empty", ErrInvalidInput)
+	}
+	if len(poolGroup) > 32 {
+		return "", fmt.Errorf("%w: hop %d pool_group must be at most 32 characters", ErrInvalidInput, idx)
+	}
+	for i := 0; i < len(poolGroup); i++ {
+		ch := poolGroup[i]
+		ok := (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || (i > 0 && (ch == '-' || ch == '_'))
+		if !ok {
+			return "", fmt.Errorf("%w: hop %d pool_group contains invalid characters", ErrInvalidInput, idx)
+		}
+	}
+	return poolGroup, nil
+}
+
+func normalizeStorePoolStrategy(idx int, poolGroup, raw string) (string, error) {
+	strategy := strings.TrimSpace(strings.ToLower(raw))
+	switch strategy {
+	case "":
+		if poolGroup != "" {
+			return "urltest", nil
+		}
+		return "", nil
+	case "failover", "urltest":
+		if poolGroup == "" {
+			return "", fmt.Errorf("%w: hop %d pool_strategy requires pool_group", ErrInvalidInput, idx)
+		}
+		return strategy, nil
+	default:
+		return "", fmt.Errorf("%w: hop %d pool_strategy must be 'failover' or 'urltest'", ErrInvalidInput, idx)
+	}
+}
+
+func normalizeStoreTransitProtocol(idx int, transitFamily, raw string) (string, error) {
+	tp := strings.TrimSpace(strings.ToLower(raw))
+	switch tp {
+	case "":
+		return "", nil
+	case "vless", "anytls", "hysteria2":
+		if idx == 0 {
+			return "", fmt.Errorf("%w: hop 0 transit_protocol must be empty", ErrInvalidInput)
+		}
+		if tp == "hysteria2" && transitFamily == "wg0" {
+			return "", fmt.Errorf("%w: hop %d transit_protocol 'hysteria2' is incompatible with transit_family 'wg0'", ErrInvalidInput, idx)
+		}
+		return tp, nil
+	default:
+		return "", fmt.Errorf("%w: hop %d transit_protocol must be 'vless', 'anytls', or 'hysteria2'", ErrInvalidInput, idx)
+	}
+}
+
 func validateNodeHopPlacementFields(idx int, h *ChainHop) error {
+	if err := validateNodeHopPoolAndProtocol(idx, h); err != nil {
+		return err
+	}
 	if idx == 0 {
 		if strings.TrimSpace(h.TransitUUID) != "" {
 			return fmt.Errorf("%w: hop 0 transit_uuid must be empty", ErrInvalidInput)
@@ -468,11 +568,20 @@ func validateAndNormalizeGatewayHop(
 	if strings.TrimSpace(h.FallbackTransitInboundTag) != "" {
 		return fmt.Errorf("%w: hop %d gateway hop must not specify fallback_transit_inbound_tag", ErrInvalidInput, idx)
 	}
+	if strings.TrimSpace(h.PoolGroup) != "" || strings.TrimSpace(h.PoolStrategy) != "" {
+		return fmt.Errorf("%w: hop %d gateway hop must not specify pool_group or pool_strategy", ErrInvalidInput, idx)
+	}
+	if strings.TrimSpace(h.TransitProtocol) != "" {
+		return fmt.Errorf("%w: hop %d gateway hop must not specify transit_protocol", ErrInvalidInput, idx)
+	}
 	seenGateways[*h.GatewayID] = true
 	h.TransitFamily = "auto"
 	h.TransitInboundTag = ""
 	h.FallbackTransitInboundTag = ""
 	h.TransitUUID = ""
+	h.PoolGroup = ""
+	h.PoolStrategy = ""
+	h.TransitProtocol = ""
 	return nil
 }
 
@@ -509,6 +618,34 @@ func validateAndNormalizeChainHops(hops []ChainHop, egressMode string, chainGate
 			return fmt.Errorf("%w: hop %d kind must be %q or %q", ErrInvalidInput, i, ChainHopKindNode, ChainHopKindGateway)
 		}
 	}
+	return validateChainHopPools(hops)
+}
+
+func validateChainHopPools(hops []ChainHop) error {
+	seenGroups := make(map[string]struct{})
+	for i := 0; i < len(hops); {
+		g := hops[i].PoolGroup
+		if g == "" {
+			i++
+			continue
+		}
+		if _, dup := seenGroups[g]; dup {
+			return fmt.Errorf("%w: pool_group %q must consist of contiguous hops", ErrInvalidInput, g)
+		}
+		seenGroups[g] = struct{}{}
+		strategy := hops[i].PoolStrategy
+		j := i + 1
+		for j < len(hops) && hops[j].PoolGroup == g {
+			if hops[j].PoolStrategy != strategy {
+				return fmt.Errorf("%w: pool_group %q hops must share the same pool_strategy", ErrInvalidInput, g)
+			}
+			j++
+		}
+		if j-i < 2 {
+			return fmt.Errorf("%w: pool_group %q must contain at least 2 contiguous node hops", ErrInvalidInput, g)
+		}
+		i = j
+	}
 	return nil
 }
 
@@ -540,11 +677,12 @@ func insertChainHopsTx(ctx context.Context, tx pgx.Tx, chainID int64, hops []Cha
 	for i := range hops {
 		var hopID int64
 		err := tx.QueryRow(ctx, `
-			INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_inbound_tag, fallback_transit_inbound_tag, transit_uuid)
-			VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9)
+			INSERT INTO chain_hops(chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_inbound_tag, fallback_transit_inbound_tag, transit_uuid, pool_group, pool_strategy, transit_protocol)
+			VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 			RETURNING id`,
 			chainID, hops[i].HopOrder, hops[i].Kind, hops[i].NodeID, hops[i].GatewayID,
 			hops[i].TransitFamily, hops[i].TransitInboundTag, hops[i].FallbackTransitInboundTag, hops[i].TransitUUID,
+			hops[i].PoolGroup, hops[i].PoolStrategy, hops[i].TransitProtocol,
 		).Scan(&hopID)
 		if err != nil {
 			return mapDBError("store: insert chain hop", err)
@@ -620,7 +758,9 @@ func scanChain(scanner pgx.Row) (*Chain, error) {
 func scanChainHop(scanner pgx.Row) (ChainHop, error) {
 	var h ChainHop
 	if err := scanner.Scan(
-		&h.ID, &h.ChainID, &h.HopOrder, &h.Kind, &h.NodeID, &h.GatewayID, &h.TransitFamily, &h.TransitInboundTag, &h.FallbackTransitInboundTag, &h.TransitUUID,
+		&h.ID, &h.ChainID, &h.HopOrder, &h.Kind, &h.NodeID, &h.GatewayID,
+		&h.TransitFamily, &h.TransitInboundTag, &h.FallbackTransitInboundTag, &h.TransitUUID,
+		&h.PoolGroup, &h.PoolStrategy, &h.TransitProtocol,
 	); err != nil {
 		return ChainHop{}, err
 	}
@@ -629,7 +769,7 @@ func scanChainHop(scanner pgx.Row) (ChainHop, error) {
 
 func fetchChainHops(ctx context.Context, q pgQuerier, chainID int64) ([]ChainHop, error) {
 	rows, err := q.Query(ctx, `
-		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_inbound_tag, fallback_transit_inbound_tag, transit_uuid
+		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_inbound_tag, fallback_transit_inbound_tag, transit_uuid, pool_group, pool_strategy, transit_protocol
 		FROM chain_hops
 		WHERE chain_id = $1
 		ORDER BY hop_order ASC`, chainID)
@@ -695,7 +835,7 @@ func hydrateChainsHops(ctx context.Context, q pgQuerier, chains []Chain) error {
 		idxByID[chains[i].ID] = i
 	}
 	rows, err := q.Query(ctx, `
-		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_inbound_tag, fallback_transit_inbound_tag, transit_uuid
+		SELECT id, chain_id, hop_order, kind, node_id, gateway_id, transit_family, transit_inbound_tag, fallback_transit_inbound_tag, transit_uuid, pool_group, pool_strategy, transit_protocol
 		FROM chain_hops
 		WHERE chain_id = ANY($1)
 		ORDER BY chain_id ASC, hop_order ASC`, ids)

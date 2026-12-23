@@ -27,6 +27,9 @@ var (
 	ErrNotFound = errors.New("store: not found")
 	// ErrConflict is returned when an insert or update violates a UNIQUE constraint.
 	ErrConflict = errors.New("store: conflict")
+	// ErrRoutingProfileCoreTypeConflict is returned when changing a node's core_type
+	// while routing profiles are still bound to that node.
+	ErrRoutingProfileCoreTypeConflict = errors.New("store: cannot change core_type while routing profiles are bound")
 	// ErrInvalidInput is returned when a caller supplies an invalid argument.
 	ErrInvalidInput = errors.New("store: invalid input")
 	// ErrLastAdmin is returned when attempting to delete the sole remaining admin account.
@@ -308,4 +311,12 @@ func mapDeleteDBError(op string, err error) error {
 		return fmt.Errorf("%s: %w", op, ErrConflict)
 	}
 	return mapDBError(op, err)
+}
+
+// Pool exposes the underlying pgx connection pool for cluster coordination such as leader election.
+func (s *Store) Pool() *pgxpool.Pool {
+	if s == nil {
+		return nil
+	}
+	return s.pool
 }

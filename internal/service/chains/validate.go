@@ -420,6 +420,9 @@ func storeChainToXrayChain(c store.Chain) topology.ChainConfig {
 			TransitInboundTag:         h.TransitInboundTag,
 			FallbackTransitInboundTag: h.FallbackTransitInboundTag,
 			TransitUUID:               h.TransitUUID,
+			PoolGroup:                 h.PoolGroup,
+			PoolStrategy:              h.PoolStrategy,
+			TransitProtocol:           h.TransitProtocol,
 		}
 	}
 	return cc

@@ -75,6 +75,11 @@ type TransitInboundPlan struct {
 	WSHost            string
 	GRPCServiceName   string
 	PaddingScheme     []string
+	Fallback          *AnyTLSFallbackConfig
+	Obfs              string
+	ObfsPassword      string
+	UpMbps            int
+	DownMbps          int
 	RealitySNI        string
 	RealityPrivateKey string
 	RealityShortIDs   []string
@@ -107,6 +112,10 @@ type NextHopOutboundPlan struct {
 	IdleSessionCheckInterval string
 	IdleSessionTimeout       string
 	MinIdleSession           int
+	Obfs                     string
+	ObfsPassword             string
+	UpMbps                   int
+	DownMbps                 int
 	RealitySNI               string
 	RealityPubKey            string
 	RealityShortID           string
@@ -333,6 +342,7 @@ func (a *singboxPlanAccumulator) initCanonicalPreferEdges(groups []topology.Clie
 func isSingboxPreferNodeHop(c topology.CompiledChain, nextIdx int) bool {
 	return nextIdx < len(c.Hops) &&
 		c.Hops[nextIdx].Kind == topology.ChainHopKindNode &&
+		c.Hops[nextIdx].PoolGroup == "" &&
 		topology.HopUsesBalancer(c.Hops[nextIdx])
 }
 
@@ -523,7 +533,15 @@ func (a *singboxPlanAccumulator) inboundConfigFromGroup(g topology.ClientListene
 		IdleSessionCheckInterval: inb.IdleSessionCheckInterval,
 		IdleSessionTimeout:       inb.IdleSessionTimeout,
 		MinIdleSession:           inb.MinIdleSession,
+		Fallback:                 anyTLSFallbackFromParts(inb.FallbackServer, inb.FallbackServerPort),
 	}
+}
+
+func anyTLSFallbackFromParts(server string, port int) *AnyTLSFallbackConfig {
+	if server == "" || port <= 0 {
+		return nil
+	}
+	return &AnyTLSFallbackConfig{Server: server, ServerPort: port}
 }
 
 func (a *singboxPlanAccumulator) populateClientReality(grp *ClientGroupPlan, inb topology.ResolvedClientInbound) error {
@@ -580,6 +598,9 @@ func (a *singboxPlanAccumulator) populateClientRoutes(grp *ClientGroupPlan, chai
 }
 
 func (a *singboxPlanAccumulator) routeTargetForChain(c topology.CompiledChain, curHopOrder int) (string, bool) {
+	if firstIdx, lastIdx, ok := topology.NextHopPoolRange(c.Hops, curHopOrder); ok && lastIdx > firstIdx {
+		return fmt.Sprintf("bal-c%d-h%d", c.Cfg.ID, c.Hops[firstIdx].HopOrder), false
+	}
 	if nextIdx := curHopOrder + 1; isSingboxPreferNodeHop(c, nextIdx) {
 		edgeKey := singboxEdgeKey{chainID: c.Cfg.ID, hopOrder: c.Hops[nextIdx].HopOrder}
 		if balTag, ok := a.balTagByEdge[edgeKey]; ok {
@@ -690,9 +711,10 @@ func (a *singboxPlanAccumulator) claimTransitGroupPort(tag string) (topology.Res
 		port = tin.Port
 		wirePfx = topology.NamedTransitInboundWireTagPrefix(tag)
 	}
-	netKey := fmt.Sprintf("tcp:%d", port)
+	netProto := InboundNetwork(tin.Protocol)
+	netKey := fmt.Sprintf("%s:%d", netProto, port)
 	if prev := a.usedNetPt[netKey]; prev != "" {
-		return topology.ResolvedTransitInbound{}, 0, "", fmt.Errorf("xray: node %q tcp port %d collision between %s and %s", a.vn.Cfg.Name, port, prev, wirePfx)
+		return topology.ResolvedTransitInbound{}, 0, "", fmt.Errorf("singbox: node %q %s port %d collision between %s and %s", a.vn.Cfg.Name, netProto, port, prev, wirePfx)
 	}
 	a.usedNetPt[netKey] = wirePfx
 	return tin, port, wirePfx, nil
@@ -811,6 +833,14 @@ func (a *singboxPlanAccumulator) populatePublicTransitInboundPlan(
 	inb.TLSALPN = append([]string(nil), tin.TLSALPN...)
 	if proto == topology.ClientProtocolAnyTLS {
 		inb.PaddingScheme = append([]string(nil), tin.PaddingScheme...)
+		inb.Fallback = anyTLSFallbackFromParts(tin.FallbackServer, tin.FallbackServerPort)
+		return
+	}
+	if proto == topology.ClientProtocolHysteria2 {
+		inb.Obfs = tin.Obfs
+		inb.ObfsPassword = tin.ObfsPassword
+		inb.UpMbps = tin.UpMbps
+		inb.DownMbps = tin.DownMbps
 		return
 	}
 	inb.Transport = tin.Transport
@@ -825,11 +855,21 @@ func (a *singboxPlanAccumulator) populatePublicTransitInboundPlan(
 }
 
 func (a *singboxPlanAccumulator) ensureChainTarget(c topology.CompiledChain, curHopOrder int) error {
-	if curHopOrder+1 < len(c.Hops) {
-		nextHop := c.Hops[curHopOrder+1]
+	startIdx := curHopOrder + 1
+	if curHopOrder >= 0 && curHopOrder < len(c.Hops) && c.Hops[curHopOrder].PoolGroup != "" {
+		startIdx = topology.HopPoolEndIdx(c.Hops, curHopOrder) + 1
+	}
+	if startIdx < len(c.Hops) {
+		nextHop := c.Hops[startIdx]
 		if nextHop.Kind == topology.ChainHopKindGateway {
 			tag := fmt.Sprintf("gw-c%d-h%d", c.Cfg.ID, nextHop.HopOrder)
 			return a.addGatewayOutbound(tag, nextHop.GatewayConfig)
+		}
+		if nextHop.PoolGroup != "" {
+			endIdx := topology.HopPoolEndIdx(c.Hops, startIdx)
+			if endIdx > startIdx {
+				return a.addPoolNextHopOutbounds(c.Cfg.ID, c.Hops, startIdx, endIdx)
+			}
 		}
 		nextVN := a.compiled.NodesByID[nextHop.NodeID]
 		if topology.HopUsesBalancer(nextHop) {
@@ -850,6 +890,37 @@ func (a *singboxPlanAccumulator) ensureChainTarget(c topology.CompiledChain, cur
 	default:
 		return fmt.Errorf("xray: unsupported egress_mode %q", c.Cfg.EgressMode)
 	}
+}
+
+func (a *singboxPlanAccumulator) addPoolNextHopOutbounds(chainID int64, hops []topology.ChainHopConfig, firstIdx, lastIdx int) error {
+	balTag := fmt.Sprintf("bal-c%d-h%d", chainID, hops[firstIdx].HopOrder)
+	if _, dup := a.seenBal[balTag]; dup {
+		return nil
+	}
+	outbounds := make([]string, 0, lastIdx-firstIdx+1)
+	for i := firstIdx; i <= lastIdx; i++ {
+		nh := hops[i]
+		nextVN := a.compiled.NodesByID[nh.NodeID]
+		tag := fmt.Sprintf("hop-c%d-h%d", chainID, nh.HopOrder)
+		if err := a.addNextHopOutbound(tag, nh, nextVN, nh.TransitFamily); err != nil {
+			return err
+		}
+		outbounds = append(outbounds, tag)
+	}
+	tolerance := a.plan.Config.EffectiveURLTestTolerance()
+	if strings.EqualFold(strings.TrimSpace(hops[firstIdx].PoolStrategy), topology.PoolStrategyFailover) {
+		// High latency hysteresis keeps the primary hop sticky during normal jitter
+		// while still failing over when the primary degrades or becomes unreachable.
+		tolerance = max(tolerance, 10000)
+	}
+	a.seenBal[balTag] = struct{}{}
+	a.plan.PreferBalancers = append(a.plan.PreferBalancers, BalancerPlan{
+		Tag:       balTag,
+		Outbounds: outbounds,
+		Interval:  a.plan.Config.EffectiveURLTestInterval(),
+		Tolerance: tolerance,
+	})
+	return nil
 }
 
 func (a *singboxPlanAccumulator) addGatewayOutbound(tag string, cfg *upstream.NormalizedConfig) error {
@@ -897,6 +968,9 @@ func (a *singboxPlanAccumulator) buildSingboxBalancerMembers(canon singboxCanoni
 	if !topology.IsPreferTransitFamily(nextHop.TransitFamily) {
 		primaryTag := canon.outPrefix + "-pri"
 		fallbackTag := canon.outPrefix + "-fb"
+		if err := a.validateHopTransitProtocol(nextHop, nextVN, nextHop.TransitFamily); err != nil {
+			return nil, err
+		}
 		if err := a.addNextHopOutboundForInboundWithUUID(primaryTag, nextHop.TransitInboundTag, nextVN, nextHop.TransitFamily, canon.transitUUID); err != nil {
 			return nil, err
 		}
@@ -909,6 +983,9 @@ func (a *singboxPlanAccumulator) buildSingboxBalancerMembers(canon singboxCanoni
 	fallbackFam := topology.FallbackTransitFamily(nextHop.TransitFamily)
 	primaryTag := fmt.Sprintf("%s-%s", canon.outPrefix, topology.TransitFamilyTagSuffix(primaryFam))
 	secondaryTag := fmt.Sprintf("%s-%s", canon.outPrefix, topology.TransitFamilyTagSuffix(fallbackFam))
+	if err := a.validateHopTransitProtocol(nextHop, nextVN, primaryFam); err != nil {
+		return nil, err
+	}
 	if err := a.addNextHopOutboundForInboundWithUUID(primaryTag, nextHop.TransitInboundTag, nextVN, primaryFam, canon.transitUUID); err != nil {
 		return nil, err
 	}
@@ -918,6 +995,9 @@ func (a *singboxPlanAccumulator) buildSingboxBalancerMembers(canon singboxCanoni
 	if fbTag == "" {
 		return []string{primaryTag, secondaryTag}, nil
 	}
+	if err := a.validateInboundTransitProtocol(nextHop, fbTag, nextVN, topology.TransitFamilyIPv4); err != nil {
+		return nil, err
+	}
 	fallbackTag := canon.outPrefix + "-fb"
 	if err := a.addNextHopOutboundForInboundWithUUID(fallbackTag, fbTag, nextVN, topology.TransitFamilyIPv4, canon.transitUUID); err != nil {
 		return nil, err
@@ -925,7 +1005,35 @@ func (a *singboxPlanAccumulator) buildSingboxBalancerMembers(canon singboxCanoni
 	return []string{primaryTag, secondaryTag, fallbackTag}, nil
 }
 
+func (a *singboxPlanAccumulator) validateHopTransitProtocol(nextHop topology.ChainHopConfig, nextVN topology.CompiledNode, family string) error {
+	if err := a.validateInboundTransitProtocol(nextHop, nextHop.TransitInboundTag, nextVN, family); err != nil {
+		return err
+	}
+	if fbTag := strings.TrimSpace(nextHop.FallbackTransitInboundTag); fbTag != "" {
+		return a.validateInboundTransitProtocol(nextHop, fbTag, nextVN, family)
+	}
+	return nil
+}
+
+func (a *singboxPlanAccumulator) validateInboundTransitProtocol(nextHop topology.ChainHopConfig, inboundTag string, nextVN topology.CompiledNode, family string) error {
+	if family == topology.TransitFamilyWG0 || nextHop.TransitProtocol == "" {
+		return nil
+	}
+	tin, err := topology.ResolveNodeTransitInbound(nextVN, inboundTag, a.compiled.Defaults)
+	if err != nil {
+		return err
+	}
+	proto := topology.FirstNonEmpty(tin.Protocol, topology.ClientProtocolVLESS)
+	if !strings.EqualFold(nextHop.TransitProtocol, proto) {
+		return fmt.Errorf("singbox: chain hop %d transit_protocol %q does not match resolved inbound %q protocol %q", nextHop.HopOrder, nextHop.TransitProtocol, tin.Tag, proto)
+	}
+	return nil
+}
+
 func (a *singboxPlanAccumulator) addNextHopOutbound(tag string, nextHop topology.ChainHopConfig, nextVN topology.CompiledNode, family string) error {
+	if err := a.validateHopTransitProtocol(nextHop, nextVN, family); err != nil {
+		return err
+	}
 	return a.addNextHopOutboundForInboundWithUUID(tag, nextHop.TransitInboundTag, nextVN, family, nextHop.TransitUUID)
 }
 
@@ -982,11 +1090,17 @@ func (a *singboxPlanAccumulator) addNextHopOutboundForInboundWithUUID(tag, inbou
 		DomainStrategy: ep.DomainStrategy,
 		Fingerprint:    fp,
 	}
-	if proto == topology.ClientProtocolAnyTLS {
+	switch proto {
+	case topology.ClientProtocolAnyTLS:
 		nh.IdleSessionCheckInterval = tin.IdleSessionCheckInterval
 		nh.IdleSessionTimeout = tin.IdleSessionTimeout
 		nh.MinIdleSession = tin.MinIdleSession
-	} else {
+	case topology.ClientProtocolHysteria2:
+		nh.Obfs = tin.Obfs
+		nh.ObfsPassword = tin.ObfsPassword
+		nh.UpMbps = tin.UpMbps
+		nh.DownMbps = tin.DownMbps
+	default:
 		nh.Transport = tin.Transport
 		nh.WSPath = tin.WSPath
 		nh.WSHost = tin.WSHost

@@ -59,7 +59,7 @@ const NodeDetailPage = lazy(
   ),
 );
 const NodeCoreEditPage = lazy(
-  withNamespaces(['nodes', 'cores', 'chains', 'transitInbounds'], () =>
+  withNamespaces(['nodes', 'cores', 'chains', 'transitInbounds', 'routingProfiles'], () =>
     import('@/pages/NodeCoreEditPage').then((m) => ({ default: m.NodeCoreEditPage })),
   ),
 );
@@ -105,8 +105,9 @@ const AccountPage = lazy(
   withNamespaces(['account'], () => import('@/pages/AccountPage').then((m) => ({ default: m.AccountPage }))),
 );
 const SettingsPage = lazy(
-  withNamespaces(['settings', 'admins', 'apiTokens', 'mirrors', 'cores', 'nodes', 'providers'], () =>
-    import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
+  withNamespaces(
+    ['settings', 'admins', 'apiTokens', 'mirrors', 'cores', 'nodes', 'providers', 'routingProfiles'],
+    () => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
   ),
 );
 

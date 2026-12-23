@@ -133,16 +133,31 @@ func (s *ClusterSyncer) buildLoadedClusterFromSnapshot(ctx context.Context, snap
 	}
 
 	defaults := s.effectiveCoreDefaults()
-	state := topology.ClusterState{
-		Nodes:         nodeConfigs,
-		Chains:        chainConfigs,
-		Bindings:      bindings,
-		APIPort:       s.apiPort,
-		XHTTPPath:     defaults.XHTTPPath,
-		XHTTPMode:     defaults.XHTTPMode,
-		XPaddingBytes: defaults.XPaddingBytes,
-		Fingerprint:   defaults.Fingerprint,
+	routingProfiles, nodeRoutingProfiles, rpErr := convertStoreRoutingProfiles(snap.RoutingProfiles, snap.NodeRoutingProfiles)
+	if rpErr != nil {
+		return nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "invalid routing profile configuration",
+			Err:    rpErr,
+		}
 	}
+	state := topology.ClusterState{
+		Nodes:               nodeConfigs,
+		Chains:              chainConfigs,
+		Bindings:            bindings,
+		APIPort:             s.apiPort,
+		XHTTPPath:           defaults.XHTTPPath,
+		XHTTPMode:           defaults.XHTTPMode,
+		XPaddingBytes:       defaults.XPaddingBytes,
+		Fingerprint:         defaults.Fingerprint,
+		RoutingProfiles:     routingProfiles,
+		NodeRoutingProfiles: nodeRoutingProfiles,
+	}
+	rpGateways, rpGWErr := s.resolveRoutingProfileGateways(ctx, state, snap.Gateways, clusterIPs, opts.decryptSecrets, opts.dnsMode)
+	if rpGWErr != nil {
+		return nil, rpGWErr
+	}
+	state.RoutingGatewayConfigs = rpGateways
 	compiled, err := s.compileLoadedClusterOnce(&state, nodeContexts, opts)
 	if err != nil {
 		return nil, err
@@ -293,6 +308,9 @@ func (s *ClusterSyncer) buildClusterChainConfigs(
 				TransitInboundTag:         h.TransitInboundTag,
 				FallbackTransitInboundTag: h.FallbackTransitInboundTag,
 				TransitUUID:               h.TransitUUID,
+				PoolGroup:                 h.PoolGroup,
+				PoolStrategy:              h.PoolStrategy,
+				TransitProtocol:           h.TransitProtocol,
 			}
 		}
 		if decryptSecrets && c.Enabled && c.EgressMode == topology.ChainModeGateway {

@@ -791,6 +791,9 @@ type ChainHopDTO struct {
 	TransitInboundTag         string `json:"transit_inbound_tag"`
 	FallbackTransitInboundTag string `json:"fallback_transit_inbound_tag"`
 	TransitUUID               string `json:"transit_uuid"`
+	PoolGroup                 string `json:"pool_group,omitempty"`
+	PoolStrategy              string `json:"pool_strategy,omitempty"`
+	TransitProtocol           string `json:"transit_protocol,omitempty"`
 }
 
 // ChainDTO represents a multi-hop proxy chain and its ordered hops.
@@ -1356,6 +1359,9 @@ func chainToDTO(c store.Chain, nodeNames, gatewayNames map[int64]string) ChainDT
 			TransitInboundTag:         h.TransitInboundTag,
 			FallbackTransitInboundTag: h.FallbackTransitInboundTag,
 			TransitUUID:               h.TransitUUID,
+			PoolGroup:                 h.PoolGroup,
+			PoolStrategy:              h.PoolStrategy,
+			TransitProtocol:           h.TransitProtocol,
 		})
 	}
 	var gwID *int64

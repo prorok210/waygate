@@ -137,6 +137,12 @@ type ParsedTransitInbound struct {
 	IdleSessionCheckInterval string
 	IdleSessionTimeout       string
 	MinIdleSession           int
+	FallbackServer           string
+	FallbackServerPort       int
+	Obfs                     string
+	ObfsPassword             string
+	UpMbps                   int
+	DownMbps                 int
 }
 
 type ResolvedTransitInbound struct {
@@ -178,6 +184,12 @@ type ResolvedTransitInbound struct {
 	IdleSessionCheckInterval string
 	IdleSessionTimeout       string
 	MinIdleSession           int
+	FallbackServer           string
+	FallbackServerPort       int
+	Obfs                     string
+	ObfsPassword             string
+	UpMbps                   int
+	DownMbps                 int
 }
 
 // ParseRawTransitInbounds parses and validates raw transit inbound hint objects for nodeName.
@@ -641,6 +653,12 @@ func resolveNamedTransitInbound(vn CompiledNode, item ParsedTransitInbound, td T
 		IdleSessionCheckInterval: item.IdleSessionCheckInterval,
 		IdleSessionTimeout:       item.IdleSessionTimeout,
 		MinIdleSession:           item.MinIdleSession,
+		FallbackServer:           item.FallbackServer,
+		FallbackServerPort:       item.FallbackServerPort,
+		Obfs:                     item.Obfs,
+		ObfsPassword:             item.ObfsPassword,
+		UpMbps:                   item.UpMbps,
+		DownMbps:                 item.DownMbps,
 	}, nil
 }
 

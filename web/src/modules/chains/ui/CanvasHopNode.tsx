@@ -18,6 +18,7 @@ import { buildHopAfterKindChange } from '../model/hopOptions';
 import { type InlineProbeState, stateToDataAttr } from '../model/probeStates';
 import { getHopTransitInboundControlState } from '../model/hopTransitInboundControl';
 import { getNodeTransitInbounds } from '../model/transitInboundValidation';
+import { CanvasHopPoolFields } from './CanvasHopPoolFields';
 import { CanvasHopTargetSelect } from './CanvasHopTargetSelect';
 import { CanvasHopTransitInboundSelect } from './CanvasHopTransitInboundSelect';
 
@@ -413,6 +414,8 @@ export function CanvasHopNode({
           }
         />
       ) : null}
+
+      <CanvasHopPoolFields index={index} hop={hop} canMutate={canMutate} onChange={onChange} />
 
       {recommendIpv6 ? (
         <Pill size="xs" className="w-fit border-info/35 bg-info-tint text-info">

@@ -183,6 +183,24 @@ func validateNodeProviderBindingsTx(ctx context.Context, tx pgx.Tx, n *Node) err
 	return validateDNSProviderBindingTx(ctx, tx, n.DNSProviderID)
 }
 
+func validateNodeRoutingProfileCoreTypeTx(ctx context.Context, tx pgx.Tx, n *Node) error {
+	var existingCoreType string
+	if err := tx.QueryRow(ctx, `SELECT core_type FROM nodes WHERE id = $1 FOR UPDATE`, n.ID).Scan(&existingCoreType); err != nil {
+		return mapDBError("store: lock node for core_type update", err)
+	}
+	if existingCoreType == n.CoreType {
+		return nil
+	}
+	var bound int
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM node_routing_profiles WHERE node_id = $1`, n.ID).Scan(&bound); err != nil {
+		return mapDBError("store: check node routing profile bindings", err)
+	}
+	if bound > 0 {
+		return fmt.Errorf("store: update node: %w: %w: cannot change core_type from %q to %q while %d routing profile(s) are bound", ErrConflict, ErrRoutingProfileCoreTypeConflict, existingCoreType, n.CoreType, bound)
+	}
+	return nil
+}
+
 func prepareNewNode(n *Node) error {
 	if n == nil || n.Name == "" {
 		return fmt.Errorf("%w: node name is required", ErrInvalidInput)
@@ -484,6 +502,9 @@ func (s *Store) UpdateNode(ctx context.Context, n *Node) error {
 	if err := validateNodeProviderBindingsTx(ctx, tx, n); err != nil {
 		return err
 	}
+	if err := validateNodeRoutingProfileCoreTypeTx(ctx, tx, n); err != nil {
+		return err
+	}
 
 	tag, err := tx.Exec(ctx, `
 		UPDATE nodes SET
@@ -551,6 +572,9 @@ func (s *Store) PersistNodeCoreSwitch(ctx context.Context, n *Node, st NodeRunti
 	}()
 
 	if err := validateNodeProviderBindingsTx(ctx, tx, n); err != nil {
+		return nil, err
+	}
+	if err := validateNodeRoutingProfileCoreTypeTx(ctx, tx, n); err != nil {
 		return nil, err
 	}
 

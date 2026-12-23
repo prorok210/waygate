@@ -30,7 +30,7 @@ func TestMigration0011AdminRBACAndRevokedCertSerials(t *testing.T) {
 	require.NoError(t, st.Migrate(ctx))
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 17, ver)
+	assert.Equal(t, 18, ver)
 
 	// Existing admin safely becomes owner (zero lockout).
 	legacyAdmin, err := st.GetAdminByID(ctx, legacyID)

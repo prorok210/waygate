@@ -3152,6 +3152,183 @@ paths:
         "429":
           $ref: "#/components/responses/TooManyRequests"
 
+  /api/v1/routing-profiles:
+    get:
+      tags: [Routing]
+      operationId: listRoutingProfiles
+      summary: List reusable routing profiles
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: List of routing profiles.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoutingProfileListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Routing]
+      operationId: createRoutingProfile
+      summary: Create a reusable routing profile
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRoutingProfileRequest"
+      responses:
+        "201":
+          description: Routing profile created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoutingProfileDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/routing-profiles/{id}:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    get:
+      tags: [Routing]
+      operationId: getRoutingProfile
+      summary: Get a routing profile by ID
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Routing profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoutingProfileDTO"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [Routing]
+      operationId: updateRoutingProfile
+      summary: Update a routing profile
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchRoutingProfileRequest"
+      responses:
+        "200":
+          description: Updated routing profile.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RoutingProfileDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+    delete:
+      tags: [Routing]
+      operationId: deleteRoutingProfile
+      summary: Delete an unbound routing profile
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      responses:
+        "204":
+          description: Routing profile deleted.
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+
+  /api/v1/nodes/{id}/routing-profiles:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          format: int64
+          minimum: 1
+    get:
+      tags: [Nodes]
+      operationId: listNodeRoutingProfiles
+      summary: List routing profile bindings for a node
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Node routing profile bindings ordered by priority.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeRoutingProfileBindingListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    put:
+      tags: [Nodes]
+      operationId: replaceNodeRoutingProfiles
+      summary: Replace routing profile bindings for a node
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReplaceNodeRoutingProfilesRequest"
+      responses:
+        "200":
+          description: Replaced node routing profile bindings.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NodeRoutingProfileBindingListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
   /api/v1/gateways:
     get:
       tags: [Gateways]
@@ -10063,6 +10240,18 @@ components:
         transit_uuid:
           type: string
           example: ""
+        pool_group:
+          type: string
+          description: Optional contiguous hop pool identifier for failover or latency-based load balancing.
+          example: ""
+        pool_strategy:
+          type: string
+          enum: ["", failover, urltest]
+          example: ""
+        transit_protocol:
+          type: string
+          enum: ["", vless, anytls, hysteria2]
+          example: ""
 
     ChainHopInput:
       type: object
@@ -10104,6 +10293,186 @@ components:
             primary transit inbound and must be empty on `hop_order: 0`, gateway hops, and `wg0` hops.
         transit_uuid:
           type: string
+        pool_group:
+          type: string
+          maxLength: 32
+        pool_strategy:
+          type: string
+          enum: ["", failover, urltest]
+        transit_protocol:
+          type: string
+          enum: ["", vless, anytls, hysteria2]
+
+    RoutingRuleConfig:
+      type: object
+      additionalProperties: false
+      required:
+        - action
+      properties:
+        name:
+          type: string
+        action:
+          type: string
+          enum: [gateway, block, direct, reject, rate_limit, backend]
+        domains:
+          type: array
+          items:
+            type: string
+        ips:
+          type: array
+          items:
+            type: string
+        ports:
+          type: string
+        protocols:
+          type: array
+          items:
+            type: string
+        network:
+          type: string
+        gateway_id:
+          type: integer
+          format: int64
+        sni:
+          type: array
+          items:
+            type: string
+        source_cidrs:
+          type: array
+          items:
+            type: string
+        max_conn:
+          type: integer
+        rate_limit_per_sec:
+          type: integer
+        rate_limit_window_sec:
+          type: integer
+        backend_node_id:
+          type: integer
+          format: int64
+
+    RoutingProfileDTO:
+      type: object
+      required:
+        - id
+        - name
+        - core_type
+        - description
+        - rules
+        - enabled
+        - bound_nodes
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: integer
+          format: int64
+        name:
+          type: string
+        core_type:
+          type: string
+          enum: [xray, haproxy]
+        description:
+          type: string
+        rules:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoutingRuleConfig"
+        enabled:
+          type: boolean
+        bound_nodes:
+          type: integer
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    RoutingProfileListResponse:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoutingProfileDTO"
+
+    CreateRoutingProfileRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - name
+        - core_type
+      properties:
+        name:
+          type: string
+        core_type:
+          type: string
+          enum: [xray, haproxy]
+        description:
+          type: string
+        rules:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoutingRuleConfig"
+        enabled:
+          type: boolean
+
+    PatchRoutingProfileRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+        core_type:
+          type: string
+          enum: [xray, haproxy]
+        description:
+          type: string
+        rules:
+          type: array
+          items:
+            $ref: "#/components/schemas/RoutingRuleConfig"
+        enabled:
+          type: boolean
+
+    NodeRoutingProfileBindingDTO:
+      type: object
+      required:
+        - profile_id
+        - priority
+      properties:
+        profile_id:
+          type: integer
+          format: int64
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 10000
+
+    NodeRoutingProfileBindingListResponse:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/NodeRoutingProfileBindingDTO"
+
+    ReplaceNodeRoutingProfilesRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - bindings
+      properties:
+        bindings:
+          type: array
+          maxItems: 64
+          items:
+            $ref: "#/components/schemas/NodeRoutingProfileBindingDTO"
 
     ChainDTO:
       type: object
@@ -11334,6 +11703,26 @@ components:
         min_idle_session:
           type: integer
           minimum: 0
+        fallback:
+          $ref: "#/components/schemas/AnyTLSFallbackConfig"
+
+    AnyTLSFallbackConfig:
+      type: object
+      additionalProperties: false
+      required:
+        - server
+        - server_port
+      properties:
+        server:
+          type: string
+          description: Loopback-only plain-HTTP cover-site host (e.g. `127.0.0.1` or `::1`).
+          example: 127.0.0.1
+        server_port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: Plain-HTTP cover-site port (must not collide with API or listen ports).
+          example: 9480
 
     SingboxMasqueradeFile:
       type: object
@@ -11427,9 +11816,9 @@ components:
           default: true
         protocol:
           type: string
-          enum: [vless, anytls]
+          enum: [vless, anytls, hysteria2]
           default: vless
-          description: Transit listener protocol (`vless` default; `anytls` supported on `singbox` to `singbox` edges with TLS security and no VLESS transport fields).
+          description: Transit listener protocol (`vless` default; `anytls` and `hysteria2` supported on `singbox` to `singbox` edges with TLS security and no VLESS transport fields).
         port:
           type: integer
           minimum: 1
@@ -11507,6 +11896,8 @@ components:
           maximum: 1024
           description: Optional minimum warm idle outbound AnyTLS sessions (valid only when `protocol` is `anytls`).
           example: 2
+        fallback:
+          $ref: "#/components/schemas/AnyTLSFallbackConfig"
 
     NodeSubscriptionPreviewsDTO:
       type: object

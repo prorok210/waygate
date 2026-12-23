@@ -230,3 +230,13 @@ export const pr11Handlers = [
     });
   }),
 ];
+
+export function mockSubFormats(url: string) {
+  return {
+    html: `${url}?format=html`,
+    vless: `${url}?format=vless`,
+    clash: `${url}?format=clash`,
+    singbox: `${url}?format=singbox`,
+    json: `${url}?format=json`,
+  };
+}

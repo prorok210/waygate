@@ -620,7 +620,7 @@ func TestMigrateCLI(t *testing.T) {
 	errBuf.Reset()
 	code := run([]string{"migrate", "--config", cfgPath}, nil, &out, &errBuf, noEnv)
 	require.Equal(t, 0, code, "migrate stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=17")
+	assert.Contains(t, out.String(), "schema_version=18")
 	assert.NotContains(t, out.String(), dsn, "migrate stdout must not leak DSN")
 	assert.NotContains(t, out.String(), "waygate:waygate", "migrate stdout must not leak credentials")
 
@@ -628,7 +628,7 @@ func TestMigrateCLI(t *testing.T) {
 	out.Reset()
 	errBuf.Reset()
 	require.Equal(t, 0, run([]string{"migrate", "--config", cfgPath}, nil, &out, &errBuf, noEnv), "idempotent migrate stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=17")
+	assert.Contains(t, out.String(), "schema_version=18")
 
 	ctx := context.Background()
 	st, err := store.Open(ctx, store.OpenOptions{DSN: dsn, MaxConns: 4, MinConns: 0, AutoMigrate: false})
@@ -643,7 +643,7 @@ func TestMigrateCLI(t *testing.T) {
 	out.Reset()
 	errBuf.Reset()
 	require.Equal(t, 0, run([]string{"migrate"}, nil, &out, &errBuf, envLookup), "migrate via env stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=17")
+	assert.Contains(t, out.String(), "schema_version=18")
 	assert.NotContains(t, out.String(), envDSN)
 
 	// 5. `waygated migrate` via database.url_file honors 0600 and rejects 0644/symlink fail-closed.
@@ -661,7 +661,7 @@ func TestMigrateCLI(t *testing.T) {
 	out.Reset()
 	errBuf.Reset()
 	require.Equal(t, 0, run([]string{"migrate", "--config", fileCfgPath}, nil, &out, &errBuf, noEnv), "migrate via url_file stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=17")
+	assert.Contains(t, out.String(), "schema_version=18")
 
 	require.NoError(t, os.Chmod(urlFile, 0o644))
 	out.Reset()

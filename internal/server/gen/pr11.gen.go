@@ -61,6 +61,51 @@ func (e BulkSubscriptionsRequestStatus) Valid() bool {
 	}
 }
 
+// Defines values for ChainHopInputPoolStrategy.
+const (
+	ChainHopInputPoolStrategyEmpty    ChainHopInputPoolStrategy = ""
+	ChainHopInputPoolStrategyFailover ChainHopInputPoolStrategy = "failover"
+	ChainHopInputPoolStrategyUrltest  ChainHopInputPoolStrategy = "urltest"
+)
+
+// Valid indicates whether the value is a known member of the ChainHopInputPoolStrategy enum.
+func (e ChainHopInputPoolStrategy) Valid() bool {
+	switch e {
+	case ChainHopInputPoolStrategyEmpty:
+		return true
+	case ChainHopInputPoolStrategyFailover:
+		return true
+	case ChainHopInputPoolStrategyUrltest:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ChainHopInputTransitProtocol.
+const (
+	ChainHopInputTransitProtocolAnytls    ChainHopInputTransitProtocol = "anytls"
+	ChainHopInputTransitProtocolEmpty     ChainHopInputTransitProtocol = ""
+	ChainHopInputTransitProtocolHysteria2 ChainHopInputTransitProtocol = "hysteria2"
+	ChainHopInputTransitProtocolVless     ChainHopInputTransitProtocol = "vless"
+)
+
+// Valid indicates whether the value is a known member of the ChainHopInputTransitProtocol enum.
+func (e ChainHopInputTransitProtocol) Valid() bool {
+	switch e {
+	case ChainHopInputTransitProtocolAnytls:
+		return true
+	case ChainHopInputTransitProtocolEmpty:
+		return true
+	case ChainHopInputTransitProtocolHysteria2:
+		return true
+	case ChainHopInputTransitProtocolVless:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ChainHopKind.
 const (
 	ChainHopKindGateway ChainHopKind = "gateway"
@@ -261,17 +306,26 @@ type BulkSubscriptionsResponse struct {
 // ChainHopInput defines model for ChainHopInput.
 type ChainHopInput struct {
 	// FallbackTransitInboundTag Optional backup named transit inbound slug on the same target node for hop-level transport failover (`""` or omitted disables backup transit failover). Must differ from the effective primary transit inbound and must be empty on `hop_order: 0`, gateway hops, and `wg0` hops.
-	FallbackTransitInboundTag *string                `json:"fallback_transit_inbound_tag,omitempty"`
-	GatewayId                 *int64                 `json:"gateway_id"`
-	HopOrder                  *int                   `json:"hop_order,omitempty"`
-	Kind                      *ChainHopKind          `json:"kind,omitempty"`
-	NodeId                    *int64                 `json:"node_id"`
-	TransitFamily             *ChainHopTransitFamily `json:"transit_family,omitempty"`
+	FallbackTransitInboundTag *string                    `json:"fallback_transit_inbound_tag,omitempty"`
+	GatewayId                 *int64                     `json:"gateway_id"`
+	HopOrder                  *int                       `json:"hop_order,omitempty"`
+	Kind                      *ChainHopKind              `json:"kind,omitempty"`
+	NodeId                    *int64                     `json:"node_id"`
+	PoolGroup                 *string                    `json:"pool_group,omitempty"`
+	PoolStrategy              *ChainHopInputPoolStrategy `json:"pool_strategy,omitempty"`
+	TransitFamily             *ChainHopTransitFamily     `json:"transit_family,omitempty"`
 
 	// TransitInboundTag Optional named transit inbound slug on the target node (`""` or omitted uses auto mode: primary transit inbound when compatible, or for non-`wg0` `sing-box -> xray` edges the best enabled compatible transit inbound in priority order `grpc -> ws -> vision`). Must be empty on `hop_order: 0`, gateway hops, and `wg0` hops.
-	TransitInboundTag *string `json:"transit_inbound_tag,omitempty"`
-	TransitUuid       *string `json:"transit_uuid,omitempty"`
+	TransitInboundTag *string                       `json:"transit_inbound_tag,omitempty"`
+	TransitProtocol   *ChainHopInputTransitProtocol `json:"transit_protocol,omitempty"`
+	TransitUuid       *string                       `json:"transit_uuid,omitempty"`
 }
+
+// ChainHopInputPoolStrategy defines model for ChainHopInput.PoolStrategy.
+type ChainHopInputPoolStrategy string
+
+// ChainHopInputTransitProtocol defines model for ChainHopInput.TransitProtocol.
+type ChainHopInputTransitProtocol string
 
 // ChainHopKind defines model for ChainHopKind.
 type ChainHopKind string

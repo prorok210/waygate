@@ -208,6 +208,7 @@ type RoutingRule struct {
 	User        []string `json:"user,omitempty"`
 	Domain      []string `json:"domain,omitempty"`
 	IP          []string `json:"ip,omitempty"`
+	Port        string   `json:"port,omitempty"`
 	Protocol    []string `json:"protocol,omitempty"`
 	Network     string   `json:"network,omitempty"`
 	OutboundTag string   `json:"outboundTag,omitempty"`

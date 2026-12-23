@@ -2,6 +2,7 @@ import type { Schemas } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
 import { stableJson } from './configSyntax';
 import { parseShortIdsInput } from './nodeCoreModel';
+import { applyAnytlsFallback, readAnytlsFallback, validateAnytlsFallback } from './singboxAnytlsFallback';
 import {
   type SingboxMasqueradeFormState,
   buildSingboxMasqueradeFromForm,
@@ -65,6 +66,8 @@ export interface SingboxInboundDraft extends SingboxMasqueradeFormState {
   idle_session_check_interval: string;
   idle_session_timeout: string;
   min_idle_session: string;
+  fallback_server: string;
+  fallback_server_port: string;
 }
 
 export interface SingboxInboundFieldErrors {
@@ -84,6 +87,8 @@ export interface SingboxInboundFieldErrors {
   heartbeat?: string;
   idle_session_check_interval?: string;
   idle_session_timeout?: string;
+  fallback_server?: string;
+  fallback_server_port?: string;
 }
 
 const SLUG_RE = /^[a-z0-9](?:[a-z0-9_]|-[a-z0-9_])*$/;
@@ -160,6 +165,7 @@ export function draftFromSingboxInbound(ib: Schemas['SingboxInboundConfig']): Si
     idle_session_check_interval: ib.idle_session_check_interval ?? '',
     idle_session_timeout: ib.idle_session_timeout ?? '',
     min_idle_session: ib.min_idle_session ? String(ib.min_idle_session) : '',
+    ...readAnytlsFallback(ib),
   };
 }
 
@@ -284,6 +290,7 @@ function applyProtocolFieldsToInbound(out: Schemas['SingboxInboundConfig'], draf
     if (draft.idle_session_timeout.trim()) out.idle_session_timeout = draft.idle_session_timeout.trim();
     const minIdle = parseOptionalInt(draft.min_idle_session);
     if (minIdle) out.min_idle_session = minIdle;
+    applyAnytlsFallback(out, draft.fallback_server, draft.fallback_server_port);
     return;
   }
   out.transport = draft.transport;
@@ -421,6 +428,7 @@ export function validateSingboxInboundDraft({
     if (draft.idle_session_timeout.trim() && !GO_DURATION_RE.test(draft.idle_session_timeout.trim())) {
       errs.idle_session_timeout = t('cores.singboxForm.validationPositiveDuration');
     }
+    Object.assign(errs, validateAnytlsFallback(draft.fallback_server, draft.fallback_server_port, port, t));
   }
 
   return errs;

@@ -13,6 +13,7 @@ export const settingsRu = {
     core: 'Ядро и шаблоны',
     subPage: 'Страница подписки',
     dns: 'DNS',
+    routing: 'Маршрутизация',
     telegram: 'Telegram-бот',
     admins: 'Администраторы',
     apiTokens: 'API-токены',

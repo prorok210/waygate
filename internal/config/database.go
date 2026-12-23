@@ -19,7 +19,10 @@ const (
 	DefaultDBMaxConnIdleSec     = 300
 	DefaultDBConnectTimeoutSec  = 10
 
-	MinDBMaxConns           = 1
+	// MinDBMaxConns is 2 because control-plane leader election pins one session-level
+	// advisory-lock connection on the shared pool; max_conns=1 would deadlock background loops.
+	// Multi-replica leader election requires direct/session-mode PostgreSQL (not transaction pooling).
+	MinDBMaxConns           = 2
 	MaxDBMaxConns           = 500
 	MinDBMaxConnLifetimeSec = 30
 	MaxDBMaxConnLifetimeSec = 86400

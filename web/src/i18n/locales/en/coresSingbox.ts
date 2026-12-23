@@ -96,4 +96,11 @@ export const coresSingboxEn = {
   validationCoverTlsPortApiCollision: 'Cover TLS port {{port}} collides with a reserved loopback API port.',
   validationCoverTlsPortCollision:
     'Cover TLS port {{port}} collides with the transit port or an enabled inbound.',
+  anytlsFallbackServerLabel: 'AnyTLS Fallback Server',
+  anytlsFallbackPortLabel: 'AnyTLS Fallback Port',
+  anytlsFallbackWarning:
+    'Requires a patched sing-box binary supporting anytls.fallback. Official SagerNet/sing-box v1.14.10 (issue #4652) rejects unknown "fallback" fields during sing-box check; leave blank unless running a patched build.',
+  validationAnytlsFallbackLoopback: 'Fallback server must be a loopback IP (127.0.0.1 or ::1).',
+  validationAnytlsFallbackPort:
+    'Fallback port must be 1–65535 and differ from reserved ports (8090, 8091, 9090, 9223, 10085) and the listen port.',
 } as const;

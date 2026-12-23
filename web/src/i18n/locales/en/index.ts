@@ -17,6 +17,7 @@ import { navEn } from './nav';
 import { nodesEn } from './nodes';
 import { overviewEn } from './overview';
 import { providersEn } from './providers';
+import { routingProfilesEn } from './routingProfiles';
 import { settingsEn } from './settings';
 import { subscriptionsEn } from './subscriptions';
 import { transitInboundsEn } from './transitInbounds';
@@ -33,6 +34,7 @@ export const en = {
   cores: coresEn,
   gateways: gatewaysEn,
   providers: providersEn,
+  routingProfiles: routingProfilesEn,
   chains: chainsEn,
   users: usersEn,
   subscriptions: subscriptionsEn,

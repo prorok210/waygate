@@ -17,7 +17,7 @@ func TestMigration0016_AccessGroupsDevicesAndSearch(t *testing.T) {
 
 	ver, err := s.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 17, ver)
+	require.Equal(t, 18, ver)
 
 	// Create prerequisite node, user, chain, and gateway.
 	node := &Node{

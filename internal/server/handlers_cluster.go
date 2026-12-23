@@ -326,6 +326,10 @@ func (s *Server) encryptRealityPrivateKeyForNode(w http.ResponseWriter, nodeID i
 }
 
 func writeNodeMutationStoreError(w http.ResponseWriter, err error, notFoundMsg, conflictMsg string) {
+	if errors.Is(err, store.ErrRoutingProfileCoreTypeConflict) {
+		writeError(w, http.StatusConflict, "conflict", "cannot change core_type while routing profiles are bound to this node")
+		return
+	}
 	writeStoreError(w, err, notFoundMsg, conflictMsg)
 }
 
@@ -740,6 +744,13 @@ func (s *Server) validatePatchNodeStorePreconditions(w http.ResponseWriter, r *h
 			writeError(w, http.StatusConflict, "conflict", "node with this name already exists")
 			return false
 		}
+	}
+	if reason, err := cluster.CheckNodeRoutingProfileCoreTypeConflict(r.Context(), s.store, prevNode.CoreType, node.CoreType, node.ID); err != nil {
+		writeStoreError(w, err, "node not found", "")
+		return false
+	} else if reason != "" {
+		writeError(w, http.StatusConflict, "conflict", reason)
+		return false
 	}
 	if node.DNSProviderID != nil {
 		if *node.DNSProviderID <= 0 {

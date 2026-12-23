@@ -52,37 +52,52 @@ type CoreConfig struct {
 	TransitInbounds        []TransitInboundConfig `json:"transit_inbounds,omitempty"`
 }
 
+// AnyTLSFallbackConfig configures an optional loopback-only plain-HTTP cover-site
+// fallback target for AnyTLS inbounds.
+// Note: Official SagerNet/sing-box v1.14.10 (SagerNet/sing-box#4652) rejects unknown
+// "fallback" fields during sing-box check; leaving this nil keeps generated configs
+// strictly compatible with unmodified upstream binaries.
+type AnyTLSFallbackConfig struct {
+	Server     string `json:"server"`
+	ServerPort int    `json:"server_port"`
+}
+
 // TransitInboundConfig configures an additional named sing-box transit listener.
 type TransitInboundConfig struct {
-	Tag                      string   `json:"tag"`
-	Label                    string   `json:"label,omitempty"`
-	Enabled                  *bool    `json:"enabled,omitempty"`
-	Protocol                 string   `json:"protocol,omitempty"`
-	Port                     int      `json:"port"`
-	Transport                string   `json:"transport,omitempty"`
-	SecurityMode             string   `json:"security_mode,omitempty"`
-	TLSCertSource            string   `json:"tls_cert_source,omitempty"`
-	TLSACMEChallenge         string   `json:"tls_acme_challenge,omitempty"`
-	TLSCertFile              string   `json:"tls_cert_file,omitempty"`
-	TLSKeyFile               string   `json:"tls_key_file,omitempty"`
-	TLSSNI                   string   `json:"tls_sni,omitempty"`
-	TLSALPN                  []string `json:"tls_alpn,omitempty"`
-	RealityMode              string   `json:"reality_mode,omitempty"`
-	RealitySNI               string   `json:"reality_sni,omitempty"`
-	RealityDest              string   `json:"reality_dest,omitempty"`
-	CoverTLSPort             int      `json:"cover_tls_port,omitempty"`
-	ShortIDs                 []string `json:"short_ids,omitempty"`
-	ClientFingerprint        string   `json:"client_fingerprint,omitempty"`
-	NoneListenAddr           string   `json:"none_listen_addr,omitempty"`
-	CDNHost                  string   `json:"cdn_host,omitempty"`
-	CDNPort                  int      `json:"cdn_port,omitempty"`
-	WSPath                   string   `json:"ws_path,omitempty"`
-	WSHost                   string   `json:"ws_host,omitempty"`
-	GRPCServiceName          string   `json:"grpc_service_name,omitempty"`
-	PaddingScheme            []string `json:"padding_scheme,omitempty"`
-	IdleSessionCheckInterval string   `json:"idle_session_check_interval,omitempty"`
-	IdleSessionTimeout       string   `json:"idle_session_timeout,omitempty"`
-	MinIdleSession           int      `json:"min_idle_session,omitempty"`
+	Tag                      string                `json:"tag"`
+	Label                    string                `json:"label,omitempty"`
+	Enabled                  *bool                 `json:"enabled,omitempty"`
+	Protocol                 string                `json:"protocol,omitempty"`
+	Port                     int                   `json:"port"`
+	Transport                string                `json:"transport,omitempty"`
+	SecurityMode             string                `json:"security_mode,omitempty"`
+	TLSCertSource            string                `json:"tls_cert_source,omitempty"`
+	TLSACMEChallenge         string                `json:"tls_acme_challenge,omitempty"`
+	TLSCertFile              string                `json:"tls_cert_file,omitempty"`
+	TLSKeyFile               string                `json:"tls_key_file,omitempty"`
+	TLSSNI                   string                `json:"tls_sni,omitempty"`
+	TLSALPN                  []string              `json:"tls_alpn,omitempty"`
+	RealityMode              string                `json:"reality_mode,omitempty"`
+	RealitySNI               string                `json:"reality_sni,omitempty"`
+	RealityDest              string                `json:"reality_dest,omitempty"`
+	CoverTLSPort             int                   `json:"cover_tls_port,omitempty"`
+	ShortIDs                 []string              `json:"short_ids,omitempty"`
+	ClientFingerprint        string                `json:"client_fingerprint,omitempty"`
+	NoneListenAddr           string                `json:"none_listen_addr,omitempty"`
+	CDNHost                  string                `json:"cdn_host,omitempty"`
+	CDNPort                  int                   `json:"cdn_port,omitempty"`
+	WSPath                   string                `json:"ws_path,omitempty"`
+	WSHost                   string                `json:"ws_host,omitempty"`
+	GRPCServiceName          string                `json:"grpc_service_name,omitempty"`
+	PaddingScheme            []string              `json:"padding_scheme,omitempty"`
+	IdleSessionCheckInterval string                `json:"idle_session_check_interval,omitempty"`
+	IdleSessionTimeout       string                `json:"idle_session_timeout,omitempty"`
+	MinIdleSession           int                   `json:"min_idle_session,omitempty"`
+	Fallback                 *AnyTLSFallbackConfig `json:"fallback,omitempty"`
+	Obfs                     string                `json:"obfs,omitempty"`
+	ObfsPassword             string                `json:"obfs_password,omitempty"`
+	UpMbps                   int                   `json:"up_mbps,omitempty"`
+	DownMbps                 int                   `json:"down_mbps,omitempty"`
 }
 
 // EffectiveEnabled reports whether the transit inbound is enabled (nil defaults to true).
@@ -92,28 +107,35 @@ func (c TransitInboundConfig) EffectiveEnabled() bool {
 
 // EffectiveProtocol returns the normalized transit protocol ("vless" default).
 func (c TransitInboundConfig) EffectiveProtocol() string {
-	if strings.EqualFold(strings.TrimSpace(c.Protocol), topology.ClientProtocolAnyTLS) {
+	switch strings.ToLower(strings.TrimSpace(c.Protocol)) {
+	case topology.ClientProtocolAnyTLS:
 		return topology.ClientProtocolAnyTLS
+	case topology.ClientProtocolHysteria2:
+		return topology.ClientProtocolHysteria2
+	default:
+		return topology.ClientProtocolVLESS
 	}
-	return topology.ClientProtocolVLESS
 }
 
 // EffectiveSecurityMode returns the normalized transit security mode
-// ("tls" for anytls, "reality" default for vless).
+// ("tls" for anytls and hysteria2, "reality" default for vless).
 func (c TransitInboundConfig) EffectiveSecurityMode() string {
 	if c.SecurityMode != "" {
 		return c.SecurityMode
 	}
-	if c.EffectiveProtocol() == topology.ClientProtocolAnyTLS {
+	switch c.EffectiveProtocol() {
+	case topology.ClientProtocolAnyTLS, topology.ClientProtocolHysteria2:
 		return topology.SecurityModeTLS
+	default:
+		return topology.SecurityModeReality
 	}
-	return topology.SecurityModeReality
 }
 
 // EffectiveTransport returns the normalized transit transport
-// (empty for anytls, "vision" default for vless).
+// (empty for anytls and hysteria2, "vision" default for vless).
 func (c TransitInboundConfig) EffectiveTransport() string {
-	if c.EffectiveProtocol() == topology.ClientProtocolAnyTLS {
+	switch c.EffectiveProtocol() {
+	case topology.ClientProtocolAnyTLS, topology.ClientProtocolHysteria2:
 		return ""
 	}
 	if c.Transport != "" {
@@ -124,48 +146,49 @@ func (c TransitInboundConfig) EffectiveTransport() string {
 
 // InboundConfig configures a single client-facing sing-box inbound listener.
 type InboundConfig struct {
-	Tag                      string      `json:"tag"`
-	Label                    string      `json:"label,omitempty"`
-	Enabled                  *bool       `json:"enabled,omitempty"`
-	Protocol                 string      `json:"protocol"`
-	Port                     int         `json:"port"`
-	Listen                   string      `json:"listen,omitempty"`
-	SecurityMode             string      `json:"security_mode,omitempty"`
-	TLSCertSource            string      `json:"tls_cert_source,omitempty"`
-	TLSACMEChallenge         string      `json:"tls_acme_challenge,omitempty"`
-	TLSCertFile              string      `json:"tls_cert_file,omitempty"`
-	TLSKeyFile               string      `json:"tls_key_file,omitempty"`
-	TLSSNI                   string      `json:"tls_sni,omitempty"`
-	TLSALPN                  []string    `json:"tls_alpn,omitempty"`
-	TLSInsecure              bool        `json:"tls_insecure,omitempty"`
-	RealityMode              string      `json:"reality_mode,omitempty"`
-	RealitySNI               string      `json:"reality_sni,omitempty"`
-	RealityDest              string      `json:"reality_dest,omitempty"`
-	CoverTLSPort             int         `json:"cover_tls_port,omitempty"`
-	ShortIDs                 []string    `json:"short_ids,omitempty"`
-	ClientFingerprint        string      `json:"client_fingerprint,omitempty"`
-	Transport                string      `json:"transport,omitempty"`
-	WSPath                   string      `json:"ws_path,omitempty"`
-	WSHost                   string      `json:"ws_host,omitempty"`
-	GRPCServiceName          string      `json:"grpc_service_name,omitempty"`
-	AcceptProxyProtocol      *bool       `json:"accept_proxy_protocol,omitempty"`
-	CDNHost                  string      `json:"cdn_host,omitempty"`
-	CDNPort                  int         `json:"cdn_port,omitempty"`
-	Masquerade               *Masquerade `json:"masquerade,omitempty"`
-	Obfs                     string      `json:"obfs,omitempty"`
-	ObfsPassword             string      `json:"obfs_password,omitempty"`
-	PortHopping              string      `json:"port_hopping,omitempty"`
-	UpMbps                   int         `json:"up_mbps,omitempty"`
-	DownMbps                 int         `json:"down_mbps,omitempty"`
-	IgnoreClientBandwidth    bool        `json:"ignore_client_bandwidth,omitempty"`
-	CongestionControl        string      `json:"congestion_control,omitempty"`
-	AuthTimeout              string      `json:"auth_timeout,omitempty"`
-	ZeroRTTHandshake         bool        `json:"zero_rtt_handshake,omitempty"`
-	Heartbeat                string      `json:"heartbeat,omitempty"`
-	PaddingScheme            []string    `json:"padding_scheme,omitempty"`
-	IdleSessionCheckInterval string      `json:"idle_session_check_interval,omitempty"`
-	IdleSessionTimeout       string      `json:"idle_session_timeout,omitempty"`
-	MinIdleSession           int         `json:"min_idle_session,omitempty"`
+	Tag                      string                `json:"tag"`
+	Label                    string                `json:"label,omitempty"`
+	Enabled                  *bool                 `json:"enabled,omitempty"`
+	Protocol                 string                `json:"protocol"`
+	Port                     int                   `json:"port"`
+	Listen                   string                `json:"listen,omitempty"`
+	SecurityMode             string                `json:"security_mode,omitempty"`
+	TLSCertSource            string                `json:"tls_cert_source,omitempty"`
+	TLSACMEChallenge         string                `json:"tls_acme_challenge,omitempty"`
+	TLSCertFile              string                `json:"tls_cert_file,omitempty"`
+	TLSKeyFile               string                `json:"tls_key_file,omitempty"`
+	TLSSNI                   string                `json:"tls_sni,omitempty"`
+	TLSALPN                  []string              `json:"tls_alpn,omitempty"`
+	TLSInsecure              bool                  `json:"tls_insecure,omitempty"`
+	RealityMode              string                `json:"reality_mode,omitempty"`
+	RealitySNI               string                `json:"reality_sni,omitempty"`
+	RealityDest              string                `json:"reality_dest,omitempty"`
+	CoverTLSPort             int                   `json:"cover_tls_port,omitempty"`
+	ShortIDs                 []string              `json:"short_ids,omitempty"`
+	ClientFingerprint        string                `json:"client_fingerprint,omitempty"`
+	Transport                string                `json:"transport,omitempty"`
+	WSPath                   string                `json:"ws_path,omitempty"`
+	WSHost                   string                `json:"ws_host,omitempty"`
+	GRPCServiceName          string                `json:"grpc_service_name,omitempty"`
+	AcceptProxyProtocol      *bool                 `json:"accept_proxy_protocol,omitempty"`
+	CDNHost                  string                `json:"cdn_host,omitempty"`
+	CDNPort                  int                   `json:"cdn_port,omitempty"`
+	Masquerade               *Masquerade           `json:"masquerade,omitempty"`
+	Obfs                     string                `json:"obfs,omitempty"`
+	ObfsPassword             string                `json:"obfs_password,omitempty"`
+	PortHopping              string                `json:"port_hopping,omitempty"`
+	UpMbps                   int                   `json:"up_mbps,omitempty"`
+	DownMbps                 int                   `json:"down_mbps,omitempty"`
+	IgnoreClientBandwidth    bool                  `json:"ignore_client_bandwidth,omitempty"`
+	CongestionControl        string                `json:"congestion_control,omitempty"`
+	AuthTimeout              string                `json:"auth_timeout,omitempty"`
+	ZeroRTTHandshake         bool                  `json:"zero_rtt_handshake,omitempty"`
+	Heartbeat                string                `json:"heartbeat,omitempty"`
+	PaddingScheme            []string              `json:"padding_scheme,omitempty"`
+	IdleSessionCheckInterval string                `json:"idle_session_check_interval,omitempty"`
+	IdleSessionTimeout       string                `json:"idle_session_timeout,omitempty"`
+	MinIdleSession           int                   `json:"min_idle_session,omitempty"`
+	Fallback                 *AnyTLSFallbackConfig `json:"fallback,omitempty"`
 }
 
 // EffectiveEnabled reports whether the inbound is enabled (nil defaults to true).
@@ -781,7 +804,7 @@ func hasTUICFields(inb *InboundConfig) bool {
 }
 
 func hasAnyTLSFields(inb *InboundConfig) bool {
-	return hasSingboxAnyTLSParams(inb.PaddingScheme, inb.IdleSessionCheckInterval, inb.IdleSessionTimeout, inb.MinIdleSession)
+	return hasSingboxAnyTLSParams(inb.PaddingScheme, inb.IdleSessionCheckInterval, inb.IdleSessionTimeout, inb.MinIdleSession) || inb.Fallback != nil
 }
 
 func hasSingboxAnyTLSParams(paddingScheme []string, idleCheck, idleTimeout string, minIdle int) bool {
@@ -904,6 +927,9 @@ func validateSingboxAnyTLSFields(inb *InboundConfig) error {
 	if inb.Transport != "" {
 		return fmt.Errorf("xray: singbox client_inbound %q transport must be empty for protocol anytls", inb.Tag)
 	}
+	if err := validateSingboxAnyTLSFallback("client_inbound", inb.Tag, inb.Port, inb.Fallback); err != nil {
+		return err
+	}
 	return validateSingboxAnyTLSParams(
 		"client_inbound",
 		inb.Tag,
@@ -912,6 +938,43 @@ func validateSingboxAnyTLSFields(inb *InboundConfig) error {
 		&inb.IdleSessionTimeout,
 		inb.MinIdleSession,
 	)
+}
+
+func validateSingboxAnyTLSFallback(kind, tag string, listenPort int, fb *AnyTLSFallbackConfig) error {
+	if fb == nil {
+		return nil
+	}
+	server := strings.TrimSpace(fb.Server)
+	addr, err := netip.ParseAddr(server)
+	if err != nil || !addr.IsValid() || addr.Zone() != "" || !addr.IsLoopback() {
+		return fmt.Errorf("xray: singbox %s %q fallback.server %q must be a loopback IP literal (127.0.0.1 or ::1)", kind, tag, fb.Server)
+	}
+	if fb.ServerPort < 1 || fb.ServerPort > 65535 {
+		return fmt.Errorf("xray: singbox %s %q fallback.server_port %d must be between 1 and 65535", kind, tag, fb.ServerPort)
+	}
+	if fb.ServerPort == topology.DefaultAPIPort {
+		return fmt.Errorf("xray: singbox %s %q fallback.server_port collides with v2ray_api port (%d)", kind, tag, topology.DefaultAPIPort)
+	}
+	if fb.ServerPort == topology.DefaultSingboxClashAPIPort {
+		return fmt.Errorf("xray: singbox %s %q fallback.server_port collides with clash_api port (%d)", kind, tag, topology.DefaultSingboxClashAPIPort)
+	}
+	for _, reserved := range []struct {
+		port int
+		name string
+	}{
+		{8090, "waygated admin"},
+		{8091, "waygated subscription"},
+		{9223, "waygate-agent"},
+	} {
+		if fb.ServerPort == reserved.port {
+			return fmt.Errorf("xray: singbox %s %q fallback.server_port collides with %s default port (%d)", kind, tag, reserved.name, reserved.port)
+		}
+	}
+	if listenPort > 0 && fb.ServerPort == listenPort {
+		return fmt.Errorf("xray: singbox %s %q fallback.server_port must differ from inbound listen port %d", kind, tag, listenPort)
+	}
+	fb.Server = addr.Unmap().String()
+	return nil
 }
 
 func validateSingboxAnyTLSParams(

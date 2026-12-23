@@ -398,14 +398,30 @@ func indexCompiledChains(activeChains []CompiledChain) (
 				transitEdgesByNode[h.NodeID] = append(transitEdgesByNode[h.NodeID], TransitEdge{Chain: c, Hop: h})
 			}
 		}
-		if c.Cfg.EgressMode == ChainModeDirect && len(c.Hops) > 0 {
-			last := c.Hops[len(c.Hops)-1]
-			if last.Kind == ChainHopKindNode {
-				freedomEgressNodes[last.NodeID] = true
-			}
-		}
+		markChainFreedomEgressNodes(c, freedomEgressNodes)
 	}
 	return clientChainsByNode, transitEdgesByNode, freedomEgressNodes
+}
+
+func markChainFreedomEgressNodes(c CompiledChain, freedomEgressNodes map[int64]bool) {
+	if c.Cfg.EgressMode != ChainModeDirect || len(c.Hops) == 0 {
+		return
+	}
+	lastIdx := len(c.Hops) - 1
+	if c.Hops[lastIdx].Kind != ChainHopKindNode {
+		return
+	}
+	startIdx := lastIdx
+	if g := c.Hops[lastIdx].PoolGroup; g != "" {
+		for startIdx > 0 && c.Hops[startIdx-1].PoolGroup == g {
+			startIdx--
+		}
+	}
+	for i := startIdx; i <= lastIdx; i++ {
+		if c.Hops[i].Kind == ChainHopKindNode {
+			freedomEgressNodes[c.Hops[i].NodeID] = true
+		}
+	}
 }
 
 func validateEnabledChains(rawChains []ChainConfig, nodesByID map[int64]CompiledNode, td TransportDefaults, opts CompileOptions) ([]CompiledChain, map[int64]struct{}, error) {
@@ -467,6 +483,9 @@ func validateActiveChain(c ChainConfig, nodesByID map[int64]CompiledNode, td Tra
 		if err := validateChainHopEntry(c.ID, i, len(hops), &hops[i], seenNodes, seenGateways, nodesByID, opts.RequireGatewayConfig); err != nil {
 			return CompiledChain{}, err
 		}
+	}
+	if err := validateChainPoolsAndProtocols(c.ID, hops, nodesByID); err != nil {
+		return CompiledChain{}, err
 	}
 
 	terminatingIdx, inb, resolvedTransit, resolvedFallback, err := resolveAndValidateChainTopology(c, hops, nodesByID, td, opts)
@@ -966,11 +985,8 @@ func validateChainGatewayHop(
 	if strings.TrimSpace(h.TransitUUID) != "" {
 		return fmt.Errorf("xray: chain %d hop %d gateway hop must not specify transit_uuid", chainID, h.HopOrder)
 	}
-	if strings.TrimSpace(h.TransitInboundTag) != "" {
-		return fmt.Errorf("xray: chain %d hop %d gateway hop must not specify transit_inbound_tag", chainID, h.HopOrder)
-	}
-	if strings.TrimSpace(h.FallbackTransitInboundTag) != "" {
-		return fmt.Errorf("xray: chain %d hop %d gateway hop must not specify fallback_transit_inbound_tag", chainID, h.HopOrder)
+	if err := rejectGatewayHopExtraFields(chainID, h); err != nil {
+		return err
 	}
 	if prevHop, dup := seenGateways[h.GatewayID]; dup {
 		return fmt.Errorf("xray: chain %d contains duplicate gateway_id %d (hops %d and %d)", chainID, h.GatewayID, prevHop, h.HopOrder)
@@ -999,29 +1015,9 @@ func validateChainNodeHop(
 	seenNodes map[int64]struct{},
 	nodesByID map[int64]CompiledNode,
 ) error {
-	if h.NodeID <= 0 {
-		return fmt.Errorf("xray: chain %d hop %d requires positive node_id", chainID, h.HopOrder)
-	}
-	if h.GatewayID != 0 {
-		return fmt.Errorf("xray: chain %d hop %d node hop must not specify gateway_id", chainID, h.HopOrder)
-	}
-	if h.GatewayConfig != nil {
-		return fmt.Errorf("xray: chain %d hop %d node hop must not specify gateway_config", chainID, h.HopOrder)
-	}
-	if _, dup := seenNodes[h.NodeID]; dup {
-		return fmt.Errorf("xray: chain %d contains duplicate node_id %d", chainID, h.NodeID)
-	}
-	seenNodes[h.NodeID] = struct{}{}
-
-	vn, exists := nodesByID[h.NodeID]
-	if !exists {
-		return fmt.Errorf("xray: chain %d hop %d references missing node_id %d", chainID, h.HopOrder, h.NodeID)
-	}
-	if !vn.Cfg.Enabled {
-		return fmt.Errorf("xray: chain %d hop %d references disabled node %q", chainID, h.HopOrder, vn.Cfg.Name)
-	}
-	if vn.CoreType == CoreTypeNone {
-		return fmt.Errorf("xray: chain %d hop %d references unconfigured node %q (core_type=%s)", chainID, h.HopOrder, vn.Cfg.Name, CoreTypeNone)
+	vn, err := validateChainNodeHopTarget(chainID, h, seenNodes, nodesByID)
+	if err != nil {
+		return err
 	}
 
 	tf, err := normalizeChainTransitFamily(h.TransitFamily)
@@ -1042,6 +1038,10 @@ func validateChainNodeHop(
 	}
 	h.FallbackTransitInboundTag = fbTag
 
+	if err := applyNodeHopPoolAndProtocol(chainID, h); err != nil {
+		return err
+	}
+
 	if h.HopOrder == 0 {
 		return validateEntryNodeHop(chainID, h, vn)
 	}
@@ -1049,6 +1049,39 @@ func validateChainNodeHop(
 		return fmt.Errorf("xray: chain %d hop %d has invalid transit_uuid", chainID, h.HopOrder)
 	}
 	return nil
+}
+
+func validateChainNodeHopTarget(
+	chainID int64,
+	h *ChainHopConfig,
+	seenNodes map[int64]struct{},
+	nodesByID map[int64]CompiledNode,
+) (CompiledNode, error) {
+	if h.NodeID <= 0 {
+		return CompiledNode{}, fmt.Errorf("xray: chain %d hop %d requires positive node_id", chainID, h.HopOrder)
+	}
+	if h.GatewayID != 0 {
+		return CompiledNode{}, fmt.Errorf("xray: chain %d hop %d node hop must not specify gateway_id", chainID, h.HopOrder)
+	}
+	if h.GatewayConfig != nil {
+		return CompiledNode{}, fmt.Errorf("xray: chain %d hop %d node hop must not specify gateway_config", chainID, h.HopOrder)
+	}
+	if _, dup := seenNodes[h.NodeID]; dup {
+		return CompiledNode{}, fmt.Errorf("xray: chain %d contains duplicate node_id %d", chainID, h.NodeID)
+	}
+	seenNodes[h.NodeID] = struct{}{}
+
+	vn, exists := nodesByID[h.NodeID]
+	if !exists {
+		return CompiledNode{}, fmt.Errorf("xray: chain %d hop %d references missing node_id %d", chainID, h.HopOrder, h.NodeID)
+	}
+	if !vn.Cfg.Enabled {
+		return CompiledNode{}, fmt.Errorf("xray: chain %d hop %d references disabled node %q", chainID, h.HopOrder, vn.Cfg.Name)
+	}
+	if vn.CoreType == CoreTypeNone {
+		return CompiledNode{}, fmt.Errorf("xray: chain %d hop %d references unconfigured node %q (core_type=%s)", chainID, h.HopOrder, vn.Cfg.Name, CoreTypeNone)
+	}
+	return vn, nil
 }
 
 func normalizeOptionalHopTransitInboundTag(raw string) (string, error) {
@@ -1068,6 +1101,174 @@ func validateEntryNodeHop(chainID int64, h *ChainHopConfig, _ CompiledNode) erro
 	}
 	if h.FallbackTransitInboundTag != "" {
 		return fmt.Errorf("xray: chain %d hop 0 must not specify fallback_transit_inbound_tag", chainID)
+	}
+	if h.PoolGroup != "" || h.PoolStrategy != "" {
+		return fmt.Errorf("xray: chain %d hop 0 must not specify pool_group or pool_strategy", chainID)
+	}
+	if h.TransitProtocol != "" {
+		return fmt.Errorf("xray: chain %d hop 0 must not specify transit_protocol", chainID)
+	}
+	return nil
+}
+
+func rejectGatewayHopExtraFields(chainID int64, h *ChainHopConfig) error {
+	if strings.TrimSpace(h.TransitInboundTag) != "" {
+		return fmt.Errorf("xray: chain %d hop %d gateway hop must not specify transit_inbound_tag", chainID, h.HopOrder)
+	}
+	if strings.TrimSpace(h.FallbackTransitInboundTag) != "" {
+		return fmt.Errorf("xray: chain %d hop %d gateway hop must not specify fallback_transit_inbound_tag", chainID, h.HopOrder)
+	}
+	if strings.TrimSpace(h.PoolGroup) != "" || strings.TrimSpace(h.PoolStrategy) != "" {
+		return fmt.Errorf("xray: chain %d hop %d gateway hop must not specify pool_group or pool_strategy", chainID, h.HopOrder)
+	}
+	if strings.TrimSpace(h.TransitProtocol) != "" {
+		return fmt.Errorf("xray: chain %d hop %d gateway hop must not specify transit_protocol", chainID, h.HopOrder)
+	}
+	return nil
+}
+
+func applyNodeHopPoolAndProtocol(chainID int64, h *ChainHopConfig) error {
+	pg, err := NormalizePoolGroup(h.PoolGroup)
+	if err != nil {
+		return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, err)
+	}
+	ps, err := NormalizePoolStrategy(h.PoolStrategy)
+	if err != nil {
+		return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, err)
+	}
+	if pg != "" && ps == "" {
+		ps = PoolStrategyURLTest
+	}
+	if pg == "" && ps != "" {
+		return fmt.Errorf("xray: chain %d hop %d pool_strategy requires pool_group", chainID, h.HopOrder)
+	}
+	tp, err := NormalizeHopTransitProtocol(h.TransitProtocol)
+	if err != nil {
+		return fmt.Errorf("xray: chain %d hop %d: %w", chainID, h.HopOrder, err)
+	}
+	h.PoolGroup = pg
+	h.PoolStrategy = ps
+	h.TransitProtocol = tp
+	return nil
+}
+
+func validateChainPoolsAndProtocols(chainID int64, hops []ChainHopConfig, nodesByID map[int64]CompiledNode) error {
+	if err := validateChainPoolGroups(chainID, hops, nodesByID); err != nil {
+		return err
+	}
+	if err := validateChainAnyTLSHops(chainID, hops, nodesByID); err != nil {
+		return err
+	}
+	return validateChainHysteria2Hops(chainID, hops, nodesByID)
+}
+
+func validateChainPoolGroups(chainID int64, hops []ChainHopConfig, nodesByID map[int64]CompiledNode) error {
+	seenGroups := make(map[string]struct{})
+	for i := 0; i < len(hops); {
+		if hops[i].PoolGroup == "" {
+			i++
+			continue
+		}
+		end, err := validateSinglePoolGroup(chainID, hops, i, seenGroups, nodesByID)
+		if err != nil {
+			return err
+		}
+		i = end + 1
+	}
+	return nil
+}
+
+func validateSinglePoolGroup(chainID int64, hops []ChainHopConfig, start int, seenGroups map[string]struct{}, nodesByID map[int64]CompiledNode) (int, error) {
+	g := hops[start].PoolGroup
+	if _, dup := seenGroups[g]; dup {
+		return 0, fmt.Errorf("xray: chain %d pool_group %q must consist of contiguous hops", chainID, g)
+	}
+	seenGroups[g] = struct{}{}
+	end := HopPoolEndIdx(hops, start)
+	if end-start+1 < 2 {
+		return 0, fmt.Errorf("xray: chain %d pool_group %q must contain at least 2 contiguous node hops", chainID, g)
+	}
+	strategy := hops[start].PoolStrategy
+	for k := start; k <= end; k++ {
+		if hops[k].Kind != ChainHopKindNode {
+			return 0, fmt.Errorf("xray: chain %d pool_group %q may contain only node hops", chainID, g)
+		}
+		if hops[k].PoolStrategy != strategy {
+			return 0, fmt.Errorf("xray: chain %d pool_group %q hops must share pool_strategy", chainID, g)
+		}
+	}
+	if start > 0 && hops[start-1].Kind == ChainHopKindNode && nodesByID[hops[start-1].NodeID].CoreType == CoreTypeHAProxy {
+		return 0, fmt.Errorf("xray: chain %d pool_group %q is not supported immediately after haproxy node %q", chainID, g, nodesByID[hops[start-1].NodeID].Cfg.Name)
+	}
+	if strategy == PoolStrategyFailover && end-start+1 > 2 && start > 0 && hops[start-1].Kind == ChainHopKindNode {
+		prevVN := nodesByID[hops[start-1].NodeID]
+		if prevVN.CoreType == CoreTypeXray {
+			return 0, fmt.Errorf("xray: chain %d failover pool %q supports at most 2 hops on xray node %q (got %d); use urltest for 3+ hops", chainID, g, prevVN.Cfg.Name, end-start+1)
+		}
+	}
+	return end, nil
+}
+
+func validateChainAnyTLSHops(chainID int64, hops []ChainHopConfig, nodesByID map[int64]CompiledNode) error {
+	for i := 1; i < len(hops); i++ {
+		h := hops[i]
+		if h.Kind != ChainHopKindNode || h.TransitProtocol != ClientProtocolAnyTLS {
+			continue
+		}
+		targetVN := nodesByID[h.NodeID]
+		if targetVN.CoreType != CoreTypeSingbox {
+			return fmt.Errorf("xray: chain %d hop %d anytls transit requires singbox target node (got %q)", chainID, h.HopOrder, targetVN.CoreType)
+		}
+		prevIdx := i - 1
+		if h.PoolGroup != "" {
+			for prevIdx > 0 && hops[prevIdx].PoolGroup == h.PoolGroup {
+				prevIdx--
+			}
+		}
+		if hops[prevIdx].Kind == ChainHopKindNode {
+			prevVN := nodesByID[hops[prevIdx].NodeID]
+			if prevVN.CoreType == CoreTypeXray {
+				return fmt.Errorf("xray: chain %d hop %d anytls transit is not supported from xray upstream node %q", chainID, h.HopOrder, prevVN.Cfg.Name)
+			}
+		}
+	}
+	return nil
+}
+
+func validateChainHysteria2Hops(chainID int64, hops []ChainHopConfig, nodesByID map[int64]CompiledNode) error {
+	for i := 1; i < len(hops); i++ {
+		h := hops[i]
+		if h.Kind != ChainHopKindNode || h.TransitProtocol != ClientProtocolHysteria2 {
+			continue
+		}
+		if err := validateSingleHysteria2Hop(chainID, hops, i, nodesByID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateSingleHysteria2Hop(chainID int64, hops []ChainHopConfig, idx int, nodesByID map[int64]CompiledNode) error {
+	h := hops[idx]
+	if h.TransitFamily == TransitFamilyWG0 {
+		return fmt.Errorf("xray: chain %d hop %d hysteria2 transit is incompatible with wg0 family", chainID, h.HopOrder)
+	}
+	targetVN := nodesByID[h.NodeID]
+	if targetVN.CoreType != CoreTypeSingbox {
+		return fmt.Errorf("xray: chain %d hop %d hysteria2 transit requires singbox target node (got %q)", chainID, h.HopOrder, targetVN.CoreType)
+	}
+	prevIdx := idx - 1
+	if h.PoolGroup != "" {
+		for prevIdx > 0 && hops[prevIdx].PoolGroup == h.PoolGroup {
+			prevIdx--
+		}
+	}
+	if hops[prevIdx].Kind != ChainHopKindNode {
+		return fmt.Errorf("xray: chain %d hop %d hysteria2 transit requires a singbox upstream node hop", chainID, h.HopOrder)
+	}
+	prevVN := nodesByID[hops[prevIdx].NodeID]
+	if prevVN.CoreType != CoreTypeSingbox {
+		return fmt.Errorf("xray: chain %d hop %d hysteria2 transit requires singbox upstream node (got %q)", chainID, h.HopOrder, prevVN.CoreType)
 	}
 	return nil
 }
@@ -1345,13 +1546,11 @@ func ClientChainTarget(c CompiledChain) ChainRouteTarget {
 }
 
 func ChainHopTarget(c CompiledChain, curHopOrder int) ChainRouteTarget {
-	for i := curHopOrder + 1; i < len(c.Hops); i++ {
-		if c.Hops[i].Kind == ChainHopKindNode {
-			if HopUsesBalancer(c.Hops[i]) {
-				return ChainRouteTarget{BalancerTag: fmt.Sprintf("bal-c%d-h%d", c.Cfg.ID, c.Hops[i].HopOrder)}
-			}
-			return ChainRouteTarget{OutboundTag: fmt.Sprintf("hop-c%d-h%d", c.Cfg.ID, c.Hops[i].HopOrder)}
+	if firstIdx, lastIdx, ok := NextHopPoolRange(c.Hops, curHopOrder); ok {
+		if lastIdx > firstIdx || HopUsesBalancer(c.Hops[firstIdx]) {
+			return ChainRouteTarget{BalancerTag: fmt.Sprintf("bal-c%d-h%d", c.Cfg.ID, c.Hops[firstIdx].HopOrder)}
 		}
+		return ChainRouteTarget{OutboundTag: fmt.Sprintf("hop-c%d-h%d", c.Cfg.ID, c.Hops[firstIdx].HopOrder)}
 	}
 	if c.Cfg.EgressMode == ChainModeDirect && curHopOrder < len(c.Hops)-1 {
 		last := c.Hops[len(c.Hops)-1]

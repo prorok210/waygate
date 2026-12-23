@@ -19,6 +19,7 @@ import { buildHopAfterKindChange } from '../model/hopOptions';
 import { getHopTransitInboundControlState } from '../model/hopTransitInboundControl';
 import { type InlineProbeState, stateToDataAttr } from '../model/probeStates';
 import { getNodeTransitInbounds } from '../model/transitInboundValidation';
+import { CanvasHopPoolFields } from './CanvasHopPoolFields';
 import { CanvasHopTargetSelect } from './CanvasHopTargetSelect';
 import { CanvasHopTransitInboundSelect } from './CanvasHopTransitInboundSelect';
 import { MobileEdgeConnector, MobileEgressCard, MobileEntryCard } from './ChainMobileChrome';
@@ -342,6 +343,8 @@ export function ChainMobileHopList({
                   }
                 />
               ) : null}
+
+              <CanvasHopPoolFields index={idx} hop={hop} canMutate={canMutate} onChange={onHopChange} />
 
               {recommendIpv6 ? (
                 <Pill size="xs" className="w-fit border-info/35 bg-info-tint text-info">

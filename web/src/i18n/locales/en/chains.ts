@@ -365,4 +365,10 @@ export const chainsEn = {
   rollbackFailed:
     'Critical: node update failed AND automatic rollback failed. Inspect node sync status immediately; your draft is preserved.',
   deleteRollbackSuffix: '{{error}} — Automatic rollback enforced so cluster state remains consistent.',
+  hopAdvancedPoolSummary: 'Transit protocol & failover pool',
+  transitProtocolLabel: 'Transit protocol',
+  transitProtocolAuto: 'Auto (inbound default)',
+  poolGroupLabel: 'Pool group',
+  poolStrategyLabel: 'Pool strategy',
+  poolStrategyDefault: 'Default (urltest)',
 } as const;

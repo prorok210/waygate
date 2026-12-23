@@ -10,6 +10,7 @@ export const settingsEn = {
     core: 'Core & Templates',
     subPage: 'Subscription Page',
     dns: 'DNS',
+    routing: 'Routing',
     telegram: 'Telegram Bot',
     admins: 'Admins',
     apiTokens: 'API Tokens',

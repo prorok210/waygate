@@ -21,6 +21,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/certs"
+	clusterelect "github.com/prorok210/waygate/internal/cluster"
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
@@ -228,6 +229,7 @@ type App struct {
 	alertEngine        *metrics.AlertEngine
 	collector          *metrics.Collector
 	ipMonitor          *ipmgmt.Monitor
+	leaderElector      *clusterelect.LeaderElector
 	providerRegistry   *ipmgmt.Registry
 	providerResolver   *ipProviderResolverAdapter
 	providerHTTPClient *http.Client
@@ -302,6 +304,7 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		return nil, err
 	}
 	cleanups = append(cleanups, func() { _ = a.store.Close() })
+	a.initLeaderElector()
 	a.initPKIRevocationWatcher()
 
 	if err := a.initSettingsAndTelegram(&o); err != nil {
@@ -1204,20 +1207,64 @@ func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn, tunn
 			})
 		})
 	}
-	if !a.disableMetricsCollector {
-		a.spawnLoop(func() { _ = a.collector.Run(runCtx) })
-	}
-	a.spawnLoop(func() { _ = a.ipMonitor.Run(runCtx, a.listMonitoredNodes) })
-	a.spawnLoop(func() { a.runSessionCleanupLoop(runCtx) })
-	a.spawnLoop(func() { a.runDriftReconcileLoop(runCtx) })
-	if a.mirrorMgr != nil {
-		a.spawnLoop(func() { a.mirrorMgr.RunHealthLoop(runCtx) })
-		a.spawnLoop(func() { a.mirrorMgr.RunRenewalLoop(runCtx) })
-	}
-	if a.tlsCertMgr != nil {
-		a.spawnLoop(func() { a.tlsCertMgr.RunRenewalLoop(runCtx) })
+	if a.shouldRunLeaderGatedLoops() {
+		a.spawnLoop(func() { a.runLeaderGatedLoops(runCtx) })
 	}
 	a.telegramMgr.Start(runCtx)
+}
+
+func (a *App) shouldRunLeaderGatedLoops() bool {
+	return !a.disableMetricsCollector || a.ipMonitor != nil || a.mirrorMgr != nil || a.tlsCertMgr != nil || a.store != nil
+}
+
+func (a *App) initLeaderElector() {
+	if a.leaderElector != nil || a.store == nil || a.store.Pool() == nil {
+		return
+	}
+	// Leader election holds a pinned session-level advisory lock on the shared pool;
+	// requires session-mode PostgreSQL (not transaction pooling) and max_conns >= 2.
+	elector, err := clusterelect.NewLeaderElector(clusterelect.LeaderConfig{
+		Pool:   a.store.Pool(),
+		Logger: a.logger,
+	})
+	if err != nil {
+		a.logger.Warn("failed to initialize leader elector; running background loops without advisory lease", "error", err.Error())
+		return
+	}
+	a.leaderElector = elector
+}
+
+func (a *App) runLeaderGatedLoops(runCtx context.Context) {
+	runLoops := func(leaderCtx context.Context) {
+		var wg sync.WaitGroup
+		launch := func(fn func()) {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				fn()
+			}()
+		}
+		if !a.disableMetricsCollector {
+			launch(func() { _ = a.collector.Run(leaderCtx) })
+		}
+		launch(func() { _ = a.ipMonitor.Run(leaderCtx, a.listMonitoredNodes) })
+		launch(func() { a.runSessionCleanupLoop(leaderCtx) })
+		launch(func() { a.runDriftReconcileLoop(leaderCtx) })
+		if a.mirrorMgr != nil {
+			launch(func() { a.mirrorMgr.RunHealthLoop(leaderCtx) })
+			launch(func() { a.mirrorMgr.RunRenewalLoop(leaderCtx) })
+		}
+		if a.tlsCertMgr != nil {
+			launch(func() { a.tlsCertMgr.RunRenewalLoop(leaderCtx) })
+		}
+		wg.Wait()
+	}
+
+	if a.leaderElector == nil {
+		runLoops(runCtx)
+		return
+	}
+	_ = a.leaderElector.RunWhenLeader(runCtx, runLoops)
 }
 
 // Close gracefully stops background loops, shuts down both HTTP servers, waits for
