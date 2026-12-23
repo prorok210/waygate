@@ -370,15 +370,25 @@ func TestTrafficAggregationMultiHopChainsNoDoubleCount(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, []metrics.TrafficDelta{
-		{Username: "alice/mac#c1", UploadBytes: 100, DownloadBytes: 400},
-		{Username: "alice/mac#c2", UploadBytes: 200, DownloadBytes: 300},
-		{Username: "chain-1-hop1", UploadBytes: 9999, DownloadBytes: 9999},
-	}, clock()))
-	require.NoError(t, syncer.ApplyTrafficAndQuotas(ctx, []metrics.TrafficDelta{
-		{Username: "transit-c2", UploadBytes: 500, DownloadBytes: 500},
-		{Username: "egress-c2", UploadBytes: 500, DownloadBytes: 500},
-	}, clock()))
+	require.NoError(t, syncer.ApplyNodeTraffic(ctx, clock().Unix(), []metrics.NodeTrafficSnapshot{
+		{
+			NodeID: n1.ID,
+			Mode:   metrics.TrafficAccountingModeLegacy,
+			Counters: []metrics.TrafficDelta{
+				{Username: "alice/mac#c1", UploadBytes: 100, DownloadBytes: 400},
+				{Username: "alice/mac#c2", UploadBytes: 200, DownloadBytes: 300},
+				{Username: "chain-1-hop1", UploadBytes: 9999, DownloadBytes: 9999},
+			},
+		},
+		{
+			NodeID: n2.ID,
+			Mode:   metrics.TrafficAccountingModeLegacy,
+			Counters: []metrics.TrafficDelta{
+				{Username: "transit-c2", UploadBytes: 500, DownloadBytes: 500},
+				{Username: "egress-c2", UploadBytes: 500, DownloadBytes: 500},
+			},
+		},
+	}))
 
 	updated, err := st.GetSubscriptionByID(ctx, subRec.ID)
 	require.NoError(t, err)
