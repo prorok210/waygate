@@ -277,9 +277,7 @@ func TestTransitPayloadProbePreferFailoverAndCacheEviction(t *testing.T) {
 			payloadProbeCacheEntry{checkedAt: now.Add(time.Duration(i) * time.Second), ok: true},
 		)
 	}
-	syncer.payloadProbeMu.Lock()
-	assert.LessOrEqual(t, len(syncer.payloadProbeCache), maxPayloadProbeCacheEntries)
-	syncer.payloadProbeMu.Unlock()
+	assert.LessOrEqual(t, syncer.getProber().payload.count(), maxPayloadProbeCacheEntries)
 }
 
 func TestTransitPayloadProbeNoFalseDegradedAndCachesHandshakeFailure(t *testing.T) {

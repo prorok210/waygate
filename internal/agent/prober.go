@@ -23,6 +23,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/prorok210/waygate/internal/agent/safeio"
 	"github.com/prorok210/waygate/internal/proto"
 )
 
@@ -249,9 +250,7 @@ type Prober struct {
 	sem                 chan struct{}
 }
 
-func defaultProbeLookupIP(ctx context.Context, host string) ([]netip.Addr, error) {
-	return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-}
+var defaultProbeLookupIP = safeio.DefaultProbeLookupIP
 
 // NewProber constructs a Prober with safe defaults.
 func NewProber(cfg ProberConfig) (*Prober, error) {

@@ -39,10 +39,11 @@ flowchart LR
 - **Outbound node enrollment:** Add servers with a single-use join token; agents dial outbound to `waygated` over TLS 1.3 mTLS with no inbound management ports.
 - **Multi-core management:** Install, upgrade, and switch between Xray, sing-box, and HAProxy from the UI, with dry-run checks and automatic rollback on failure.
 - **Multi-hop routing:** Build 1–16 hop chains across managed nodes and external gateways, with IPv4/IPv6/overlay transit, failover, and route probing.
-- **Subscriptions and mirrors:** Serve VLESS, sing-box, Clash/Mihomo, Xray JSON, and a QR web portal, backed by managed HTTPS mirrors with stale-cache fallback.
+- **Subscriptions and mirrors:** Serve VLESS, sing-box, Clash/Mihomo, Xray JSON, and a self-contained HTML portal (8 one-click clients, OS-aware primary action, expandable all-apps drawer, live device-limit pill, `?lang=en|ru`, and fallback mirrors), backed by managed HTTPS mirrors with stale-cache fallback.
 - **Monitoring and alerts:** Track live host vitals, per-user traffic, IP reachability, certificate expiry, threshold alerts, read-only Telegram updates, and Cloudflare DNS sync.
-- **Access control and encryption:** Protect the console with `owner` / `operator` / `viewer` roles, optional TOTP 2FA, WebAuthn passkeys, step-up checks with instant lock, scoped personal access tokens (`wg_pat_*`), encrypted secrets at rest, and an audit log.
-- **Access groups and routing profiles:** Organize subscriptions into reusable access groups with optional HWID device limits, attach Xray L7 or HAProxy L4 routing profiles to nodes, and configure hop failover or latency pools inside chains.
+- **Access control and encryption:** Protect the console with `owner` / `operator` / `viewer` roles, optional TOTP 2FA, WebAuthn passkeys, step-up checks with instant lock, role-capped scoped personal access tokens (`wg_pat_*`), encrypted secrets at rest, and an audit log.
+- **Access groups and routing profiles:** Organize subscriptions into reusable access groups with optional HWID device limits, attach Xray L7, sing-box L7 (with `rule_set` validation), or HAProxy L4 routing profiles to nodes, and configure hop failover or latency pools inside chains.
+- **Console workflow:** Five-tab Settings console (`General`, `Client Experience`, `Infrastructure`, `Integrations`, `Access & System`), live 4-step onboarding checklist, quick setup presets, unified `Save Draft` / `Apply Now`, and a readable pan-and-zoom Chain Canvas.
 
 ## 60-Second Quickstart (Docker Compose)
 

@@ -135,11 +135,11 @@ func TestListNodeCoreReleasesFilteringArchAndCaching(t *testing.T) {
 
 	now := time.Date(2026, 12, 18, 12, 0, 0, 0, time.UTC)
 	syncer.now = func() time.Time { return now }
-	syncer.coreDownload.allowPrivate = true
+	syncer.coreInstaller.download.allowPrivate = true
 	tr, ok := ghSrv.Client().Transport.(*http.Transport)
 	require.True(t, ok)
-	syncer.coreDownload.tlsConfig = tr.TLSClientConfig.Clone()
-	syncer.coreDownload.releasesAPIBaseURL = ghSrv.URL
+	syncer.coreInstaller.download.tlsConfig = tr.TLSClientConfig.Clone()
+	syncer.coreInstaller.download.releasesAPIBaseURL = ghSrv.URL
 
 	// 1. Stable-only Xray catalog (amd64) filters drafts, prereleases, missing digests, and bad URLs.
 	cat, err := syncer.ListNodeCoreReleases(context.Background(), node.ID, proto.CoreTypeXray, false, false)
@@ -218,11 +218,11 @@ func TestInstallNodeCoreAutoResolvesOfficialSHA256WhenOmitted(t *testing.T) {
 	}))
 	defer ghSrv.Close()
 
-	syncer.coreDownload.allowPrivate = true
+	syncer.coreInstaller.download.allowPrivate = true
 	tr, ok := ghSrv.Client().Transport.(*http.Transport)
 	require.True(t, ok)
-	syncer.coreDownload.tlsConfig = tr.TLSClientConfig.Clone()
-	syncer.coreDownload.releasesAPIBaseURL = ghSrv.URL
+	syncer.coreInstaller.download.tlsConfig = tr.TLSClientConfig.Clone()
+	syncer.coreInstaller.download.releasesAPIBaseURL = ghSrv.URL
 
 	// 1. Omitting SHA256 without source_url resolves official SHA256 from GitHub catalog and sends it to agent.
 	res, err := syncer.InstallNodeCore(context.Background(), node.ID, CoreInstallRequest{
@@ -503,9 +503,9 @@ func TestReadCoreReleasesResponseBoundaries(t *testing.T) {
 
 func configureTestReleasesServer(t *testing.T, syncer *ClusterSyncer, ghSrv *httptest.Server) {
 	t.Helper()
-	syncer.coreDownload.allowPrivate = true
+	syncer.coreInstaller.download.allowPrivate = true
 	tr, ok := ghSrv.Client().Transport.(*http.Transport)
 	require.True(t, ok)
-	syncer.coreDownload.tlsConfig = tr.TLSClientConfig.Clone()
-	syncer.coreDownload.releasesAPIBaseURL = ghSrv.URL
+	syncer.coreInstaller.download.tlsConfig = tr.TLSClientConfig.Clone()
+	syncer.coreInstaller.download.releasesAPIBaseURL = ghSrv.URL
 }

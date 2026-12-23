@@ -6,7 +6,6 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
 	"encoding/hex"
@@ -26,6 +25,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/prorok210/waygate/internal/agent/safeio"
 	"github.com/prorok210/waygate/internal/proto"
 )
 
@@ -35,9 +35,8 @@ const (
 
 	maxCoreArtifactBytes           int64 = 64 << 20  // 64 MiB download / upload hard cap
 	maxCoreBinaryUncompressedBytes int64 = 128 << 20 // 128 MiB extracted xray binary hard cap
-	maxDownloadRedirects                 = 5
 	defaultInstallDownloadTimeout        = 5 * time.Minute
-	defaultInstallDialTimeout            = 10 * time.Second
+	defaultInstallDialTimeout            = safeio.DefaultDownloadDialTimeout
 	defaultInstallExecTimeout            = 15 * time.Second
 	defaultUploadReadTimeout             = 5 * time.Minute
 
@@ -65,7 +64,7 @@ var (
 	ErrVersionAlreadyInstalled = errors.New("agent: requested version is already installed")
 
 	// ErrArtifactTooLarge indicates an uploaded or downloaded artifact exceeded the hard byte cap.
-	ErrArtifactTooLarge = errors.New("agent: artifact exceeds size limit")
+	ErrArtifactTooLarge = safeio.ErrArtifactTooLarge
 
 	coreVersionPattern = regexp.MustCompile(`^v?[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z]+)*$`)
 )
@@ -1063,37 +1062,7 @@ func (ci *CoreInstaller) resolveAndValidateDialIPs(ctx context.Context, host str
 }
 
 func validateDownloadRedirect(next *url.URL, via []*http.Request, allowPrivate, hasCustomValidator bool) error {
-	if len(via) > maxDownloadRedirects {
-		return fmt.Errorf("too many redirects (max %d)", maxDownloadRedirects)
-	}
-	if next == nil || !strings.EqualFold(next.Scheme, "https") {
-		return errors.New("redirect target must use https")
-	}
-	if next.User != nil {
-		return errors.New("credentials in redirect URL are forbidden")
-	}
-	host := strings.ToLower(next.Hostname())
-	if host == "" {
-		return errors.New("redirect target host is empty")
-	}
-	if !allowPrivate {
-		if err := validatePublicProbeHost(host); err != nil {
-			return fmt.Errorf("ssrf redirect blocked: %w", err)
-		}
-	}
-	if !hasCustomValidator {
-		if !isAllowedGitHubAssetHost(host) {
-			return fmt.Errorf("redirect host %q is outside GitHub release asset allowlist", host)
-		}
-		if port := next.Port(); port != "" && port != "443" {
-			return fmt.Errorf("redirect port %q is forbidden", port)
-		}
-	}
-	return nil
-}
-
-func isAllowedGitHubAssetHost(lowerHost string) bool {
-	return lowerHost == "github.com" || strings.HasSuffix(lowerHost, ".githubusercontent.com")
+	return safeio.ValidateDownloadRedirect(next, via, allowPrivate, hasCustomValidator)
 }
 
 func validateInstallCoreType(raw string) (string, error) {
@@ -1221,74 +1190,7 @@ func writeStreamToFile0600(
 	maxBytes int64,
 	onProgress func(written int64),
 ) (string, int64, error) {
-	//nolint:gosec // G304: dstPath is inside a freshly created 0700 staging directory opened with O_EXCL|O_NOFOLLOW
-	f, err := os.OpenFile(dstPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL|openNoFollow, fileMode)
-	if err != nil {
-		return "", 0, err
-	}
-	if err := f.Chmod(fileMode); err != nil {
-		_ = f.Close()
-		_ = os.Remove(dstPath)
-		return "", 0, err
-	}
-
-	hasher := sha256.New()
-	written, copyErr := copyBoundedWithProgress(f, hasher, r, maxBytes, onProgress)
-	if copyErr != nil {
-		_ = f.Close()
-		_ = os.Remove(dstPath)
-		return "", 0, copyErr
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		_ = os.Remove(dstPath)
-		return "", 0, err
-	}
-	if err := f.Close(); err != nil {
-		_ = os.Remove(dstPath)
-		return "", 0, err
-	}
-	return hex.EncodeToString(hasher.Sum(nil)), written, nil
-}
-
-func copyBoundedWithProgress(
-	dst io.Writer,
-	hasher io.Writer,
-	src io.Reader,
-	maxBytes int64,
-	onProgress func(written int64),
-) (int64, error) {
-	buf := make([]byte, 32*1024)
-	var total int64
-	var lastReported int64
-	for {
-		n, rerr := src.Read(buf)
-		if n > 0 {
-			total += int64(n)
-			if total > maxBytes {
-				return 0, ErrArtifactTooLarge
-			}
-			chunk := buf[:n]
-			if _, werr := dst.Write(chunk); werr != nil {
-				return 0, werr
-			}
-			_, _ = hasher.Write(chunk)
-			if onProgress != nil && total-lastReported >= 256*1024 {
-				lastReported = total
-				onProgress(total)
-			}
-		}
-		if rerr != nil {
-			if errors.Is(rerr, io.EOF) {
-				return total, nil
-			}
-			var maxBytesErr *http.MaxBytesError
-			if errors.As(rerr, &maxBytesErr) {
-				return 0, ErrArtifactTooLarge
-			}
-			return 0, rerr
-		}
-	}
+	return safeio.WriteStreamToFile0600(dstPath, r, maxBytes, onProgress)
 }
 
 func extractXrayFromZip(zipPath, dstPath string) error {
@@ -1579,24 +1481,7 @@ func backupExistingBinaryForRollback(versionDir, destBin string) (string, error)
 }
 
 func chmodRegularFileNoFollow(filePath string, perm os.FileMode) error {
-	//nolint:gosec // G304: validated managed binary opened with O_NOFOLLOW before fchmod
-	f, err := os.OpenFile(filePath, os.O_RDONLY|openNoFollow, 0)
-	if err != nil {
-		if isSymlinkOpenErr(err) {
-			return fmt.Errorf("%w: %s", ErrSymlink, filepath.Base(filePath))
-		}
-		return err
-	}
-	defer func() { _ = f.Close() }()
-
-	fi, err := f.Stat()
-	if err != nil {
-		return err
-	}
-	if !fi.Mode().IsRegular() {
-		return fmt.Errorf("%w: target is not a regular file", ErrInvalidPath)
-	}
-	return f.Chmod(perm)
+	return safeio.ChmodRegularFileNoFollow(filePath, perm)
 }
 
 func generateInstallJobID() (string, error) {

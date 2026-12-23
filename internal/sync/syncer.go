@@ -9,12 +9,10 @@ import (
 	"net"
 	"net/netip"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
-	"golang.org/x/sync/singleflight"
-
+	"github.com/prorok210/waygate/internal/certs"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/driver"
@@ -163,6 +161,16 @@ type NodeStatusUpdate struct {
 
 // ClusterSyncer bridges PostgreSQL persistence, encryption, multi-core config generation,
 // gateway probing, metrics collection, traffic/quota enforcement, and mTLS agent RPCs.
+//
+// Lock hierarchy (strictly acyclic):
+//  1. nodeLocks (*certs.KeyedLocker) — outer per-node I/O serialization across RPCs and DB writes.
+//     Never acquire two node locks simultaneously.
+//  2. quotas.mu (sync.Mutex) — serializes ApplyNodeTrafficBatch PostgreSQL transactions.
+//     Released before triggering live user sync or acquiring nodeLocks.
+//  3. Leaf locks — never perform I/O, invoke callbacks, or acquire any other lock while held:
+//     hooks.mu, nodeState.mu, pending.mu, singboxReload.mu (calls wg.Add(1) before unlock),
+//     prober.transit.mu, prober.payload.mu, coreInstaller.releases.mu, coreInstaller.jobs.mu,
+//     dnsCache.mu.
 type ClusterSyncer struct {
 	store                  *store.Store
 	box                    *crypto.Box
@@ -183,54 +191,17 @@ type ClusterSyncer struct {
 	coreDefaultsFunc       func() CoreDefaults
 	resolveIPs             func(ctx context.Context, host string) ([]netip.Addr, error)
 	onNodeStatus           func(ctx context.Context, update NodeStatusUpdate)
-	onTopologyChangedMu    sync.RWMutex
-	onTopologyChanged      func()
-	onPendingChangedMu     sync.RWMutex
-	onPendingChanged       func()
 	tunnelPeerIP           func(nodeID int64) string
 	logger                 *slog.Logger
-	tlsCertMgr             *NodeTLSCertManager
-	onTokenDeactivatedMu   sync.RWMutex
-	onTokenDeactivated     func(token string)
 
-	singboxReloadMu       sync.Mutex
-	singboxReloadClosed   bool
-	singboxAutoReload     bool
-	singboxReloadDebounce time.Duration
-	singboxReloadTimers   map[int64]*time.Timer
-	singboxReloadCtx      context.Context
-	singboxReloadCancel   context.CancelFunc
-	singboxReloadWG       sync.WaitGroup
+	hooks         syncerHooks
+	nodeLocks     certs.KeyedLocker
+	nodeState     nodeRuntimeState
+	pending       pendingStateCache
+	singboxReload singboxReloadScheduler
 
-	transitCacheMu sync.RWMutex
-	transitCache   map[int64]transitEvalResult
-
-	beforePendingComputeHook func()            // test-only hook for deterministic singleflight tests
-	coreDownload             coreDownloadHooks // test-only hooks for proxy_via_cp download tests
-
-	nodeLocksMu         sync.Mutex
-	nodeLocks           map[int64]*nodeLockEntry
-	compileCount        atomic.Int64
-	renderCount         atomic.Int64
-	pendingRev          atomic.Uint64
-	pendingComputeCount atomic.Int64
-	pendingCacheMu      sync.RWMutex
-	pendingCache        *pendingCacheEntry
-	pendingFlight       singleflight.Group
-	quotaMu             sync.Mutex
-
-	nodeStateMu          sync.Mutex
-	appliedNodes         map[int64]nodeAppliedConfig
-	pendingAppliedNodes  map[int64]nodeAppliedConfig
-	completedInstallJobs map[int64]string
-	agentTLSCertsDirs    map[int64]string
-
-	releaseCacheMu sync.Mutex
-	releaseCache   map[string]cachedCoreReleases
-
-	payloadProbeMu    sync.Mutex
-	payloadProbeCache map[payloadProbeCacheKey]payloadProbeCacheEntry
-	payloadProbeSem   chan struct{}
+	compileCount atomic.Int64
+	renderCount  atomic.Int64
 
 	dnsCache *dnsResolveCache
 
@@ -271,7 +242,6 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 	if clock == nil {
 		clock = func() time.Time { return time.Now().UTC() }
 	}
-	singboxCtx, singboxCancel := context.WithCancel(context.Background())
 	cs := &ClusterSyncer{
 		store:                  cfg.Store,
 		box:                    cfg.Box,
@@ -292,29 +262,21 @@ func NewClusterSyncer(cfg SyncerConfig) (*ClusterSyncer, error) {
 		coreDefaultsFunc:       cfg.CoreDefaultsFunc,
 		resolveIPs:             cfg.ResolveIPs,
 		onNodeStatus:           cfg.OnNodeStatus,
-		onTopologyChanged:      cfg.OnTopologyChanged,
-		onPendingChanged:       cfg.OnPendingChanged,
 		tunnelPeerIP:           cfg.TunnelPeerIP,
 		logger:                 cfg.Logger,
-		appliedNodes:           make(map[int64]nodeAppliedConfig),
-		pendingAppliedNodes:    make(map[int64]nodeAppliedConfig),
-		completedInstallJobs:   make(map[int64]string),
-		agentTLSCertsDirs:      make(map[int64]string),
-		releaseCache:           make(map[string]cachedCoreReleases),
-		payloadProbeCache:      make(map[payloadProbeCacheKey]payloadProbeCacheEntry),
-		payloadProbeSem:        make(chan struct{}, maxConcurrentBackgroundPayloadProbes),
-		dnsCache:               newDNSResolveCache(cfg.ResolveIPs, clock),
-		singboxReloadTimers:    make(map[int64]*time.Timer),
-		singboxReloadCtx:       singboxCtx,
-		singboxReloadCancel:    singboxCancel,
-		transitCache:           make(map[int64]transitEvalResult),
+		hooks: syncerHooks{
+			onTopologyChanged: cfg.OnTopologyChanged,
+			onPendingChanged:  cfg.OnPendingChanged,
+		},
+		singboxReload: newSingboxReloadScheduler(),
+		dnsCache:      newDNSResolveCache(cfg.ResolveIPs, clock),
 	}
 	cs.reconciler = &Reconciler{syncer: cs}
 	cs.telemetry = &TelemetryFetcher{syncer: cs}
 	cs.quotas = &QuotaEngine{syncer: cs}
 	cs.nodeConfig = &NodeConfigService{syncer: cs}
-	cs.coreInstaller = &CoreInstaller{syncer: cs}
-	cs.prober = &Prober{syncer: cs}
+	cs.coreInstaller = newCoreInstaller(cs)
+	cs.prober = newProber(cs)
 	return cs, nil
 }
 
@@ -324,9 +286,7 @@ func (s *ClusterSyncer) SetOnTopologyChanged(fn func()) {
 	if s == nil {
 		return
 	}
-	s.onTopologyChangedMu.Lock()
-	s.onTopologyChanged = fn
-	s.onTopologyChangedMu.Unlock()
+	s.hooks.setOnTopologyChanged(fn)
 }
 
 func (s *ClusterSyncer) notifyTopologyChanged() {
@@ -334,10 +294,7 @@ func (s *ClusterSyncer) notifyTopologyChanged() {
 		return
 	}
 	s.InvalidatePendingCache()
-	s.onTopologyChangedMu.RLock()
-	fn := s.onTopologyChanged
-	s.onTopologyChangedMu.RUnlock()
-	if fn != nil {
+	if fn := s.hooks.topologyChangedFn(); fn != nil {
 		fn()
 	}
 }
@@ -348,9 +305,7 @@ func (s *ClusterSyncer) SetOnPendingChanged(fn func()) {
 	if s == nil {
 		return
 	}
-	s.onPendingChangedMu.Lock()
-	s.onPendingChanged = fn
-	s.onPendingChangedMu.Unlock()
+	s.hooks.setOnPendingChanged(fn)
 }
 
 func (s *ClusterSyncer) notifyPendingChanged() {
@@ -358,10 +313,7 @@ func (s *ClusterSyncer) notifyPendingChanged() {
 		return
 	}
 	s.InvalidatePendingCache()
-	s.onPendingChangedMu.RLock()
-	fn := s.onPendingChanged
-	s.onPendingChangedMu.RUnlock()
-	if fn != nil {
+	if fn := s.hooks.pendingChangedFn(); fn != nil {
 		fn()
 	}
 }
@@ -373,19 +325,7 @@ func (s *ClusterSyncer) SetSingboxAutoReloadPolicy(enabled bool, debounce time.D
 	if s == nil {
 		return
 	}
-	if debounce <= 0 {
-		debounce = 5 * time.Second
-	}
-	s.singboxReloadMu.Lock()
-	s.singboxAutoReload = enabled
-	s.singboxReloadDebounce = debounce
-	if !enabled {
-		for id, timer := range s.singboxReloadTimers {
-			timer.Stop()
-			delete(s.singboxReloadTimers, id)
-		}
-	}
-	s.singboxReloadMu.Unlock()
+	s.singboxReload.configure(enabled, debounce)
 }
 
 // SetTLSCertManager attaches the control-plane managed ACME TLS cert manager so
@@ -394,47 +334,30 @@ func (s *ClusterSyncer) SetTLSCertManager(mgr *NodeTLSCertManager) {
 	if s == nil {
 		return
 	}
-	s.nodeStateMu.Lock()
-	s.tlsCertMgr = mgr
-	s.nodeStateMu.Unlock()
+	s.nodeState.setTLSCertManager(mgr)
 }
 
 func (s *ClusterSyncer) getTLSCertManager() *NodeTLSCertManager {
 	if s == nil {
 		return nil
 	}
-	s.nodeStateMu.Lock()
-	mgr := s.tlsCertMgr
-	s.nodeStateMu.Unlock()
-	return mgr
+	return s.nodeState.getTLSCertManager()
 }
 
 func (s *ClusterSyncer) recordNodeTLSCertsDir(nodeID int64, dir string) {
-	trimmed := strings.TrimSpace(dir)
-	if s == nil || nodeID <= 0 || trimmed == "" {
+	if s == nil {
 		return
 	}
-	clean, err := proto.ValidateTLSCertsDir(trimmed)
-	if err != nil {
-		return
+	if s.nodeState.recordTLSCertsDir(nodeID, dir) {
+		s.InvalidatePendingCache()
 	}
-	s.nodeStateMu.Lock()
-	if s.agentTLSCertsDirs == nil {
-		s.agentTLSCertsDirs = make(map[int64]string)
-	}
-	s.agentTLSCertsDirs[nodeID] = clean
-	s.nodeStateMu.Unlock()
-	s.InvalidatePendingCache()
 }
 
 func (s *ClusterSyncer) nodeTLSCertsDir(nodeID int64) string {
-	if s == nil || nodeID <= 0 {
+	if s == nil {
 		return ""
 	}
-	s.nodeStateMu.Lock()
-	dir := s.agentTLSCertsDirs[nodeID]
-	s.nodeStateMu.Unlock()
-	return dir
+	return s.nodeState.tlsCertsDir(nodeID)
 }
 
 // Close releases any idle connections held by the underlying client factory
@@ -443,17 +366,7 @@ func (s *ClusterSyncer) Close() {
 	if s == nil {
 		return
 	}
-	s.singboxReloadMu.Lock()
-	s.singboxReloadClosed = true
-	if s.singboxReloadCancel != nil {
-		s.singboxReloadCancel()
-	}
-	for id, timer := range s.singboxReloadTimers {
-		timer.Stop()
-		delete(s.singboxReloadTimers, id)
-	}
-	s.singboxReloadMu.Unlock()
-	s.singboxReloadWG.Wait()
+	s.singboxReload.close()
 	if s.dnsCache != nil {
 		s.dnsCache.Close()
 	}
@@ -488,20 +401,9 @@ func (s *ClusterSyncer) EvictNode(nodeID int64, addr string) {
 		return
 	}
 	if nodeID > 0 {
-		s.nodeStateMu.Lock()
-		delete(s.appliedNodes, nodeID)
-		delete(s.pendingAppliedNodes, nodeID)
-		delete(s.agentTLSCertsDirs, nodeID)
-		s.nodeStateMu.Unlock()
-		s.transitCacheMu.Lock()
-		delete(s.transitCache, nodeID)
-		s.transitCacheMu.Unlock()
-		s.singboxReloadMu.Lock()
-		if timer, ok := s.singboxReloadTimers[nodeID]; ok {
-			timer.Stop()
-			delete(s.singboxReloadTimers, nodeID)
-		}
-		s.singboxReloadMu.Unlock()
+		s.nodeState.evictNode(nodeID)
+		s.getProber().evictTransitNode(nodeID)
+		s.singboxReload.cancelNode(nodeID)
 		if s.clientFactory != nil {
 			if evictor, ok := s.clientFactory.(interface{ EvictNode(int64) }); ok {
 				evictor.EvictNode(nodeID)
@@ -525,43 +427,28 @@ func (s *ClusterSyncer) recordAppliedConfigWithChains(nodeID int64, agentAddr, f
 }
 
 func (s *ClusterSyncer) recordAppliedConfig(nodeID int64, cfg nodeAppliedConfig) {
-	if s == nil || nodeID <= 0 || cfg.fullHash == "" || cfg.structuralHash == "" {
+	if s == nil {
 		return
 	}
-	cfg.agentAddr = strings.TrimSpace(cfg.agentAddr)
-	cfg.fullHash = strings.ToLower(strings.TrimSpace(cfg.fullHash))
-	cfg.structuralHash = strings.ToLower(strings.TrimSpace(cfg.structuralHash))
-	s.nodeStateMu.Lock()
-	if s.appliedNodes == nil {
-		s.appliedNodes = make(map[int64]nodeAppliedConfig)
+	if s.nodeState.recordApplied(nodeID, cfg) {
+		s.InvalidatePendingCache()
 	}
-	s.appliedNodes[nodeID] = cfg
-	delete(s.pendingAppliedNodes, nodeID)
-	s.nodeStateMu.Unlock()
-	s.InvalidatePendingCache()
 }
 
 func (s *ClusterSyncer) stashPendingAppliedConfig(nodeID int64, cfg nodeAppliedConfig) {
-	if s == nil || nodeID <= 0 || cfg.agentAddr == "" {
+	if s == nil {
 		return
 	}
-	s.nodeStateMu.Lock()
-	if s.pendingAppliedNodes == nil {
-		s.pendingAppliedNodes = make(map[int64]nodeAppliedConfig)
+	if s.nodeState.stashPendingApplied(nodeID, cfg) {
+		s.InvalidatePendingCache()
 	}
-	s.pendingAppliedNodes[nodeID] = cfg
-	s.nodeStateMu.Unlock()
-	s.InvalidatePendingCache()
 }
 
 func (s *ClusterSyncer) getPendingAppliedConfig(nodeID int64) (nodeAppliedConfig, bool) {
-	if s == nil || nodeID <= 0 {
+	if s == nil {
 		return nodeAppliedConfig{}, false
 	}
-	s.nodeStateMu.Lock()
-	defer s.nodeStateMu.Unlock()
-	st, ok := s.pendingAppliedNodes[nodeID]
-	return st, ok
+	return s.nodeState.getPendingApplied(nodeID)
 }
 
 func (s *ClusterSyncer) hasAppliedBaseline(nodeID int64, agentAddr string) bool {
@@ -570,44 +457,27 @@ func (s *ClusterSyncer) hasAppliedBaseline(nodeID int64, agentAddr string) bool 
 }
 
 func (s *ClusterSyncer) getAppliedConfig(nodeID int64) (nodeAppliedConfig, bool) {
-	if s == nil || nodeID <= 0 {
+	if s == nil {
 		return nodeAppliedConfig{}, false
 	}
-	s.nodeStateMu.Lock()
-	defer s.nodeStateMu.Unlock()
-	st, ok := s.appliedNodes[nodeID]
-	return st, ok
+	return s.nodeState.getApplied(nodeID)
 }
 
 func (s *ClusterSyncer) clearAppliedConfig(nodeID int64) {
-	if s == nil || nodeID <= 0 {
+	if s == nil {
 		return
 	}
-	s.nodeStateMu.Lock()
-	delete(s.appliedNodes, nodeID)
-	s.nodeStateMu.Unlock()
+	s.nodeState.clearApplied(nodeID)
 	s.InvalidatePendingCache()
 }
 
 func (s *ClusterSyncer) evictAppliedConfigByAddr(addr string) {
-	trimmed := strings.TrimSpace(addr)
-	if trimmed == "" {
+	if s == nil {
 		return
 	}
-	s.nodeStateMu.Lock()
-	for id, st := range s.appliedNodes {
-		if st.agentAddr == trimmed {
-			delete(s.appliedNodes, id)
-			delete(s.agentTLSCertsDirs, id)
-		}
+	if s.nodeState.evictByAddr(addr) {
+		s.InvalidatePendingCache()
 	}
-	for id, st := range s.pendingAppliedNodes {
-		if st.agentAddr == trimmed {
-			delete(s.pendingAppliedNodes, id)
-		}
-	}
-	s.nodeStateMu.Unlock()
-	s.InvalidatePendingCache()
 }
 
 const (
@@ -734,14 +604,14 @@ func (s *ClusterSyncer) getCoreInstaller() *CoreInstaller {
 	if s != nil && s.coreInstaller != nil {
 		return s.coreInstaller
 	}
-	return &CoreInstaller{syncer: s}
+	return newCoreInstaller(s)
 }
 
 func (s *ClusterSyncer) getProber() *Prober {
 	if s != nil && s.prober != nil {
 		return s.prober
 	}
-	return &Prober{syncer: s}
+	return newProber(s)
 }
 
 func (s *ClusterSyncer) scheduleSingboxQuotaReload(nodeID int64) {

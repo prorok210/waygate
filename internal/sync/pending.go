@@ -55,6 +55,7 @@ type ClusterApplyResult struct {
 	SkippedNodes        []int64                `json:"skipped_nodes"`
 	RolledBackNodes     []int64                `json:"rolled_back_nodes,omitempty"`
 	RollbackFailedNodes []int64                `json:"rollback_failed_nodes,omitempty"`
+	Warnings            []string               `json:"-"`
 	Pending             *ClusterPendingChanges `json:"pending"`
 }
 
@@ -314,6 +315,7 @@ func (s *ClusterSyncer) applyPendingTopoNodesLocked(ctx context.Context, loaded 
 	result.SkippedNodes = outcome.skippedNodes
 	result.RolledBackNodes = outcome.rolledBackNodes
 	result.RollbackFailedNodes = outcome.rollbackFailedNodes
+	result.Warnings = outcome.warnings
 	return result, outcome.err
 }
 

@@ -121,9 +121,7 @@ func newTestCumulativeSysMetrics(t *testing.T, clock func() time.Time) *SysMetri
 		procDir,
 		"cpu  100 0 50 850 0 0 0 0\n",
 		"MemTotal: 2048000 kB\nMemAvailable: 1024000 kB\n",
-		"h1\nh2\neth0: 4096 10 0 0 0 0 0 0 8192 10 0 0 0 0 0 0\n",
 		"0.25 0.15 0.10 1/80 123\n",
-		"3600.0 7000.0\n",
 	)
 	return NewSysMetricsCollector(SysMetricsConfig{
 		ProcRoot: procDir,

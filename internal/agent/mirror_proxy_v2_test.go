@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/binary"
-	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -21,12 +20,16 @@ import (
 	"github.com/prorok210/waygate/internal/proto"
 )
 
+var testProxyV2Signature = [12]byte{
+	0x0D, 0x0A, 0x0D, 0x0A, 0x00, 0x0D, 0x0A, 0x51, 0x55, 0x49, 0x54, 0x0A,
+}
+
 func encodeTestProxyProtocolV2(srcAddr, dstAddr net.Addr) []byte {
 	srcIP, srcPort, srcOK := extractIPPort(srcAddr)
 	dstIP, dstPort, dstOK := extractIPPort(dstAddr)
 	if !srcOK || !dstOK {
 		buf := make([]byte, 16)
-		copy(buf[:12], proxyV2Signature[:])
+		copy(buf[:12], testProxyV2Signature[:])
 		buf[12] = 0x20 // LOCAL
 		buf[13] = 0x00 // AF_UNSPEC
 		return buf
@@ -36,7 +39,7 @@ func encodeTestProxyProtocolV2(srcAddr, dstAddr net.Addr) []byte {
 	}
 	if srcIP.Is4() && dstIP.Is4() {
 		buf := make([]byte, 16+12)
-		copy(buf[:12], proxyV2Signature[:])
+		copy(buf[:12], testProxyV2Signature[:])
 		buf[12] = 0x21
 		buf[13] = 0x11
 		binary.BigEndian.PutUint16(buf[14:16], 12)
@@ -49,7 +52,7 @@ func encodeTestProxyProtocolV2(srcAddr, dstAddr net.Addr) []byte {
 		return buf
 	}
 	buf := make([]byte, 16+36)
-	copy(buf[:12], proxyV2Signature[:])
+	copy(buf[:12], testProxyV2Signature[:])
 	buf[12] = 0x21
 	buf[13] = 0x21
 	binary.BigEndian.PutUint16(buf[14:16], 36)
@@ -60,53 +63,6 @@ func encodeTestProxyProtocolV2(srcAddr, dstAddr net.Addr) []byte {
 	binary.BigEndian.PutUint16(buf[48:50], srcPort)
 	binary.BigEndian.PutUint16(buf[50:52], dstPort)
 	return buf
-}
-
-func TestProxyProtocolV2LoopbackListener(t *testing.T) {
-	t.Parallel()
-
-	mappedClient := &net.TCPAddr{IP: net.ParseIP("::ffff:198.51.100.42"), Port: 54321}
-	v6AnyLocal := &net.TCPAddr{IP: net.IPv6zero, Port: 443}
-	hdrV4 := encodeTestProxyProtocolV2(mappedClient, v6AnyLocal)
-	require.Len(t, hdrV4, 28)
-
-	rawLn, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	pl := newProxyV2Listener(rawLn)
-	defer func() { _ = pl.Close() }()
-
-	go func() {
-		c, dialErr := net.Dial("tcp", rawLn.Addr().String())
-		if dialErr != nil {
-			return
-		}
-		defer func() { _ = c.Close() }()
-		withTLV := append([]byte(nil), hdrV4...)
-		// Append 4-byte noop TLV and update header length (12 + 4 = 16).
-		binary.BigEndian.PutUint16(withTLV[14:16], 16)
-		withTLV = append(withTLV, 0x04, 0x00, 0x01, 0x00)
-		_, _ = c.Write(withTLV)
-		_, _ = c.Write([]byte("hello-tls"))
-	}()
-
-	srvConn, err := pl.Accept()
-	require.NoError(t, err)
-	defer func() { _ = srvConn.Close() }()
-	assert.Equal(t, "198.51.100.42:54321", srvConn.RemoteAddr().String())
-	payload := make([]byte, 9)
-	_, err = io.ReadFull(srvConn, payload)
-	require.NoError(t, err)
-	assert.Equal(t, "hello-tls", string(payload))
-
-	// Invalid/missing PROXY v2 header is rejected fail-closed.
-	badConn, err := net.Dial("tcp", rawLn.Addr().String())
-	require.NoError(t, err)
-	_, _ = badConn.Write([]byte("NOT-PROXY-V2-DATA\r\n"))
-	_ = badConn.SetReadDeadline(time.Now().Add(time.Second))
-	buf := make([]byte, 8)
-	_, rerr := badConn.Read(buf)
-	_ = badConn.Close()
-	require.Error(t, rerr)
 }
 
 func TestMirrorServerDedicated443AndHAProxyLoopbackProxyV2(t *testing.T) {

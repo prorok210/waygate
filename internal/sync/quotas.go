@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prorok210/waygate/internal/metrics"
@@ -12,8 +13,12 @@ import (
 )
 
 // QuotaEngine reconciles cumulative and delta traffic accounting, scheduled UTC resets, and quota status transitions.
+//
+// Lock invariant: mu serializes ApplyNodeTrafficBatch PostgreSQL transactions and is released
+// before triggering live user sync or acquiring ClusterSyncer.nodeLocks.
 type QuotaEngine struct {
 	syncer *ClusterSyncer
+	mu     sync.Mutex
 }
 
 // ApplyTrafficDeltas implements metrics.TrafficHandler by delegating to the atomic batched ApplyNodeTraffic path.
@@ -36,9 +41,7 @@ func (q *QuotaEngine) SetOnTokenDeactivated(fn func(token string)) {
 	if s == nil {
 		return
 	}
-	s.onTokenDeactivatedMu.Lock()
-	s.onTokenDeactivated = fn
-	s.onTokenDeactivatedMu.Unlock()
+	s.hooks.setOnTokenDeactivated(fn)
 }
 
 func (q *QuotaEngine) notifyDeactivatedTokens(tokens []string) {
@@ -46,9 +49,7 @@ func (q *QuotaEngine) notifyDeactivatedTokens(tokens []string) {
 	if s == nil || len(tokens) == 0 {
 		return
 	}
-	s.onTokenDeactivatedMu.RLock()
-	fn := s.onTokenDeactivated
-	s.onTokenDeactivatedMu.RUnlock()
+	fn := s.hooks.tokenDeactivatedFn()
 	if fn == nil {
 		return
 	}
@@ -93,8 +94,8 @@ func (q *QuotaEngine) applyNodeTrafficBatchLocked(
 	now time.Time,
 ) (store.ApplyNodeTrafficBatchResult, error) {
 	s := q.syncer
-	s.quotaMu.Lock()
-	defer s.quotaMu.Unlock()
+	q.mu.Lock()
+	defer q.mu.Unlock()
 	return s.store.ApplyNodeTrafficBatch(ctx, entries, store.ApplyNodeTrafficBatchOptions{
 		Now:                      now,
 		ResolveSubscriptionEmail: resolveSubscriptionTrafficEmail,

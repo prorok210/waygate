@@ -221,9 +221,7 @@ func TestServerMetricsIncludesOnlineIPsAndFailsSafe(t *testing.T) {
 		procDir,
 		"cpu  200 0 100 700 0 0 0 0\n",
 		"MemTotal: 4096000 kB\nMemAvailable: 1024000 kB\n",
-		"h1\nh2\neth0: 4096 10 0 0 0 0 0 0 8192 10 0 0 0 0 0 0\n",
 		"0.75 0.50 0.25 1/80 123\n",
-		"3600.0 7000.0\n",
 	)
 	sysMetrics := NewSysMetricsCollector(SysMetricsConfig{
 		ProcRoot: procDir,

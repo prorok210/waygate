@@ -9,13 +9,14 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/prorok210/waygate/internal/agent/safeio"
+	"github.com/prorok210/waygate/internal/agent/supervisor"
 	"github.com/prorok210/waygate/internal/proto"
 )
 
@@ -41,13 +42,13 @@ var (
 	ErrCoreTypeMismatch = errors.New("agent: core_type mismatch")
 
 	// ErrInvalidCoreType indicates an unsupported core_type value.
-	ErrInvalidCoreType = errors.New("agent: invalid core_type")
+	ErrInvalidCoreType = supervisor.ErrInvalidCoreType
 
 	// ErrCoreUnavailable indicates the requested core binary/runtime is not available on the host.
-	ErrCoreUnavailable = errors.New("agent: requested core is not available on host")
+	ErrCoreUnavailable = supervisor.ErrCoreUnavailable
 
 	// ErrUnsupportedCoreOperation indicates a requested operation is unsupported by the active core.
-	ErrUnsupportedCoreOperation = errors.New("agent: unsupported core operation")
+	ErrUnsupportedCoreOperation = supervisor.ErrUnsupportedCoreOperation
 
 	// ErrLiveUserSyncUnavailable indicates live user sync is not configured or unavailable.
 	ErrLiveUserSyncUnavailable = errors.New("agent: live user sync is not configured")
@@ -144,58 +145,15 @@ type TargetedCoreRestarter interface {
 
 // NormalizeCoreType validates and normalizes a core_type string ("none", "xray", "haproxy", or "singbox").
 func NormalizeCoreType(raw string) (string, error) {
-	coreType := strings.ToLower(strings.TrimSpace(raw))
-	switch coreType {
-	case CoreTypeNone, CoreTypeXray, CoreTypeHAProxy, CoreTypeSingbox:
-		return coreType, nil
-	default:
-		return "", fmt.Errorf("%w: must be none, xray, haproxy, or singbox", ErrInvalidCoreType)
-	}
-}
-
-type limitedBuffer struct {
-	buf   bytes.Buffer
-	limit int
-}
-
-func (b *limitedBuffer) Write(p []byte) (int, error) {
-	remaining := b.limit - b.buf.Len()
-	if remaining > 0 {
-		if len(p) > remaining {
-			_, _ = b.buf.Write(p[:remaining])
-		} else {
-			_, _ = b.buf.Write(p)
-		}
-	}
-	return len(p), nil
-}
-
-func (b *limitedBuffer) String() string {
-	return b.buf.String()
+	return supervisor.NormalizeCoreType(raw)
 }
 
 func runBoundedCommand(ctx context.Context, timeout time.Duration, bin string, args ...string) (string, error) {
-	if timeout <= 0 {
-		timeout = defaultExecTimeout
-	}
-	runCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	//nolint:gosec // G204: bin and args are validated against strict executable, service-name, and symlink-checked path rules
-	cmd := exec.CommandContext(runCtx, bin, args...)
-	var out limitedBuffer
-	out.limit = maxExecOutputBytes
-	cmd.Stdout = &out
-	cmd.Stderr = &out
-	err := cmd.Run()
-	return out.String(), err
+	return safeio.RunBoundedCommand(ctx, timeout, bin, args...)
 }
 
 func validateExecutableToken(s string) error {
-	if strings.TrimSpace(s) == "" || strings.TrimSpace(s) != s || containsControl(s) || strings.ContainsRune(s, 0) {
-		return errors.New("must be non-empty without control characters")
-	}
-	return nil
+	return safeio.ValidateExecutableToken(s)
 }
 
 func sha256Hex(data []byte) string {

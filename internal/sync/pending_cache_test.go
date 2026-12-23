@@ -126,7 +126,7 @@ func TestPendingChangesSingleflightCoalescesConcurrentColdComputes(t *testing.T)
 	entered := make(chan struct{})
 	release := make(chan struct{})
 	var hookOnce sync.Once
-	syncer.beforePendingComputeHook = func() {
+	syncer.pending.beforeComputeHook = func() {
 		hookOnce.Do(func() {
 			close(entered)
 			<-release
@@ -196,7 +196,7 @@ func TestPendingChangesInFlightInvalidationDoesNotStoreStaleEntry(t *testing.T) 
 	release := make(chan struct{})
 	var armed atomic.Bool
 	armed.Store(true)
-	syncer.beforePendingComputeHook = func() {
+	syncer.pending.beforeComputeHook = func() {
 		if armed.CompareAndSwap(true, false) {
 			close(entered)
 			<-release
@@ -219,9 +219,9 @@ func TestPendingChangesInFlightInvalidationDoesNotStoreStaleEntry(t *testing.T) 
 	close(release)
 	require.NoError(t, <-done)
 
-	syncer.pendingCacheMu.RLock()
-	cached := syncer.pendingCache
-	syncer.pendingCacheMu.RUnlock()
+	syncer.pending.mu.RLock()
+	cached := syncer.pending.entry
+	syncer.pending.mu.RUnlock()
 	assert.Nil(t, cached, "in-flight result computed for superseded topology_revision must not populate cache")
 
 	// Next read must recompute under the new revision and populate cache.

@@ -422,7 +422,7 @@ func TestInstallNodeCoreProxyViaCPVerificationCleanupAndMagicBytes(t *testing.T)
 	stagingBase := t.TempDir()
 	tr, ok := releaseSrv.Client().Transport.(*http.Transport)
 	require.True(t, ok)
-	syncer.coreDownload = coreDownloadHooks{
+	syncer.coreInstaller.download = coreDownloadHooks{
 		allowPrivate: true,
 		tlsConfig:    tr.TLSClientConfig.Clone(),
 		urlValidator: func(*url.URL) error { return nil },
@@ -515,7 +515,7 @@ func TestCPDownloadSSRFAndRedirectProtection(t *testing.T) {
 	}
 
 	// DNS returning a private IP alongside a public IP must still fail closed.
-	syncer.coreDownload.lookupIP = func(context.Context, string) ([]netip.Addr, error) {
+	syncer.coreInstaller.download.lookupIP = func(context.Context, string) ([]netip.Addr, error) {
 		return []netip.Addr{
 			netip.MustParseAddr("198.51.100.20"),
 			netip.MustParseAddr("10.250.0.1"),
@@ -729,14 +729,14 @@ func TestClusterSyncerCoreInstallProxyViaCPAndDirectEndToEndMTLS(t *testing.T) {
 		AgentTimeout:  10 * time.Second,
 	})
 	require.NoError(t, err)
-	syncer.coreDownload = coreDownloadHooks{
+	syncer.coreInstaller.download = coreDownloadHooks{
 		allowPrivate: true,
 		tlsConfig:    releaseTLS,
 		urlValidator: func(*url.URL) error { return nil },
 		tempDir:      filepath.Join(tmp, "cp-staging"),
 		timeout:      15 * time.Second,
 	}
-	require.NoError(t, os.MkdirAll(syncer.coreDownload.tempDir, 0o700))
+	require.NoError(t, os.MkdirAll(syncer.coreInstaller.download.tempDir, 0o700))
 
 	node := &store.Node{
 		Name:             "e2e-installer",
