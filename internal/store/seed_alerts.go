@@ -159,8 +159,8 @@ func seedAlertRuleBatch(
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO alert_rules(
 				name, metric, operator, threshold, duration_sec, severity,
-				enabled, is_builtin, builtin_key, muted_until
-			) VALUES($1, $2, $3, $4, $5, $6, $7, TRUE, $8, NULL)
+				enabled, is_builtin, builtin_key
+			) VALUES($1, $2, $3, $4, $5, $6, $7, TRUE, $8)
 			ON CONFLICT DO NOTHING`,
 			rule.name,
 			rule.metric,

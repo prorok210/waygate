@@ -6,6 +6,8 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -19,7 +21,7 @@ import (
 	"github.com/prorok210/waygate/internal/tunnel"
 )
 
-func setupCertRenewTestApp(t *testing.T, now time.Time) (*App, *pki.CA) {
+func setupCertRenewTestApp(t *testing.T, now time.Time) *App {
 	t.Helper()
 
 	rootDir := filepath.Join(t.TempDir(), "wgdata")
@@ -57,7 +59,7 @@ func setupCertRenewTestApp(t *testing.T, now time.Time) (*App, *pki.CA) {
 	t.Cleanup(func() {
 		_ = app.Close(context.Background())
 	})
-	return app, ca
+	return app
 }
 
 func seedReverseNodeForRenew(t *testing.T, app *App, name, agentID, serialHex string, expiresAt time.Time) *store.Node {
@@ -81,7 +83,7 @@ func seedReverseNodeForRenew(t *testing.T, app *App, name, agentID, serialHex st
 
 func TestHandleTunnelCertRenewHardening(t *testing.T) {
 	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
-	app, _ := setupCertRenewTestApp(t, now)
+	app := setupCertRenewTestApp(t, now)
 	ctx := context.Background()
 
 	// 1. Eligible (<30d remaining) renewal succeeds, updates DB metadata, and writes node.cert.renewed audit.
@@ -188,4 +190,95 @@ func TestHandleTunnelCertRenewHardening(t *testing.T) {
 	}
 	assert.Equal(t, 1, renewedCount)
 	assert.GreaterOrEqual(t, deniedCount, 5)
+}
+
+func TestTunnelCertLedgerSupersedeAndAutoRevokeOldSerial(t *testing.T) {
+	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
+	app := setupCertRenewTestApp(t, now)
+	ctx := context.Background()
+
+	oldExp := now.Add(20 * 24 * time.Hour)
+	node := seedReverseNodeForRenew(t, app, "renew-ledger-01", "agent-renew-ledger-01", "aa00bb11", oldExp)
+	csr, _, err := pki.GenerateCSR(node.AgentID)
+	require.NoError(t, err)
+
+	// 1. First renewal issues a newer cert and records it in node_certificates.
+	resp, status, errCode, err := app.handleTunnelCertRenew(ctx, node.ID, node.AgentID, "aa00bb11", tunnel.CertRenewRequest{
+		CSRPEM: string(csr),
+	})
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, status)
+	assert.Empty(t, errCode)
+	newSerial := resp.SerialHex
+	newExp := resp.NotAfter.UTC()
+
+	// 2. Repeating renewal with the old cert MUST fail closed with 403 cert_superseded.
+	_, status, errCode, err = app.handleTunnelCertRenew(ctx, node.ID, node.AgentID, "aa00bb11", tunnel.CertRenewRequest{
+		CSRPEM: string(csr),
+	})
+	require.Error(t, err)
+	assert.Equal(t, http.StatusForbidden, status)
+	assert.Equal(t, "cert_superseded", errCode)
+
+	// 3. Old cert reconnect does NOT overwrite nodes.last_cert_serial_hex backwards or revoke the new cert.
+	reloaded, err := app.store.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	app.persistTunnelPeerCertIfNeeded(ctx, reloaded, tunnel.SessionInfo{
+		PeerCertSerial:    "aa00bb11",
+		PeerCertExpiresAt: oldExp,
+	})
+	afterOldReconnect, err := app.store.GetNodeByID(ctx, node.ID)
+	require.NoError(t, err)
+	assert.Equal(t, newSerial, afterOldReconnect.LastCertSerialHex)
+	require.NotNil(t, afterOldReconnect.LastCertExpiresAt)
+	assert.True(t, afterOldReconnect.LastCertExpiresAt.UTC().Equal(newExp))
+	newRevoked, err := app.store.IsCertSerialRevoked(ctx, newSerial)
+	require.NoError(t, err)
+	assert.False(t, newRevoked)
+
+	// 4. New cert connect (even though sameSerial && sameExpiry matches nodes row!) automatically
+	// revokes the old active serial in both node_certificates and revoked_cert_serials.
+	app.persistTunnelPeerCertIfNeeded(ctx, afterOldReconnect, tunnel.SessionInfo{
+		PeerCertSerial:    newSerial,
+		PeerCertExpiresAt: newExp,
+	})
+	oldRevoked, err := app.store.IsCertSerialRevoked(ctx, "aa00bb11")
+	require.NoError(t, err)
+	assert.True(t, oldRevoked)
+	oldLedgerRow, err := app.store.GetNodeCertificate(ctx, "aa00bb11")
+	require.NoError(t, err)
+	assert.NotNil(t, oldLedgerRow.RevokedAt)
+	newRevoked, err = app.store.IsCertSerialRevoked(ctx, newSerial)
+	require.NoError(t, err)
+	assert.False(t, newRevoked)
+
+	// 5. Concurrent renewals presenting one expiring cert yield exactly one 200 and one 403 cert_superseded.
+	raceNode := seedReverseNodeForRenew(t, app, "renew-race-01", "agent-renew-race-01", "cc00dd11", oldExp)
+	raceCSR, _, err := pki.GenerateCSR(raceNode.AgentID)
+	require.NoError(t, err)
+	var (
+		wg         sync.WaitGroup
+		raceOK     atomic.Int32
+		raceDenied atomic.Int32
+	)
+	for range 2 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, st, code, rerr := app.handleTunnelCertRenew(ctx, raceNode.ID, raceNode.AgentID, "cc00dd11", tunnel.CertRenewRequest{
+				CSRPEM: string(raceCSR),
+			})
+			switch {
+			case rerr == nil && st == http.StatusOK:
+				raceOK.Add(1)
+			case rerr != nil && st == http.StatusForbidden && code == "cert_superseded":
+				raceDenied.Add(1)
+			default:
+				t.Errorf("unexpected concurrent renewal result: status=%d code=%s err=%v", st, code, rerr)
+			}
+		}()
+	}
+	wg.Wait()
+	assert.Equal(t, int32(1), raceOK.Load())
+	assert.Equal(t, int32(1), raceDenied.Load())
 }

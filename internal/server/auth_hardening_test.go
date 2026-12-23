@@ -182,29 +182,41 @@ func TestLoginBackoffKeyedByIPAndUsernameWithSofterGlobalGuard(t *testing.T) {
 	assert.Equal(t, http.StatusTooManyRequests, doLoginFromIP("198.51.100.99", "admin", env.adminPwd).Code)
 }
 
-func TestStepUpRevokesSessionAfterFiveConsecutiveFailures(t *testing.T) {
+func TestStepUpRevokesSessionAfterEightConsecutiveFailures(t *testing.T) {
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.StepUpLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 20, Window: time.Minute, Now: cfg.Now})
 	})
 	ctx := context.Background()
 	sess := env.fastLogin(t)
 
-	// First 4 bad step-up attempts return 400 and keep the session alive.
-	for i := range 4 {
+	// First 7 bad step-up attempts return 400 with remaining attempts detail and keep the session alive.
+	for i := range 7 {
 		rec := env.doReq(http.MethodPost, "/api/v1/auth/step-up", map[string]string{
 			"password": "WrongPassword#12345",
 		}, sess)
 		require.Equalf(t, http.StatusBadRequest, rec.Code, "attempt %d", i+1)
+		rem := auth.MaxStepUpFailuresPerSession - (i + 1)
+		assert.Contains(t, rec.Body.String(), itoa64(int64(rem))+" attempt")
+		if i == 2 {
+			throttled := env.doReq(http.MethodPost, "/api/v1/auth/step-up", map[string]string{
+				"password": "WrongPassword#12345",
+			}, sess)
+			require.Equal(t, http.StatusTooManyRequests, throttled.Code)
+			assert.NotEmpty(t, throttled.Header().Get("Retry-After"))
+		}
+		if i >= 2 {
+			env.advance(6 * time.Minute)
+		}
 	}
 	meBefore := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, sess)
-	require.Equal(t, http.StatusOK, meBefore.Code, "session must remain valid before 5th consecutive failure")
+	require.Equal(t, http.StatusOK, meBefore.Code, "session must remain valid before 8th consecutive failure")
 
-	// 5th consecutive failed step-up revokes the session, clears cookies, emits audit entry, and returns 401.
-	rec5 := env.doReq(http.MethodPost, "/api/v1/auth/step-up", map[string]string{
+	// 8th consecutive failed step-up revokes the session, clears cookies, emits audit entry, and returns 401.
+	rec8 := env.doReq(http.MethodPost, "/api/v1/auth/step-up", map[string]string{
 		"password": "WrongPassword#12345",
 	}, sess)
-	require.Equal(t, http.StatusUnauthorized, rec5.Code)
-	assert.Contains(t, rec5.Body.String(), "session_revoked")
+	require.Equal(t, http.StatusUnauthorized, rec8.Code)
+	assert.Contains(t, rec8.Body.String(), "session_revoked")
 
 	// Subsequent authenticated call using the revoked session fails with 401.
 	meAfter := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, sess)

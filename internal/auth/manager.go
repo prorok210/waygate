@@ -29,7 +29,9 @@ const (
 	// RoleViewer grants read-only access without secret reveals or mutations.
 	RoleViewer = store.AdminRoleViewer
 
-	maxStepUpFailuresPerSession = 5
+	// MaxStepUpFailuresPerSession bounds consecutive failed step-up attempts before revoking a session.
+	MaxStepUpFailuresPerSession = 8
+	maxStepUpFailuresPerSession = MaxStepUpFailuresPerSession
 	maxStepUpFailureSessions    = 4096
 	stepUpRevocationTimeout     = 5 * time.Second
 )
@@ -66,6 +68,28 @@ func (e *TOTPBackoffError) Error() string {
 
 func (e *TOTPBackoffError) Unwrap() error {
 	return ErrTOTPBackoff
+}
+
+// StepUpFailureError wraps a step-up verification failure with the remaining attempts
+// before session revocation and any newly triggered progressive cooldown delay.
+type StepUpFailureError struct {
+	Err               error
+	AttemptsRemaining int
+	RetryAfter        time.Duration
+}
+
+func (e *StepUpFailureError) Error() string {
+	if e == nil || e.Err == nil {
+		return ""
+	}
+	return e.Err.Error()
+}
+
+func (e *StepUpFailureError) Unwrap() error {
+	if e == nil {
+		return nil
+	}
+	return e.Err
 }
 
 // TOTPBackoffHook is invoked when repeated TOTP verification failures trigger per-account backoff.
@@ -728,7 +752,7 @@ func (m *Manager) resetStepUpBackoff(adminID int64) {
 	}
 }
 
-func (m *Manager) recordStepUpFailure(ctx context.Context, sessionID int64, admin *store.Admin, reason, action string) error {
+func (m *Manager) recordStepUpFailure(ctx context.Context, sessionID int64, admin *store.Admin, reason, action string) (int, error) {
 	baseCtx := ctx
 	if baseCtx == nil {
 		baseCtx = context.Background()
@@ -741,11 +765,11 @@ func (m *Manager) recordStepUpFailure(ctx context.Context, sessionID int64, admi
 		"action": action,
 	})
 	if sessionID <= 0 {
-		return nil
+		return 0, nil
 	}
 	failures := m.incrementStepUpFailures(sessionID, admin.ID)
 	if failures < maxStepUpFailuresPerSession {
-		return nil
+		return maxStepUpFailuresPerSession - failures, nil
 	}
 	delErr := m.store.DeleteSessionByIDForAdmin(revokeCtx, sessionID, admin.ID)
 	deleted := delErr == nil || errors.Is(delErr, store.ErrNotFound)
@@ -759,7 +783,7 @@ func (m *Manager) recordStepUpFailure(ctx context.Context, sessionID int64, admi
 		"action":   action,
 		"deleted":  deleted,
 	})
-	return ErrStepUpSessionRevoked
+	return 0, ErrStepUpSessionRevoked
 }
 
 func (m *Manager) incrementStepUpFailures(sessionID, adminID int64) int {
@@ -806,26 +830,29 @@ func (m *Manager) verifyStepUpPreLock(ctx context.Context, sessionID, adminID in
 	if admin.TOTPEnabled && m.cipher == nil {
 		return nil, nil, 0, ErrEncryptionRequired
 	}
+	if backoffErr := m.checkStepUpBackoff(ctx, admin, clientIP); backoffErr != nil {
+		return nil, nil, 0, backoffErr
+	}
 
 	pwdOK, err := verifyPasswordWithSem(ctx, password, admin.PasswordHash, m.hashSem, m.hashAcquireTimeout)
 	if err != nil && errors.Is(err, ErrAuthBusy) {
 		return nil, nil, 0, err
 	}
 	if err != nil || !pwdOK {
-		if revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_password", action); revErr != nil {
+		_, delay := m.recordStepUpBackoffFailure(ctx, admin, clientIP)
+		remaining, revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_password", action)
+		if revErr != nil {
 			return nil, nil, 0, revErr
 		}
-		return nil, nil, 0, ErrInvalidCredentials
+		return nil, nil, 0, wrapStepUpFailure(sessionID, ErrInvalidCredentials, remaining, delay)
 	}
 	if admin.TOTPEnabled && strings.TrimSpace(totpCode) == "" {
-		if backoffErr := m.checkStepUpBackoff(ctx, admin, clientIP); backoffErr != nil {
-			return nil, nil, 0, backoffErr
-		}
 		alertAdmin, alertDelay := m.recordStepUpBackoffFailure(ctx, admin, clientIP)
-		if revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_code", action); revErr != nil {
+		remaining, revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_code", action)
+		if revErr != nil {
 			return nil, alertAdmin, alertDelay, revErr
 		}
-		return nil, alertAdmin, alertDelay, ErrInvalidTOTPCode
+		return nil, alertAdmin, alertDelay, wrapStepUpFailure(sessionID, ErrInvalidTOTPCode, remaining, alertDelay)
 	}
 	return admin, nil, 0, nil
 }
@@ -839,12 +866,18 @@ func (m *Manager) verifyStepUpLocked(ctx context.Context, sessionID int64, verif
 		return nil, "", nil, 0, err
 	}
 	if subtle.ConstantTimeCompare([]byte(currentAdmin.PasswordHash), []byte(verifiedAdmin.PasswordHash)) != 1 {
-		if revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, "invalid_password", action); revErr != nil {
+		_, delay := m.recordStepUpBackoffFailure(ctx, currentAdmin, clientIP)
+		remaining, revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, "invalid_password", action)
+		if revErr != nil {
 			return nil, "", nil, 0, revErr
+		}
+		if sessionID > 0 {
+			return nil, "", nil, 0, &StepUpFailureError{Err: ErrInvalidCredentials, AttemptsRemaining: remaining, RetryAfter: delay}
 		}
 		return nil, "", nil, 0, ErrInvalidCredentials
 	}
 	if !currentAdmin.TOTPEnabled {
+		m.resetStepUpBackoff(currentAdmin.ID)
 		return currentAdmin, "password", nil, 0, nil
 	}
 	if m.cipher == nil {
@@ -860,8 +893,12 @@ func (m *Manager) verifyStepUpLocked(ctx context.Context, sessionID int64, verif
 			reason = "totp_replayed"
 		}
 		alertAdmin, alertDelay := m.recordStepUpBackoffFailure(ctx, currentAdmin, clientIP)
-		if revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, reason, action); revErr != nil {
+		remaining, revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, reason, action)
+		if revErr != nil {
 			return nil, "", alertAdmin, alertDelay, revErr
+		}
+		if sessionID > 0 {
+			return nil, "", alertAdmin, alertDelay, &StepUpFailureError{Err: verifyErr, AttemptsRemaining: remaining, RetryAfter: alertDelay}
 		}
 		return nil, "", alertAdmin, alertDelay, verifyErr
 	}
@@ -1297,6 +1334,17 @@ func (m *Manager) recordPasswordChangeFailure(ctx context.Context, admin *store.
 	})
 }
 
+func wrapStepUpFailure(sessionID int64, err error, remaining int, retryAfter time.Duration) error {
+	if sessionID <= 0 || err == nil {
+		return err
+	}
+	return &StepUpFailureError{
+		Err:               err,
+		AttemptsRemaining: remaining,
+		RetryAfter:        retryAfter,
+	}
+}
+
 func (m *Manager) verifyChangePasswordPreLock(ctx context.Context, sessionID, adminID int64, currentPassword, totpCode, clientIP string) (*store.Admin, *store.Admin, time.Duration, error) {
 	admin, err := m.store.GetAdminByID(ctx, adminID)
 	if err != nil {
@@ -1305,6 +1353,9 @@ func (m *Manager) verifyChangePasswordPreLock(ctx context.Context, sessionID, ad
 	if admin.TOTPEnabled && m.cipher == nil {
 		return nil, nil, 0, ErrEncryptionRequired
 	}
+	if backoffErr := m.checkStepUpBackoff(ctx, admin, clientIP); backoffErr != nil {
+		return nil, nil, 0, backoffErr
+	}
 
 	pwdOK, err := verifyPasswordWithSem(ctx, currentPassword, admin.PasswordHash, m.hashSem, m.hashAcquireTimeout)
 	if err != nil && errors.Is(err, ErrAuthBusy) {
@@ -1312,21 +1363,21 @@ func (m *Manager) verifyChangePasswordPreLock(ctx context.Context, sessionID, ad
 	}
 	if err != nil || !pwdOK {
 		m.recordPasswordChangeFailure(ctx, admin, "invalid_password")
-		if revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_password", "auth.password.change"); revErr != nil {
+		_, delay := m.recordStepUpBackoffFailure(ctx, admin, clientIP)
+		remaining, revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_password", "auth.password.change")
+		if revErr != nil {
 			return nil, nil, 0, revErr
 		}
-		return nil, nil, 0, ErrInvalidCredentials
+		return nil, nil, 0, wrapStepUpFailure(sessionID, ErrInvalidCredentials, remaining, delay)
 	}
 	if admin.TOTPEnabled && strings.TrimSpace(totpCode) == "" {
-		if backoffErr := m.checkTOTPBackoff(ctx, admin, clientIP); backoffErr != nil {
-			return nil, nil, 0, backoffErr
-		}
 		m.recordPasswordChangeFailure(ctx, admin, "invalid_code")
 		alertAdmin, alertDelay := m.recordTOTPBackoffFailure(ctx, admin, clientIP)
-		if revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_code", "auth.password.change"); revErr != nil {
+		remaining, revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_code", "auth.password.change")
+		if revErr != nil {
 			return nil, alertAdmin, alertDelay, revErr
 		}
-		return nil, alertAdmin, alertDelay, ErrInvalidTOTPCode
+		return nil, alertAdmin, alertDelay, wrapStepUpFailure(sessionID, ErrInvalidTOTPCode, remaining, alertDelay)
 	}
 	return admin, nil, 0, nil
 }
@@ -1338,13 +1389,16 @@ func (m *Manager) verifyChangePasswordLocked(ctx context.Context, sessionID int6
 	}
 	if subtle.ConstantTimeCompare([]byte(currentAdmin.PasswordHash), []byte(verifiedAdmin.PasswordHash)) != 1 {
 		m.recordPasswordChangeFailure(ctx, currentAdmin, "invalid_password")
-		if revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, "invalid_password", "auth.password.change"); revErr != nil {
+		_, delay := m.recordStepUpBackoffFailure(ctx, currentAdmin, clientIP)
+		remaining, revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, "invalid_password", "auth.password.change")
+		if revErr != nil {
 			return nil, "", nil, 0, revErr
 		}
-		return nil, "", nil, 0, ErrInvalidCredentials
+		return nil, "", nil, 0, wrapStepUpFailure(sessionID, ErrInvalidCredentials, remaining, delay)
 	}
 
 	if !currentAdmin.TOTPEnabled {
+		m.resetStepUpBackoff(currentAdmin.ID)
 		return currentAdmin, "password", nil, 0, nil
 	}
 	if m.cipher == nil {
@@ -1361,12 +1415,14 @@ func (m *Manager) verifyChangePasswordLocked(ctx context.Context, sessionID int6
 		}
 		m.recordPasswordChangeFailure(ctx, currentAdmin, reason)
 		alertAdmin, alertDelay := m.recordTOTPBackoffFailure(ctx, currentAdmin, clientIP)
-		if revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, reason, "auth.password.change"); revErr != nil {
+		remaining, revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, reason, "auth.password.change")
+		if revErr != nil {
 			return nil, "", alertAdmin, alertDelay, revErr
 		}
-		return nil, "", alertAdmin, alertDelay, verifyErr
+		return nil, "", alertAdmin, alertDelay, wrapStepUpFailure(sessionID, verifyErr, remaining, alertDelay)
 	}
 	m.resetTOTPBackoff(currentAdmin.ID)
+	m.resetStepUpBackoff(currentAdmin.ID)
 	return currentAdmin, "password+" + secondFactor, nil, 0, nil
 }
 
@@ -1568,7 +1624,7 @@ func (m *Manager) DisableTOTPAndRotateSessionForSession(ctx context.Context, ses
 }
 
 func (m *Manager) disableTOTP(ctx context.Context, sessionID, adminID int64, currentPassword, code string, rotateSession bool, userAgent, clientIP string) (*LoginResult, error) {
-	admin, err := m.verifyDisableTOTPPreLock(ctx, sessionID, adminID, currentPassword)
+	admin, err := m.verifyDisableTOTPPreLock(ctx, sessionID, adminID, currentPassword, clientIP)
 	if err != nil {
 		return nil, err
 	}
@@ -1649,7 +1705,7 @@ func (m *Manager) persistDisableTOTPLocked(ctx context.Context, adminID int64, n
 	return revoked, nil
 }
 
-func (m *Manager) verifyDisableTOTPPreLock(ctx context.Context, sessionID, adminID int64, currentPassword string) (*store.Admin, error) {
+func (m *Manager) verifyDisableTOTPPreLock(ctx context.Context, sessionID, adminID int64, currentPassword, clientIP string) (*store.Admin, error) {
 	if m.cipher == nil {
 		return nil, ErrEncryptionRequired
 	}
@@ -1659,6 +1715,9 @@ func (m *Manager) verifyDisableTOTPPreLock(ctx context.Context, sessionID, admin
 	}
 	if !admin.TOTPEnabled {
 		return nil, ErrTOTPNotEnabled
+	}
+	if backoffErr := m.checkStepUpBackoff(ctx, admin, clientIP); backoffErr != nil {
+		return nil, backoffErr
 	}
 
 	// Verify password before acquiring m.totpMu so Argon2id concurrency never blocks
@@ -1671,10 +1730,12 @@ func (m *Manager) verifyDisableTOTPPreLock(ctx context.Context, sessionID, admin
 		_ = m.audit.Record(ctx, admin.Username, "auth.totp.disable.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
 			"reason": "invalid_password",
 		})
-		if revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_password", "auth.totp.disable"); revErr != nil {
+		_, delay := m.recordStepUpBackoffFailure(ctx, admin, clientIP)
+		remaining, revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_password", "auth.totp.disable")
+		if revErr != nil {
 			return nil, revErr
 		}
-		return nil, ErrInvalidCredentials
+		return nil, wrapStepUpFailure(sessionID, ErrInvalidCredentials, remaining, delay)
 	}
 	return admin, nil
 }
@@ -1691,10 +1752,12 @@ func (m *Manager) verifyDisableTOTPLocked(ctx context.Context, sessionID int64, 
 		_ = m.audit.Record(ctx, currentAdmin.Username, "auth.totp.disable.failed", "admin", strconv.FormatInt(currentAdmin.ID, 10), map[string]any{
 			"reason": "invalid_password",
 		})
-		if revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, "invalid_password", "auth.totp.disable"); revErr != nil {
+		_, delay := m.recordStepUpBackoffFailure(ctx, currentAdmin, clientIP)
+		remaining, revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, "invalid_password", "auth.totp.disable")
+		if revErr != nil {
 			return nil, "", nil, 0, revErr
 		}
-		return nil, "", nil, 0, ErrInvalidCredentials
+		return nil, "", nil, 0, wrapStepUpFailure(sessionID, ErrInvalidCredentials, remaining, delay)
 	}
 	if backoffErr := m.checkTOTPBackoff(ctx, currentAdmin, clientIP); backoffErr != nil {
 		return nil, "", nil, 0, backoffErr
@@ -1709,12 +1772,14 @@ func (m *Manager) verifyDisableTOTPLocked(ctx context.Context, sessionID int64, 
 			"reason": reason,
 		})
 		alertAdmin, alertDelay := m.recordTOTPBackoffFailure(ctx, currentAdmin, clientIP)
-		if revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, reason, "auth.totp.disable"); revErr != nil {
+		remaining, revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, reason, "auth.totp.disable")
+		if revErr != nil {
 			return nil, "", alertAdmin, alertDelay, revErr
 		}
-		return nil, "", alertAdmin, alertDelay, err
+		return nil, "", alertAdmin, alertDelay, wrapStepUpFailure(sessionID, err, remaining, alertDelay)
 	}
 	m.resetTOTPBackoff(currentAdmin.ID)
+	m.resetStepUpBackoff(currentAdmin.ID)
 	return currentAdmin, method, nil, 0, nil
 }
 
@@ -1893,9 +1958,17 @@ func (m *Manager) prepareSession(admin *store.Admin, userAgent string) (*store.S
 }
 
 func (m *Manager) issueSession(ctx context.Context, admin *store.Admin, userAgent string) (*LoginResult, error) {
+	return m.issueSessionWithStepUp(ctx, admin, userAgent, nil)
+}
+
+func (m *Manager) issueSessionWithStepUp(ctx context.Context, admin *store.Admin, userAgent string, stepUpExpiresAt *time.Time) (*LoginResult, error) {
 	sess, res, err := m.prepareSession(admin, userAgent)
 	if err != nil {
 		return nil, err
+	}
+	if stepUpExpiresAt != nil {
+		ts := stepUpExpiresAt.UTC()
+		sess.StepUpExpiresAt = &ts
 	}
 	if err := m.store.CreateSession(ctx, sess); err != nil {
 		return nil, fmt.Errorf("auth: persist session: %w", err)

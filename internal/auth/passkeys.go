@@ -48,6 +48,8 @@ var (
 	ErrPasskeyLimitReached = errors.New("auth: maximum number of passkeys reached")
 	// ErrNoPasskeysRegistered indicates step-up was initiated for an admin without registered passkeys.
 	ErrNoPasskeysRegistered = errors.New("auth: no passkeys registered")
+	// ErrPasskeyChallengeLimitReached indicates the global active WebAuthn challenge cap was hit.
+	ErrPasskeyChallengeLimitReached = errors.New("auth: too many active passkey challenges")
 )
 
 // PasskeyLoginFailureError wraps a passkey login verification or clone failure
@@ -313,6 +315,9 @@ func (m *Manager) savePasskeyChallenge(
 		ExpiresAt:       expiresAt,
 		CreatedAt:       now,
 	}, now); err != nil {
+		if errors.Is(err, store.ErrWebAuthnChallengeLimitReached) {
+			return "", ErrPasskeyChallengeLimitReached
+		}
 		return "", fmt.Errorf("auth: persist passkey challenge: %w", err)
 	}
 	return token, nil
@@ -549,7 +554,13 @@ func (m *Manager) FinishPasskeyLogin(
 		}
 		return nil, err
 	}
-	res, err := m.issueSession(ctx, currentAdmin, userAgent)
+	var stepUpExpiresAt *time.Time
+	// Read the ceremony's own authenticator data UV flag (not latched cred.Flags.UserVerified).
+	if parsed != nil && parsed.Response.AuthenticatorData.Flags.HasUserVerified() {
+		exp := m.Now().Add(m.stepUpTTL)
+		stepUpExpiresAt = &exp
+	}
+	res, err := m.issueSessionWithStepUp(ctx, currentAdmin, userAgent, stepUpExpiresAt)
 	if err != nil {
 		return nil, err
 	}
@@ -709,8 +720,12 @@ func (m *Manager) handlePasskeyStepUpFailure(
 	if alertAdmin != nil && alertDelay > 0 {
 		m.notifyTOTPBackoff(ctx, alertAdmin, clientIP, alertDelay)
 	}
-	if revErr := m.recordStepUpFailure(ctx, sessionID, admin, reason, "session.step_up"); revErr != nil {
+	remaining, revErr := m.recordStepUpFailure(ctx, sessionID, admin, reason, "session.step_up")
+	if revErr != nil {
 		return revErr
+	}
+	if sessionID > 0 {
+		return &StepUpFailureError{Err: retErr, AttemptsRemaining: remaining, RetryAfter: alertDelay}
 	}
 	return retErr
 }

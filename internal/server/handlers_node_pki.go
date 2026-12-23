@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/x509"
 	"encoding/pem"
 	"errors"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/pki"
@@ -53,31 +55,26 @@ func (s *Server) routeNodePKIRevoke(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	serialHex, err := s.resolveNodeCertSerialForRevoke(node, req.SerialHex)
-	if err != nil {
-		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-		return
-	}
-
 	subjectCN := strings.TrimSpace(node.AgentID)
 	if subjectCN == "" {
 		subjectCN = node.Name
 	}
-	entry := &store.RevokedCertSerial{
-		SerialHex: serialHex,
-		SubjectCN: subjectCN,
-		Reason:    reason,
-		RevokedBy: ac.Admin.Username,
-		RevokedAt: s.now().UTC(),
-	}
-	if err := s.store.RevokeCertSerial(ctx, entry); err != nil {
-		writeStoreError(w, err, "", "")
+	revokedAt := s.now().UTC()
+	primarySerial, revokedSerials, ok := s.revokeNodePKISerials(ctx, w, node, subjectCN, req.SerialHex, reason, ac.Admin.Username, revokedAt)
+	if !ok {
 		return
 	}
 
-	sessionsClosed := s.closeRevokedNodeTunnels(node.ID, entry.SerialHex)
+	sessionsClosed := 0
+	if _, ok := s.tunnelStatus.(TunnelCertRevoker); ok {
+		for _, serial := range revokedSerials {
+			sessionsClosed += s.closeRevokedNodeTunnels(node.ID, serial)
+		}
+	} else {
+		sessionsClosed = s.closeRevokedNodeTunnels(node.ID, primarySerial)
+	}
 	if s.evictNodeMTLSClient != nil {
-		s.evictNodeMTLSClient(*node, entry.SerialHex)
+		s.evictNodeMTLSClient(*node, primarySerial)
 	}
 
 	auditCtx, cancel := detachedTimeoutContext(ctx, postCommitAuditTimeout)
@@ -85,18 +82,66 @@ func (s *Server) routeNodePKIRevoke(w http.ResponseWriter, r *http.Request) {
 	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.pki.revoke", "node", strconv.FormatInt(node.ID, 10), map[string]any{
 		"node_id":         node.ID,
 		"node_name":       node.Name,
-		"serial_hex":      entry.SerialHex,
-		"reason":          entry.Reason,
+		"serial_hex":      primarySerial,
+		"revoked_serials": revokedSerials,
+		"reason":          reason,
 		"sessions_closed": sessionsClosed,
 	})
 
 	writeJSON(w, http.StatusOK, RevokeNodePKIResponse{
 		OK:             true,
 		NodeID:         node.ID,
-		SerialHex:      entry.SerialHex,
-		RevokedAt:      entry.RevokedAt,
+		SerialHex:      primarySerial,
+		RevokedAt:      revokedAt,
 		SessionsClosed: sessionsClosed,
 	})
+}
+
+func (s *Server) revokeNodePKISerials(
+	ctx context.Context,
+	w http.ResponseWriter,
+	node *store.Node,
+	subjectCN, rawSerial, reason, actor string,
+	revokedAt time.Time,
+) (string, []string, bool) {
+	if strings.TrimSpace(rawSerial) != "" {
+		serialHex, err := store.NormalizeCertSerialHex(rawSerial)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+			return "", nil, false
+		}
+		entry := &store.RevokedCertSerial{
+			SerialHex: serialHex,
+			SubjectCN: subjectCN,
+			Reason:    reason,
+			RevokedBy: actor,
+			RevokedAt: revokedAt,
+		}
+		if err := s.store.RevokeNodeCertSerial(ctx, node.ID, entry); err != nil {
+			writeStoreError(w, err, "", "certificate serial belongs to another node")
+			return "", nil, false
+		}
+		return entry.SerialHex, []string{entry.SerialHex}, true
+	}
+	fallbackSerial, fbErr := s.resolveNodeCertSerialForRevoke(node, "")
+	if fbErr != nil && errors.Is(fbErr, store.ErrInvalidInput) {
+		writeError(w, http.StatusBadRequest, "bad_request", fbErr.Error())
+		return "", nil, false
+	}
+	serials, err := s.store.RevokeAllNodeCertificates(ctx, node.ID, subjectCN, reason, actor, revokedAt, fallbackSerial)
+	if err != nil {
+		writeStoreError(w, err, "", "")
+		return "", nil, false
+	}
+	if len(serials) == 0 {
+		writeError(w, http.StatusBadRequest, "bad_request", "serial_hex is required when node has no active tunnel session, local node certificate, or recorded certificate serial")
+		return "", nil, false
+	}
+	primarySerial := serials[0]
+	if fallbackSerial != "" {
+		primarySerial = fallbackSerial
+	}
+	return primarySerial, serials, true
 }
 
 func parseNodePKIRevokeInput(w http.ResponseWriter, r *http.Request) (int64, revokeNodePKIRequest, string, bool) {

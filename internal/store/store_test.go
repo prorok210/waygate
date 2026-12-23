@@ -93,7 +93,7 @@ func TestOpenValidationPoolAndDatabaseInfo(t *testing.T) {
 	assert.Equal(t, "postgresql", info.Engine)
 	assert.Equal(t, "ok", info.Status)
 	assert.NotEmpty(t, info.ServerVersion)
-	assert.Equal(t, 18, info.SchemaVersion)
+	assert.Equal(t, 19, info.SchemaVersion)
 	assert.Equal(t, int32(4), info.Pool.MaxConns)
 
 	// Verify session TimeZone is normalized to UTC.
@@ -143,7 +143,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 18, ver)
+	require.Equal(t, 19, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -176,6 +176,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 		"webauthn_challenges",
 		"routing_profiles",
 		"node_routing_profiles",
+		"node_certificates",
 	}
 
 	existing := make(map[string]bool)
@@ -237,12 +238,16 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 		"idx_node_tls_certs_dns_provider_id",
 		"uq_alert_events_firing_rule_node",
 		"idx_alert_events_resolved_retention",
-		"idx_metric_samples_sampled_at",
+		"idx_node_certificates_node_revoked",
+		"idx_webauthn_challenges_session_id",
 	} {
 		var idxCount int
 		require.NoError(t, s1.pool.QueryRow(ctx, `SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = $1`, idxName).Scan(&idxCount))
 		require.Equal(t, 1, idxCount, "index %s missing", idxName)
 	}
+	var droppedIdxCount int
+	require.NoError(t, s1.pool.QueryRow(ctx, `SELECT COUNT(*) FROM pg_indexes WHERE schemaname = current_schema() AND indexname = 'idx_metric_samples_sampled_at'`).Scan(&droppedIdxCount))
+	assert.Zero(t, droppedIdxCount, "idx_metric_samples_sampled_at should be dropped by migration 0019")
 
 	// Insert a record, close, reopen, verify idempotency and persistence.
 	admin := &Admin{Username: "operator", PasswordHash: "argon2id$test-hash-value"}
@@ -254,7 +259,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 18, gotVer)
+	require.Equal(t, 19, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1757,6 +1762,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{16, "0016_squads_hwid.sql"},
 		{17, "0017_passkeys_webauthn.sql"},
 		{18, "0018_topology_nextgen.sql"},
+		{19, "0019_node_certs_and_index_hygiene.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1771,7 +1777,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 18, ver)
+	require.Equal(t, 19, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -2142,11 +2148,12 @@ func (s *StoreSuite) TestUpdateProviderDNSOnlyGuard() {
 	dnsToVM.Category = "vm"
 	s.Require().ErrorIs(s.store.UpdateProvider(s.ctx, &dnsToVM), ErrInvalidInput)
 
-	// DB CHECK constraint also rejects direct SQL inserts of non-DNS categories.
-	_, err := s.store.pool.Exec(s.ctx, `
-		INSERT INTO providers(name, kind, category, config_enc, created_at, updated_at)
-		VALUES('raw-vm', 'legacy', 'vm', 'v1:x', NOW(), NOW())`)
-	s.Require().Error(err)
+	// Vestigial providers.category column is dropped in migration 0019.
+	var catColExists int
+	s.Require().NoError(s.store.pool.QueryRow(s.ctx, `
+		SELECT COUNT(*) FROM information_schema.columns
+		WHERE table_schema = current_schema() AND table_name = 'providers' AND column_name = 'category'`).Scan(&catColExists))
+	s.Zero(catColExists)
 }
 
 func (s *StoreSuite) TestNodeDetectedIPAutoFillAndDriftPreservation() {
@@ -2351,7 +2358,7 @@ func TestMigration0009UpgradeFromLegacyVMProviders(t *testing.T) {
 
 	ver, err := upgraded.SchemaVersion(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 18, ver)
+	assert.Equal(t, 19, ver)
 
 	// Legacy VM provider deleted, DNS provider preserved.
 	provs, err := upgraded.ListProviders(ctx)

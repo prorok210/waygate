@@ -383,15 +383,32 @@ func (a *App) persistTunnelPeerCertIfNeeded(ctx context.Context, node *store.Nod
 	sameSerial := strings.EqualFold(node.LastCertSerialHex, norm)
 	sameExpiry := (node.LastCertExpiresAt == nil && expPtr == nil) ||
 		(node.LastCertExpiresAt != nil && expPtr != nil && node.LastCertExpiresAt.UTC().Equal(*expPtr))
-	if sameSerial && sameExpiry {
+	if !sameSerial || !sameExpiry {
+		if err := a.store.UpdateNodeCertMetadata(ctx, node.ID, norm, expPtr); err != nil {
+			a.warnLog("failed to persist reverse tunnel peer certificate metadata",
+				"node_id", node.ID, "cert_serial", norm, "error", err.Error())
+			return
+		}
+	}
+	a.revokeSupersededNodeCerts(ctx, node, norm)
+}
+
+func (a *App) revokeSupersededNodeCerts(ctx context.Context, node *store.Node, norm string) {
+	revokedSerials, err := a.store.RevokeOlderActiveNodeCertificates(ctx, node.ID, node.AgentID, norm, a.clock().UTC())
+	if err != nil {
+		a.warnLog("failed to revoke superseded node certificates",
+			"node_id", node.ID, "cert_serial", norm, "error", err.Error())
 		return
 	}
-	if err := a.store.UpdateNodeCertMetadata(ctx, node.ID, norm, expPtr); err != nil && a.logger != nil {
-		a.logger.Warn("failed to persist reverse tunnel peer certificate metadata",
-			"node_id", node.ID,
-			"cert_serial", norm,
-			"error", err.Error(),
-		)
+	for _, oldSerial := range revokedSerials {
+		a.closeTunnelByCertSerial(oldSerial)
+		a.handleLiveCertRevoked(oldSerial)
+	}
+}
+
+func (a *App) warnLog(msg string, args ...any) {
+	if a != nil && a.logger != nil {
+		a.logger.Warn(msg, args...)
 	}
 }
 
@@ -486,8 +503,11 @@ func (a *App) checkCertRenewPeerRevoked(ctx context.Context, nodeID int64, agent
 	return 0, "", nil
 }
 
-func (a *App) resolveCertRenewExpiry(node *store.Node, normSerial string) (time.Time, bool) {
-	if node.LastCertExpiresAt != nil && !node.LastCertExpiresAt.IsZero() {
+func (a *App) resolveCertRenewExpiry(node *store.Node, certRec *store.NodeCertificate, normSerial string) (time.Time, bool) {
+	if certRec != nil && !certRec.ExpiresAt.IsZero() {
+		return certRec.ExpiresAt.UTC(), true
+	}
+	if strings.EqualFold(node.LastCertSerialHex, normSerial) && node.LastCertExpiresAt != nil && !node.LastCertExpiresAt.IsZero() {
 		return node.LastCertExpiresAt.UTC(), true
 	}
 	if a.tunnelRegistry != nil {
@@ -500,12 +520,56 @@ func (a *App) resolveCertRenewExpiry(node *store.Node, normSerial string) (time.
 	return time.Time{}, false
 }
 
+func (a *App) checkCertRenewLedger(ctx context.Context, node *store.Node, agentIdentity, normSerial string) (*store.NodeCertificate, int, string, error) {
+	certRec, certErr := a.store.GetNodeCertificate(ctx, normSerial)
+	if certErr != nil && !errors.Is(certErr, store.ErrNotFound) {
+		a.auditCertRenewDenied(ctx, node.ID, agentIdentity, "ledger_check_failed", map[string]any{
+			"peer_cert_serial": normSerial,
+		})
+		return nil, http.StatusForbidden, "revocation_check_failed", errors.New("unable to verify peer certificate record")
+	}
+	if certRec != nil {
+		if certRec.NodeID != node.ID {
+			a.auditCertRenewDenied(ctx, node.ID, agentIdentity, "cert_node_mismatch", map[string]any{
+				"peer_cert_serial": normSerial,
+			})
+			return nil, http.StatusForbidden, "forbidden", errors.New("peer certificate does not belong to this node")
+		}
+		if certRec.RevokedAt != nil {
+			a.auditCertRenewDenied(ctx, node.ID, agentIdentity, "cert_revoked", map[string]any{
+				"peer_cert_serial": normSerial,
+			})
+			return nil, http.StatusForbidden, "cert_revoked", errors.New("peer certificate has been revoked")
+		}
+	}
+	hasNewer, newerCert, newerErr := a.store.HasNewerActiveNodeCertificate(ctx, node.ID, normSerial)
+	if newerErr != nil {
+		a.auditCertRenewDenied(ctx, node.ID, agentIdentity, "ledger_check_failed", map[string]any{
+			"peer_cert_serial": normSerial,
+		})
+		return nil, http.StatusForbidden, "revocation_check_failed", errors.New("unable to verify active certificate state")
+	}
+	if hasNewer {
+		extra := map[string]any{"peer_cert_serial": normSerial}
+		if newerCert != nil {
+			extra["newer_cert_serial"] = newerCert.SerialHex
+		}
+		a.auditCertRenewDenied(ctx, node.ID, agentIdentity, "cert_superseded", extra)
+		return nil, http.StatusForbidden, "cert_superseded", errors.New("a newer active certificate already exists for this node")
+	}
+	return certRec, 0, "", nil
+}
+
 func (a *App) checkCertRenewEligibility(ctx context.Context, nodeID int64, agentIdentity, normSerial string) (*store.Node, int, string, error) {
 	node, err := a.store.GetNodeByID(ctx, nodeID)
 	if err != nil || node == nil || node.ConnectionMode != store.NodeConnectionModeReverse || !node.Enabled || node.AgentID != agentIdentity {
 		return nil, http.StatusForbidden, "forbidden", errors.New("node is not eligible for certificate renewal")
 	}
-	expiresAt, hasExpiry := a.resolveCertRenewExpiry(node, normSerial)
+	certRec, statusCode, errCode, err := a.checkCertRenewLedger(ctx, node, agentIdentity, normSerial)
+	if err != nil {
+		return nil, statusCode, errCode, err
+	}
+	expiresAt, hasExpiry := a.resolveCertRenewExpiry(node, certRec, normSerial)
 	if !hasExpiry {
 		a.auditCertRenewDenied(ctx, nodeID, agentIdentity, "missing_cert_expiry", map[string]any{
 			"peer_cert_serial": normSerial,
@@ -568,14 +632,19 @@ func (a *App) handleTunnelCertRenew(ctx context.Context, nodeID int64, agentIden
 	if err != nil {
 		return nil, http.StatusInternalServerError, "sign_failed", errors.New("failed to sign renewed certificate")
 	}
-	serialHex, notAfter, notAfterPtr := extractSignedCertMeta(signedCert)
-	if err := a.store.UpdateNodeCertMetadata(ctx, node.ID, serialHex, notAfterPtr); err != nil {
-		return nil, http.StatusInternalServerError, "metadata_update_failed", errors.New("failed to persist renewed certificate metadata")
+	serialHex, notAfter, _ := extractSignedCertMeta(signedCert)
+	var notBefore time.Time
+	if signedCert != nil && !signedCert.NotBefore.IsZero() {
+		notBefore = signedCert.NotBefore.UTC()
+	}
+	if err := a.store.RecordRenewedNodeCert(ctx, node.ID, normSerial, serialHex, notBefore, notAfter); err != nil {
+		statusCode, errCode, mappedErr := a.mapRenewPersistError(ctx, node.ID, agentIdentity, normSerial, err)
+		return nil, statusCode, errCode, mappedErr
 	}
 	_ = a.authMgr.Audit().Record(ctx, "agent:"+agentIdentity, "node.cert.renewed", "node", strconv.FormatInt(node.ID, 10), map[string]any{
 		"agent_id":             agentIdentity,
 		"cert_serial":          serialHex,
-		"previous_cert_serial": node.LastCertSerialHex,
+		"previous_cert_serial": normSerial,
 		"not_after":            notAfter.Format(time.RFC3339),
 	})
 	return &tunnel.CertRenewResponse{
@@ -583,6 +652,28 @@ func (a *App) handleTunnelCertRenew(ctx context.Context, nodeID int64, agentIden
 		SerialHex:   serialHex,
 		NotAfter:    notAfter,
 	}, http.StatusOK, "", nil
+}
+
+func (a *App) mapRenewPersistError(ctx context.Context, nodeID int64, agentIdentity, normSerial string, err error) (int, string, error) {
+	switch {
+	case errors.Is(err, store.ErrNodeCertSuperseded):
+		a.auditCertRenewDenied(ctx, nodeID, agentIdentity, "cert_superseded", map[string]any{
+			"peer_cert_serial": normSerial,
+		})
+		return http.StatusForbidden, "cert_superseded", errors.New("a newer active certificate already exists for this node")
+	case errors.Is(err, store.ErrNodeCertRevoked):
+		a.auditCertRenewDenied(ctx, nodeID, agentIdentity, "cert_revoked", map[string]any{
+			"peer_cert_serial": normSerial,
+		})
+		return http.StatusForbidden, "cert_revoked", errors.New("peer certificate has been revoked")
+	case errors.Is(err, store.ErrConflict):
+		a.auditCertRenewDenied(ctx, nodeID, agentIdentity, "cert_node_mismatch", map[string]any{
+			"peer_cert_serial": normSerial,
+		})
+		return http.StatusForbidden, "forbidden", errors.New("peer certificate conflict")
+	default:
+		return http.StatusInternalServerError, "metadata_update_failed", errors.New("failed to persist renewed certificate metadata")
+	}
 }
 
 func (a *App) handleAgentEnroll(ctx context.Context, req tunnel.EnrollRequest, remoteIP string) (*tunnel.EnrollResponse, int, string, error) {
