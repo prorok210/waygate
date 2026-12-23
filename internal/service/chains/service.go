@@ -13,13 +13,10 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
-	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/topology"
 )
-
-var _ server.ChainService = (*Service)(nil)
 
 const (
 	postCommitSyncTimeout  = 60 * time.Second
@@ -72,7 +69,7 @@ func (c *Service) prevalidateSnapshotDNS(ctx context.Context, snap *store.Cluste
 	valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
 	defer cancelVal()
 	if valErr := c.Syncer.PrevalidateClusterSnapshotDNS(valCtx, snap); valErr != nil {
-		return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
+		return fmt.Errorf("%w: %w", ErrChainReconcileFailed, valErr)
 	}
 	return nil
 }
@@ -84,7 +81,7 @@ func (c *Service) validateSnapshotInTx(ctx context.Context, snap *store.ClusterS
 	valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
 	defer cancelVal()
 	if valErr := c.Syncer.ValidateClusterSnapshotInTx(valCtx, snap); valErr != nil {
-		return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
+		return fmt.Errorf("%w: %w", ErrChainReconcileFailed, valErr)
 	}
 	return nil
 }

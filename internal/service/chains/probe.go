@@ -17,7 +17,6 @@ import (
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/proto"
-	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
@@ -37,11 +36,11 @@ type chainProbeUpstreamContext struct {
 	egressGWOutbound json.RawMessage
 }
 
-func (c *Service) ProbeChain(ctx context.Context, actor string, id int64, probeURL string) (*server.ChainProbeResult, error) {
-	return c.ProbeChainWithOptions(ctx, actor, id, server.ChainProbeOptions{ProbeURL: probeURL})
+func (c *Service) ProbeChain(ctx context.Context, actor string, id int64, probeURL string) (*ChainProbeResult, error) {
+	return c.ProbeChainWithOptions(ctx, actor, id, ChainProbeOptions{ProbeURL: probeURL})
 }
 
-func (c *Service) ProbeChainWithOptions(ctx context.Context, actor string, id int64, opts server.ChainProbeOptions) (*server.ChainProbeResult, error) {
+func (c *Service) ProbeChainWithOptions(ctx context.Context, actor string, id int64, opts ChainProbeOptions) (*ChainProbeResult, error) {
 	if c.Syncer == nil {
 		return nil, errors.New("chain probe syncer is not configured")
 	}
@@ -68,12 +67,12 @@ func (c *Service) ProbeChainWithOptions(ctx context.Context, actor string, id in
 		}
 	}
 
-	res := &server.ChainProbeResult{
+	res := &ChainProbeResult{
 		ChainID:      ch.ID,
 		OK:           true,
 		PayloadProbe: payloadOpts.enabled,
 		PayloadBytes: payloadOpts.payloadBytes,
-		Hops:         make([]server.ChainHopProbeResult, 0, max(0, len(resolved)-1)),
+		Hops:         make([]ChainHopProbeResult, 0, max(0, len(resolved)-1)),
 	}
 
 	anchorNode, pendingGWs, gwSegmentFailed := c.probeStepwiseTransitions(ctx, ch.EntryPort, ch.ClientInboundTag, resolved, upCtx.validURL, payloadOpts, res)
@@ -109,7 +108,7 @@ type chainPayloadProbeConfig struct {
 	payloadURL   string
 }
 
-func (c *Service) resolveChainPayloadProbeOptions(ctx context.Context, opts server.ChainProbeOptions) (chainPayloadProbeConfig, error) {
+func (c *Service) resolveChainPayloadProbeOptions(ctx context.Context, opts ChainProbeOptions) (chainPayloadProbeConfig, error) {
 	rawURL := strings.TrimSpace(opts.PayloadURL)
 	enabled := opts.PayloadProbe || opts.PayloadBytes > 0 || rawURL != ""
 	if !enabled {
@@ -299,7 +298,7 @@ func (c *Service) probeStepwiseTransitions(
 	resolved []resolvedProbeHop,
 	validURL string,
 	payloadCfg chainPayloadProbeConfig,
-	res *server.ChainProbeResult,
+	res *ChainProbeResult,
 ) (store.Node, []json.RawMessage, bool) {
 	anchorNode := resolved[0].node
 	var pendingGWs []json.RawMessage
@@ -309,7 +308,7 @@ func (c *Service) probeStepwiseTransitions(
 		from := resolved[i]
 		to := resolved[i+1]
 
-		var edge server.ChainHopProbeResult
+		var edge ChainHopProbeResult
 		switch {
 		case from.hop.IsNode() && to.hop.IsNode():
 			tf := normalizedNodeTransitFamily(to.hop.TransitFamily)
@@ -342,7 +341,7 @@ func (c *Service) probeStepwiseTransitions(
 	return anchorNode, pendingGWs, gwSegmentFailed
 }
 
-func recordProbeEdgeOutcome(res *server.ChainProbeResult, edge server.ChainHopProbeResult) {
+func recordProbeEdgeOutcome(res *ChainProbeResult, edge ChainHopProbeResult) {
 	if !edge.OK {
 		recordProbeFailure(res, edge.Error)
 	} else if edge.Degraded {
@@ -354,7 +353,7 @@ func recordProbeEdgeOutcome(res *server.ChainProbeResult, edge server.ChainHopPr
 	res.Hops = append(res.Hops, edge)
 }
 
-func recordProbeFailure(res *server.ChainProbeResult, errMsg string) {
+func recordProbeFailure(res *ChainProbeResult, errMsg string) {
 	if res.OK {
 		res.OK = false
 		res.Error = errMsg
@@ -373,7 +372,7 @@ func (c *Service) probeGatewayHopTransition(
 	pendingGWs []json.RawMessage,
 	gwSegmentFailed bool,
 	validURL string,
-) (server.ChainHopProbeResult, bool) {
+) (ChainHopProbeResult, bool) {
 	edge := newTransitionProbeResult(to.hop.HopOrder, from, to, topology.TransitFamilyAuto)
 	if from.hop.IsGateway() {
 		edge.ViaGatewayID = probeInt64Ptr(from.gw.ID)
@@ -415,7 +414,7 @@ func (c *Service) probeGatewayToNodeTransition(
 	pendingGWs []json.RawMessage,
 	gwSegmentFailed bool,
 	payloadCfg chainPayloadProbeConfig,
-) server.ChainHopProbeResult {
+) ChainHopProbeResult {
 	tf := normalizedNodeTransitFamily(to.hop.TransitFamily)
 	switch {
 	case tf == topology.TransitFamilyWG0:
@@ -466,7 +465,7 @@ func (c *Service) probeSingleTransitEdgeWithDialers(
 	tf string,
 	dialers []json.RawMessage,
 	payloadCfg chainPayloadProbeConfig,
-) server.ChainHopProbeResult {
+) ChainHopProbeResult {
 	isHAProxy := strings.EqualFold(strings.TrimSpace(anchorNode.CoreType), core.CoreTypeHAProxy)
 	fbTag := strings.TrimSpace(to.hop.FallbackTransitInboundTag)
 	if !isHAProxy && tf != topology.TransitFamilyWG0 && fbTag != "" {
@@ -508,7 +507,7 @@ func (c *Service) probeFallbackTransitInboundEdge(
 	fbTag string,
 	dialers []json.RawMessage,
 	payloadCfg chainPayloadProbeConfig,
-) server.ChainHopProbeResult {
+) ChainHopProbeResult {
 	edge := newTransitionProbeResult(hopOrder, from, to, tf)
 	primaryTag := strings.TrimSpace(to.hop.TransitInboundTag)
 	if desc, ok := resolveEffectiveTransitInboundDescriptor(&anchorNode, to.node, tf, primaryTag); ok && desc.Tag != "" {
@@ -553,7 +552,7 @@ func (c *Service) probePreferWithFallbackInboundEdge(
 	fbTag string,
 	dialers []json.RawMessage,
 	payloadCfg chainPayloadProbeConfig,
-) server.ChainHopProbeResult {
+) ChainHopProbeResult {
 	edge := newTransitionProbeResult(hopOrder, from, to, tf)
 	primaryFam := topology.PrimaryTransitFamily(tf)
 	secondaryFam := topology.FallbackTransitFamily(tf)
@@ -603,7 +602,7 @@ func firstNonEmptyProbeLabel(val, fallback string) string {
 	return fallback
 }
 
-func assignPrimaryProbeOutcome(edge *server.ChainHopProbeResult, out transitProbeOutcome) {
+func assignPrimaryProbeOutcome(edge *ChainHopProbeResult, out transitProbeOutcome) {
 	edge.PrimaryTarget = out.targetAddr
 	edge.PrimaryOK = probeBoolPtr(out.ok)
 	edge.PrimaryRTTMs = out.rttMs
@@ -613,7 +612,7 @@ func assignPrimaryProbeOutcome(edge *server.ChainHopProbeResult, out transitProb
 	edge.PrimaryPayloadStall = out.payloadStall
 }
 
-func assignFallbackProbeOutcome(edge *server.ChainHopProbeResult, out transitProbeOutcome) {
+func assignFallbackProbeOutcome(edge *ChainHopProbeResult, out transitProbeOutcome) {
 	edge.FallbackTarget = out.targetAddr
 	edge.FallbackOK = probeBoolPtr(out.ok)
 	edge.FallbackRTTMs = out.rttMs
@@ -623,7 +622,7 @@ func assignFallbackProbeOutcome(edge *server.ChainHopProbeResult, out transitPro
 	edge.FallbackPayloadStall = out.payloadStall
 }
 
-func applyHealthyPrimaryEdge(edge *server.ChainHopProbeResult, primary transitProbeOutcome, activeFam, activeInbound string) {
+func applyHealthyPrimaryEdge(edge *ChainHopProbeResult, primary transitProbeOutcome, activeFam, activeInbound string) {
 	edge.OK = true
 	edge.Degraded = false
 	edge.Status = "ok"
@@ -634,7 +633,7 @@ func applyHealthyPrimaryEdge(edge *server.ChainHopProbeResult, primary transitPr
 	edge.BytesRead = primary.bytesRead
 }
 
-func applyDegradedFallbackEdge(edge *server.ChainHopProbeResult, fb transitProbeOutcome, activeFam, activeInbound, errMsg string) {
+func applyDegradedFallbackEdge(edge *ChainHopProbeResult, fb transitProbeOutcome, activeFam, activeInbound, errMsg string) {
 	edge.OK = true
 	edge.Degraded = true
 	edge.Status = "degraded"
@@ -646,7 +645,7 @@ func applyDegradedFallbackEdge(edge *server.ChainHopProbeResult, fb transitProbe
 	edge.Error = sanitizeShortError(errMsg)
 }
 
-func applyFailedPairEdge(edge *server.ChainHopProbeResult, primary, fallback transitProbeOutcome, errMsg string) {
+func applyFailedPairEdge(edge *ChainHopProbeResult, primary, fallback transitProbeOutcome, errMsg string) {
 	edge.OK = false
 	edge.Degraded = false
 	edge.Status = "failed"
@@ -669,7 +668,7 @@ func (c *Service) probePreferTransitEdgeWithDialers(
 	tf string,
 	dialers []json.RawMessage,
 	payloadCfg chainPayloadProbeConfig,
-) server.ChainHopProbeResult {
+) ChainHopProbeResult {
 	edge := newTransitionProbeResult(hopOrder, from, to, tf)
 	primaryFam := topology.PrimaryTransitFamily(tf)
 	fallbackFam := topology.FallbackTransitFamily(tf)
@@ -933,7 +932,7 @@ func (c *Service) probeChainEgressGateway(
 	pendingGWs []json.RawMessage,
 	gwSegmentFailed bool,
 	validURL string,
-	res *server.ChainProbeResult,
+	res *ChainProbeResult,
 ) {
 	if len(pendingGWs) > 0 && gwSegmentFailed {
 		failed := upstream.ProbeResult{
@@ -963,8 +962,8 @@ func (c *Service) probeChainEgressGateway(
 	}
 }
 
-func newTransitionProbeResult(hopOrder int, from, to resolvedProbeHop, tf string) server.ChainHopProbeResult {
-	edge := server.ChainHopProbeResult{
+func newTransitionProbeResult(hopOrder int, from, to resolvedProbeHop, tf string) ChainHopProbeResult {
+	edge := ChainHopProbeResult{
 		HopOrder:      hopOrder,
 		TransitFamily: tf,
 	}

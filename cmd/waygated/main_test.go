@@ -553,7 +553,7 @@ func TestSecureCookiesAndAdapters(t *testing.T) {
 			httpClient: sharedClient,
 		}
 		for i := range 2 {
-			resolved, resErr := resolver.ResolveProvider(context.Background(), prov.ID)
+			resolved, resErr := resolver.ResolveProviderByID(context.Background(), prov.ID)
 			require.NoError(t, resErr, "ResolveProvider(%d)", i)
 			dnsProv, ok := resolved.(ipmgmt.DNSProvider)
 			require.True(t, ok, "expected DNSProvider, got %T", resolved)
@@ -1552,10 +1552,10 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 		mon.ReconcileTargets(nodes)
 	}
 
-	ipSvc := &ipServiceAdapter{
-		store:   st,
-		box:     box,
-		monitor: mon,
+	ipSvc := &cluster.IPService{
+		Store:   st,
+		Box:     box,
+		Monitor: mon,
 	}
 
 	// Create two active chains on nEntry (entry_port 0 -> :443, entry_port 4443 -> :4443), with nTransit as hop 1.
@@ -1602,15 +1602,15 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 
 	// Telegram IP health helper must detect the active :443 failure even though :4443 was written after :443 and passed.
 	tgProv := &telegramStatusProvider{store: st}
-	assert.False(t, tgProv.isNodeIPHealthy(ctx, *nEntry))
-	assert.True(t, tgProv.isNodeIPHealthy(ctx, *nTransit))
+	assert.False(t, clustersync.IsNodeIPHealthy(ctx, tgProv.store, nEntry))
+	assert.True(t, clustersync.IsNodeIPHealthy(ctx, tgProv.store, nTransit))
 
 	// 3. Delete ch443 -> synchronous onChainsChanged prunes :443 failure while preserving :4443!
 	require.NoError(t, chSvc.DeleteChain(ctx, "admin", ch443.ID))
 	assert.False(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4), "deleting failing :443 chain must clear degradation synchronously")
 	assert.Equal(t, 0, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
 	// Telegram helper ignores the historical :443 failure because only :4443 is active now.
-	assert.True(t, tgProv.isNodeIPHealthy(ctx, *nEntry))
+	assert.True(t, clustersync.IsNodeIPHealthy(ctx, tgProv.store, nEntry))
 
 	// Re-enabling :443 and passing a check on :443 makes newest row per (ip, family, port) healthy
 	// even with older :443 failures present in history.
@@ -1619,11 +1619,11 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 		Hops: []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &nEntry.ID}},
 	})
 	require.NoError(t, err)
-	assert.False(t, tgProv.isNodeIPHealthy(ctx, *nEntry), "re-added :443 sees latest :443 failure until checked again")
+	assert.False(t, clustersync.IsNodeIPHealthy(ctx, tgProv.store, nEntry), "re-added :443 sees latest :443 failure until checked again")
 	prober.setFail("198.51.100.11", 443, false)
 	_, err = ipSvc.RunChecks(ctx, nEntry.ID)
 	require.NoError(t, err)
-	assert.True(t, tgProv.isNodeIPHealthy(ctx, *nEntry))
+	assert.True(t, clustersync.IsNodeIPHealthy(ctx, tgProv.store, nEntry))
 	require.NoError(t, chSvc.DeleteChain(ctx, "admin", ch443Again.ID))
 
 	// 4. Failed ValidateCluster clean rollback must NOT wipe active failure state.
@@ -1647,7 +1647,7 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 	require.NoError(t, chSvc.DeleteChain(ctx, "admin", ch4443.ID))
 	assert.False(t, mon.IsDegraded(nEntry.ID, nEntry.PublicIPv4))
 	assert.Equal(t, 0, mon.ConsecutiveFailures(nEntry.ID, nEntry.PublicIPv4))
-	assert.True(t, tgProv.isNodeIPHealthy(ctx, *nEntry))
+	assert.True(t, clustersync.IsNodeIPHealthy(ctx, tgProv.store, nEntry))
 }
 
 func TestAppProviderPatchAndConnectionTestFlow(t *testing.T) {

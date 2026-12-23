@@ -49,7 +49,7 @@ func (a *mirrorProviderResolverAdapter) ResolveDNSProvider(ctx context.Context, 
 	if a == nil || a.inner == nil {
 		return nil, errors.New("waygated: provider resolver is not configured")
 	}
-	prov, err := a.inner.ResolveProvider(ctx, providerID)
+	prov, err := a.inner.ResolveProviderByID(ctx, providerID)
 	if err != nil {
 		return nil, err
 	}

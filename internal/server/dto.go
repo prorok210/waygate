@@ -15,6 +15,7 @@ import (
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/service/cluster"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/xray"
@@ -338,29 +339,10 @@ type NodeDetailDTO struct {
 }
 
 // NodeDNSRecordChangeDTO describes one DNS record outcome from POST /api/v1/nodes/{id}/dns/sync.
-type NodeDNSRecordChangeDTO struct {
-	Type            string `json:"type"`
-	Name            string `json:"name"`
-	Action          string `json:"action"`
-	ZoneID          string `json:"zone_id"`
-	RecordID        string `json:"record_id"`
-	PreviousContent string `json:"previous_content,omitempty"`
-	Content         string `json:"content"`
-	TTL             int    `json:"ttl"`
-	Proxied         bool   `json:"proxied"`
-}
+type NodeDNSRecordChangeDTO = cluster.NodeDNSRecordChangeDTO
 
 // NodeDNSSyncResponse is returned by POST /api/v1/nodes/{id}/dns/sync.
-type NodeDNSSyncResponse struct {
-	OK           bool                     `json:"ok"`
-	NodeID       int64                    `json:"node_id"`
-	ProviderID   int64                    `json:"provider_id"`
-	ProviderName string                   `json:"provider_name"`
-	ProviderKind string                   `json:"provider_kind"`
-	Domain       string                   `json:"domain"`
-	ZoneID       string                   `json:"zone_id,omitempty"`
-	Changes      []NodeDNSRecordChangeDTO `json:"changes"`
-}
+type NodeDNSSyncResponse = cluster.NodeDNSSyncResponse
 
 // NodeSyncResponse is returned by POST /api/v1/nodes/{id}/sync.
 type NodeSyncResponse struct {

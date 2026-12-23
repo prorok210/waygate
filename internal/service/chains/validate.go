@@ -13,7 +13,6 @@ import (
 
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/driver"
-	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/topology"
@@ -730,7 +729,7 @@ func wrapChainRevertError(initialErr, rbErr error) error {
 		Reason:   reason,
 		Err:      fmt.Errorf("%w (%w)", initialErr, rbErr),
 	}
-	return fmt.Errorf("%w: %w", server.ErrChainRevertFailed, rollbackRecErr)
+	return fmt.Errorf("%w: %w", ErrChainRevertFailed, rollbackRecErr)
 }
 
 func generateUUIDv4() (string, error) {

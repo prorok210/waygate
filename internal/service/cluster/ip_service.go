@@ -1,4 +1,4 @@
-package main
+package cluster
 
 import (
 	"context"
@@ -7,14 +7,193 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"sync"
 
+	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
-	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
+	clustersync "github.com/prorok210/waygate/internal/sync"
 )
 
-func (s *ipServiceAdapter) acquireNodeOp(nodeID int64) (func(), error) {
+// NodeDNSRecordChangeDTO describes one DNS record outcome from POST /api/v1/nodes/{id}/dns/sync.
+type NodeDNSRecordChangeDTO struct {
+	Type            string `json:"type"`
+	Name            string `json:"name"`
+	Action          string `json:"action"`
+	ZoneID          string `json:"zone_id"`
+	RecordID        string `json:"record_id"`
+	PreviousContent string `json:"previous_content,omitempty"`
+	Content         string `json:"content"`
+	TTL             int    `json:"ttl"`
+	Proxied         bool   `json:"proxied"`
+}
+
+// NodeDNSSyncResponse is returned by POST /api/v1/nodes/{id}/dns/sync.
+type NodeDNSSyncResponse struct {
+	OK           bool                     `json:"ok"`
+	NodeID       int64                    `json:"node_id"`
+	ProviderID   int64                    `json:"provider_id"`
+	ProviderName string                   `json:"provider_name"`
+	ProviderKind string                   `json:"provider_kind"`
+	Domain       string                   `json:"domain"`
+	ZoneID       string                   `json:"zone_id,omitempty"`
+	Changes      []NodeDNSRecordChangeDTO `json:"changes"`
+}
+
+// ProviderByIDResolver resolves a configured provider by its database ID.
+type ProviderByIDResolver interface {
+	ResolveProviderByID(ctx context.Context, providerID int64) (ipmgmt.Provider, error)
+}
+
+// IPService executes on-demand IP health checks and node-bound DNS record synchronization.
+type IPService struct {
+	Store     *store.Store
+	Box       *crypto.Box
+	Monitor   *ipmgmt.Monitor
+	Providers ProviderByIDResolver
+	Audit     *auth.AuditLogger
+
+	nodeOpsMu sync.Mutex
+	nodeBusy  map[int64]bool
+}
+
+// RunChecks executes IP health checks for nodeID (or all nodes when nodeID <= 0) and returns
+// persisted store.IPCheck records with their database IDs attached.
+func (s *IPService) RunChecks(ctx context.Context, nodeID int64) ([]store.IPCheck, error) {
+	results, err := s.executeIPChecks(ctx, nodeID)
+	if err != nil {
+		return nil, err
+	}
+	return s.attachIPCheckIDs(ctx, results), nil
+}
+
+func (s *IPService) executeIPChecks(ctx context.Context, nodeID int64) ([]ipmgmt.CheckResult, error) {
+	if nodeID > 0 {
+		n, err := s.Store.GetNodeByID(ctx, nodeID)
+		if err != nil {
+			return nil, err
+		}
+		chains, err := s.Store.ListChainsUsingNode(ctx, nodeID, true)
+		if err != nil {
+			return nil, err
+		}
+		allNodes, err := s.Store.ListNodes(ctx, store.NodeFilter{})
+		if err != nil {
+			return nil, err
+		}
+		return s.Monitor.CheckNode(ctx, ToMonitoredNodeWithCluster(*n, chains, allNodes, true))
+	}
+	nodes, err := s.Store.ListNodes(ctx, store.NodeFilter{})
+	if err != nil {
+		return nil, err
+	}
+	chains, err := s.Store.ListChains(ctx)
+	if err != nil {
+		return nil, err
+	}
+	monitored := make([]ipmgmt.MonitoredNode, 0, len(nodes))
+	for _, n := range nodes {
+		monitored = append(monitored, ToMonitoredNodeWithCluster(n, chains, nodes, false))
+	}
+	return s.Monitor.RunOnce(ctx, monitored)
+}
+
+func (s *IPService) attachIPCheckIDs(ctx context.Context, results []ipmgmt.CheckResult) []store.IPCheck {
+	queryLimit := max(len(results)*2, 50)
+	latestByNode := make(map[int64][]store.IPCheck)
+	matchedIDs := make(map[int64]bool, len(results))
+	out := make([]store.IPCheck, 0, len(results))
+	for _, res := range results {
+		row := store.IPCheck{
+			NodeID:    res.NodeID,
+			IP:        res.IP,
+			Family:    res.Family,
+			Port:      res.Port,
+			OK:        res.OK,
+			RTTMs:     res.RTTMs,
+			Detail:    res.Detail,
+			CheckedAt: res.CheckedAt,
+		}
+		cached, ok := latestByNode[res.NodeID]
+		if !ok {
+			if recent, lErr := s.Store.ListIPChecks(ctx, res.NodeID, queryLimit); lErr == nil {
+				cached = recent
+			}
+			latestByNode[res.NodeID] = cached
+		}
+		if matchedID := matchPersistedIPCheckID(cached, matchedIDs, row); matchedID > 0 {
+			row.ID = matchedID
+			matchedIDs[matchedID] = true
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+func matchPersistedIPCheckID(cached []store.IPCheck, matchedIDs map[int64]bool, row store.IPCheck) int64 {
+	for _, c := range cached {
+		if !matchedIDs[c.ID] && c.IP == row.IP && c.Family == row.Family && c.Port == row.Port && c.CheckedAt.Equal(row.CheckedAt) {
+			return c.ID
+		}
+	}
+	for _, c := range cached {
+		if !matchedIDs[c.ID] && c.IP == row.IP && c.Family == row.Family && c.Port == row.Port {
+			return c.ID
+		}
+	}
+	return 0
+}
+
+// ToMonitoredNodeWithCluster projects a store.Node and its chain topology into an ipmgmt.MonitoredNode.
+func ToMonitoredNodeWithCluster(n store.Node, chains []store.Chain, allNodes []store.Node, forceEnabled bool) ipmgmt.MonitoredNode {
+	enabled := n.Enabled
+	if forceEnabled {
+		enabled = true
+	}
+	coreType := strings.ToLower(strings.TrimSpace(n.CoreType))
+	if coreType == core.CoreTypeNone {
+		return ipmgmt.MonitoredNode{
+			ID:         n.ID,
+			Name:       n.Name,
+			CoreType:   core.CoreTypeNone,
+			PublicIPv4: n.PublicIPv4,
+			PublicIPv6: n.PublicIPv6,
+			ChainAware: true,
+			Enabled:    enabled,
+		}
+	}
+	targets := clustersync.ResolveNodeProbeTargets(n, chains, allNodes)
+	ports := make([]int, 0, len(targets))
+	portTargets := make([]ipmgmt.PortProbeTarget, 0, len(targets))
+	for _, t := range targets {
+		ports = append(ports, t.Port)
+		portTargets = append(portTargets, ipmgmt.PortProbeTarget{
+			Port: t.Port,
+			SNI:  t.SNI,
+		})
+	}
+	primaryPort := 0
+	if len(ports) > 0 {
+		primaryPort = ports[0]
+	}
+	return ipmgmt.MonitoredNode{
+		ID:          n.ID,
+		Name:        n.Name,
+		CoreType:    coreType,
+		PublicIPv4:  n.PublicIPv4,
+		PublicIPv6:  n.PublicIPv6,
+		Port:        primaryPort,
+		Ports:       ports,
+		PortTargets: portTargets,
+		ChainAware:  true,
+		SNI:         n.RealitySNI,
+		Enabled:     enabled,
+	}
+}
+
+func (s *IPService) acquireNodeOp(nodeID int64) (func(), error) {
 	if nodeID <= 0 {
 		return func() {}, nil
 	}
@@ -46,8 +225,9 @@ type preparedNodeDNSSync struct {
 	secrets      []string
 }
 
-func (s *ipServiceAdapter) SyncNodeDNS(ctx context.Context, actor string, nodeID int64) (*server.NodeDNSSyncResponse, error) {
-	if s == nil || s.store == nil || s.providers == nil {
+// SyncNodeDNS updates A/AAAA DNS records for nodeID using its bound DNS provider with rollback on partial failure.
+func (s *IPService) SyncNodeDNS(ctx context.Context, actor string, nodeID int64) (*NodeDNSSyncResponse, error) {
+	if s == nil || s.Store == nil || s.Providers == nil {
 		return nil, fmt.Errorf("%w: IP service is not configured", ipmgmt.ErrInvalidConfig)
 	}
 	if nodeID <= 0 {
@@ -79,7 +259,7 @@ func (s *ipServiceAdapter) SyncNodeDNS(ctx context.Context, actor string, nodeID
 		"zone_id":       zoneID,
 		"changes":       changes,
 	})
-	return &server.NodeDNSSyncResponse{
+	return &NodeDNSSyncResponse{
 		OK:           true,
 		NodeID:       nodeID,
 		ProviderID:   prep.provider.ID,
@@ -107,7 +287,7 @@ func buildNodeDNSUpdateRequest(prep *preparedNodeDNSSync) ipmgmt.NodeDNSUpdateRe
 	}
 }
 
-func (s *ipServiceAdapter) recordNodeDNSSyncFailure(
+func (s *IPService) recordNodeDNSSyncFailure(
 	ctx context.Context,
 	actor string,
 	nodeID int64,
@@ -132,14 +312,14 @@ func (s *ipServiceAdapter) recordNodeDNSSyncFailure(
 	})
 }
 
-func mapNodeDNSChanges(res *ipmgmt.NodeDNSUpdateResult) ([]server.NodeDNSRecordChangeDTO, string) {
-	changes := make([]server.NodeDNSRecordChangeDTO, 0, len(res.Changes))
+func mapNodeDNSChanges(res *ipmgmt.NodeDNSUpdateResult) ([]NodeDNSRecordChangeDTO, string) {
+	changes := make([]NodeDNSRecordChangeDTO, 0, len(res.Changes))
 	zoneID := res.ZoneID
 	for _, ch := range res.Changes {
 		if zoneID == "" && ch.ZoneID != "" {
 			zoneID = ch.ZoneID
 		}
-		changes = append(changes, server.NodeDNSRecordChangeDTO{
+		changes = append(changes, NodeDNSRecordChangeDTO{
 			Type:            ch.Type,
 			Name:            ch.Name,
 			Action:          ipmgmt.DNSRecordChangeAction(ch),
@@ -154,8 +334,8 @@ func mapNodeDNSChanges(res *ipmgmt.NodeDNSUpdateResult) ([]server.NodeDNSRecordC
 	return changes, zoneID
 }
 
-func (s *ipServiceAdapter) prepareNodeDNSSync(ctx context.Context, actor string, nodeID int64) (*preparedNodeDNSSync, error) {
-	node, err := s.store.GetNodeByID(ctx, nodeID)
+func (s *IPService) prepareNodeDNSSync(ctx context.Context, actor string, nodeID int64) (*preparedNodeDNSSync, error) {
+	node, err := s.Store.GetNodeByID(ctx, nodeID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, ipmgmt.ErrNotFound
@@ -190,7 +370,7 @@ func (s *ipServiceAdapter) prepareNodeDNSSync(ctx context.Context, actor string,
 		})
 		return nil, err
 	}
-	provRec, err := s.store.GetProviderByID(ctx, *node.DNSProviderID)
+	provRec, err := s.Store.GetProviderByID(ctx, *node.DNSProviderID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return nil, ipmgmt.ErrNotFound
@@ -198,7 +378,7 @@ func (s *ipServiceAdapter) prepareNodeDNSSync(ctx context.Context, actor string,
 		return nil, err
 	}
 	dnsSecrets := s.collectProviderSecrets(ctx, provRec.ID)
-	prov, err := s.providers.ResolveProvider(ctx, provRec.ID)
+	prov, err := s.Providers.ResolveProviderByID(ctx, provRec.ID)
 	if err != nil {
 		s.recordNodeAudit(ctx, actor, "node.dns.sync.failed", nodeID, map[string]any{
 			"provider_id":   provRec.ID,
@@ -244,15 +424,15 @@ func resolveNodeDNSSyncIPs(node *store.Node) (ipv4, ipv6 string, err error) {
 	return ipv4, ipv6, nil
 }
 
-func (s *ipServiceAdapter) collectProviderSecrets(ctx context.Context, providerID int64) []string {
-	if s.store == nil || s.box == nil || providerID <= 0 {
+func (s *IPService) collectProviderSecrets(ctx context.Context, providerID int64) []string {
+	if s.Store == nil || s.Box == nil || providerID <= 0 {
 		return nil
 	}
-	p, err := s.store.GetProviderByID(ctx, providerID)
+	p, err := s.Store.GetProviderByID(ctx, providerID)
 	if err != nil || p == nil || p.ConfigEnc == "" {
 		return nil
 	}
-	plain, err := s.box.DecryptStringV2(p.ConfigEnc, store.AADProviderConfig(p.ID))
+	plain, err := s.Box.DecryptStringV2(p.ConfigEnc, store.AADProviderConfig(p.ID))
 	if err != nil {
 		return nil
 	}
@@ -302,11 +482,11 @@ func sanitizeProviderMessage(err error, secrets ...string) string {
 	return msg
 }
 
-func (s *ipServiceAdapter) recordNodeAudit(ctx context.Context, actor, action string, nodeID int64, meta map[string]any) {
-	if s.audit == nil {
+func (s *IPService) recordNodeAudit(ctx context.Context, actor, action string, nodeID int64, meta map[string]any) {
+	if s.Audit == nil {
 		return
 	}
-	_ = s.audit.Record(ctx, actor, action, "node", strconv.FormatInt(nodeID, 10), meta)
+	_ = s.Audit.Record(ctx, actor, action, "node", strconv.FormatInt(nodeID, 10), meta)
 }
 
 func firstNonEmptyString(values ...string) string {

@@ -14,6 +14,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/core"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
+	"github.com/prorok210/waygate/internal/service/cluster"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/topology"
@@ -550,16 +551,16 @@ func TestXrayTLSCDNAndXHTTPSplitConfigAndPreviewAPI(t *testing.T) {
 	assert.Contains(t, prevDTO.SubscriptionPreviews.VLESS, "edge-api.example.com:443?security=tls")
 	assert.Equal(t, 1, prevDTO.SubscriptionPreviews.EndpointsCount)
 
-	// 3. xrayCoreTransitFieldsChanged tracks security_mode and tls_sni for HAProxy SNI reconciliation.
-	assert.True(t, xrayCoreTransitFieldsChanged(
+	// 3. XrayCoreTransitFieldsChanged tracks security_mode and tls_sni for HAProxy SNI reconciliation.
+	assert.True(t, cluster.XrayCoreTransitFieldsChanged(
 		`{"security_mode":"reality"}`,
 		`{"security_mode":"tls","tls_sni":"edge.example.com"}`,
 	))
-	assert.True(t, xrayCoreTransitFieldsChanged(
+	assert.True(t, cluster.XrayCoreTransitFieldsChanged(
 		`{"security_mode":"tls","tls_sni":"a.example.com"}`,
 		`{"security_mode":"tls","tls_sni":"b.example.com"}`,
 	))
-	assert.False(t, xrayCoreTransitFieldsChanged(
+	assert.False(t, cluster.XrayCoreTransitFieldsChanged(
 		`{}`,
 		`{"security_mode":"reality"}`,
 	))

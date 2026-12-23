@@ -1,32 +1,23 @@
 package server
 
 import (
-	"cmp"
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/netip"
-	"reflect"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
 	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/driver"
-	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
-	driverxray "github.com/prorok210/waygate/internal/driver/xray"
-	"github.com/prorok210/waygate/internal/ipmgmt"
+	"github.com/prorok210/waygate/internal/service/cluster"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/topology"
@@ -600,25 +591,7 @@ func (s *Server) notifyMirrorsAfterNodePatch(ctx context.Context, prevNode, curN
 }
 
 func jsonStringsEqual(a, b string) bool {
-	ta := strings.TrimSpace(a)
-	tb := strings.TrimSpace(b)
-	if ta == tb {
-		return true
-	}
-	if ta == "" {
-		ta = "{}"
-	}
-	if tb == "" {
-		tb = "{}"
-	}
-	var va, vb any
-	if err := json.Unmarshal([]byte(ta), &va); err != nil {
-		return false
-	}
-	if err := json.Unmarshal([]byte(tb), &vb); err != nil {
-		return false
-	}
-	return reflect.DeepEqual(va, vb)
+	return cluster.JSONStringsEqual(a, b)
 }
 
 func (s *Server) notifyNodePostUpdate(prevConnMode, prevAgentAddr, prevIPv4, prevIPv6 string, node *store.Node) {
@@ -929,170 +902,16 @@ func (s *Server) rollbackPatchedCoreSwitch(ctx context.Context, prevNode store.N
 	_ = s.store.UpdateNode(rbCtx, &restored)
 }
 
-func normalizeNodeTransportForDiff(raw string) string {
-	t := strings.ToLower(strings.TrimSpace(raw))
-	if t == "" {
-		return topology.ClientTransportXHTTP
-	}
-	return t
-}
-
-func normalizeRealityModeForDiff(raw string) string {
-	m := strings.ToLower(strings.TrimSpace(raw))
-	if m == "" {
-		return topology.RealityModeSelfSteal
-	}
-	return m
-}
-
 func nodeStructuralConfigChanged(prev, cur store.Node) (changed bool, transitFacingChanged bool) {
-	transitFacingChanged = nodeTransitConfigChanged(prev, cur)
-	changed = transitFacingChanged || nodeLocalConfigChanged(prev, cur)
-	return changed, transitFacingChanged
+	return cluster.NodeStructuralConfigChanged(prev, cur)
 }
 
 func normalizeCoreTypeForDiff(raw string) string {
-	ct := strings.ToLower(strings.TrimSpace(raw))
-	if ct == "" {
-		return core.CoreTypeXray
-	}
-	return ct
+	return cluster.NormalizeCoreTypeForDiff(raw)
 }
 
 func normalizeConfigModeForDiff(raw string) string {
-	cm := strings.ToLower(strings.TrimSpace(raw))
-	if cm == "" {
-		return core.ConfigModeManaged
-	}
-	return cm
-}
-
-func nodeTransitConfigChanged(prev, cur store.Node) bool {
-	prevCore := normalizeCoreTypeForDiff(prev.CoreType)
-	curCore := normalizeCoreTypeForDiff(cur.CoreType)
-	if prevCore != curCore {
-		return true
-	}
-	if prevCore != core.CoreTypeXray && !jsonStringsEqual(prev.CoreConfigJSON, cur.CoreConfigJSON) {
-		return true
-	}
-	if prevCore == core.CoreTypeXray && xrayCoreTransitFieldsChanged(prev.CoreConfigJSON, cur.CoreConfigJSON) {
-		return true
-	}
-	return nodeTransitIPOrTransportChanged(prev, cur) || nodeTransitKeysOrMuxChanged(prev, cur)
-}
-
-func nodeTransitIPOrTransportChanged(prev, cur store.Node) bool {
-	return prev.TransitPort != cur.TransitPort ||
-		normalizeNodeTransportForDiff(prev.TransitTransport) != normalizeNodeTransportForDiff(cur.TransitTransport) ||
-		canonicalMonitorIP(prev.PublicIPv4) != canonicalMonitorIP(cur.PublicIPv4) ||
-		canonicalMonitorIP(prev.PublicIPv6) != canonicalMonitorIP(cur.PublicIPv6) ||
-		strings.TrimSpace(prev.PublicDomain) != strings.TrimSpace(cur.PublicDomain) ||
-		canonicalMonitorIP(prev.WGIP) != canonicalMonitorIP(cur.WGIP)
-}
-
-func nodeTransitKeysOrMuxChanged(prev, cur store.Node) bool {
-	return strings.TrimSpace(prev.RealitySNI) != strings.TrimSpace(cur.RealitySNI) ||
-		strings.TrimSpace(prev.RealityPublicKey) != strings.TrimSpace(cur.RealityPublicKey) ||
-		strings.TrimSpace(prev.RealityShortID) != strings.TrimSpace(cur.RealityShortID) ||
-		prev.ExitSNIMux != cur.ExitSNIMux ||
-		prev.DirectPort != cur.DirectPort
-}
-
-func xrayCoreTransitFieldsChanged(prevJSON, curJSON string) bool {
-	if strings.TrimSpace(prevJSON) == strings.TrimSpace(curJSON) {
-		return false
-	}
-	var prevCfg, curCfg core.XrayCoreConfig
-	_ = json.Unmarshal([]byte(prevJSON), &prevCfg)
-	_ = json.Unmarshal([]byte(curJSON), &curCfg)
-	return string(projectXrayTransitConfigForDiff(prevCfg)) != string(projectXrayTransitConfigForDiff(curCfg))
-}
-
-func projectXrayTransitConfigForDiff(cfg core.XrayCoreConfig) []byte {
-	normSec := func(s string) string {
-		s = strings.ToLower(strings.TrimSpace(s))
-		if s == "" {
-			return topology.SecurityModeReality
-		}
-		return s
-	}
-	normTransitTransport := func(s string) string {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			return topology.TransitTransportXHTTP
-		}
-		return s
-	}
-	b, _ := json.Marshal(struct {
-		SecurityMode           string                         `json:"security_mode"`
-		TLSSNI                 string                         `json:"tls_sni,omitempty"`
-		TransitTransport       string                         `json:"transit_transport"`
-		TransitPort            int                            `json:"transit_port,omitempty"`
-		TransitSecurityMode    string                         `json:"transit_security_mode"`
-		TransitTLSCertSource   string                         `json:"transit_tls_cert_source,omitempty"`
-		TransitTLSChallenge    string                         `json:"transit_tls_acme_challenge,omitempty"`
-		TransitTLSCertFile     string                         `json:"transit_tls_cert_file,omitempty"`
-		TransitTLSKeyFile      string                         `json:"transit_tls_key_file,omitempty"`
-		TransitSNI             string                         `json:"transit_sni,omitempty"`
-		TransitALPN            []string                       `json:"transit_alpn,omitempty"`
-		TransitNoneListenAddr  string                         `json:"transit_none_listen_addr,omitempty"`
-		TransitCDNHost         string                         `json:"transit_cdn_host,omitempty"`
-		TransitCDNPort         int                            `json:"transit_cdn_port,omitempty"`
-		TransitXHTTPPath       string                         `json:"transit_xhttp_path,omitempty"`
-		TransitXHTTPMode       string                         `json:"transit_xhttp_mode,omitempty"`
-		TransitXHTTPHost       string                         `json:"transit_xhttp_host,omitempty"`
-		TransitWSPath          string                         `json:"transit_ws_path,omitempty"`
-		TransitWSHost          string                         `json:"transit_ws_host,omitempty"`
-		TransitGRPCServiceName string                         `json:"transit_grpc_service_name,omitempty"`
-		TransitHTTPUpgradePath string                         `json:"transit_httpupgrade_path,omitempty"`
-		TransitHTTPUpgradeHost string                         `json:"transit_httpupgrade_host,omitempty"`
-		ShortIDs               []string                       `json:"short_ids,omitempty"`
-		TransitXMux            *core.XrayXMuxConfig           `json:"transit_xmux,omitempty"`
-		Sockopt                *core.XraySockoptConfig        `json:"sockopt,omitempty"`
-		ClientInbounds         []core.XrayClientInboundConfig `json:"client_inbounds,omitempty"`
-	}{
-		SecurityMode:           normSec(cfg.SecurityMode),
-		TLSSNI:                 strings.ToLower(strings.TrimSpace(cfg.TLSSNI)),
-		TransitTransport:       normTransitTransport(cfg.TransitTransport),
-		TransitPort:            cfg.TransitPort,
-		TransitSecurityMode:    normSec(cfg.TransitSecurityMode),
-		TransitTLSCertSource:   strings.ToLower(strings.TrimSpace(cfg.TransitTLSCertSource)),
-		TransitTLSChallenge:    strings.ToLower(strings.TrimSpace(cfg.TransitTLSACMEChallenge)),
-		TransitTLSCertFile:     strings.TrimSpace(cfg.TransitTLSCertFile),
-		TransitTLSKeyFile:      strings.TrimSpace(cfg.TransitTLSKeyFile),
-		TransitSNI:             strings.ToLower(strings.TrimSpace(cfg.TransitSNI)),
-		TransitALPN:            cfg.TransitALPN,
-		TransitNoneListenAddr:  strings.TrimSpace(cfg.TransitNoneListenAddr),
-		TransitCDNHost:         strings.ToLower(strings.TrimSpace(cfg.TransitCDNHost)),
-		TransitCDNPort:         cfg.TransitCDNPort,
-		TransitXHTTPPath:       cfg.TransitXHTTPPath,
-		TransitXHTTPMode:       strings.ToLower(strings.TrimSpace(cfg.TransitXHTTPMode)),
-		TransitXHTTPHost:       strings.ToLower(strings.TrimSpace(cfg.TransitXHTTPHost)),
-		TransitWSPath:          cfg.TransitWSPath,
-		TransitWSHost:          strings.ToLower(strings.TrimSpace(cfg.TransitWSHost)),
-		TransitGRPCServiceName: strings.TrimSpace(cfg.TransitGRPCServiceName),
-		TransitHTTPUpgradePath: cfg.TransitHTTPUpgradePath,
-		TransitHTTPUpgradeHost: strings.ToLower(strings.TrimSpace(cfg.TransitHTTPUpgradeHost)),
-		ShortIDs:               cfg.ShortIDs,
-		TransitXMux:            cfg.TransitXMux,
-		Sockopt:                cfg.Sockopt,
-		ClientInbounds:         cfg.ClientInbounds,
-	})
-	return b
-}
-
-func nodeLocalConfigChanged(prev, cur store.Node) bool {
-	return normalizeConfigModeForDiff(prev.ConfigMode) != normalizeConfigModeForDiff(cur.ConfigMode) ||
-		!jsonStringsEqual(prev.CoreConfigJSON, cur.CoreConfigJSON) ||
-		normalizeNodeTransportForDiff(prev.ClientTransport) != normalizeNodeTransportForDiff(cur.ClientTransport) ||
-		normalizeRealityModeForDiff(prev.RealityMode) != normalizeRealityModeForDiff(cur.RealityMode) ||
-		strings.TrimSpace(prev.RealityDest) != strings.TrimSpace(cur.RealityDest) ||
-		prev.CoverTLSPort != cur.CoverTLSPort ||
-		prev.DirectPort != cur.DirectPort ||
-		prev.ExitSNIMux != cur.ExitSNIMux ||
-		prev.RealityPrivateKeyEnc != cur.RealityPrivateKeyEnc ||
-		prev.Enabled != cur.Enabled
+	return cluster.NormalizeConfigModeForDiff(raw)
 }
 
 // markNodePendingAfterPatch records audit metadata when structural node fields change
@@ -1124,14 +943,14 @@ func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Reque
 	if len(allUsing) == 0 {
 		return true
 	}
-	if reason, err := s.checkNodeClientInboundRefs(r.Context(), node, allUsing); err != nil {
+	if reason, err := cluster.CheckNodeClientInboundRefs(r.Context(), s.store, s.effectiveCoreRegistry(), node, allUsing); err != nil {
 		writeStoreError(w, err, "", "")
 		return false
 	} else if reason != "" {
 		writeError(w, http.StatusConflict, "conflict", reason)
 		return false
 	}
-	if reason, err := s.checkNodeTransitInboundRefs(node, allUsing); err != nil {
+	if reason, err := cluster.CheckNodeTransitInboundRefs(s.effectiveCoreRegistry(), node, allUsing); err != nil {
 		writeStoreError(w, err, "", "")
 		return false
 	} else if reason != "" {
@@ -1151,36 +970,15 @@ func (s *Server) ensureNodeChainsCompatible(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusConflict, "conflict", fmt.Sprintf("cannot disable node while enabled chain %q uses it", chains[0].Name))
 		return false
 	}
-	if reason := checkNodeEnabledChainAddressConflicts(node, chains); reason != "" {
+	if reason := cluster.CheckNodeEnabledChainAddressConflicts(node, chains); reason != "" {
 		writeError(w, http.StatusConflict, "conflict", reason)
 		return false
 	}
-	if err := s.validateCandidateClusterGraph(r.Context(), node); err != nil {
+	if err := cluster.ValidateCandidateClusterGraph(r.Context(), s.store, s.effectiveCoreRegistry(), node); err != nil {
 		writeError(w, http.StatusConflict, "conflict", err.Error())
 		return false
 	}
 	return true
-}
-
-func checkNodeEnabledChainAddressConflicts(node *store.Node, chains []store.Chain) string {
-	for _, c := range chains {
-		hops := append([]store.ChainHop(nil), c.Hops...)
-		slices.SortFunc(hops, func(a, b store.ChainHop) int {
-			return cmp.Compare(a.HopOrder, b.HopOrder)
-		})
-		for i, h := range hops {
-			if !h.IsNode() || h.NodeID == nil || *h.NodeID != node.ID {
-				continue
-			}
-			if reason := checkNodeHopAddressConflict(node, c, h); reason != "" {
-				return reason
-			}
-			if reason := checkNodeOutgoingHopAddressConflict(node, c.Name, hops, i); reason != "" {
-				return reason
-			}
-		}
-	}
-	return ""
 }
 
 func (s *Server) ensureNodeMirrorPortsCompatible(w http.ResponseWriter, r *http.Request, candidate *store.Node) bool {
@@ -1206,336 +1004,15 @@ func (s *Server) ensureNodeMirrorPortsCompatible(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return false
 	}
-	if msg := findDedicatedMirrorPortCollision(candidate, mirrors, inbounds, transitInbounds); msg != "" {
+	if msg := cluster.FindDedicatedMirrorPortCollision(candidate, mirrors, inbounds, transitInbounds); msg != "" {
 		writeError(w, http.StatusConflict, "conflict", msg)
 		return false
 	}
 	return true
 }
 
-func findDedicatedMirrorPortCollision(
-	candidate *store.Node,
-	mirrors []store.SubscriptionMirror,
-	inbounds []core.ClientInboundDescriptor,
-	transitInbounds []core.TransitInboundDescriptor,
-) string {
-	transitPort := resolveCandidateTransitPort(candidate)
-	for _, mir := range mirrors {
-		if !mir.Enabled || mir.ListenMode != store.MirrorListenModeDedicatedPort {
-			continue
-		}
-		if mir.ListenPort == transitPort {
-			return fmt.Sprintf("mirror %q dedicated port %d collides with transit_port (%d)", mir.Domain, mir.ListenPort, transitPort)
-		}
-		if scope := findInboundPortOwner(inbounds, mir.ListenPort); scope != "" {
-			return fmt.Sprintf("mirror %q dedicated port %d collides with client_inbound %q port %d", mir.Domain, mir.ListenPort, scope, mir.ListenPort)
-		}
-		if scope := findTransitInboundPortOwner(transitInbounds, mir.ListenPort); scope != "" {
-			return fmt.Sprintf("mirror %q dedicated port %d collides with transit_inbound %q port %d", mir.Domain, mir.ListenPort, scope, mir.ListenPort)
-		}
-	}
-	return ""
-}
-
-func findTransitInboundPortOwner(inbounds []core.TransitInboundDescriptor, port int) string {
-	for _, tin := range inbounds {
-		if !tin.IsDefault && tin.ListenPort == port {
-			return tin.Tag
-		}
-	}
-	return ""
-}
-
-func (s *Server) checkNodeTransitInboundRefs(candidate *store.Node, chains []store.Chain) (string, error) {
-	reg := s.effectiveCoreRegistry()
-	inbounds, err := core.ResolveNodeTransitInbounds(reg, core.NodeContextFromNode(storeNodeToGraphConfig(*candidate)))
-	if err != nil {
-		return "", err
-	}
-	for _, c := range chains {
-		for _, h := range c.Hops {
-			if !h.IsNode() || h.NodeID == nil || *h.NodeID != candidate.ID {
-				continue
-			}
-			for _, rawTag := range []string{h.TransitInboundTag, h.FallbackTransitInboundTag} {
-				tag := strings.TrimSpace(rawTag)
-				if tag == "" {
-					continue
-				}
-				desc, found := core.FindTransitInbound(inbounds, tag)
-				if !found {
-					return fmt.Sprintf("cannot remove or rename transit_inbound %q on node %q while chain %q references it", tag, candidate.Name, c.Name), nil
-				}
-				if !desc.Enabled {
-					return fmt.Sprintf("cannot disable transit_inbound %q on node %q while chain %q references it", tag, candidate.Name, c.Name), nil
-				}
-			}
-		}
-	}
-	return "", nil
-}
-
-func resolveCandidateTransitPort(candidate *store.Node) int {
-	var xc core.XrayCoreConfig
-	if raw := strings.TrimSpace(candidate.CoreConfigJSON); raw != "" && raw != "{}" {
-		_ = json.Unmarshal([]byte(raw), &xc)
-	}
-	transitPort := candidate.TransitPort
-	if xc.TransitPort > 0 {
-		transitPort = xc.TransitPort
-	}
-	if transitPort <= 0 {
-		return topology.DefaultTransitPort
-	}
-	return transitPort
-}
-
-func findInboundPortOwner(inbounds []core.ClientInboundDescriptor, port int) string {
-	for _, inb := range inbounds {
-		if inb.ListenPort == port {
-			if inb.Tag == "" {
-				return "primary"
-			}
-			return inb.Tag
-		}
-	}
-	return ""
-}
-
-func (s *Server) checkNodeClientInboundRefs(ctx context.Context, candidate *store.Node, chains []store.Chain) (string, error) {
-	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
-	if err != nil {
-		return "", err
-	}
-	prevByID := make(map[int64]store.Node, len(allNodes))
-	candByID := make(map[int64]store.Node, len(allNodes)+1)
-	for _, n := range allNodes {
-		prevByID[n.ID] = n
-		candByID[n.ID] = n
-	}
-	candByID[candidate.ID] = *candidate
-
-	reg := s.effectiveCoreRegistry()
-	inbounds, err := core.ResolveNodeClientInbounds(reg, core.NodeContextFromNode(storeNodeToGraphConfig(*candidate)))
-	if err != nil {
-		return "", err
-	}
-
-	isXray := core.NodeContextFromNode(storeNodeToGraphConfig(*candidate)).EffectiveCoreType() == core.CoreTypeXray
-	for _, c := range chains {
-		tag := strings.TrimSpace(c.ClientInboundTag)
-		if resolveChainTerminatingNodeID(c.Hops, prevByID) != candidate.ID && resolveChainTerminatingNodeID(c.Hops, candByID) != candidate.ID {
-			continue
-		}
-		if tag == "" {
-			if isXray {
-				if _, found := core.FindClientInbound(inbounds, ""); !found {
-					return fmt.Sprintf("cannot disable primary client inbound on node %q while chain %q references it", candidate.Name, c.Name), nil
-				}
-			}
-			continue
-		}
-		desc, found := core.FindClientInbound(inbounds, tag)
-		if !found {
-			return fmt.Sprintf("cannot remove or rename client_inbound %q on node %q while chain %q references it", tag, candidate.Name, c.Name), nil
-		}
-		if !desc.Enabled && c.Enabled && c.EgressMode != topology.ChainModeBlackhole {
-			return fmt.Sprintf("cannot disable client_inbound %q on node %q while enabled chain %q references it", tag, candidate.Name, c.Name), nil
-		}
-	}
-	return "", nil
-}
-
-func (s *Server) validateCandidateClusterGraph(ctx context.Context, candidate *store.Node) error {
-	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
-	if err != nil {
-		return fmt.Errorf("failed to load cluster nodes: %w", err)
-	}
-	allChains, err := s.store.ListChains(ctx)
-	if err != nil {
-		return fmt.Errorf("failed to load cluster chains: %w", err)
-	}
-	reg := s.effectiveCoreRegistry()
-	nodeConfigs := buildCandidateGraphNodes(allNodes, *candidate)
-
-	chainConfigs := make([]topology.ChainConfig, 0, len(allChains))
-	for _, c := range allChains {
-		var gwID int64
-		if c.GatewayID != nil {
-			gwID = *c.GatewayID
-		}
-		cc := topology.ChainConfig{
-			ID:               c.ID,
-			Name:             c.Name,
-			Label:            c.Label,
-			EntryPort:        c.EntryPort,
-			ClientInboundTag: c.ClientInboundTag,
-			EgressMode:       c.EgressMode,
-			GatewayID:        gwID,
-			Enabled:          c.Enabled,
-			Hops:             make([]topology.ChainHopConfig, len(c.Hops)),
-		}
-		for i, h := range c.Hops {
-			kind := h.Kind
-			if kind == "" {
-				if h.IsGateway() {
-					kind = topology.ChainHopKindGateway
-				} else {
-					kind = topology.ChainHopKindNode
-				}
-			}
-			cc.Hops[i] = topology.ChainHopConfig{
-				HopOrder:                  h.HopOrder,
-				Kind:                      kind,
-				NodeID:                    h.NodeIDValue(),
-				GatewayID:                 h.GatewayIDValue(),
-				TransitFamily:             h.TransitFamily,
-				TransitInboundTag:         h.TransitInboundTag,
-				FallbackTransitInboundTag: h.FallbackTransitInboundTag,
-				TransitUUID:               h.TransitUUID,
-			}
-		}
-		chainConfigs = append(chainConfigs, cc)
-	}
-
-	if _, err := core.CompileClusterWithOptions(reg, topology.ClusterState{
-		Nodes:  nodeConfigs,
-		Chains: chainConfigs,
-	}, core.CompileOptions{}); err != nil {
-		return fmt.Errorf("node change breaks active chain topology: %w", err)
-	}
-	return nil
-}
-
-func buildCandidateGraphNodes(allNodes []store.Node, candidate store.Node) []topology.NodeConfig {
-	nodeConfigs := make([]topology.NodeConfig, 0, len(allNodes)+1)
-	seen := false
-	for _, n := range allNodes {
-		if n.ID == candidate.ID {
-			nodeConfigs = append(nodeConfigs, storeNodeToGraphConfig(candidate))
-			seen = true
-			continue
-		}
-		nodeConfigs = append(nodeConfigs, storeNodeToGraphConfig(n))
-	}
-	if !seen {
-		nodeConfigs = append(nodeConfigs, storeNodeToGraphConfig(candidate))
-	}
-	return nodeConfigs
-}
-
 func storeNodeToGraphConfig(n store.Node) topology.NodeConfig {
-	return topology.NodeConfig{
-		ID:               n.ID,
-		Name:             n.Name,
-		CoreType:         normalizeCoreTypeForDiff(n.CoreType),
-		CoreConfigJSON:   n.CoreConfigJSON,
-		ConfigMode:       normalizeConfigModeForDiff(n.ConfigMode),
-		PublicIPv4:       n.PublicIPv4,
-		PublicIPv6:       n.PublicIPv6,
-		PublicDomain:     n.PublicDomain,
-		PublishIPv6:      n.PublishIPv6,
-		WGIP:             n.WGIP,
-		RealityMode:      n.RealityMode,
-		RealitySNI:       n.RealitySNI,
-		RealityDest:      n.RealityDest,
-		CoverTLSPort:     n.CoverTLSPort,
-		ExitSNIMux:       n.ExitSNIMux,
-		DirectPort:       n.DirectPort,
-		TransitPort:      n.TransitPort,
-		ClientTransport:  n.ClientTransport,
-		TransitTransport: n.TransitTransport,
-		RealityPublicKey: n.RealityPublicKey,
-		RealityShortID:   n.RealityShortID,
-		HostLabelBase:    n.HostLabelBase,
-		Enabled:          n.Enabled,
-	}
-}
-
-func checkNodeOutgoingHopAddressConflict(node *store.Node, chainName string, hops []store.ChainHop, idx int) string {
-	if idx+1 >= len(hops) {
-		return ""
-	}
-	next := hops[idx+1]
-	if next.HopOrder != hops[idx].HopOrder+1 || !next.IsNode() {
-		return ""
-	}
-	switch next.TransitFamily {
-	case topology.TransitFamilyIPv6:
-		if strings.TrimSpace(node.PublicIPv6) == "" {
-			return fmt.Sprintf("cannot remove public_ipv6 while enabled chain %q uses ipv6 transit from this node", chainName)
-		}
-	case topology.TransitFamilyIPv6Prefer, topology.TransitFamilyIPv4Prefer:
-		if strings.TrimSpace(node.PublicIPv4) == "" {
-			return fmt.Sprintf("cannot remove public_ipv4 while enabled chain %q uses %s transit from this node", chainName, next.TransitFamily)
-		}
-		if strings.TrimSpace(node.PublicIPv6) == "" {
-			return fmt.Sprintf("cannot remove public_ipv6 while enabled chain %q uses %s transit from this node", chainName, next.TransitFamily)
-		}
-	}
-	return ""
-}
-
-func nodeAllowsLoopbackOnlyHop0(node *store.Node, clientInboundTag string) bool {
-	if node == nil {
-		return false
-	}
-	coreType := strings.ToLower(strings.TrimSpace(node.CoreType))
-	if coreType != "" && coreType != core.CoreTypeXray {
-		return false
-	}
-	inbounds, err := core.ResolveNodeClientInbounds(driver.DefaultRegistry(), core.NodeContextFromNode(storeNodeToGraphConfig(*node)))
-	if err == nil {
-		if desc, found := core.FindClientInbound(inbounds, clientInboundTag); found {
-			if !strings.EqualFold(strings.TrimSpace(desc.SecurityMode), topology.SecurityModeNone) {
-				return false
-			}
-			return strings.TrimSpace(desc.CDNHost) != "" || strings.TrimSpace(node.PublicDomain) != ""
-		}
-	}
-	if strings.TrimSpace(clientInboundTag) != "" {
-		return false
-	}
-	var cfg core.XrayCoreConfig
-	if strings.TrimSpace(node.CoreConfigJSON) != "" {
-		_ = json.Unmarshal([]byte(node.CoreConfigJSON), &cfg)
-	}
-	if !strings.EqualFold(strings.TrimSpace(cfg.SecurityMode), topology.SecurityModeNone) {
-		return false
-	}
-	return strings.TrimSpace(cfg.CDNHost) != "" || strings.TrimSpace(node.PublicDomain) != ""
-}
-
-func checkNodeHopAddressConflict(node *store.Node, c store.Chain, h store.ChainHop) string {
-	chainName := c.Name
-	if h.HopOrder == 0 {
-		if node.PublicIPv4 == "" && node.PublicIPv6 == "" && !nodeAllowsLoopbackOnlyHop0(node, c.ClientInboundTag) {
-			return fmt.Sprintf("cannot remove all public IPs while node is entry hop of enabled chain %q", chainName)
-		}
-		return ""
-	}
-	switch h.TransitFamily {
-	case "", topology.TransitFamilyIPv4:
-		if node.PublicIPv4 == "" {
-			return fmt.Sprintf("cannot remove public_ipv4 while enabled chain %q uses ipv4 transit", chainName)
-		}
-	case topology.TransitFamilyIPv6:
-		if node.PublicIPv6 == "" {
-			return fmt.Sprintf("cannot remove public_ipv6 while enabled chain %q uses ipv6 transit", chainName)
-		}
-	case topology.TransitFamilyIPv6Prefer, topology.TransitFamilyIPv4Prefer:
-		if node.PublicIPv4 == "" {
-			return fmt.Sprintf("cannot remove public_ipv4 while enabled chain %q uses %s transit", chainName, h.TransitFamily)
-		}
-		if node.PublicIPv6 == "" {
-			return fmt.Sprintf("cannot remove public_ipv6 while enabled chain %q uses %s transit", chainName, h.TransitFamily)
-		}
-	case topology.TransitFamilyWG0:
-		if node.WGIP == "" {
-			return fmt.Sprintf("cannot remove wg_ip while enabled chain %q uses wg0 transit", chainName)
-		}
-	}
-	return ""
+	return cluster.StoreNodeToGraphConfig(n)
 }
 
 func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
@@ -2262,14 +1739,7 @@ func (s *Server) maybeResetMonitorTarget(nodeID int64, ip string) {
 }
 
 func canonicalMonitorIP(raw string) string {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return ""
-	}
-	if addr, err := netip.ParseAddr(trimmed); err == nil && addr.IsValid() && addr.Zone() == "" {
-		return addr.Unmap().String()
-	}
-	return trimmed
+	return cluster.CanonicalMonitorIP(raw)
 }
 
 // maybeSyncUsersLive invokes SyncUsersLive on s.nodes when the wired NodeController
@@ -2339,30 +1809,26 @@ func (s *Server) reconcileNodeTLSCertsBestEffort(ctx context.Context, node store
 	}
 }
 
-func isValidOptionalPort(p int) bool {
-	return p >= 0 && p <= 65535
-}
-
 func (s *Server) validateNodeBasics(n *store.Node) error {
 	if _, err := validateSafeName(n.Name, 128, "name"); err != nil {
 		return err
 	}
-	if err := validateNodeConnectionModeAndAddr(n); err != nil {
+	if err := cluster.ValidateNodeConnectionModeAndAddr(n); err != nil {
 		return err
 	}
 
-	drv, err := s.validateNodeCoreAndMode(n)
+	drv, err := cluster.ValidateNodeCoreAndMode(s.effectiveCoreRegistry(), n)
 	if err != nil {
 		return err
 	}
-	if !isValidOptionalPort(n.CoverTLSPort) || !isValidOptionalPort(n.DirectPort) || !isValidOptionalPort(n.TransitPort) {
+	if !cluster.IsValidOptionalPort(n.CoverTLSPort) || !cluster.IsValidOptionalPort(n.DirectPort) || !cluster.IsValidOptionalPort(n.TransitPort) {
 		return errors.New("node ports must be within 0..65535")
 	}
 	if utf8.RuneCountInString(n.HostLabelBase) > 64 || hasControlChars(n.HostLabelBase) {
 		return errors.New("invalid host_label_base")
 	}
 	if n.CoreType == core.CoreTypeXray {
-		if err := validateNodeXrayTransports(n); err != nil {
+		if err := cluster.ValidateNodeXrayTransports(n); err != nil {
 			return err
 		}
 	}
@@ -2379,124 +1845,12 @@ func (s *Server) validateNodeBasics(n *store.Node) error {
 	return nil
 }
 
-func validateNodeConnectionModeAndAddr(n *store.Node) error {
-	if n.ConnectionMode == "" {
-		n.ConnectionMode = store.NodeConnectionModeDirect
-	}
-	if n.ConnectionMode != store.NodeConnectionModeDirect && n.ConnectionMode != store.NodeConnectionModeReverse {
-		return errors.New("connection_mode must be 'direct' or 'reverse'")
-	}
-	if n.ConnectionMode == store.NodeConnectionModeReverse && strings.TrimSpace(n.AgentID) == "" {
-		return errors.New("reverse-tunnel nodes must be enrolled via join token")
-	}
-	if n.ConnectionMode == store.NodeConnectionModeDirect || strings.TrimSpace(n.AgentAddr) != "" {
-		canonAddr, err := validateAgentAddr(n.AgentAddr)
-		if err != nil {
-			return err
-		}
-		n.AgentAddr = canonAddr
-	}
-	return nil
-}
-
-func (s *Server) validateNodeCoreAndMode(n *store.Node) (core.CoreDriver, error) {
-	coreType := normalizeCoreTypeForDiff(n.CoreType)
-	n.CoreType = coreType
-	configMode := normalizeConfigModeForDiff(n.ConfigMode)
-	n.ConfigMode = configMode
-	if configMode != core.ConfigModeManaged && configMode != core.ConfigModeTemplate && configMode != core.ConfigModeRaw {
-		return nil, errors.New("config_mode must be 'managed', 'template', or 'raw'")
-	}
-	if coreType == core.CoreTypeNone {
-		if configMode != core.ConfigModeManaged {
-			return nil, errors.New("config_mode must be 'managed' when core_type is 'none'")
-		}
-		if err := ensureEmptyCoreConfigForNone(n.CoreConfigJSON); err != nil {
-			return nil, err
-		}
-		n.CoreConfigJSON = "{}"
-		return nil, nil
-	}
-
-	reg := s.effectiveCoreRegistry()
-	drv, ok := reg.Get(coreType)
-	if !ok {
-		return nil, fmt.Errorf("unsupported core_type %q", coreType)
-	}
-	normCoreJSON, err := drv.NormalizeCoreConfig(n.CoreConfigJSON)
-	if err != nil {
-		return nil, err
-	}
-	n.CoreConfigJSON = normCoreJSON
-	return drv, nil
-}
-
-func ensureEmptyCoreConfigForNone(raw string) error {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" || trimmed == "{}" || trimmed == "null" {
-		return nil
-	}
-	var obj map[string]any
-	if err := json.Unmarshal([]byte(trimmed), &obj); err != nil || obj == nil {
-		return errors.New("core_config must be an empty JSON object when core_type is 'none'")
-	}
-	if len(obj) > 0 {
-		return errors.New("core_config must be empty when core_type is 'none'")
-	}
-	return nil
-}
-
-func validateNodeXrayTransports(n *store.Node) error {
-	clientTransport, err := topology.NormalizeClientTransport(n.ClientTransport)
-	if err != nil {
-		return errors.New("client_transport must be 'xhttp' or 'vision'")
-	}
-	n.ClientTransport = clientTransport
-	transitTransport, err := topology.NormalizeTransitTransport(n.TransitTransport)
-	if err != nil {
-		return errors.New("transit_transport must be 'xhttp' or 'vision'")
-	}
-	n.TransitTransport = transitTransport
-	return nil
-}
-
 func validateOptionalPublicEndpoints(rawIPv4, rawIPv6, rawDomain string) (ipv4, ipv6, domain string, err error) {
-	if rawIPv4 != "" {
-		ip, ipErr := ipmgmt.ValidatePublicIPFamily(rawIPv4, ipmgmt.FamilyIPv4)
-		if ipErr != nil {
-			return "", "", "", errors.New("invalid public_ipv4")
-		}
-		ipv4 = ip.String()
-	}
-	if rawIPv6 != "" {
-		ip, ipErr := ipmgmt.ValidatePublicIPFamily(rawIPv6, ipmgmt.FamilyIPv6)
-		if ipErr != nil {
-			return "", "", "", errors.New("invalid public_ipv6")
-		}
-		ipv6 = ip.String()
-	}
-	if rawDomain != "" {
-		normDomain, domErr := topology.ValidatePublicDomain(rawDomain)
-		if domErr != nil {
-			return "", "", "", errors.New("invalid public_domain")
-		}
-		domain = normDomain
-	}
-	return ipv4, ipv6, domain, nil
+	return cluster.ValidateOptionalPublicEndpoints(rawIPv4, rawIPv6, rawDomain)
 }
 
 func validateNodePublicIPs(n *store.Node) error {
-	ipv4, ipv6, domain, err := validateOptionalPublicEndpoints(n.PublicIPv4, n.PublicIPv6, n.PublicDomain)
-	if err != nil {
-		return err
-	}
-	n.PublicIPv4 = ipv4
-	n.PublicIPv6 = ipv6
-	n.PublicDomain = domain
-	if err := topology.ValidateWGIP(n.WGIP); err != nil {
-		return errors.New("invalid wg_ip")
-	}
-	return nil
+	return cluster.ValidateNodePublicIPs(n)
 }
 
 func (s *Server) validateNodeReality(ctx context.Context, n *store.Node) error {
@@ -2508,7 +1862,7 @@ func (s *Server) validateNodeReality(ctx context.Context, n *store.Node) error {
 			return errors.New("invalid reality_sni")
 		}
 	}
-	if err := validateShortID(n.RealityShortID); err != nil {
+	if err := cluster.ValidateShortID(n.RealityShortID); err != nil {
 		return err
 	}
 	if n.RealityMode == topology.RealityModeExternal && n.RealityDest == "" {
@@ -2531,20 +1885,7 @@ func (s *Server) validateNodeReality(ctx context.Context, n *store.Node) error {
 }
 
 func validateAndApplyRealityPrivateKey(privKeyRaw string, pubKeyProvided bool, node *store.Node) (string, error) {
-	privKey := strings.TrimSpace(privKeyRaw)
-	if privKey == "" {
-		return "", nil
-	}
-	derivedPub, err := xray.DeriveRealityPublicKey(privKey)
-	if err != nil {
-		return "", errors.New("invalid reality_private_key: must be a 43-character raw base64url X25519 private key")
-	}
-	if !pubKeyProvided || node.RealityPublicKey == "" {
-		node.RealityPublicKey = derivedPub
-	} else if node.RealityPublicKey != derivedPub {
-		return "", errors.New("reality_public_key does not match reality_private_key")
-	}
-	return privKey, nil
+	return cluster.ValidateAndApplyRealityPrivateKey(privKeyRaw, pubKeyProvided, node)
 }
 
 func (s *Server) collectClusterIPs(ctx context.Context, extra *store.Node) ([]netip.Addr, error) {
@@ -2569,283 +1910,46 @@ func (s *Server) collectClusterIPs(ctx context.Context, extra *store.Node) ([]ne
 }
 
 func validateVPNUsername(raw string) (string, error) {
-	u, err := validateSafeName(raw, 64, "username")
-	if err != nil {
-		return "", err
-	}
-	lower := strings.ToLower(u)
-	if lower == "egress" || strings.HasPrefix(lower, "egress-") ||
-		lower == "transit" || strings.HasPrefix(lower, "transit-") ||
-		lower == "chain" || strings.HasPrefix(lower, "chain-") {
-		return "", errors.New("username is reserved for transit accounts")
-	}
-	return u, nil
+	return cluster.ValidateVPNUsername(raw)
 }
 
-// validateAgentAddr validates a node's agent_addr fail-closed: it accepts canonical
-// literal IPv4/IPv6 host:port (loopback, RFC 1918, ULA, CGNAT, or public — rejecting
-// wildcards, multicast, link-local, zoned, and IPv4-mapped forms) or valid RFC 1123
-// DNS hostnames (normalized to lowercase), matching internal/sync and agent mTLS SAN
-// verification expectations.
 func validateAgentAddr(addr string) (string, error) {
-	host, portStr, err := validateAgentAddrSyntax(addr)
-	if err != nil {
-		return "", err
-	}
-	canonHost, err := validateAgentAddrHost(addr, host)
-	if err != nil {
-		return "", err
-	}
-	return net.JoinHostPort(canonHost, portStr), nil
-}
-
-func validateAgentAddrSyntax(addr string) (string, string, error) {
-	if addr == "" || strings.TrimSpace(addr) != addr || strings.ContainsAny(addr, " \t\r\n/\\@?#%") || strings.Contains(addr, "://") {
-		return "", "", errors.New("agent_addr must be canonical host:port without scheme, zone, or path")
-	}
-	if hasStrictControlChars(addr) {
-		return "", "", errors.New("agent_addr contains control characters")
-	}
-	host, portStr, err := net.SplitHostPort(addr)
-	if err != nil || host == "" {
-		return "", "", errors.New("agent_addr must be valid host:port")
-	}
-	if err := validatePortString(portStr); err != nil {
-		return "", "", errors.New("agent_addr has invalid port")
-	}
-	return host, portStr, nil
-}
-
-func validateAgentAddrHost(addr, host string) (string, error) {
-	if ip, err := netip.ParseAddr(host); err == nil {
-		return validateAgentAddrIP(addr, ip)
-	}
-	if strings.HasPrefix(addr, "[") || strings.ContainsAny(host, ":[]") {
-		return "", errors.New("agent_addr host must be a valid literal IP or RFC 1123 DNS hostname")
-	}
-	return validateAgentAddrDNS(host)
-}
-
-func validateAgentAddrIP(addr string, ip netip.Addr) (string, error) {
-	if !ip.IsValid() || ip.Zone() != "" || ip.Is4In6() {
-		return "", errors.New("agent_addr must use a canonical IPv4 or IPv6 literal without zone or IPv4-mapped form")
-	}
-	if ip.Is4() && strings.HasPrefix(addr, "[") {
-		return "", errors.New("agent_addr IPv4 literal must not be bracketed")
-	}
-	if ip.Is6() && strings.ContainsRune(addr, '.') {
-		return "", errors.New("agent_addr IPv6 literal must use canonical hex notation")
-	}
-	if ip.IsUnspecified() || ip.IsMulticast() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsInterfaceLocalMulticast() {
-		return "", errors.New("agent_addr cannot be wildcard, link-local, or multicast IP")
-	}
-	return ip.String(), nil
-}
-
-func validateAgentAddrDNS(host string) (string, error) {
-	if len(host) == 0 || len(host) > 253 {
-		return "", errors.New("agent_addr hostname length must be 1..253")
-	}
-	if strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") {
-		return "", errors.New("agent_addr hostname must not start or end with '.'")
-	}
-	// Validate strict ASCII before lowercasing so Unicode case-folding characters
-	// such as U+212A (Kelvin sign) cannot normalize into ASCII letters.
-	if !allBytesIn(host, isRawAgentDNSHostChar) {
-		return "", errors.New("agent_addr hostname contains invalid characters")
-	}
-	lower := strings.ToLower(host)
-	labels := strings.Split(lower, ".")
-	allNumeric := true
-	for _, lbl := range labels {
-		numeric, err := validateAgentDNSLabel(lbl)
-		if err != nil {
-			return "", err
-		}
-		if !numeric {
-			allNumeric = false
-		}
-	}
-	if allNumeric {
-		return "", errors.New("agent_addr numeric IP-like hostnames are forbidden")
-	}
-	last := labels[len(labels)-1]
-	if isNumericAgentDNSLabel(last) || !hasLowerASCIIAlpha(last) {
-		return "", errors.New("agent_addr hostname final label must contain an ASCII letter and not be numeric")
-	}
-	return lower, nil
-}
-
-func validateAgentDNSLabel(lbl string) (bool, error) {
-	if len(lbl) == 0 || len(lbl) > 63 {
-		return false, errors.New("agent_addr hostname label length must be 1..63")
-	}
-	if lbl[0] == '-' || lbl[len(lbl)-1] == '-' {
-		return false, errors.New("agent_addr hostname label must not start or end with '-'")
-	}
-	for i := 0; i < len(lbl); i++ {
-		if !isAgentDNSLabelChar(lbl[i]) {
-			return false, errors.New("agent_addr hostname contains invalid characters")
-		}
-	}
-	return isNumericAgentDNSLabel(lbl), nil
-}
-
-func isNumericAgentDNSLabel(lbl string) bool {
-	if lbl == "" {
-		return false
-	}
-	if strings.HasPrefix(lbl, "0x") && len(lbl) > 2 {
-		return allBytesIn(lbl[2:], func(c byte) bool {
-			return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')
-		})
-	}
-	if strings.HasPrefix(lbl, "0o") && len(lbl) > 2 {
-		return allBytesIn(lbl[2:], func(c byte) bool {
-			return c >= '0' && c <= '7'
-		})
-	}
-	if strings.HasPrefix(lbl, "0b") && len(lbl) > 2 {
-		return allBytesIn(lbl[2:], func(c byte) bool {
-			return c == '0' || c == '1'
-		})
-	}
-	return allBytesIn(lbl, func(c byte) bool {
-		return c >= '0' && c <= '9'
-	})
-}
-
-func allBytesIn(s string, pred func(byte) bool) bool {
-	for i := 0; i < len(s); i++ {
-		if !pred(s[i]) {
-			return false
-		}
-	}
-	return len(s) > 0
-}
-
-func isAgentDNSLabelChar(c byte) bool {
-	return (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-'
-}
-
-func isRawAgentDNSHostChar(c byte) bool {
-	return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '.'
-}
-
-func hasLowerASCIIAlpha(s string) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] >= 'a' && s[i] <= 'z' {
-			return true
-		}
-	}
-	return false
-}
-
-func isHexByte(c byte) bool {
-	return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')
+	return cluster.ValidateAgentAddr(addr)
 }
 
 func validateShortID(sid string) error {
-	if sid == "" {
-		return nil
-	}
-	if len(sid) > 16 || len(sid)%2 != 0 {
-		return errors.New("reality_short_id must be even-length hex up to 16 characters")
-	}
-	for i := 0; i < len(sid); i++ {
-		if !isHexByte(sid[i]) {
-			return errors.New("reality_short_id must be valid hex")
-		}
-	}
-	return nil
-}
-
-func isSafeNameRune(r rune) bool {
-	return (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') ||
-		r == '_' || r == '-' || r == '.' || r == '@'
+	return cluster.ValidateShortID(sid)
 }
 
 func validateSafeName(raw string, maxLen int, field string) (string, error) {
-	s := strings.TrimSpace(raw)
-	if len(s) < 1 || len(s) > maxLen {
-		return "", fmt.Errorf("%s length must be 1..%d", field, maxLen)
-	}
-	for _, r := range s {
-		if unicode.IsControl(r) || unicode.IsSpace(r) {
-			return "", fmt.Errorf("%s must not contain spaces or control characters", field)
-		}
-		if !isSafeNameRune(r) {
-			return "", fmt.Errorf("%s contains unsupported characters", field)
-		}
-	}
-	return s, nil
+	return cluster.ValidateSafeName(raw, maxLen, field)
 }
 
 func hasControlChars(s string) bool {
-	for _, r := range s {
-		if unicode.IsControl(r) && r != '\n' && r != '\t' {
-			return true
-		}
-	}
-	return false
+	return cluster.HasControlChars(s)
 }
 
 func isValidAccountStatus(status string) bool {
-	return status == topology.UserStatusActive || status == topology.UserStatusDisabled
+	return cluster.IsValidAccountStatus(status)
 }
 
 func isValidSubscriptionStatus(status string) bool {
-	switch status {
-	case topology.UserStatusActive, topology.UserStatusDisabled, topology.UserStatusExpired, topology.UserStatusLimited:
-		return true
-	default:
-		return false
-	}
+	return cluster.IsValidSubscriptionStatus(status)
 }
 
 func validateSubscriptionName(raw string) (string, error) {
-	trimmed := strings.TrimSpace(raw)
-	if trimmed == "" {
-		return "default", nil
-	}
-	if utf8.RuneCountInString(trimmed) > 64 || hasControlChars(trimmed) || strings.ContainsAny(trimmed, "/\\") {
-		return "", errors.New("invalid subscription name")
-	}
-	return trimmed, nil
+	return cluster.ValidateSubscriptionName(raw)
 }
 
 func isValidTrafficResetStrategy(s string) bool {
-	switch s {
-	case "none", "day", "week", "month":
-		return true
-	default:
-		return false
-	}
+	return cluster.IsValidTrafficResetStrategy(s)
 }
 
 func generateUUIDv4() (string, error) {
-	var b [16]byte
-	if _, err := io.ReadFull(rand.Reader, b[:]); err != nil {
-		return "", err
-	}
-	b[6] = (b[6] & 0x0f) | 0x40 // version 4
-	b[8] = (b[8] & 0x3f) | 0x80 // RFC 4122 variant
-	return fmt.Sprintf("%08x-%04x-%04x-%04x-%012x",
-		b[0:4], b[4:6], b[6:8], b[8:10], b[10:16]), nil
+	return cluster.GenerateUUIDv4()
 }
 
-type legacyNodeFieldMask struct {
-	ClientTransport  bool
-	TransitTransport bool
-	RealityMode      bool
-	RealitySNI       bool
-	RealityDest      bool
-	CoverTLSPort     bool
-	ExitSNIMux       bool
-	DirectPort       bool
-	TransitPort      bool
-	RealityShortID   bool
-}
+type legacyNodeFieldMask = cluster.LegacyNodeFieldMask
 
 func legacyNodeMaskFromCreate(req createNodeRequest) legacyNodeFieldMask {
 	return legacyNodeFieldMask{
@@ -2878,212 +1982,5 @@ func legacyNodeMaskFromPatch(req patchNodeRequest) legacyNodeFieldMask {
 }
 
 func syncNodeCoreAndLegacy(reg *core.Registry, node *store.Node, coreConfigExplicit bool, mask legacyNodeFieldMask) error {
-	if node == nil {
-		return nil
-	}
-	if reg == nil {
-		reg = driver.DefaultRegistry()
-	}
-	coreType := normalizeCoreTypeForDiff(node.CoreType)
-	node.CoreType = coreType
-	if coreType == core.CoreTypeNone {
-		if err := ensureEmptyCoreConfigForNone(node.CoreConfigJSON); err != nil {
-			return err
-		}
-		node.CoreConfigJSON = "{}"
-		return nil
-	}
-	drv, ok := reg.Get(coreType)
-	if !ok {
-		return fmt.Errorf("unsupported core_type %q", coreType)
-	}
-	rawSubmittedJSON := node.CoreConfigJSON
-	normJSON, err := drv.NormalizeCoreConfig(node.CoreConfigJSON)
-	if err != nil {
-		return err
-	}
-	node.CoreConfigJSON = normJSON
-
-	if coreType == core.CoreTypeSingbox {
-		return syncSingboxNodeCoreAndLegacy(node, normJSON, rawSubmittedJSON, coreConfigExplicit, mask)
-	}
-	if coreType != core.CoreTypeXray {
-		return nil
-	}
-
-	var parsedCfg core.XrayCoreConfig
-	if err := json.Unmarshal([]byte(normJSON), &parsedCfg); err != nil {
-		return fmt.Errorf("decode xray core_config: %w", err)
-	}
-	if coreConfigExplicit {
-		applyCoreConfigToNodeFields(node, parsedCfg, mask)
-	}
-	if err := applyLegacyMaskToCoreConfig(node, &parsedCfg, mask); err != nil {
-		return err
-	}
-
-	updatedRaw, err := json.Marshal(parsedCfg)
-	if err != nil {
-		return err
-	}
-	tempNC := storeNodeToGraphConfig(*node)
-	tempNC.CoreConfigJSON = string(updatedRaw)
-	if _, err := driverxray.SyncXrayNodeConfig(&tempNC); err != nil {
-		return err
-	}
-	copySyncedXrayFieldsToStoreNode(node, tempNC)
-	return nil
-}
-
-func syncSingboxNodeCoreAndLegacy(node *store.Node, normJSON, rawSubmittedJSON string, coreConfigExplicit bool, mask legacyNodeFieldMask) error {
-	var rawMerge string
-	if coreConfigExplicit {
-		rawMerge = rawSubmittedJSON
-	}
-	tempNC := storeNodeToGraphConfig(*node)
-	tempNC.CoreConfigJSON = normJSON
-	merged, err := driversingbox.MergeSingboxCoreConfigFromNode(tempNC, rawMerge)
-	if err != nil {
-		return err
-	}
-	applySingboxLegacyMask(node, &merged, mask)
-	if err := driversingbox.ApplySingboxCoreConfigToNode(merged, &tempNC); err != nil {
-		return err
-	}
-	node.CoreConfigJSON = tempNC.CoreConfigJSON
-	node.RealityMode = tempNC.RealityMode
-	node.RealitySNI = tempNC.RealitySNI
-	node.RealityDest = tempNC.RealityDest
-	node.CoverTLSPort = tempNC.CoverTLSPort
-	return nil
-}
-
-func applySingboxLegacyMask(node *store.Node, cfg *driversingbox.CoreConfig, mask legacyNodeFieldMask) {
-	if mask.RealityMode {
-		cfg.RealityMode = strings.ToLower(strings.TrimSpace(node.RealityMode))
-	}
-	if mask.RealitySNI {
-		cfg.RealitySNI = node.RealitySNI
-	}
-	if mask.RealityDest {
-		cfg.RealityDest = node.RealityDest
-	} else if mask.RealityMode && cfg.RealityMode == topology.RealityModeSelfSteal {
-		cfg.RealityDest = ""
-	}
-	if mask.CoverTLSPort {
-		cfg.CoverTLSPort = node.CoverTLSPort
-	} else if mask.RealityMode && cfg.RealityMode == topology.RealityModeExternal {
-		cfg.CoverTLSPort = 0
-	}
-}
-
-func applyCoreConfigToNodeFields(node *store.Node, parsedCfg core.XrayCoreConfig, mask legacyNodeFieldMask) {
-	applyCoreConfigTransportAndPorts(node, parsedCfg, mask)
-	applyCoreConfigRealityFields(node, parsedCfg, mask)
-}
-
-func applyCoreConfigTransportAndPorts(node *store.Node, parsedCfg core.XrayCoreConfig, mask legacyNodeFieldMask) {
-	if !mask.ClientTransport && (parsedCfg.ClientTransport == topology.ClientTransportXHTTP || parsedCfg.ClientTransport == topology.ClientTransportVision) {
-		node.ClientTransport = parsedCfg.ClientTransport
-	}
-	if !mask.TransitTransport && parsedCfg.TransitTransport != "" {
-		if parsedCfg.TransitTransport == topology.TransitTransportVision {
-			node.TransitTransport = topology.TransitTransportVision
-		} else {
-			node.TransitTransport = topology.TransitTransportXHTTP
-		}
-	}
-	if !mask.DirectPort && parsedCfg.DirectPort > 0 {
-		node.DirectPort = parsedCfg.DirectPort
-	}
-	if !mask.TransitPort && parsedCfg.TransitPort > 0 {
-		node.TransitPort = parsedCfg.TransitPort
-	}
-}
-
-func applyCoreConfigRealityFields(node *store.Node, parsedCfg core.XrayCoreConfig, mask legacyNodeFieldMask) {
-	if !mask.RealityMode && parsedCfg.RealityMode != "" {
-		node.RealityMode = parsedCfg.RealityMode
-	}
-	if !mask.RealitySNI && parsedCfg.RealitySNI != "" {
-		node.RealitySNI = parsedCfg.RealitySNI
-	}
-	if !mask.RealityDest && parsedCfg.RealityDest != "" {
-		node.RealityDest = parsedCfg.RealityDest
-	}
-	if !mask.CoverTLSPort && parsedCfg.CoverTLSPort > 0 {
-		node.CoverTLSPort = parsedCfg.CoverTLSPort
-	}
-	if !mask.ExitSNIMux && parsedCfg.ExitSNIMux != nil {
-		node.ExitSNIMux = *parsedCfg.ExitSNIMux
-	}
-	if !mask.RealityShortID && len(parsedCfg.ShortIDs) > 0 {
-		node.RealityShortID = parsedCfg.ShortIDs[0]
-	}
-}
-
-func applyLegacyMaskToCoreConfig(node *store.Node, parsedCfg *core.XrayCoreConfig, mask legacyNodeFieldMask) error {
-	if mask.ClientTransport {
-		ct, err := topology.NormalizeClientTransport(node.ClientTransport)
-		if err != nil {
-			return errors.New("client_transport must be 'xhttp' or 'vision'")
-		}
-		node.ClientTransport = ct
-		parsedCfg.ClientTransport = ct
-	}
-	if mask.TransitTransport {
-		tt, err := topology.NormalizeTransitTransport(node.TransitTransport)
-		if err != nil {
-			return errors.New("transit_transport must be 'xhttp' or 'vision'")
-		}
-		node.TransitTransport = tt
-		parsedCfg.TransitTransport = tt
-	}
-	if mask.RealityMode {
-		parsedCfg.RealityMode = node.RealityMode
-	}
-	if mask.RealitySNI {
-		parsedCfg.RealitySNI = node.RealitySNI
-	}
-	if mask.RealityDest {
-		parsedCfg.RealityDest = node.RealityDest
-	}
-	if mask.CoverTLSPort {
-		parsedCfg.CoverTLSPort = node.CoverTLSPort
-	}
-	if mask.ExitSNIMux {
-		v := node.ExitSNIMux
-		parsedCfg.ExitSNIMux = &v
-	}
-	if mask.DirectPort {
-		parsedCfg.DirectPort = node.DirectPort
-	}
-	if mask.TransitPort {
-		parsedCfg.TransitPort = node.TransitPort
-	}
-	if mask.RealityShortID {
-		if node.RealityShortID == "" {
-			parsedCfg.ShortIDs = nil
-		} else {
-			parsedCfg.ShortIDs = []string{node.RealityShortID}
-		}
-	}
-	return nil
-}
-
-func copySyncedXrayFieldsToStoreNode(node *store.Node, tempNC topology.NodeConfig) {
-	node.CoreConfigJSON = tempNC.CoreConfigJSON
-	if tempNC.ClientTransport == topology.ClientTransportXHTTP || tempNC.ClientTransport == topology.ClientTransportVision {
-		node.ClientTransport = tempNC.ClientTransport
-	} else if node.ClientTransport == "" {
-		node.ClientTransport = topology.ClientTransportXHTTP
-	}
-	node.TransitTransport = tempNC.TransitTransport
-	node.RealityMode = tempNC.RealityMode
-	node.RealitySNI = tempNC.RealitySNI
-	node.RealityDest = tempNC.RealityDest
-	node.CoverTLSPort = tempNC.CoverTLSPort
-	node.ExitSNIMux = tempNC.ExitSNIMux
-	node.DirectPort = tempNC.DirectPort
-	node.TransitPort = tempNC.TransitPort
+	return cluster.SyncNodeCoreAndLegacy(reg, node, coreConfigExplicit, mask)
 }
