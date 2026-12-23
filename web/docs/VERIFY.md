@@ -12,7 +12,7 @@
    - Runs `auditPage(document.body, { only: ['icon-off-center', 'text-clipped', 'broken-image'] })` in `afterEach` on every story.
 3. **UI Checker (`npm --prefix web run verify:ui`)**:
    - Launches Vite dev server with `VITE_API_MOCKS=on` (using `src/app/mocks/` deterministic RFC 5737/3849/1918/ULA fixtures and clean SSE mock).
-   - Audits all Waygate routes and interactive overlays defined in `scripts/verify/scenarios.ts` across the `'dark'` theme (`desktop` 1440×900 and `mobile` 390×844).
+   - Audits all Waygate routes and interactive overlays defined in `scripts/verify/scenarios.ts` across the `'dark'` theme (`desktop` 1440×900 and `mobile` 390×844), plus `'light'` theme coverage (`overview-light` and `nodes-light` on desktop and mobile; `settings-light` on desktop).
    - Compares layout geometry, computed typography/colors, `auditPage` invariants, runtime console/5xx errors, and `pixelmatch` regions against a base git ref (`HEAD` by default or `--base <ref>`).
 4. **Playwright E2E (`make web-e2e`)**:
    - Exercises end-to-end operator workflows against live `bin/waygated` (`-tags embedweb`) and PostgreSQL.
