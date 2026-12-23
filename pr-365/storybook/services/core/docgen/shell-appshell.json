@@ -29,6 +29,44 @@
               }
             ]
           },
+          "elevatedUntil": {
+            "name": "elevatedUntil",
+            "required": false,
+            "type": {
+              "name": "string | null | undefined"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
+          "onLockStepUp": {
+            "name": "onLockStepUp",
+            "required": false,
+            "type": {
+              "name": "() => void | Promise<void>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AppShellProps",
+              "fileName": "src/modules/shell/ui/AppShell.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AppShellProps",
+                "fileName": "src/modules/shell/ui/AppShell.tsx"
+              }
+            ]
+          },
           "sseState": {
             "name": "sseState",
             "required": true,
@@ -377,6 +415,34 @@
           "table": {
             "type": {
               "summary": "{ id: number; role: \"owner\" | \"operator\" | \"viewer\"; totp_enabled: boolean; username: string; } | null"
+            }
+          }
+        },
+        "elevatedUntil": {
+          "name": "elevatedUntil",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "string | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null | undefined"
+            }
+          }
+        },
+        "onLockStepUp": {
+          "name": "onLockStepUp",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void | Promise<void>"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void | Promise<void>"
             }
           }
         },

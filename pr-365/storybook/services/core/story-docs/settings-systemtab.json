@@ -107,6 +107,40 @@
             },
             " />;"
           ]
+        },
+        "settings-systemtab--diagnostics-warnings": {
+          "id": "settings-systemtab--diagnostics-warnings",
+          "name": "Diagnostics Warnings",
+          "snippet": "const DiagnosticsWarnings = () => <SystemTab />;",
+          "template": [
+            "const DiagnosticsWarnings = () => <SystemTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "settings-systemtab--viewer-hides-diagnostics": {
+          "id": "settings-systemtab--viewer-hides-diagnostics",
+          "name": "Viewer Hides Diagnostics",
+          "snippet": "const ViewerHidesDiagnostics = () => <SystemTab />;",
+          "template": [
+            "const ViewerHidesDiagnostics = () => <SystemTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
         }
       }
     }

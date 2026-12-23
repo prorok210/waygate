@@ -71,7 +71,7 @@
             "name": "onVerify",
             "required": false,
             "type": {
-              "name": "(payload: { password: string; totp_code?: string | undefined; }) => Promise<void | { ok: boolean; step_up_expires_at: string; }>"
+              "name": "(payload: { password: string; totp_code?: string | undefined; }) => Promise<void | { elevated_seconds_remaining: number; elevated_until: string; ok: boolean; step_up_expires_at: string; }>"
             },
             "description": "",
             "defaultValue": null,
@@ -173,11 +173,11 @@
           "type": {
             "required": false,
             "name": "function",
-            "value": "(payload: { password: string; totp_code?: string | undefined; }) => Promise<void | { ok: boolean; step_up_expires_at: string; }>"
+            "value": "(payload: { password: string; totp_code?: string | undefined; }) => Promise<void | { elevated_seconds_remaining: number; elevated_until: string; ok: boolean; step_up_expires_at: string; }>"
           },
           "table": {
             "type": {
-              "summary": "(payload: { password: string; totp_code?: string | undefined; }) => Promise<void | { ok: boolean; step_up_expires_at: string; }>"
+              "summary": "(payload: { password: string; totp_code?: string | undefined; }) => Promise<void | { elevated_seconds_remaining: number; elevated_until: string; ok: boolean; step_up_expires_at: string; }>"
             }
           }
         },

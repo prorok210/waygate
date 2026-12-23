@@ -9,7 +9,7 @@
         "auth-stepupdialog--password-only": {
           "id": "auth-stepupdialog--password-only",
           "name": "Password Only",
-          "snippet": "const PasswordOnly = () => (\n  <StepUpDialog\n    open\n    requiresTotp={false}\n    username=\"ops-admin\"\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n    }))}\n    onSuccess={fn()}\n    onCancel={fn()}\n  />\n);",
+          "snippet": "const PasswordOnly = () => (\n  <StepUpDialog\n    open\n    requiresTotp={false}\n    username=\"ops-admin\"\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n      elevated_until: '2026-12-22T03:30:00Z',\n      elevated_seconds_remaining: 600,\n    }))}\n    onSuccess={fn()}\n    onCancel={fn()}\n  />\n);",
           "template": [
             "const PasswordOnly = () => (\n  <StepUpDialog",
             {
@@ -33,7 +33,7 @@
             {
               "kind": "attr",
               "arg": "onVerify",
-              "text": "\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n    }))}",
+              "text": "\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n      elevated_until: '2026-12-22T03:30:00Z',\n      elevated_seconds_remaining: 600,\n    }))}",
               "space": "\n    "
             },
             {
@@ -69,7 +69,7 @@
         "auth-stepupdialog--with-two-factor": {
           "id": "auth-stepupdialog--with-two-factor",
           "name": "With Two Factor",
-          "snippet": "const WithTwoFactor = () => (\n  <StepUpDialog\n    open\n    requiresTotp\n    username=\"ops-admin\"\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n    }))}\n    onSuccess={fn()}\n    onCancel={fn()}\n  />\n);",
+          "snippet": "const WithTwoFactor = () => (\n  <StepUpDialog\n    open\n    requiresTotp\n    username=\"ops-admin\"\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n      elevated_until: '2026-12-22T03:30:00Z',\n      elevated_seconds_remaining: 600,\n    }))}\n    onSuccess={fn()}\n    onCancel={fn()}\n  />\n);",
           "template": [
             "const WithTwoFactor = () => (\n  <StepUpDialog",
             {
@@ -93,7 +93,7 @@
             {
               "kind": "attr",
               "arg": "onVerify",
-              "text": "\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n    }))}",
+              "text": "\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n      elevated_until: '2026-12-22T03:30:00Z',\n      elevated_seconds_remaining: 600,\n    }))}",
               "space": "\n    "
             },
             {
@@ -189,7 +189,7 @@
         "auth-stepupdialog--russian-locale": {
           "id": "auth-stepupdialog--russian-locale",
           "name": "Russian Locale",
-          "snippet": "const RussianLocale = () => (\n  <StepUpDialog\n    open\n    requiresTotp\n    username=\"ops-admin\"\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n    }))}\n    onSuccess={fn()}\n    onCancel={fn()}\n  />\n);",
+          "snippet": "const RussianLocale = () => (\n  <StepUpDialog\n    open\n    requiresTotp\n    username=\"ops-admin\"\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n      elevated_until: '2026-12-22T03:30:00Z',\n      elevated_seconds_remaining: 600,\n    }))}\n    onSuccess={fn()}\n    onCancel={fn()}\n  />\n);",
           "template": [
             "const RussianLocale = () => (\n  <StepUpDialog",
             {
@@ -213,7 +213,7 @@
             {
               "kind": "attr",
               "arg": "onVerify",
-              "text": "\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n    }))}",
+              "text": "\n    onVerify={fn(async () => ({\n      ok: true,\n      step_up_expires_at: '2026-12-22T03:30:00Z',\n      elevated_until: '2026-12-22T03:30:00Z',\n      elevated_seconds_remaining: 600,\n    }))}",
               "space": "\n    "
             },
             {
