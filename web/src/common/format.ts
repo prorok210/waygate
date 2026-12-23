@@ -57,23 +57,31 @@ export function formatThroughputAxisTick(bps: number, scaleMaxBps?: number): str
   return `${val >= 100 ? Math.round(val) : val.toFixed(tier.decimals)} ${tier.unit}`;
 }
 
+export type BinaryByteUnit = 'B' | 'KiB' | 'MiB' | 'GiB' | 'TiB';
+
 export interface FormattedBytesParts {
   value: string;
-  unit: 'B' | 'KiB' | 'MiB' | 'GiB' | 'TiB';
+  unit: string;
   formatted: string;
 }
 
 const BYTES_TIERS: readonly {
-  unit: FormattedBytesParts['unit'];
+  unit: BinaryByteUnit;
+  ruUnit: string;
   base: number;
   nextMin: number;
 }[] = [
-  { unit: 'B', base: 1, nextMin: 1024 },
-  { unit: 'KiB', base: 1024, nextMin: 1024 ** 2 },
-  { unit: 'MiB', base: 1024 ** 2, nextMin: 1024 ** 3 },
-  { unit: 'GiB', base: 1024 ** 3, nextMin: 1024 ** 4 },
-  { unit: 'TiB', base: 1024 ** 4, nextMin: Number.POSITIVE_INFINITY },
+  { unit: 'B', ruUnit: 'Б', base: 1, nextMin: 1024 },
+  { unit: 'KiB', ruUnit: 'КиБ', base: 1024, nextMin: 1024 ** 2 },
+  { unit: 'MiB', ruUnit: 'МиБ', base: 1024 ** 2, nextMin: 1024 ** 3 },
+  { unit: 'GiB', ruUnit: 'ГиБ', base: 1024 ** 3, nextMin: 1024 ** 4 },
+  { unit: 'TiB', ruUnit: 'ТиБ', base: 1024 ** 4, nextMin: Number.POSITIVE_INFINITY },
 ];
+
+export function formatBinaryUnit(unit: BinaryByteUnit, lang: 'en' | 'ru' = 'en'): string {
+  if (lang !== 'ru') return unit;
+  return BYTES_TIERS.find((t) => t.unit === unit)?.ruUnit ?? unit;
+}
 
 function selectBinaryBytesTier(bytesRef: number) {
   return BYTES_TIERS.find((tier) => bytesRef < tier.nextMin) ?? BYTES_TIERS[BYTES_TIERS.length - 1]!;
@@ -87,20 +95,22 @@ function formatScaledBinaryValue(bytes: number, tier: (typeof BYTES_TIERS)[numbe
   return val >= 100 ? `${Math.round(val)}` : val.toFixed(1);
 }
 
-export function formatBytesParts(bytes: number): FormattedBytesParts {
+export function formatBytesParts(bytes: number, lang: 'en' | 'ru' = 'en'): FormattedBytesParts {
+  const zeroUnit = formatBinaryUnit('B', lang);
   if (!Number.isFinite(bytes) || bytes < 0) {
-    return { value: '0', unit: 'B', formatted: '0 B' };
+    return { value: '0', unit: zeroUnit, formatted: `0 ${zeroUnit}` };
   }
   const tier = selectBinaryBytesTier(bytes);
   const value = formatScaledBinaryValue(bytes, tier);
-  return { value, unit: tier.unit, formatted: `${value} ${tier.unit}` };
+  const unit = formatBinaryUnit(tier.unit, lang);
+  return { value, unit, formatted: `${value} ${unit}` };
 }
 
-export function formatBytes(bytes: number): string {
-  return formatBytesParts(bytes).formatted;
+export function formatBytes(bytes: number, lang: 'en' | 'ru' = 'en'): string {
+  return formatBytesParts(bytes, lang).formatted;
 }
 
-export function formatBytesAxisTick(bytes: number, scaleMaxBytes?: number): string {
+export function formatBytesAxisTick(bytes: number, scaleMaxBytes?: number, lang: 'en' | 'ru' = 'en'): string {
   if (!Number.isFinite(bytes) || bytes <= 0) {
     return '0';
   }
@@ -109,7 +119,7 @@ export function formatBytesAxisTick(bytes: number, scaleMaxBytes?: number): stri
       ? scaleMaxBytes
       : bytes;
   const tier = selectBinaryBytesTier(ref);
-  return `${formatScaledBinaryValue(bytes, tier)} ${tier.unit}`;
+  return `${formatScaledBinaryValue(bytes, tier)} ${formatBinaryUnit(tier.unit, lang)}`;
 }
 
 export function formatPercentAxisTick(value: number): string {
@@ -152,15 +162,16 @@ export function classifySignedDelta(
 
 export function formatBytesGiB(
   bytes: number,
-  options?: { zeroLabel?: string; highPrecisionUnderTen?: boolean },
+  options?: { zeroLabel?: string; highPrecisionUnderTen?: boolean; lang?: 'en' | 'ru' },
 ): string {
+  const unit = formatBinaryUnit('GiB', options?.lang ?? 'en');
   if (!Number.isFinite(bytes) || bytes <= 0) {
-    return options?.zeroLabel ?? '0.0 GiB';
+    return options?.zeroLabel ?? `0.0 ${unit}`;
   }
   const gib = bytes / GIB;
-  if (gib >= 100) return `${Math.round(gib)} GiB`;
-  if (options?.highPrecisionUnderTen && gib < 10) return `${gib.toFixed(2)} GiB`;
-  return `${gib.toFixed(1)} GiB`;
+  if (gib >= 100) return `${Math.round(gib)} ${unit}`;
+  if (options?.highPrecisionUnderTen && gib < 10) return `${gib.toFixed(2)} ${unit}`;
+  return `${gib.toFixed(1)} ${unit}`;
 }
 
 export function formatBps(bytesPerSec: number): string {

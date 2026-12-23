@@ -5,6 +5,7 @@ export const usersEn = {
   addSubscription: 'Add Subscription',
   addSubscriptionRow: 'Add Subscription',
   freshness: '{{total}} users ({{active}} active) · Click a row to expand subscriptions',
+  freshnessMobile: '{{total}} users ({{active}} active)',
   emptyTitle: 'No VPN users yet',
   emptyDescription: 'Create a user account and optional initial subscription to issue client links.',
   filteredEmptyTitle: 'No users match current filters',

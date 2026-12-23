@@ -104,6 +104,10 @@ export const commonEn = {
     expandRow: 'Expand row',
     expandDetails: 'Expand details',
     collapseDetails: 'Collapse details',
+    sortBy: 'Sort by',
+    sortOrderPlaceholder: 'Sort order…',
+    sortAscending: 'Sort ascending',
+    sortDescending: 'Sort descending',
   },
   chart: {
     peak: 'Peak',

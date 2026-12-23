@@ -8,7 +8,7 @@ import { chainsApi } from '@/modules/chains';
 import { gatewaysApi } from '@/modules/gateways';
 import { SSEProvider } from '@/modules/live';
 import { nodesApi } from '@/modules/nodes';
-import { NAV_ITEMS, isNavItemVisible, TopPillNavBar } from '@/modules/shell';
+import { NAV_ITEMS, TopPillNavBar } from '@/modules/shell';
 import { SubscriptionDeliveryDrawer, subscriptionsApi } from '@/modules/subscriptions';
 import { usersApi } from '@/modules/users';
 import { AlertsPage } from '@/pages/AlertsPage';
@@ -28,13 +28,8 @@ const VIEWER_ADMIN = {
 
 describe('PR-4 audit regressions', () => {
   it('fails closed for owner-only nav items and TopPillNavBar when role or admin is missing', () => {
-    const adminsItem = NAV_ITEMS.find((item) => item.id === 'admins');
-    expect(adminsItem).toBeDefined();
-    expect(isNavItemVisible(adminsItem!, null)).toBe(false);
-    expect(isNavItemVisible(adminsItem!, undefined)).toBe(false);
-    expect(isNavItemVisible(adminsItem!, 'viewer')).toBe(false);
-    expect(isNavItemVisible(adminsItem!, 'operator')).toBe(false);
-    expect(isNavItemVisible(adminsItem!, 'owner')).toBe(true);
+    expect(NAV_ITEMS.find((item) => item.id === 'admins')).toBeUndefined();
+    expect(NAV_ITEMS.find((item) => item.id === 'account')).toBeUndefined();
 
     renderWithProviders(
       <TopPillNavBar

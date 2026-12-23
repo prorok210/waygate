@@ -166,9 +166,10 @@ describe('SSEProvider', () => {
     await user.click(screen.getByRole('button', { name: 'Toggle' }));
     expect(screen.getByTestId('sse-paused')).toHaveTextContent('false');
     expect(MockProviderEventSource.instances).toHaveLength(2);
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['metrics', 'summary'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['metrics', 'summary'], exact: true });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'list'] });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['alerts', 'events'] });
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['cluster', 'pending'], exact: true });
 
     act(() => {
       MockProviderEventSource.instances[1]?.emitOpen();
@@ -192,49 +193,71 @@ describe('SSEProvider', () => {
     expect(MockProviderEventSource.instances).toHaveLength(0);
   });
 
-  it('invalidates mirrors and subscriptions queries on mirrors.updated event', () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
-    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+  it('invalidates mirrors and subscriptions queries on mirrors.updated event after coalescing', () => {
+    vi.useFakeTimers();
+    try {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
-    render(
-      <QueryClientProvider client={queryClient}>
-        <SSEProvider>
-          <div>child</div>
-        </SSEProvider>
-      </QueryClientProvider>,
-    );
+      render(
+        <QueryClientProvider client={queryClient}>
+          <SSEProvider>
+            <div>child</div>
+          </SSEProvider>
+        </QueryClientProvider>,
+      );
 
-    const es = MockProviderEventSource.instances[0];
-    expect(es).toBeDefined();
+      const es = MockProviderEventSource.instances[0];
+      expect(es).toBeDefined();
 
-    act(() => {
-      es?.emitNamed('mirrors.updated', { ts: 1796083250, mirror_id: 1 });
-    });
+      act(() => {
+        es?.emitNamed('mirrors.updated', { ts: 1796083250, mirror_id: 1 });
+        es?.emitNamed('mirrors.updated', { ts: 1796083251, mirror_id: 2 });
+      });
 
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['mirrors'] });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['subscriptions'] });
+      expect(invalidateSpy).not.toHaveBeenCalled();
+
+      act(() => {
+        vi.advanceTimersByTime(150);
+      });
+
+      expect(invalidateSpy).toHaveBeenCalledTimes(2);
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['mirrors'] });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['subscriptions'] });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('invalidates node tlsCerts query on node_tls_certs.updated event', () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
-    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+  it('invalidates node tlsCerts query on node_tls_certs.updated event with exact key', () => {
+    vi.useFakeTimers();
+    try {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
-    render(
-      <QueryClientProvider client={queryClient}>
-        <SSEProvider>
-          <div>child</div>
-        </SSEProvider>
-      </QueryClientProvider>,
-    );
+      render(
+        <QueryClientProvider client={queryClient}>
+          <SSEProvider>
+            <div>child</div>
+          </SSEProvider>
+        </QueryClientProvider>,
+      );
 
-    const es = MockProviderEventSource.instances[0];
-    expect(es).toBeDefined();
+      const es = MockProviderEventSource.instances[0];
+      expect(es).toBeDefined();
 
-    act(() => {
-      es?.emitNamed('node_tls_certs.updated', { node_id: 7, timestamp: 1796083250 });
-    });
+      act(() => {
+        es?.emitNamed('node_tls_certs.updated', { node_id: 7, timestamp: 1796083250 });
+      });
 
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'tlsCerts', 7] });
+      act(() => {
+        vi.advanceTimersByTime(150);
+      });
+
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'tlsCerts', 7], exact: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('closes stream and triggers onUnauthorized on session_expired revocation event', () => {
@@ -321,96 +344,151 @@ describe('SSEProvider', () => {
   });
 
   it('scopes dirtyGuards so editing a chain never suppresses node_status updates, while a dirty node guard scopes strictly to its nodeId', () => {
-    const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
-    const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+    vi.useFakeTimers();
+    try {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
-    function DirtyGuardHarness({ chainDirty, nodeDirtyId }: { chainDirty: boolean; nodeDirtyId?: number }) {
-      const chainGuard = useDirtyGuard({ isDirty: chainDirty, scope: 'chain' });
-      const nodeGuard = useDirtyGuard({
-        isDirty: nodeDirtyId !== undefined,
-        scope: 'node',
-        nodeId: nodeDirtyId,
-      });
-      return (
-        <div>
-          <span data-testid="chain-remote-update">{String(chainGuard.hasRemoteUpdate)}</span>
-          <span data-testid="node-remote-update">{String(nodeGuard.hasRemoteUpdate)}</span>
-        </div>
+      function DirtyGuardHarness({ chainDirty, nodeDirtyId }: { chainDirty: boolean; nodeDirtyId?: number }) {
+        const chainGuard = useDirtyGuard({ isDirty: chainDirty, scope: 'chain' });
+        const nodeGuard = useDirtyGuard({
+          isDirty: nodeDirtyId !== undefined,
+          scope: 'node',
+          nodeId: nodeDirtyId,
+        });
+        return (
+          <div>
+            <span data-testid="chain-remote-update">{String(chainGuard.hasRemoteUpdate)}</span>
+            <span data-testid="node-remote-update">{String(nodeGuard.hasRemoteUpdate)}</span>
+          </div>
+        );
+      }
+
+      const { rerender } = render(
+        <QueryClientProvider client={queryClient}>
+          <SSEProvider>
+            <DirtyGuardHarness chainDirty />
+          </SSEProvider>
+        </QueryClientProvider>,
       );
+
+      const es = MockProviderEventSource.instances[0];
+      expect(es).toBeDefined();
+
+      // Chain dirty guard must NOT suppress node_status invalidation for node 7
+      act(() => {
+        es?.emitNamed('node_status', {
+          ts: 1796083260,
+          action: 'updated',
+          node_id: 7,
+          name: 'edge-de-07',
+          enabled: true,
+          xray_up: true,
+          last_seen_at: '2026-12-01T00:01:00Z',
+          last_xray_version: '25.1.1',
+          last_error: '',
+        });
+        vi.advanceTimersByTime(150);
+      });
+
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'list'] });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'detail', 7], exact: true });
+      expect(screen.getByTestId('chain-remote-update')).toHaveTextContent('false');
+
+      invalidateSpy.mockClear();
+
+      // Activate node-scoped dirty guard for node 7 only
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <SSEProvider>
+            <DirtyGuardHarness chainDirty={false} nodeDirtyId={7} />
+          </SSEProvider>
+        </QueryClientProvider>,
+      );
+
+      act(() => {
+        es?.emitNamed('node_status', {
+          ts: 1796083270,
+          action: 'updated',
+          node_id: 7,
+          name: 'edge-de-07',
+          enabled: true,
+          xray_up: true,
+          last_seen_at: '2026-12-01T00:01:10Z',
+          last_xray_version: '25.1.1',
+          last_error: '',
+        });
+        vi.advanceTimersByTime(150);
+      });
+      expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ['nodes', 'detail', 7], exact: true });
+      expect(screen.getByTestId('node-remote-update')).toHaveTextContent('true');
+
+      // Unrelated node 8 must STILL invalidate even while node 7 is dirty
+      act(() => {
+        es?.emitNamed('node_status', {
+          ts: 1796083280,
+          action: 'updated',
+          node_id: 8,
+          name: 'exit-nl-08',
+          enabled: true,
+          xray_up: true,
+          last_seen_at: '2026-12-01T00:01:20Z',
+          last_xray_version: '25.1.1',
+          last_error: '',
+        });
+        vi.advanceTimersByTime(150);
+      });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'detail', 8], exact: true });
+    } finally {
+      vi.useRealTimers();
     }
+  });
 
-    const { rerender } = render(
-      <QueryClientProvider client={queryClient}>
-        <SSEProvider>
-          <DirtyGuardHarness chainDirty />
-        </SSEProvider>
-      </QueryClientProvider>,
-    );
+  it('coalesces a burst of 10 rapid node_status events into 1 invalidation per unique key', () => {
+    vi.useFakeTimers();
+    try {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0 } } });
+      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
 
-    const es = MockProviderEventSource.instances[0];
-    expect(es).toBeDefined();
+      render(
+        <QueryClientProvider client={queryClient}>
+          <SSEProvider>
+            <div>child</div>
+          </SSEProvider>
+        </QueryClientProvider>,
+      );
 
-    // Chain dirty guard must NOT suppress node_status invalidation for node 7
-    act(() => {
-      es?.emitNamed('node_status', {
-        ts: 1796083260,
-        action: 'updated',
-        node_id: 7,
-        name: 'edge-de-07',
-        enabled: true,
-        xray_up: true,
-        last_seen_at: '2026-12-01T00:01:00Z',
-        last_xray_version: '25.1.1',
-        last_error: '',
+      const es = MockProviderEventSource.instances[0];
+      expect(es).toBeDefined();
+
+      act(() => {
+        for (let i = 0; i < 10; i += 1) {
+          es?.emitNamed('node_status', {
+            ts: 1796083400 + i,
+            action: 'updated',
+            node_id: 7,
+            name: 'edge-de-07',
+            enabled: true,
+            xray_up: true,
+            last_seen_at: '2026-12-01T00:01:00Z',
+            last_xray_version: '25.1.1',
+            last_error: '',
+          });
+        }
       });
-    });
 
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'list'] });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'detail', 7] });
-    expect(screen.getByTestId('chain-remote-update')).toHaveTextContent('false');
+      expect(invalidateSpy).not.toHaveBeenCalled();
 
-    invalidateSpy.mockClear();
-
-    // Activate node-scoped dirty guard for node 7 only
-    rerender(
-      <QueryClientProvider client={queryClient}>
-        <SSEProvider>
-          <DirtyGuardHarness chainDirty={false} nodeDirtyId={7} />
-        </SSEProvider>
-      </QueryClientProvider>,
-    );
-
-    act(() => {
-      es?.emitNamed('node_status', {
-        ts: 1796083270,
-        action: 'updated',
-        node_id: 7,
-        name: 'edge-de-07',
-        enabled: true,
-        xray_up: true,
-        last_seen_at: '2026-12-01T00:01:10Z',
-        last_xray_version: '25.1.1',
-        last_error: '',
+      act(() => {
+        vi.advanceTimersByTime(150);
       });
-    });
-    expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: ['nodes', 'detail', 7] });
-    expect(screen.getByTestId('node-remote-update')).toHaveTextContent('true');
 
-    // Unrelated node 8 must STILL invalidate even while node 7 is dirty
-    act(() => {
-      es?.emitNamed('node_status', {
-        ts: 1796083280,
-        action: 'updated',
-        node_id: 8,
-        name: 'exit-nl-08',
-        enabled: true,
-        xray_up: true,
-        last_seen_at: '2026-12-01T00:01:20Z',
-        last_xray_version: '25.1.1',
-        last_error: '',
-      });
-    });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'detail', 8] });
+      expect(invalidateSpy).toHaveBeenCalledTimes(2);
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'detail', 7], exact: true });
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ['nodes', 'list'] });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('does not re-render SSE consumers on metric_tick and keeps useSSESubscribe isolated from connectionState changes', () => {

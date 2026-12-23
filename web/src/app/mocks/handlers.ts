@@ -100,7 +100,23 @@ const encoder = new TextEncoder();
 const coreHandlers = [
   // Health & Auth
   http.get('/api/v1/health', () => HttpResponse.json(MOCK_HEALTH)),
-  http.get('/api/v1/auth/me', () => HttpResponse.json(MOCK_ME)),
+  http.get('/api/v1/auth/me', () => {
+    let role = MOCK_ME.admin.role;
+    let username = MOCK_ME.admin.username;
+    try {
+      const override = typeof window !== 'undefined' ? window.localStorage.getItem('waygate.mockRole') : null;
+      if (override === 'viewer' || override === 'operator' || override === 'owner') {
+        role = override;
+        if (override === 'viewer') username = 'audit-viewer';
+      }
+    } catch {
+      // Ignore storage access errors in opaque/worker contexts.
+    }
+    return HttpResponse.json({
+      ...MOCK_ME,
+      admin: { ...MOCK_ME.admin, role, username },
+    });
+  }),
   http.post('/api/v1/auth/login', () =>
     HttpResponse.json({
       authenticated: true,

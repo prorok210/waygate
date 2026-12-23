@@ -40,6 +40,9 @@ export function useSubscriptionsPage() {
 
   const activeTab: SubscriptionsTab = searchParams.get('tab') === 'mirrors' ? 'mirrors' : 'subscriptions';
   const activeMirrorSection: MirrorsSectionView = resolveMirrorSection(searchParams.get('section'));
+  const actionNew = searchParams.get('action') === 'new';
+  const actionNewSub = actionNew && activeTab === 'subscriptions' && canMutate;
+  const actionNewMirror = actionNew && activeTab === 'mirrors' && canMutate;
   const [mirrorDefaultsDirty, setMirrorDefaultsDirty] = useState(false);
   const [pendingMirrorLeave, setPendingMirrorLeave] = useState<PendingMirrorLeave | null>(null);
   const allowLeaveRef = useRef(false);
@@ -85,6 +88,7 @@ export function useSubscriptionsPage() {
     subscription: Schemas['SubscriptionDTO'] | null;
   }>({ open: false, mode: 'create', subscription: null });
   const [deleteTarget, setDeleteTarget] = useState<Schemas['SubscriptionDTO'] | null>(null);
+  const [localMirrorCreateOpen, setLocalMirrorCreateOpen] = useState(false);
   const [resettingId, setResettingId] = useState<number | null>(null);
 
   const listParams = useMemo(
@@ -234,8 +238,32 @@ export function useSubscriptionsPage() {
     parsedUserId,
     parsedSubId,
     searchText,
-    formState,
-    setFormState,
+    mirrorCreateOpen: localMirrorCreateOpen || actionNewMirror,
+    setMirrorCreateOpen: (open: boolean) => {
+      setLocalMirrorCreateOpen(open);
+      if (!open && actionNewMirror) {
+        updateSearchParams({ action: null }, { replace: true });
+      }
+    },
+    formState:
+      actionNewSub && !formState.open
+        ? { open: true, mode: 'create' as const, subscription: null }
+        : formState,
+    setFormState: (
+      next:
+        | { open: boolean; mode: 'create' | 'edit'; subscription: Schemas['SubscriptionDTO'] | null }
+        | ((prev: {
+            open: boolean;
+            mode: 'create' | 'edit';
+            subscription: Schemas['SubscriptionDTO'] | null;
+          }) => { open: boolean; mode: 'create' | 'edit'; subscription: Schemas['SubscriptionDTO'] | null }),
+    ) => {
+      const resolved = typeof next === 'function' ? next(formState) : next;
+      setFormState(resolved);
+      if (!resolved.open && actionNewSub) {
+        updateSearchParams({ action: null }, { replace: true });
+      }
+    },
     deleteTarget,
     setDeleteTarget,
     resettingId,

@@ -1,5 +1,5 @@
 import type { Schemas } from '@/api/types';
-import { formatUtcTimestamp } from '@/common/format';
+import { formatBinaryUnit, formatUtcTimestamp } from '@/common/format';
 
 const KIB = 1024;
 const MIB = 1024 * KIB;
@@ -32,14 +32,19 @@ export function formatBytesGiBNumber(bytes: number): string {
   }).format(gib);
 }
 
-export function formatBytesCompact(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 GiB';
-  return `${formatBytesGiBNumber(bytes)} GiB`;
+export function formatBytesCompact(bytes: number, lang: 'en' | 'ru' = 'en'): string {
+  const unit = formatBinaryUnit('GiB', lang);
+  if (!Number.isFinite(bytes) || bytes <= 0) return `0 ${unit}`;
+  return `${formatBytesGiBNumber(bytes)} ${unit}`;
 }
 
-export function formatLimitDisplay(limitBytes: number, unlimitedLabel = 'Unlimited'): string {
+export function formatLimitDisplay(
+  limitBytes: number,
+  unlimitedLabel = 'Unlimited',
+  lang: 'en' | 'ru' = 'en',
+): string {
   if (!Number.isFinite(limitBytes) || limitBytes <= 0) return unlimitedLabel;
-  return `${formatBytesGiBNumber(limitBytes)} GiB`;
+  return `${formatBytesGiBNumber(limitBytes)} ${formatBinaryUnit('GiB', lang)}`;
 }
 
 export function formatDateShortUTC(iso: string | null | undefined, neverLabel = 'Never'): string {

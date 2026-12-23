@@ -13,10 +13,10 @@ export interface QuotaDisplayProps {
 }
 
 export function QuotaDisplay({ usedBytes, limitBytes, status, resetPeriod, className }: QuotaDisplayProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
 
   if (!Number.isFinite(limitBytes) || limitBytes <= 0) {
-    const usedLabel = t('subscriptions.usedLabel', { used: formatBytesCompact(usedBytes) });
+    const usedLabel = t('subscriptions.usedLabel', { used: formatBytesCompact(usedBytes, lang) });
     return (
       <div className={cn('flex flex-wrap items-center gap-2', className)}>
         <span className="type-mono-sm text-fg-secondary">{usedLabel}</span>
@@ -34,6 +34,7 @@ export function QuotaDisplay({ usedBytes, limitBytes, status, resetPeriod, class
       limitBytes={limitBytes}
       status={status}
       resetPeriod={resetPeriod}
+      unitLang={lang}
       unlimitedLabel={t('subscriptions.unlimited')}
       ariaLabel={t('subscriptions.deliveryDrawer.quotaAriaLabel')}
       className={className}

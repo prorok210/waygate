@@ -1,10 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useContext, useMemo, useRef, useState } from 'react';
+import { QueryClientContext } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { parseRouterTarget } from '@/common/router';
 import { CloseButton, Dialog, Plus, Search } from '@/common/ui';
 import { type I18nKey, useI18n, usePlural } from '@/i18n';
+import { useCommandPaletteEntities } from '../hooks/useCommandPaletteEntities';
 import { useCommandPaletteShortcut } from '../hooks/useCommandPaletteShortcut';
 import { NAV_ITEMS, type NavIconId, isNavItemVisible } from '../model/navConfig';
 import type { CommandPaletteAction, CommandPaletteEntity } from '../model/shellTypes';
@@ -19,6 +21,10 @@ export interface CommandPaletteProps {
   entities?: CommandPaletteEntity[];
   quickActions?: CommandPaletteAction[];
   loading?: boolean;
+  firingAlerts?: readonly Schemas['AlertEventDTO'][];
+  pendingChangesCount?: number;
+  onApplyPendingChanges?: () => void;
+  registerShortcut?: boolean;
 }
 
 const MAX_ENTITY_RESULTS = 40;
@@ -48,12 +54,15 @@ function CommandPaletteBody({
   entities = [],
   quickActions,
   loading = false,
-}: Omit<CommandPaletteProps, 'open'>) {
+  pendingChangesCount = 0,
+  onApplyPendingChanges,
+}: Omit<CommandPaletteProps, 'open' | 'firingAlerts' | 'registerShortcut'>) {
   const navigate = useNavigate();
   const { t } = useI18n();
   const plural = usePlural();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const listboxRef = useRef<HTMLDivElement | null>(null);
 
   const { entries, truncatedEntityCount } = useMemo(() => {
     const needle = query.trim().toLowerCase();
@@ -64,6 +73,16 @@ function CommandPaletteBody({
       (isViewer
         ? []
         : [
+            ...(pendingChangesCount > 0 && onApplyPendingChanges
+              ? [
+                  {
+                    id: 'action-apply-pending',
+                    label: t('nav.commandActionApplyPending'),
+                    subtitle: t('nav.commandActionApplyPendingSub', { count: pendingChangesCount }),
+                    onSelect: onApplyPendingChanges,
+                  },
+                ]
+              : []),
             {
               id: 'action-add-node',
               label: t('nav.commandActionAddNode'),
@@ -71,32 +90,78 @@ function CommandPaletteBody({
               onSelect: () => void navigate({ to: '/nodes', search: { action: 'new' } }),
             },
             {
-              id: 'action-add-provider',
-              label: t('nav.commandActionAddProvider'),
-              subtitle: t('nav.commandActionAddProviderSub'),
-              onSelect: () => void navigate({ to: '/settings', search: { tab: 'dns', action: 'new' } }),
-            },
-            {
               id: 'action-create-chain',
               label: t('nav.commandActionCreateChain'),
               subtitle: t('nav.commandActionCreateChainSub'),
               onSelect: () => void navigate({ to: '/chains/new' }),
+            },
+            {
+              id: 'action-add-user',
+              label: t('nav.commandActionAddUser'),
+              subtitle: t('nav.commandActionAddUserSub'),
+              onSelect: () => void navigate({ to: '/users', search: { action: 'new' } }),
+            },
+            {
+              id: 'action-add-subscription',
+              label: t('nav.commandActionAddSubscription'),
+              subtitle: t('nav.commandActionAddSubscriptionSub'),
+              onSelect: () => void navigate({ to: '/subscriptions', search: { action: 'new' } }),
+            },
+            {
+              id: 'action-add-gateway',
+              label: t('nav.commandActionAddGateway'),
+              subtitle: t('nav.commandActionAddGatewaySub'),
+              onSelect: () => void navigate({ to: '/gateways', search: { action: 'new' } }),
+            },
+            {
+              id: 'action-add-mirror',
+              label: t('nav.commandActionAddMirror'),
+              subtitle: t('nav.commandActionAddMirrorSub'),
+              onSelect: () =>
+                void navigate({ to: '/subscriptions', search: { tab: 'mirrors', action: 'new' } }),
+            },
+            {
+              id: 'action-add-provider',
+              label: t('nav.commandActionAddProvider'),
+              subtitle: t('nav.commandActionAddProviderSub'),
+              onSelect: () => void navigate({ to: '/settings', search: { tab: 'dns', action: 'new' } }),
             },
           ]);
 
     const navGroup = t('nav.commandGroupNavigation');
     const quickGroup = t('nav.commandGroupQuickActions');
 
-    const navEntries: PaletteEntry[] = NAV_ITEMS.filter((item) => isNavItemVisible(item, adminRole)).map(
-      (item) => ({
+    const visibleNavItems = NAV_ITEMS.filter((item) => isNavItemVisible(item, adminRole));
+    const navEntries: PaletteEntry[] = [
+      ...visibleNavItems.map((item) => ({
         id: `nav-${item.id}`,
         group: navGroup,
         iconId: item.iconId,
         label: t(item.labelKey),
         subtitle: t(item.sectionLabelKey),
         onSelect: () => void navigate(parseRouterTarget(item.to)),
-      }),
-    );
+      })),
+      ...(adminRole === 'owner'
+        ? [
+            {
+              id: 'nav-admins',
+              group: navGroup,
+              iconId: 'admins' as const,
+              label: t('nav.admins'),
+              subtitle: t('nav.sectionAdmins'),
+              onSelect: () => void navigate({ to: '/settings', search: { tab: 'admins' } }),
+            },
+          ]
+        : []),
+      {
+        id: 'nav-account',
+        group: navGroup,
+        iconId: 'account' as const,
+        label: t('nav.account'),
+        subtitle: t('nav.sectionAccount'),
+        onSelect: () => void navigate({ to: '/account' }),
+      },
+    ];
 
     const actionEntries: PaletteEntry[] = defaultActions.map((act) => ({
       id: act.id,
@@ -133,10 +198,18 @@ function CommandPaletteBody({
       entries: [...matchedNavAndActions, ...cappedEntities],
       truncatedEntityCount: Math.max(0, matchedEntities.length - cappedEntities.length),
     };
-  }, [query, adminRole, entities, quickActions, navigate, t]);
+  }, [query, adminRole, entities, quickActions, pendingChangesCount, onApplyPendingChanges, navigate, t]);
 
   const safeIndex = entries.length === 0 ? -1 : Math.min(activeIndex, entries.length - 1);
   const activeEntry = safeIndex >= 0 ? entries[safeIndex] : undefined;
+
+  const scrollEntryIntoView = (entry: PaletteEntry | undefined) => {
+    if (!entry) return;
+    const node = listboxRef.current?.querySelector(`[id="cmd-opt-${entry.id}"]`);
+    if (node && typeof node.scrollIntoView === 'function') {
+      node.scrollIntoView({ block: 'nearest' });
+    }
+  };
 
   const executeEntry = (entry: PaletteEntry) => {
     onOpenChange(false);
@@ -147,10 +220,14 @@ function CommandPaletteBody({
     if (entries.length === 0) return;
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      setActiveIndex((prev) => (prev + 1) % entries.length);
+      const nextIdx = (safeIndex + 1) % entries.length;
+      setActiveIndex(nextIdx);
+      scrollEntryIntoView(entries[nextIdx]);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      setActiveIndex((prev) => (prev - 1 + entries.length) % entries.length);
+      const nextIdx = (safeIndex - 1 + entries.length) % entries.length;
+      setActiveIndex(nextIdx);
+      scrollEntryIntoView(entries[nextIdx]);
     } else if (event.key === 'Enter' && activeEntry) {
       event.preventDefault();
       executeEntry(activeEntry);
@@ -193,6 +270,7 @@ function CommandPaletteBody({
       </div>
 
       <div
+        ref={listboxRef}
         id="command-palette-listbox"
         role="listbox"
         aria-busy={loading ? true : undefined}
@@ -233,7 +311,7 @@ function CommandPaletteBody({
                       onMouseEnter={() => setActiveIndex(flatIndex)}
                       onClick={() => executeEntry(entry)}
                       className={cn(
-                        'waygate-touch-target flex w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-[background-color,border-color,color] duration-100 ease-out',
+                        'waygate-touch-target flex min-h-10 w-full items-center justify-between gap-3 rounded-md border px-3 py-2 text-left transition-[background-color,border-color,color] duration-100 ease-out',
                         isActive
                           ? 'border-accent-signal/25 bg-accent-tint text-fg'
                           : 'border-transparent text-fg-secondary hover:bg-elevated-hover hover:text-fg',
@@ -281,13 +359,30 @@ function CommandPaletteBody({
   );
 }
 
-export function CommandPalette({
+function CommandPaletteWithEntities(props: CommandPaletteProps) {
+  const selfFetch = useCommandPaletteEntities({
+    enabled: props.open && props.entities === undefined,
+    firingAlerts: props.firingAlerts,
+  });
+  return (
+    <CommandPaletteDialog
+      {...props}
+      entities={props.entities ?? selfFetch.entities}
+      loading={props.loading ?? (props.entities === undefined ? selfFetch.loading : false)}
+    />
+  );
+}
+
+function CommandPaletteDialog({
   open,
   onOpenChange,
   adminRole,
   entities,
   quickActions,
   loading,
+  pendingChangesCount,
+  onApplyPendingChanges,
+  registerShortcut = true,
 }: CommandPaletteProps) {
   const { t } = useI18n();
   const [sessionKey, setSessionKey] = useState(0);
@@ -298,7 +393,9 @@ export function CommandPalette({
       setSessionKey((k) => k + 1);
     }
   }
-  useCommandPaletteShortcut(open, onOpenChange);
+  useCommandPaletteShortcut(open, (next) => {
+    if (registerShortcut) onOpenChange(next);
+  });
 
   return (
     <Dialog
@@ -318,7 +415,19 @@ export function CommandPalette({
         entities={entities}
         quickActions={quickActions}
         loading={loading}
+        pendingChangesCount={pendingChangesCount}
+        onApplyPendingChanges={onApplyPendingChanges}
       />
     </Dialog>
   );
 }
+
+export function CommandPalette(props: CommandPaletteProps) {
+  const queryClient = useContext(QueryClientContext);
+  if (queryClient && props.entities === undefined) {
+    return <CommandPaletteWithEntities {...props} />;
+  }
+  return <CommandPaletteDialog {...props} />;
+}
+
+export default CommandPalette;

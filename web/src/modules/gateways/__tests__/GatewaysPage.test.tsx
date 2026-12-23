@@ -8,7 +8,7 @@ import { chainsApi } from '@/modules/chains';
 import { gatewaysApi } from '@/modules/gateways';
 import { nodesApi } from '@/modules/nodes';
 import { GatewaysPage } from '@/pages/GatewaysPage';
-import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
+import { mockMatchMedia, renderWithProviders, selectRadixOption } from '@/test/testUtils';
 
 function makeNode(overrides: Partial<Schemas['NodeDTO']> = {}): Schemas['NodeDTO'] {
   return {
@@ -120,7 +120,7 @@ describe('GatewaysPage (S07)', () => {
       items: protocols.map((p, idx) => makeGateway(idx + 1, p)),
     });
 
-    renderWithProviders(<GatewaysPage />, { initialEntries: ['/gateways'] });
+    const desktopView = renderWithProviders(<GatewaysPage />, { initialEntries: ['/gateways'] });
 
     expect(await screen.findByRole('heading', { name: 'External Gateways' })).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Infrastructure views' })).not.toBeInTheDocument();
@@ -132,7 +132,6 @@ describe('GatewaysPage (S07)', () => {
     expect(screen.getAllByText('WireGuard').length).toBeGreaterThan(0);
     expect(screen.getAllByText('SOCKS5').length).toBeGreaterThan(0);
     expect(screen.getAllByText('HTTP').length).toBeGreaterThan(0);
-    expect(screen.getByTestId('gateway-mobile-card-1')).toBeInTheDocument();
 
     // Every protocol badge renders its own distinct inline SVG icon (no generic fallback Lucide classes)
     const table = screen.getByRole('table');
@@ -142,6 +141,15 @@ describe('GatewaysPage (S07)', () => {
     expect(new Set(pathsSignature).size).toBe(7);
     for (const svg of protocolSvgs) {
       expect(svg.getAttribute('class') ?? '').not.toContain('lucide-');
+    }
+    desktopView.unmount();
+
+    const restoreMedia = mockMatchMedia(true);
+    try {
+      renderWithProviders(<GatewaysPage />, { initialEntries: ['/gateways'] });
+      expect(await screen.findByTestId('gateway-mobile-card-1')).toBeInTheDocument();
+    } finally {
+      restoreMedia();
     }
   });
 
@@ -502,13 +510,10 @@ describe('GatewaysPage (S07)', () => {
       name: 'gw-ipv6-renamed',
     });
 
-    renderWithProviders(<GatewaysPage />, { initialEntries: ['/gateways'] });
+    const desktopView = renderWithProviders(<GatewaysPage />, { initialEntries: ['/gateways'] });
 
     const table = await screen.findByRole('table');
     expect(within(table).getByText('[2001:db8::55]:443')).toBeInTheDocument();
-
-    const mobileCard = screen.getByTestId('gateway-mobile-card-9');
-    expect(within(mobileCard).getByText('[2001:db8::55]:443')).toBeInTheDocument();
 
     await user.click(within(table).getByText('gw-ipv6-edge'));
     const dialog = await screen.findByRole('dialog');
@@ -520,5 +525,15 @@ describe('GatewaysPage (S07)', () => {
     await user.click(within(dialog).getByRole('button', { name: /Save/i }));
 
     expect(await screen.findByText('VLESS · [2001:db8::55]:443')).toBeInTheDocument();
+    desktopView.unmount();
+
+    const restoreMedia = mockMatchMedia(true);
+    try {
+      renderWithProviders(<GatewaysPage />, { initialEntries: ['/gateways'] });
+      const mobileCard = await screen.findByTestId('gateway-mobile-card-9');
+      expect(within(mobileCard).getByText('[2001:db8::55]:443')).toBeInTheDocument();
+    } finally {
+      restoreMedia();
+    }
   });
 });

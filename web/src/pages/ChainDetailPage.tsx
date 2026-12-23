@@ -2,6 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { DndContext } from '@dnd-kit/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker, useNavigate, useParams } from '@tanstack/react-router';
+import { cn } from '@/common/cn';
 import { formatUtcTimestamp } from '@/common/format';
 import { readProbePreferences } from '@/common/probePreferences';
 import { InlineAlertBanner, SubHeaderStrip, useToast } from '@/common/ui';
@@ -205,42 +206,51 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
 
   return (
     <div className="flex flex-col gap-5">
-      <SubHeaderStrip
-        breadcrumbs={[
-          { label: t('chains.title'), to: '/chains' },
-          { label: isCreate ? t('chains.newChainBreadcrumb') : (chain?.name ?? '') },
-        ]}
-        title={pageTitle}
-        freshness={freshness}
-        actions={
-          <ChainDetailHeaderActions
-            enabled={builder.draft.enabled}
-            isCreate={isCreate}
-            isDirty={builder.isDirty}
-            canMutate={canMutate}
-            hasChain={Boolean(chain)}
-            canSave={canSave}
-            isSaving={builder.isSaving}
-            savingApplyMode={builder.savingApplyMode}
-            isProbing={isProbing}
-            onRequestBack={handleRequestBack}
-            onProbe={() => {
-              if (!chain) return;
-              void probes.runProbe({
-                chainId: chain.id,
-                probeUrl: probeUrl.trim() || undefined,
-                payloadProbe,
-              });
-            }}
-            onSubmitAndApply={builder.submitAndApply}
-            onSubmit={builder.submit}
-            onRequestDelete={() => {
-              setDeleteError(null);
-              setDeleteOpen(true);
-            }}
-          />
-        }
-      />
+      <div
+        data-testid={canMutate && builder.isDirty ? 'sticky-save-bar' : undefined}
+        className={cn(
+          canMutate &&
+            builder.isDirty &&
+            'sticky top-14 z-20 -mx-4 border-b border-warn/40 bg-elevated/95 px-4 py-3 shadow-overlay backdrop-blur-md sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8',
+        )}
+      >
+        <SubHeaderStrip
+          breadcrumbs={[
+            { label: t('chains.title'), to: '/chains' },
+            { label: isCreate ? t('chains.newChainBreadcrumb') : (chain?.name ?? '') },
+          ]}
+          title={pageTitle}
+          freshness={freshness}
+          actions={
+            <ChainDetailHeaderActions
+              enabled={builder.draft.enabled}
+              isCreate={isCreate}
+              isDirty={builder.isDirty}
+              canMutate={canMutate}
+              hasChain={Boolean(chain)}
+              canSave={canSave}
+              isSaving={builder.isSaving}
+              savingApplyMode={builder.savingApplyMode}
+              isProbing={isProbing}
+              onRequestBack={handleRequestBack}
+              onProbe={() => {
+                if (!chain) return;
+                void probes.runProbe({
+                  chainId: chain.id,
+                  probeUrl: probeUrl.trim() || undefined,
+                  payloadProbe,
+                });
+              }}
+              onSubmitAndApply={builder.submitAndApply}
+              onSubmit={builder.submit}
+              onRequestDelete={() => {
+                setDeleteError(null);
+                setDeleteOpen(true);
+              }}
+            />
+          }
+        />
+      </div>
 
       {deleteError ? (
         <InlineAlertBanner

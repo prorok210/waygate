@@ -5,6 +5,7 @@ import type { Schemas } from '@/api/types';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { extractSubscriptionOnlineIps, subscriptionsApi, subscriptionsKeys } from '@/modules/subscriptions';
 import { usersApi, usersKeys } from '../api/users.queries';
 import { groupSubscriptionsByUserId } from '../model/ipActivity';
@@ -14,9 +15,11 @@ export type UserStatusFilter = '' | Schemas['UserStatus'];
 export function useUsersPage() {
   const { t } = useI18n();
   const { toast } = useToast();
+  const { canMutate } = useOptionalAuth();
   const queryClient = useQueryClient();
   const [searchParams, updateParams] = useSyncedSearchParams();
 
+  const actionNew = searchParams.get('action') === 'new';
   const rawStatus = searchParams.get('status') ?? '';
   const statusFilter: UserStatusFilter = rawStatus === 'active' || rawStatus === 'disabled' ? rawStatus : '';
   const searchQueryParam = searchParams.get('search') ?? '';
@@ -119,9 +122,20 @@ export function useUsersPage() {
     setUserFormState({ open: true, mode: 'edit', user });
   }, []);
 
-  const setUserFormOpen = useCallback((open: boolean) => {
-    setUserFormState((prev) => ({ ...prev, open }));
-  }, []);
+  const setUserFormOpen = useCallback(
+    (open: boolean) => {
+      setUserFormState((prev) => ({ ...prev, open }));
+      if (!open && actionNew) {
+        updateParams({ action: null }, { replace: true });
+      }
+    },
+    [actionNew, updateParams],
+  );
+
+  const effectiveUserFormState =
+    actionNew && canMutate && !userFormState.open
+      ? { open: true, mode: 'create' as const, user: null }
+      : userFormState;
 
   const openCreateSubscription = useCallback((userId: number) => {
     setSubFormState({ open: true, mode: 'create', defaultUserId: userId, subscription: null });
@@ -212,7 +226,7 @@ export function useUsersPage() {
     retrySubs: () => void allSubsQuery.refetch(),
     expandedUserIds,
     toggleExpandedUser,
-    userFormState,
+    userFormState: effectiveUserFormState,
     openCreateUser,
     openEditUser,
     setUserFormOpen,

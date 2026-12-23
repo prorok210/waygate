@@ -58,8 +58,10 @@ export const EmptyCluster = meta.story({
     );
   },
   play: async ({ canvas }) => {
-    await expect(await canvas.findByRole('heading', { name: 'No nodes registered yet' })).toBeVisible();
-    await expect(canvas.getAllByRole('button', { name: 'Add Node' })).toHaveLength(1);
+    const onboarding = await canvas.findByTestId('empty-cluster-onboarding');
+    await expect(onboarding).toBeVisible();
+    await expect(canvas.getByRole('heading', { name: 'Cluster setup checklist' })).toBeVisible();
+    await expect(canvas.getAllByRole('button', { name: 'Add Node' }).length).toBeGreaterThanOrEqual(1);
     await expect(canvas.queryByRole('button', { name: /Run IP Checks/i })).not.toBeInTheDocument();
   },
 });

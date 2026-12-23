@@ -631,40 +631,55 @@ async function capture(
   theme: ThemeName,
   stepTimeoutMs?: number,
 ) {
+  const effectiveTheme: ThemeName = scenario.theme ?? theme;
+  const effectiveLocale = scenario.locale ?? 'en';
   const context = await browser.newContext({
     viewport: viewports[viewport],
-    colorScheme: theme,
+    colorScheme: effectiveTheme,
     reducedMotion: 'reduce',
-    locale: 'en-US',
+    locale: effectiveLocale === 'ru' ? 'ru-RU' : 'en-US',
     timezoneId: 'UTC',
   });
   try {
-    await context.addInitScript(() => {
-      try {
-        window.localStorage.setItem('waygate.lang', 'en');
-      } catch {
-        // Sandboxed iframes (e.g. <iframe sandbox="" srcDoc="...">) have an opaque origin.
-      }
-      let state = 0x57415947;
-      const nextU32 = () => {
-        state = (state + 0x6d2b79f5) | 0;
-        let t = Math.imul(state ^ (state >>> 15), 1 | state);
-        t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-        return (t ^ (t >>> 14)) >>> 0;
-      };
-      Math.random = () => nextU32() / 4294967296;
-      if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
-        crypto.getRandomValues = <T extends ArrayBufferView | null>(array: T): T => {
-          if (array) {
-            const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
-            for (let i = 0; i < bytes.length; i += 1) {
-              bytes[i] = nextU32() & 0xff;
-            }
-          }
-          return array;
+    await context.addInitScript(
+      ({ lang, activeTheme, mockRole }) => {
+        try {
+          window.localStorage.setItem('waygate.lang', lang);
+          window.localStorage.setItem('waygate.theme', activeTheme);
+          if (mockRole) window.localStorage.setItem('waygate.mockRole', mockRole);
+          else window.localStorage.removeItem('waygate.mockRole');
+        } catch {
+          // Sandboxed iframes (e.g. <iframe sandbox="" srcDoc="...">) have an opaque origin.
+        }
+        try {
+          document.documentElement.setAttribute('data-theme', activeTheme);
+          document.documentElement.classList.toggle('dark', activeTheme === 'dark');
+          document.documentElement.classList.toggle('light', activeTheme === 'light');
+        } catch {
+          // Ignore document access errors inside opaque frames.
+        }
+        let state = 0x57415947;
+        const nextU32 = () => {
+          state = (state + 0x6d2b79f5) | 0;
+          let t = Math.imul(state ^ (state >>> 15), 1 | state);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return (t ^ (t >>> 14)) >>> 0;
         };
-      }
-    });
+        Math.random = () => nextU32() / 4294967296;
+        if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+          crypto.getRandomValues = <T extends ArrayBufferView | null>(array: T): T => {
+            if (array) {
+              const bytes = new Uint8Array(array.buffer, array.byteOffset, array.byteLength);
+              for (let i = 0; i < bytes.length; i += 1) {
+                bytes[i] = nextU32() & 0xff;
+              }
+            }
+            return array;
+          };
+        }
+      },
+      { lang: effectiveLocale, activeTheme: effectiveTheme, mockRole: scenario.role ?? null },
+    );
     const page = await context.newPage();
     await page.clock.setFixedTime(new Date('2026-12-02T15:00:00Z'));
     const errors: string[] = [];

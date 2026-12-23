@@ -99,5 +99,12 @@ export const nodesAddDrawerReverseRu = {
   reversePresetDisabled: 'Выключен после создания',
   reversePresetIpv4: 'IPv4: {{ip}}',
   reversePresetIpv6: 'IPv6: {{ip}}',
+  wizardStepConfigure: 'Шаг 1 · Настройка',
+  wizardStepWait: 'Шаг 2 · Ожидание узла',
+  waitingForEnrollment: 'Ожидание подключения агента и первого сигнала…',
+  waitingForEnrollmentNamed: 'Ожидание подключения {{name}} и первого сигнала…',
+  enrolledSuccessTitle: 'Узел подключён и в сети',
+  enrolledSuccessDesc: '{{name}} успешно подключился к панели управления.',
+  openEnrolledNode: 'Открыть узел',
   done: 'Готово',
 } as const;

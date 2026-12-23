@@ -344,7 +344,7 @@ describe('AppShell live wiring', () => {
     await user.keyboard('{Escape}');
 
     await user.keyboard('{Control>}k{/Control}');
-    const listbox = screen.getByRole('listbox', { name: 'Command palette results' });
+    const listbox = await screen.findByRole('listbox', { name: 'Command palette results' });
     expect(listbox).toHaveAttribute('aria-busy', 'true');
     expect(within(listbox).getByText('Loading cluster entities…')).toBeInTheDocument();
     expect(within(listbox).queryByRole('option', { name: /Cores & Templates/ })).not.toBeInTheDocument();
@@ -420,7 +420,7 @@ describe('AppShell live wiring', () => {
     );
 
     await user.keyboard('{Control>}k{/Control}');
-    expect(screen.getByRole('option', { name: /override-gw/ })).toBeInTheDocument();
+    expect(await screen.findByRole('option', { name: /override-gw/ })).toBeInTheDocument();
     expect(fetchSpy.mock.calls.some(([u]) => String(u) === '/api/v1/nodes')).toBe(false);
     expect(fetchSpy.mock.calls.some(([u]) => String(u) === '/api/v1/gateways')).toBe(false);
   });

@@ -1,17 +1,10 @@
 import { useNavigate } from '@tanstack/react-router';
 import { formatUtcTime } from '@/common/format';
-import {
-  ConfirmDialog,
-  EmptyState,
-  InlineAlertBanner,
-  NavNodes,
-  Plus,
-  Skeleton,
-  SubHeaderStrip,
-} from '@/common/ui';
+import { ConfirmDialog, InlineAlertBanner, Skeleton, SubHeaderStrip } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useOptionalAuth } from '@/modules/auth';
 import {
+  EmptyClusterOnboarding,
   LiveFleetList,
   OverviewKpiGrid,
   OverviewTelemetryCard,
@@ -57,9 +50,20 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
           data-testid="overview-skeleton"
           className="grid grid-cols-1 gap-4 md:grid-cols-8 xl:grid-cols-12"
         >
-          <div className="col-span-1 grid grid-cols-1 gap-4 sm:grid-cols-2 md:col-span-8 lg:grid-cols-3 xl:col-span-12 xl:grid-cols-5">
+          <div className="col-span-1 grid grid-cols-1 gap-4 sm:grid-cols-2 md:col-span-8 lg:grid-cols-6 xl:col-span-12 xl:grid-cols-5">
             {Array.from({ length: 5 }, (_, idx) => (
-              <Skeleton key={idx} variant="card" />
+              <div
+                key={idx}
+                className={
+                  idx < 3
+                    ? 'sm:col-span-1 lg:col-span-2 xl:col-span-1'
+                    : idx === 3
+                      ? 'sm:col-span-1 lg:col-span-3 xl:col-span-1'
+                      : 'sm:col-span-2 lg:col-span-3 xl:col-span-1'
+                }
+              >
+                <Skeleton variant="card" />
+              </div>
             ))}
           </div>
           <Skeleton variant="chart" className="col-span-1 md:col-span-8 xl:col-span-12" />
@@ -77,25 +81,13 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
           />
 
           {!state.overviewError && state.nodes.length === 0 ? (
-            <EmptyState
+            <EmptyClusterOnboarding
               className="col-span-1 md:col-span-8 xl:col-span-12"
-              icon={<NavNodes size={20} />}
-              headingLevel="h2"
-              title={t('overview.emptyClusterTitle')}
-              description={t('overview.emptyClusterDesc')}
-              primaryAction={
-                canMutate
-                  ? {
-                      label: t('overview.addNodeCta'),
-                      leftIcon: <Plus size={14} />,
-                      onClick: handleAddNode,
-                    }
-                  : undefined
-              }
-              secondaryAction={{
-                label: t('overview.configureProviders'),
-                onClick: () => void navigate({ to: '/settings', search: { tab: 'dns' } }),
-              }}
+              hasNodes={false}
+              hasConfiguredCore={false}
+              hasUsersOrSubs={state.subCounts.totalUsers > 0 || state.subCounts.total > 0}
+              canMutate={canMutate}
+              onAddNode={handleAddNode}
             />
           ) : null}
 

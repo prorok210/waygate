@@ -6,7 +6,7 @@ import { nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
 import { SAMPLE_CATALOG, SAMPLE_PROVIDERS, makeNode } from '@/modules/providers/__tests__/fixtures';
 import { DnsSettingsTab } from '@/modules/settings';
-import { renderWithProviders, selectRadixOption } from '@/test/testUtils';
+import { mockMatchMedia, renderWithProviders, selectRadixOption } from '@/test/testUtils';
 
 describe('DnsSettingsTab (Settings -> DNS)', () => {
   beforeEach(() => {
@@ -40,7 +40,6 @@ describe('DnsSettingsTab (Settings -> DNS)', () => {
 
     expect((await screen.findAllByTestId('provider-logo-cloudflare')).length).toBeGreaterThan(0);
     expect(screen.queryByText('api_token')).not.toBeInTheDocument();
-    expect(screen.getByTestId('provider-mobile-card-1')).toBeInTheDocument();
 
     const rows = within(table).getAllByRole('row');
     const boundTrigger = within(rows[1]!).getByTestId('provider-bound-nodes-trigger');
@@ -74,6 +73,15 @@ describe('DnsSettingsTab (Settings -> DNS)', () => {
 
     await user.click(within(dialog).getByRole('button', { name: 'Delete Provider' }));
     await waitFor(() => expect(removeSpy).toHaveBeenCalledWith(1));
+
+    const restoreMedia = mockMatchMedia(true);
+    try {
+      renderWithProviders(<DnsSettingsTab />, { initialEntries: ['/settings?tab=dns'] });
+      const mobileCard = await screen.findByTestId('provider-mobile-card-1');
+      expect(within(mobileCard).getByText('Nodes: 1')).toBeInTheDocument();
+    } finally {
+      restoreMedia();
+    }
   });
 
   it('handles very large bound node lists in hover popover with filter and cap', async () => {

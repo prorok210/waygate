@@ -102,143 +102,158 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
   return (
     <div
       data-testid="overview-kpi-grid"
-      className="col-span-1 grid grid-cols-1 gap-4 sm:grid-cols-2 md:col-span-8 lg:grid-cols-3 xl:col-span-12 xl:grid-cols-5"
+      className="col-span-1 grid grid-cols-1 gap-4 sm:grid-cols-2 md:col-span-8 lg:grid-cols-6 xl:col-span-12 xl:grid-cols-5"
     >
-      <KPICard
-        title={t('overview.kpiActiveNodes')}
-        valueInteger={aggregates.onlineCount}
-        valueSuffix={`/ ${aggregates.enabledCount}`}
-        dot={
-          aggregates.needsAttentionCount > 0
-            ? { tone: 'crit', live: false }
-            : aggregates.onlineCount > 0
-              ? { tone: 'ok', live: true }
-              : { tone: 'muted', live: false }
-        }
-        delta={nodesDelta}
-        footerExtra={
-          aggregates.totalNodes > 0 ? (
-            <RingGauge
-              compact
-              interactive={false}
-              centerValue={aggregates.totalNodes}
-              centerLabel={t('overview.fleetNodesLabel')}
-              slices={healthSlices}
-              size={56}
-              strokeWidth={6}
-            />
-          ) : undefined
-        }
-        to="/nodes"
-      />
+      <div className="sm:col-span-1 lg:col-span-2 xl:col-span-1">
+        <KPICard
+          className="h-full"
+          title={t('overview.kpiActiveNodes')}
+          valueInteger={aggregates.onlineCount}
+          valueSuffix={`/ ${aggregates.enabledCount}`}
+          dot={
+            aggregates.needsAttentionCount > 0
+              ? { tone: 'crit', live: false }
+              : aggregates.onlineCount > 0
+                ? { tone: 'ok', live: true }
+                : { tone: 'muted', live: false }
+          }
+          delta={nodesDelta}
+          footerExtra={
+            aggregates.totalNodes > 0 ? (
+              <RingGauge
+                compact
+                interactive={false}
+                centerValue={aggregates.totalNodes}
+                centerLabel={t('overview.fleetNodesLabel')}
+                slices={healthSlices}
+                size={56}
+                strokeWidth={6}
+              />
+            ) : undefined
+          }
+          to="/nodes"
+        />
+      </div>
 
-      <KPICard
-        title={t('overview.kpiThroughput')}
-        valueInteger={aggregates.totalThroughput.value}
-        valueSuffix={aggregates.totalThroughput.unit}
-        breakdownRows={[
-          {
-            label: t('overview.kpiRxLive'),
-            value: formatBitsPerSec(aggregates.totalRxBps * 8).formatted,
-          },
-          {
-            label: t('overview.kpiTxLive'),
-            value: formatBitsPerSec(aggregates.totalTxBps * 8).formatted,
-          },
-          {
-            label: t('overview.kpiReportingNodes'),
-            value: `${aggregates.reportingNodesCount} / ${aggregates.enabledCount}`,
-          },
-        ]}
-        to="/nodes"
-      />
+      <div className="sm:col-span-1 lg:col-span-2 xl:col-span-1">
+        <KPICard
+          className="h-full"
+          title={t('overview.kpiThroughput')}
+          valueInteger={aggregates.totalThroughput.value}
+          valueSuffix={aggregates.totalThroughput.unit}
+          breakdownRows={[
+            {
+              label: t('overview.kpiRxLive'),
+              value: formatBitsPerSec(aggregates.totalRxBps * 8).formatted,
+            },
+            {
+              label: t('overview.kpiTxLive'),
+              value: formatBitsPerSec(aggregates.totalTxBps * 8).formatted,
+            },
+            {
+              label: t('overview.kpiReportingNodes'),
+              value: `${aggregates.reportingNodesCount} / ${aggregates.enabledCount}`,
+            },
+          ]}
+          to="/nodes"
+        />
+      </div>
 
-      <KPICard
-        title={t('overview.kpiTotalTraffic')}
-        valueInteger={traffic.usedValue}
-        valueSuffix={traffic.usedUnit}
-        breakdownRows={[
-          {
-            label: t('overview.kpiActiveTraffic'),
-            value: traffic.activeUsedFormatted,
-          },
-          {
-            label: t('overview.kpiInactiveTraffic'),
-            value: traffic.inactiveUsedFormatted,
-          },
-        ]}
-        to="/subscriptions"
-      />
+      <div className="sm:col-span-1 lg:col-span-2 xl:col-span-1">
+        <KPICard
+          className="h-full"
+          title={t('overview.kpiTotalTraffic')}
+          valueInteger={traffic.usedValue}
+          valueSuffix={traffic.usedUnit}
+          breakdownRows={[
+            {
+              label: t('overview.kpiActiveTraffic'),
+              value: traffic.activeUsedFormatted,
+            },
+            {
+              label: t('overview.kpiInactiveTraffic'),
+              value: traffic.inactiveUsedFormatted,
+            },
+          ]}
+          to="/subscriptions"
+        />
+      </div>
 
-      <KPICard
-        title={t('overview.kpiSubscriptions')}
-        valueInteger={subscriptions.active}
-        valueSuffix={`/ ${subscriptions.total}`}
-        meter={
-          subscriptions.total > 0
-            ? {
-                percent: activeSubPct,
-                tone: 'accent',
-                live: false,
-              }
-            : undefined
-        }
-        delta={{
-          label:
+      <div className="sm:col-span-1 lg:col-span-3 xl:col-span-1">
+        <KPICard
+          className="h-full"
+          title={t('overview.kpiSubscriptions')}
+          valueInteger={subscriptions.active}
+          valueSuffix={`/ ${subscriptions.total}`}
+          meter={
             subscriptions.total > 0
-              ? t('overview.kpiActivePct', { pct: activeSubPct })
-              : t('overview.kpiZeroTotal'),
-          tone: subscriptions.total === 0 ? 'muted' : activeSubPct >= 80 ? 'ok' : 'warn',
-        }}
-        breakdownRows={[
-          {
-            label: t('overview.kpiActiveUsers'),
-            value: `${subscriptions.activeUsers} / ${subscriptions.totalUsers}`,
-          },
-          {
-            label: t('overview.kpiLimited'),
-            value: `${subscriptions.limited}`,
-            tone: subscriptions.limited > 0 ? 'warn' : 'default',
-          },
-          {
-            label: t('overview.kpiExpiredDisabled'),
-            value: `${subscriptions.expiredOrDisabled}`,
-          },
-        ]}
-        to="/subscriptions"
-      />
+              ? {
+                  percent: activeSubPct,
+                  tone: 'accent',
+                  live: false,
+                }
+              : undefined
+          }
+          delta={{
+            label:
+              subscriptions.total > 0
+                ? t('overview.kpiActivePct', { pct: activeSubPct })
+                : t('overview.kpiZeroTotal'),
+            tone: subscriptions.total === 0 ? 'muted' : activeSubPct >= 80 ? 'ok' : 'warn',
+          }}
+          breakdownRows={[
+            {
+              label: t('overview.kpiActiveUsers'),
+              value: `${subscriptions.activeUsers} / ${subscriptions.totalUsers}`,
+            },
+            {
+              label: t('overview.kpiLimited'),
+              value: `${subscriptions.limited}`,
+              tone: subscriptions.limited > 0 ? 'warn' : 'default',
+            },
+            {
+              label: t('overview.kpiExpiredDisabled'),
+              value: `${subscriptions.expiredOrDisabled}`,
+            },
+          ]}
+          to="/subscriptions"
+        />
+      </div>
 
-      <KPICard
-        title={t('overview.kpiAlertsAttention')}
-        valueInteger={alerts.unmutedFiringCount}
-        valueSuffix={t('overview.kpiFiringSuffix')}
-        dot={
-          alerts.critical > 0 || aggregates.needsAttentionCount > 0
-            ? { tone: 'crit', live: false }
-            : alerts.warning > 0 || alerts.unmutedFiringCount > 0
-              ? { tone: 'warn', live: false }
-              : { tone: 'ok', live: false }
-        }
-        delta={alertsDelta}
-        breakdownRows={[
-          {
-            label: t('overview.kpiCritical'),
-            value: `${alerts.critical}`,
-            tone: alerts.critical > 0 ? 'crit' : 'default',
-          },
-          {
-            label: t('overview.kpiWarning'),
-            value: `${alerts.warning}`,
-            tone: alerts.warning > 0 ? 'warn' : 'default',
-          },
-          {
-            label: t('overview.kpiRecentlyResolved'),
-            value: `${alerts.resolvedCount}`,
-            tone: alerts.resolvedCount > 0 ? 'ok' : 'default',
-          },
-        ]}
-        to="/alerts?tab=events"
-      />
+      <div className="sm:col-span-2 lg:col-span-3 xl:col-span-1">
+        <KPICard
+          className="h-full"
+          title={t('overview.kpiAlertsAttention')}
+          valueInteger={alerts.unmutedFiringCount}
+          valueSuffix={t('overview.kpiFiringSuffix')}
+          dot={
+            alerts.critical > 0 || aggregates.needsAttentionCount > 0
+              ? { tone: 'crit', live: false }
+              : alerts.warning > 0 || alerts.unmutedFiringCount > 0
+                ? { tone: 'warn', live: false }
+                : { tone: 'ok', live: false }
+          }
+          delta={alertsDelta}
+          breakdownRows={[
+            {
+              label: t('overview.kpiCritical'),
+              value: `${alerts.critical}`,
+              tone: alerts.critical > 0 ? 'crit' : 'default',
+            },
+            {
+              label: t('overview.kpiWarning'),
+              value: `${alerts.warning}`,
+              tone: alerts.warning > 0 ? 'warn' : 'default',
+            },
+            {
+              label: t('overview.kpiRecentlyResolved'),
+              value: `${alerts.resolvedCount}`,
+              tone: alerts.resolvedCount > 0 ? 'ok' : 'default',
+            },
+          ]}
+          to="/alerts?tab=events"
+        />
+      </div>
     </div>
   );
 }

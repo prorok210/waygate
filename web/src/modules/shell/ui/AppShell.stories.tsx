@@ -114,3 +114,13 @@ export const ViewerReadOnly = meta.story({
     await expect(canvas.queryByRole('link', { name: 'Admin Accounts' })).toBeNull();
   },
 });
+
+export const LightTheme = meta.story({
+  globals: {
+    theme: 'light',
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId('theme-toggle')).toBeVisible();
+    await expect(document.documentElement.getAttribute('data-theme')).toBe('light');
+  },
+});

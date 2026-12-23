@@ -8,7 +8,7 @@ import { ipApi } from '@/modules/ip';
 import { nodesApi, validateAgentAddr, validateProviderMetaEntry } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
 import { NodesPage } from '@/pages/NodesPage';
-import { selectRadixOption } from '@/test/testUtils';
+import { mockMatchMedia, selectRadixOption } from '@/test/testUtils';
 import { SAMPLE_CORES, makeChain, makeNode, renderWithProviders } from '@/test/nodeTestHelpers';
 
 function LocationProbe() {
@@ -44,7 +44,7 @@ describe('NodesPage (S04)', () => {
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: nodes });
 
     const { wrapper } = renderWithProviders(<NodesPage />);
-    render(wrapper);
+    const { unmount } = render(wrapper);
 
     expect(await screen.findByRole('heading', { name: 'Cluster Nodes' })).toBeInTheDocument();
     expect(screen.queryByRole('navigation', { name: 'Infrastructure views' })).not.toBeInTheDocument();
@@ -57,8 +57,6 @@ describe('NodesPage (S04)', () => {
     ).not.toBeInTheDocument();
 
     expect(await screen.findAllByText('Pending First Poll')).not.toHaveLength(0);
-    expect(screen.getAllByText('Pending').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('HAProxy Down').length).toBeGreaterThan(0);
     expect(screen.queryByText(/HAProxy \(L4\)/i)).not.toBeInTheDocument();
     expect(screen.getAllByText('L4 · passthrough').length).toBeGreaterThan(0);
     expect(screen.queryByText(/\bmanaged\b/i)).not.toBeInTheDocument();
@@ -73,6 +71,17 @@ describe('NodesPage (S04)', () => {
     await user.type(screen.getByLabelText('Search nodes'), 'edge-eu');
     expect(screen.getAllByText('edge-eu-01').length).toBeGreaterThan(0);
     expect(screen.queryByText('relay-ha-01')).not.toBeInTheDocument();
+    unmount();
+
+    const restoreMedia = mockMatchMedia(true);
+    try {
+      const { wrapper: mobileWrapper } = renderWithProviders(<NodesPage />);
+      render(mobileWrapper);
+      expect(await screen.findByTestId('mobile-node-card-1')).toHaveTextContent('Pending');
+      expect(screen.getByTestId('mobile-node-card-2')).toHaveTextContent('HAProxy Down');
+    } finally {
+      restoreMedia();
+    }
   });
 
   it('renders always-visible inline filters (no Filters toggle button), conditional Reset, and clickable desktop rows + mobile cards without hijacking inline actions', async () => {
@@ -117,15 +126,10 @@ describe('NodesPage (S04)', () => {
       </>,
       { initialEntries: ['/nodes'] },
     );
-    render(wrapper);
-
-    const mobileCard = await screen.findByTestId('mobile-node-card-3');
-    expect(within(mobileCard).getByText('exit-us-03')).toBeInTheDocument();
-    expect(within(mobileCard).getByText('agent health check timed out (10s)')).toBeInTheDocument();
-    // Standalone arrow link removed; node name remains a semantic link while whole card navigates
-    expect(within(mobileCard).queryByRole('link', { name: 'Open exit-us-03' })).not.toBeInTheDocument();
+    const { unmount } = render(wrapper);
 
     // No toggleable Filters button and no toolbar Reset button; status pills and Core Select are always visible
+    const table = await screen.findByRole('table');
     expect(screen.queryByRole('button', { name: /^Filters/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'All (3)' })).toBeInTheDocument();
@@ -150,7 +154,6 @@ describe('NodesPage (S04)', () => {
     await selectRadixOption(user, screen.getByLabelText('Filter nodes by core driver'), 'all');
 
     // Inline Sync button inside desktop row stops propagation (never navigates away)
-    const table = await screen.findByRole('table');
     const row3 = within(table).getByText('exit-us-03').closest('tr') as HTMLElement;
     await user.click(within(row3).getByRole('button', { name: 'Sync' }));
     await waitFor(() => expect(syncSpy).toHaveBeenCalledWith(3));
@@ -159,10 +162,28 @@ describe('NodesPage (S04)', () => {
     // Clicking desktop table row navigates to /nodes/3
     await user.click(row3);
     expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes/3');
+    unmount();
 
-    // Clicking mobile summary card navigates to /nodes/4
-    await user.click(screen.getByTestId('mobile-node-card-4'));
-    expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes/4');
+    // Mobile cards render under mobile viewport and navigate on tap
+    const restoreMedia = mockMatchMedia(true);
+    try {
+      const { wrapper: mobileWrapper } = renderWithProviders(
+        <>
+          <LocationProbe />
+          <NodesPage />
+        </>,
+        { initialEntries: ['/nodes'] },
+      );
+      render(mobileWrapper);
+      const mobileCard = await screen.findByTestId('mobile-node-card-3');
+      expect(within(mobileCard).getByText('exit-us-03')).toBeInTheDocument();
+      expect(within(mobileCard).getByText('agent health check timed out (10s)')).toBeInTheDocument();
+      expect(within(mobileCard).queryByRole('link', { name: 'Open exit-us-03' })).not.toBeInTheDocument();
+      await user.click(screen.getByTestId('mobile-node-card-4'));
+      expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes/4');
+    } finally {
+      restoreMedia();
+    }
   });
 
   it('shows 409 conflict ConfirmDialog when deleting a node referenced by chains', async () => {
@@ -433,7 +454,7 @@ describe('NodesPage (S04)', () => {
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: nodes });
 
     const { wrapper } = renderWithProviders(<NodesPage />);
-    render(wrapper);
+    const { unmount } = render(wrapper);
 
     const table = await screen.findByRole('table');
     const noneRow = within(table).getByText('agent-only-10').closest('tr') as HTMLElement;
@@ -444,6 +465,7 @@ describe('NodesPage (S04)', () => {
     await user.click(within(noneRow).getByTestId('node-actions-menu-10'));
     expect(await screen.findByRole('menuitem', { name: 'Restart' })).toHaveAttribute('aria-disabled', 'true');
     await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
 
     const xrayRow = within(table).getByText('xray-up-11').closest('tr') as HTMLElement;
     expect(within(xrayRow).getByText('Xray')).toBeInTheDocument();
@@ -457,15 +479,24 @@ describe('NodesPage (S04)', () => {
       'true',
     );
     await user.keyboard('{Escape}');
-
-    const mobileXrayCard = screen.getByTestId('mobile-node-card-11');
-    expect(within(mobileXrayCard).getByTestId('mobile-node-endpoint-ipv6-11')).toHaveTextContent(
-      '2001:db8::11',
-    );
+    await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
 
     await selectRadixOption(user, screen.getByLabelText('Filter nodes by core driver'), 'none');
     expect(within(table).getByText('agent-only-10')).toBeInTheDocument();
     expect(within(table).queryByText('xray-up-11')).not.toBeInTheDocument();
+    unmount();
+
+    const restoreMedia = mockMatchMedia(true);
+    try {
+      const { wrapper: mobileWrapper } = renderWithProviders(<NodesPage />);
+      render(mobileWrapper);
+      const mobileXrayCard = await screen.findByTestId('mobile-node-card-11');
+      expect(within(mobileXrayCard).getByTestId('mobile-node-endpoint-ipv6-11')).toHaveTextContent(
+        '2001:db8::11',
+      );
+    } finally {
+      restoreMedia();
+    }
   });
 
   it('omits FQDN/IP/agent_addr under node name, displays public_domain only in Endpoints when set, keeps cells vertically centered, and right-aligns Actions', async () => {
@@ -496,7 +527,7 @@ describe('NodesPage (S04)', () => {
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: nodes });
 
     const { wrapper } = renderWithProviders(<NodesPage />);
-    render(wrapper);
+    const { unmount } = render(wrapper);
 
     const table = await screen.findByRole('table');
     const row21 = within(table).getByText('fqdn-edge-21').closest('tr') as HTMLElement;
@@ -532,13 +563,21 @@ describe('NodesPage (S04)', () => {
     expect(within(endpoints22).getByText('203.0.113.22')).toBeInTheDocument();
     expect(within(endpoints22).queryByText(/mTLS/)).not.toBeInTheDocument();
     expect(within(row22).getByTestId('node-conn-mode-22')).toHaveTextContent('10.250.0.22:9223');
+    unmount();
 
-    const mobileCard21 = screen.getByTestId('mobile-node-card-21');
-    expect(within(mobileCard21).getByTestId('mobile-node-endpoint-domain-21')).toHaveTextContent(
-      'fqdn-edge-21.example.com',
-    );
-    const mobileCard22 = screen.getByTestId('mobile-node-card-22');
-    expect(within(mobileCard22).queryByTestId('mobile-node-endpoint-domain-22')).not.toBeInTheDocument();
+    const restoreMedia = mockMatchMedia(true);
+    try {
+      const { wrapper: mobileWrapper } = renderWithProviders(<NodesPage />);
+      render(mobileWrapper);
+      const mobileCard21 = await screen.findByTestId('mobile-node-card-21');
+      expect(within(mobileCard21).getByTestId('mobile-node-endpoint-domain-21')).toHaveTextContent(
+        'fqdn-edge-21.example.com',
+      );
+      const mobileCard22 = screen.getByTestId('mobile-node-card-22');
+      expect(within(mobileCard22).queryByTestId('mobile-node-endpoint-domain-22')).not.toBeInTheDocument();
+    } finally {
+      restoreMedia();
+    }
   });
 
   it('surfaces clickable IP Drift badge linking to ?tab=ip alongside failing probe badge and direct row actions', async () => {

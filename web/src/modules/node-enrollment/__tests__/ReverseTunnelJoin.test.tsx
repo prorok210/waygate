@@ -14,6 +14,7 @@ import {
   nodesApi,
 } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
+import { mockMatchMedia } from '@/test/testUtils';
 import { formatJoinCommandMultiline } from '../model/joinCommandFormat';
 import { makeNode, makeNodeDetail, renderWithProviders } from '@/test/nodeTestHelpers';
 
@@ -418,14 +419,43 @@ describe('Reverse tunnel UI & onboarding', () => {
       'Error: Node error: yamux keepalive timeout',
     );
 
-    // Mobile card: renders non-empty localized fallback in status pill when last_error is empty.
-    const mobileBlankCard = screen.getByTestId('mobile-node-card-31');
-    expect(within(mobileBlankCard).getByRole('status')).toHaveTextContent('Tunnel Disconnected');
-
-    const mobileErrCard = screen.getByTestId('mobile-node-card-32');
-    expect(within(mobileErrCard).getByRole('status')).toHaveTextContent('yamux keepalive timeout');
-
     unmount();
+
+    // Mobile card: renders non-empty localized fallback in status pill when last_error is empty.
+    const restoreMedia = mockMatchMedia(true);
+    try {
+      const { wrapper: mobileWrapper } = renderWithProviders(
+        <NodesTable
+          nodes={[disconnectedNoErr, disconnectedWithErr]}
+          loading={false}
+          error={null}
+          onRetry={() => {}}
+          counts={{ total: 2, online: 0, enabled: 2, disabled: 0, attention: 2 }}
+          filter="all"
+          onFilterChange={() => {}}
+          coreFilter="all"
+          onCoreFilterChange={() => {}}
+          search=""
+          onSearchChange={() => {}}
+          isFiltered={false}
+          onClearFilters={() => {}}
+          onAddNode={() => {}}
+          pendingActionNodeId={null}
+          onSync={() => {}}
+          onRestart={() => {}}
+          onToggleEnabled={() => {}}
+          onDelete={() => {}}
+        />,
+      );
+      const { unmount: unmountMobile } = render(mobileWrapper);
+      const mobileBlankCard = screen.getByTestId('mobile-node-card-31');
+      expect(within(mobileBlankCard).getByRole('status')).toHaveTextContent('Tunnel Disconnected');
+      const mobileErrCard = screen.getByTestId('mobile-node-card-32');
+      expect(within(mobileErrCard).getByRole('status')).toHaveTextContent('yamux keepalive timeout');
+      unmountMobile();
+    } finally {
+      restoreMedia();
+    }
 
     // NodeDetailNotices (EN): renders InlineAlertBanner with localized fallback instead of empty message.
     const { wrapper: headerWrapper } = renderWithProviders(

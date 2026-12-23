@@ -10,10 +10,16 @@ const MAX_VISIBLE_NODES = 50;
 export interface ProviderBoundNodesCellProps {
   nodes: readonly Schemas['NodeDTO'][];
   onSelectNode?: (node: Schemas['NodeDTO']) => void;
+  showLabel?: boolean;
   className?: string;
 }
 
-export function ProviderBoundNodesCell({ nodes, onSelectNode, className }: ProviderBoundNodesCellProps) {
+export function ProviderBoundNodesCell({
+  nodes,
+  onSelectNode,
+  showLabel = false,
+  className,
+}: ProviderBoundNodesCellProps) {
   const { t } = useI18n();
   const [filter, setFilter] = useState('');
 
@@ -23,6 +29,12 @@ export function ProviderBoundNodesCell({ nodes, onSelectNode, className }: Provi
     return nodes.filter((n) => n.name.toLowerCase().includes(q));
   }, [nodes, filter]);
 
+  const countText = showLabel
+    ? t('providers.boundNodesMobileLabel', { count: nodes.length })
+    : nodes.length === 0
+      ? t('providers.boundNodesZero')
+      : String(nodes.length);
+
   if (nodes.length === 0) {
     return (
       <div className={cn('inline-flex items-center', className)}>
@@ -31,7 +43,7 @@ export function ProviderBoundNodesCell({ nodes, onSelectNode, className }: Provi
           data-testid="provider-bound-nodes-zero"
           className="mono border-line-hairline bg-input px-2.5 text-fg-muted"
         >
-          <PillLabel translate="no">{t('providers.boundNodesZero')}</PillLabel>
+          <PillLabel translate="no">{countText}</PillLabel>
         </Pill>
       </div>
     );
@@ -64,7 +76,7 @@ export function ProviderBoundNodesCell({ nodes, onSelectNode, className }: Provi
               size="sm"
               className="mono bg-capsule px-2.5 text-fg transition-colors duration-150 ease-out group-hover/bound:bg-elevated"
             >
-              <PillLabel translate="no">{nodes.length}</PillLabel>
+              <PillLabel translate="no">{countText}</PillLabel>
             </Pill>
           </button>
         }

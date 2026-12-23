@@ -188,9 +188,22 @@ export default definePreview({
         dynamicTitle: true,
       },
     },
+    theme: {
+      description: 'Color theme',
+      toolbar: {
+        title: 'Theme',
+        icon: 'mirror',
+        items: [
+          { value: 'dark', title: 'Dark' },
+          { value: 'light', title: 'Light' },
+        ],
+        dynamicTitle: true,
+      },
+    },
   },
   initialGlobals: {
     locale: 'en',
+    theme: 'dark',
   },
   afterEach: async () => {
     await waitForTwoFrames();
@@ -203,6 +216,12 @@ export default definePreview({
   decorators: [
     (Story, { globals }) => {
       const locale: Lang = globals['locale'] === 'ru' ? 'ru' : 'en';
+      const theme = globals['theme'] === 'light' ? 'light' : 'dark';
+      if (typeof document !== 'undefined') {
+        document.documentElement.setAttribute('data-theme', theme);
+        document.documentElement.classList.toggle('dark', theme === 'dark');
+        document.documentElement.classList.toggle('light', theme === 'light');
+      }
       return <StoryProviders Story={Story} locale={locale} />;
     },
   ],

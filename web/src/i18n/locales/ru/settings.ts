@@ -14,6 +14,7 @@ export const settingsRu = {
     subPage: 'Страница подписки',
     dns: 'DNS',
     telegram: 'Telegram-бот',
+    admins: 'Администраторы',
     system: 'Система',
   },
   retry: 'Повторить',

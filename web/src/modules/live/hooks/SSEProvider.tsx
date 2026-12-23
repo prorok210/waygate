@@ -18,6 +18,54 @@ import {
   type SSEControlsValue,
 } from './sseContext';
 
+const INVALIDATION_COALESCE_MS = 150;
+
+interface PendingInvalidation {
+  queryKey: readonly unknown[];
+  exact?: boolean;
+}
+
+function createInvalidationCoalescer(
+  queryClient: ReturnType<typeof useQueryClient>,
+  delayMs = INVALIDATION_COALESCE_MS,
+) {
+  const pendingQueue = new Map<string, PendingInvalidation>();
+  let flushTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const clear = () => {
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    pendingQueue.clear();
+  };
+
+  const flush = () => {
+    if (flushTimer !== null) {
+      clearTimeout(flushTimer);
+      flushTimer = null;
+    }
+    if (pendingQueue.size === 0) return;
+    const entries = Array.from(pendingQueue.values());
+    pendingQueue.clear();
+    for (const entry of entries) {
+      void queryClient.invalidateQueries(
+        entry.exact ? { queryKey: entry.queryKey, exact: true } : { queryKey: entry.queryKey },
+      );
+    }
+  };
+
+  const schedule = (queryKey: readonly unknown[], exact = false) => {
+    const id = `${exact ? 'E' : 'P'}:${JSON.stringify(queryKey)}`;
+    pendingQueue.set(id, { queryKey, exact });
+    if (flushTimer === null) {
+      flushTimer = setTimeout(flush, delayMs);
+    }
+  };
+
+  return { schedule, clear };
+}
+
 export interface SSEProviderProps {
   enabled?: boolean;
   initialPaused?: boolean;
@@ -38,131 +86,134 @@ export function SSEProvider({
   const [paused, setPausedState] = useState(initialPaused);
   const [consecutiveErrors, setConsecutiveErrors] = useState(0);
 
-  const client = useMemo(
-    () =>
-      new SSEClient({
-        onStateChange: (nextState, errors) => {
-          setState((prev) => (prev === nextState ? prev : nextState));
-          setPausedState((prev) => (prev === (nextState === 'paused') ? prev : nextState === 'paused'));
-          setConsecutiveErrors((prev) => (prev === errors ? prev : errors));
-        },
-        onEvent: (eventType, payload) => {
-          if (eventType === 'metric_tick') {
-            const tick = payload as Partial<Schemas['SSEMetricTickEvent']> | null | undefined;
-            if (!tick || typeof tick !== 'object') return;
-            queryClient.setQueryData<Schemas['MetricsSummaryResponse'] | undefined>(
-              metricsKeys.summary(),
-              (prev) =>
-                prev
-                  ? {
-                      ...prev,
-                      active_alerts_count:
-                        typeof tick.active_alerts_count === 'number' &&
-                        Number.isFinite(tick.active_alerts_count)
-                          ? tick.active_alerts_count
-                          : prev.active_alerts_count,
-                      nodes: Array.isArray(tick.nodes) ? tick.nodes : prev.nodes,
-                    }
-                  : undefined,
-            );
-            if (Array.isArray(tick.nodes)) {
-              for (const m of tick.nodes) {
-                queryClient.setQueryData<Schemas['NodeDetailDTO'] | undefined>(
-                  nodesKeys.detail(m.node_id),
-                  (prev) => {
-                    if (!prev) return undefined;
-                    return {
-                      ...prev,
-                      latest_metrics: {
-                        ts:
-                          typeof tick.ts === 'number' && Number.isFinite(tick.ts)
-                            ? tick.ts
-                            : (prev.latest_metrics?.ts ?? Math.floor(Date.now() / 1000)),
-                        cpu_pct: m.cpu_pct,
-                        mem_used_bytes: m.mem_used_bytes,
-                        mem_total_bytes: m.mem_total_bytes,
-                        disk_used_pct: m.disk_used_pct,
-                        net_rx_bps: m.net_rx_bps,
-                        net_tx_bps: m.net_tx_bps,
-                        load1: m.load1,
-                        active_users: m.active_users,
-                        xray_up: m.xray_up,
-                      },
-                      xray_status: {
-                        ...prev.xray_status,
-                        xray_up: m.xray_up,
-                        active_users: m.active_users,
-                        last_seen_at: m.last_seen_at ?? prev.xray_status.last_seen_at,
-                      },
-                    };
-                  },
-                );
-              }
+  const { client, clearPendingInvalidations } = useMemo(() => {
+    const coalescer = createInvalidationCoalescer(queryClient);
+
+    const instance = new SSEClient({
+      onStateChange: (nextState, errors) => {
+        setState((prev) => (prev === nextState ? prev : nextState));
+        setPausedState((prev) => (prev === (nextState === 'paused') ? prev : nextState === 'paused'));
+        setConsecutiveErrors((prev) => (prev === errors ? prev : errors));
+      },
+      onEvent: (eventType, payload) => {
+        if (eventType === 'metric_tick') {
+          const tick = payload as Partial<Schemas['SSEMetricTickEvent']> | null | undefined;
+          if (!tick || typeof tick !== 'object') return;
+          queryClient.setQueryData<Schemas['MetricsSummaryResponse'] | undefined>(
+            metricsKeys.summary(),
+            (prev) =>
+              prev
+                ? {
+                    ...prev,
+                    active_alerts_count:
+                      typeof tick.active_alerts_count === 'number' &&
+                      Number.isFinite(tick.active_alerts_count)
+                        ? tick.active_alerts_count
+                        : prev.active_alerts_count,
+                    nodes: Array.isArray(tick.nodes) ? tick.nodes : prev.nodes,
+                  }
+                : undefined,
+          );
+          if (Array.isArray(tick.nodes)) {
+            for (const m of tick.nodes) {
+              queryClient.setQueryData<Schemas['NodeDetailDTO'] | undefined>(
+                nodesKeys.detail(m.node_id),
+                (prev) => {
+                  if (!prev) return undefined;
+                  return {
+                    ...prev,
+                    latest_metrics: {
+                      ts:
+                        typeof tick.ts === 'number' && Number.isFinite(tick.ts)
+                          ? tick.ts
+                          : (prev.latest_metrics?.ts ?? Math.floor(Date.now() / 1000)),
+                      cpu_pct: m.cpu_pct,
+                      mem_used_bytes: m.mem_used_bytes,
+                      mem_total_bytes: m.mem_total_bytes,
+                      disk_used_pct: m.disk_used_pct,
+                      net_rx_bps: m.net_rx_bps,
+                      net_tx_bps: m.net_tx_bps,
+                      load1: m.load1,
+                      active_users: m.active_users,
+                      xray_up: m.xray_up,
+                    },
+                    xray_status: {
+                      ...prev.xray_status,
+                      xray_up: m.xray_up,
+                      active_users: m.active_users,
+                      last_seen_at: m.last_seen_at ?? prev.xray_status.last_seen_at,
+                    },
+                  };
+                },
+              );
             }
-          } else if (eventType === 'node_status') {
-            const ev = payload as Schemas['SSENodeStatusEvent'];
-            if (!hasDirtyGuardForNode(ev.node_id)) {
-              void queryClient.invalidateQueries({ queryKey: nodesKeys.detail(ev.node_id) });
-            }
-            void queryClient.invalidateQueries({ queryKey: nodesKeys.lists() });
-            queryClient.setQueryData<Schemas['MetricsSummaryResponse'] | undefined>(
-              metricsKeys.summary(),
-              (prev) => {
-                if (!prev) return undefined;
-                return {
-                  ...prev,
-                  nodes: prev.nodes.map((node) =>
-                    node.node_id === ev.node_id
-                      ? {
-                          ...node,
-                          name: ev.name,
-                          enabled: ev.enabled,
-                          xray_up: ev.xray_up,
-                          last_seen_at: ev.last_seen_at,
-                        }
-                      : node,
-                  ),
-                };
-              },
-            );
-          } else if (eventType === 'alert_transition') {
-            const ev = payload as Schemas['SSEAlertTransitionEvent'];
-            void queryClient.invalidateQueries({ queryKey: alertsKeys.eventsAll() });
-            queryClient.setQueryData<Schemas['MetricsSummaryResponse'] | undefined>(
-              metricsKeys.summary(),
-              (prev) => (prev ? { ...prev, active_alerts_count: ev.active_alerts_count } : undefined),
-            );
-          } else if (eventType === 'mirrors.updated') {
-            void queryClient.invalidateQueries({ queryKey: mirrorsKeys.all() });
-            void queryClient.invalidateQueries({ queryKey: subscriptionsKeys.all() });
-          } else if (eventType === 'node_tls_certs.updated') {
-            const ev = payload as Partial<Schemas['SSENodeTLSCertsUpdatedEvent']> | null | undefined;
-            if (typeof ev?.node_id === 'number' && Number.isInteger(ev.node_id) && ev.node_id > 0) {
-              void queryClient.invalidateQueries({ queryKey: nodesKeys.tlsCerts(ev.node_id) });
-            } else {
-              void queryClient.invalidateQueries({ queryKey: nodesKeys.tlsCertsAll() });
-            }
-          } else if (eventType === 'cluster_pending') {
-            void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
           }
-        },
-        onPollData: (summary, firing) => {
-          queryClient.setQueryData(metricsKeys.summary(), summary);
-          queryClient.setQueryData(alertsKeys.events({ state: 'firing', limit: 50 }), firing);
-        },
-        onResume: () => {
-          void queryClient.invalidateQueries({ queryKey: metricsKeys.summary() });
-          void queryClient.invalidateQueries({ queryKey: nodesKeys.lists() });
-          void queryClient.invalidateQueries({ queryKey: alertsKeys.eventsAll() });
-          void queryClient.invalidateQueries({ queryKey: mirrorsKeys.all() });
-          void queryClient.invalidateQueries({ queryKey: nodesKeys.tlsCertsAll() });
-          void queryClient.invalidateQueries({ queryKey: clusterKeys.pending() });
-        },
-        onUnauthorized,
-        onRoleChanged,
-      }),
-    [queryClient, onUnauthorized, onRoleChanged],
-  );
+        } else if (eventType === 'node_status') {
+          const ev = payload as Schemas['SSENodeStatusEvent'];
+          if (!hasDirtyGuardForNode(ev.node_id)) {
+            coalescer.schedule(nodesKeys.detail(ev.node_id), true);
+          }
+          coalescer.schedule(nodesKeys.lists());
+          queryClient.setQueryData<Schemas['MetricsSummaryResponse'] | undefined>(
+            metricsKeys.summary(),
+            (prev) => {
+              if (!prev) return undefined;
+              return {
+                ...prev,
+                nodes: prev.nodes.map((node) =>
+                  node.node_id === ev.node_id
+                    ? {
+                        ...node,
+                        name: ev.name,
+                        enabled: ev.enabled,
+                        xray_up: ev.xray_up,
+                        last_seen_at: ev.last_seen_at,
+                      }
+                    : node,
+                ),
+              };
+            },
+          );
+        } else if (eventType === 'alert_transition') {
+          const ev = payload as Schemas['SSEAlertTransitionEvent'];
+          coalescer.schedule(alertsKeys.eventsAll());
+          queryClient.setQueryData<Schemas['MetricsSummaryResponse'] | undefined>(
+            metricsKeys.summary(),
+            (prev) => (prev ? { ...prev, active_alerts_count: ev.active_alerts_count } : undefined),
+          );
+        } else if (eventType === 'mirrors.updated') {
+          coalescer.schedule(mirrorsKeys.all());
+          coalescer.schedule(subscriptionsKeys.all());
+        } else if (eventType === 'node_tls_certs.updated') {
+          const ev = payload as Partial<Schemas['SSENodeTLSCertsUpdatedEvent']> | null | undefined;
+          if (typeof ev?.node_id === 'number' && Number.isInteger(ev.node_id) && ev.node_id > 0) {
+            coalescer.schedule(nodesKeys.tlsCerts(ev.node_id), true);
+          } else {
+            coalescer.schedule(nodesKeys.tlsCertsAll());
+          }
+        } else if (eventType === 'cluster_pending') {
+          coalescer.schedule(clusterKeys.pending(), true);
+        }
+      },
+      onPollData: (summary, firing) => {
+        queryClient.setQueryData(metricsKeys.summary(), summary);
+        queryClient.setQueryData(alertsKeys.events({ state: 'firing', limit: 50 }), firing);
+      },
+      onResume: () => {
+        coalescer.clear();
+        void queryClient.invalidateQueries({ queryKey: metricsKeys.summary(), exact: true });
+        void queryClient.invalidateQueries({ queryKey: nodesKeys.lists() });
+        void queryClient.invalidateQueries({ queryKey: alertsKeys.eventsAll() });
+        void queryClient.invalidateQueries({ queryKey: mirrorsKeys.all() });
+        void queryClient.invalidateQueries({ queryKey: nodesKeys.tlsCertsAll() });
+        void queryClient.invalidateQueries({ queryKey: clusterKeys.pending(), exact: true });
+      },
+      onUnauthorized,
+      onRoleChanged,
+    });
+
+    return { client: instance, clearPendingInvalidations: coalescer.clear };
+  }, [queryClient, onUnauthorized, onRoleChanged]);
 
   useEffect(() => {
     if (initialPaused) {
@@ -170,13 +221,16 @@ export function SSEProvider({
     }
     if (!enabled) {
       client.stop();
-      return;
+      return () => {
+        clearPendingInvalidations();
+      };
     }
     client.start();
     return () => {
+      clearPendingInvalidations();
       client.stop();
     };
-  }, [client, enabled, initialPaused]);
+  }, [client, clearPendingInvalidations, enabled, initialPaused]);
 
   const pause = useCallback(() => {
     client.pause();

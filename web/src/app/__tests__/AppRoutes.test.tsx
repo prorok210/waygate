@@ -531,7 +531,12 @@ describe('AppRoot & routes integration', () => {
     { path: '/account', expectedTitle: 'waygate · Account Security', expectedText: /Account Security/i },
     {
       path: '/settings/admins',
-      expectedTitle: 'waygate · Admin Accounts',
+      expectedTitle: 'waygate · System Settings',
+      expectedText: /Admin Accounts/i,
+    },
+    {
+      path: '/admins',
+      expectedTitle: 'waygate · System Settings',
       expectedText: /Admin Accounts/i,
     },
     { path: '/settings', expectedTitle: 'waygate · System Settings', expectedText: /System Settings/i },

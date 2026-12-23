@@ -6,12 +6,10 @@ export interface SyntaxToken {
   text: string;
 }
 
-export interface DiffLine {
-  type: 'same' | 'add' | 'del';
-  candidateLineNo: number | null;
-  deployedLineNo: number | null;
-  text: string;
-}
+import { type DiffLine, computeLineDiff } from '@/common/lineDiff';
+
+export type { DiffLine };
+export { computeLineDiff };
 
 export interface SideBySideRow {
   leftLineNo: number | null;
@@ -163,73 +161,6 @@ export function formatConfigForDisplay(text: string, format: string): string {
   }
 }
 
-export function computeLineDiff(candidateText: string, deployedText: string): DiffLine[] {
-  const leftLines = candidateText ? candidateText.split('\n') : [];
-  const rightLines = deployedText ? deployedText.split('\n') : [];
-
-  if (leftLines.length * rightLines.length > 2_500_000) {
-    const maxLen = Math.max(leftLines.length, rightLines.length);
-    const out: DiffLine[] = [];
-    for (let i = 0; i < maxLen; i += 1) {
-      const l = leftLines[i];
-      const r = rightLines[i];
-      if (l !== undefined && r !== undefined && l === r) {
-        out.push({ type: 'same', candidateLineNo: i + 1, deployedLineNo: i + 1, text: l });
-      } else {
-        if (l !== undefined) {
-          out.push({ type: 'add', candidateLineNo: i + 1, deployedLineNo: null, text: l });
-        }
-        if (r !== undefined) {
-          out.push({ type: 'del', candidateLineNo: null, deployedLineNo: i + 1, text: r });
-        }
-      }
-    }
-    return out;
-  }
-
-  const m = leftLines.length;
-  const n = rightLines.length;
-  const dp: Uint32Array[] = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
-
-  for (let i = m - 1; i >= 0; i -= 1) {
-    const row = dp[i]!;
-    const nextRow = dp[i + 1]!;
-    for (let j = n - 1; j >= 0; j -= 1) {
-      if (leftLines[i] === rightLines[j]) {
-        row[j] = 1 + (nextRow[j + 1] ?? 0);
-      } else {
-        row[j] = Math.max(nextRow[j] ?? 0, row[j + 1] ?? 0);
-      }
-    }
-  }
-
-  const diff: DiffLine[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < m && j < n) {
-    if (leftLines[i] === rightLines[j]) {
-      diff.push({ type: 'same', candidateLineNo: i + 1, deployedLineNo: j + 1, text: leftLines[i]! });
-      i += 1;
-      j += 1;
-    } else if ((dp[i + 1]?.[j] ?? 0) >= (dp[i]?.[j + 1] ?? 0)) {
-      diff.push({ type: 'add', candidateLineNo: i + 1, deployedLineNo: null, text: leftLines[i]! });
-      i += 1;
-    } else {
-      diff.push({ type: 'del', candidateLineNo: null, deployedLineNo: j + 1, text: rightLines[j]! });
-      j += 1;
-    }
-  }
-  while (i < m) {
-    diff.push({ type: 'add', candidateLineNo: i + 1, deployedLineNo: null, text: leftLines[i]! });
-    i += 1;
-  }
-  while (j < n) {
-    diff.push({ type: 'del', candidateLineNo: null, deployedLineNo: j + 1, text: rightLines[j]! });
-    j += 1;
-  }
-  return diff;
-}
-
 export function countDiffChanges(diff: readonly DiffLine[]): {
   added: number;
   removed: number;
@@ -289,16 +220,16 @@ export function buildSideBySideRows(diff: DiffLine[]): SideBySideRow[] {
   return rows;
 }
 
-export function formatByteBudget(bytes: number, maxBytes: number): string {
+export function formatByteBudget(bytes: number, maxBytes: number, lang: 'en' | 'ru' = 'en'): string {
   const formatSingle = (b: number) => {
-    if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} MiB`;
-    if (b >= 1024) return `${(b / 1024).toFixed(1)} KiB`;
-    return `${b} B`;
+    if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} ${lang === 'ru' ? 'МиБ' : 'MiB'}`;
+    if (b >= 1024) return `${(b / 1024).toFixed(1)} ${lang === 'ru' ? 'КиБ' : 'KiB'}`;
+    return `${b} ${lang === 'ru' ? 'Б' : 'B'}`;
   };
   const maxLabel =
     maxBytes >= 1024 * 1024
-      ? `${Math.round(maxBytes / (1024 * 1024))} MiB`
-      : `${Math.round(maxBytes / 1024)} KiB`;
+      ? `${Math.round(maxBytes / (1024 * 1024))} ${lang === 'ru' ? 'МиБ' : 'MiB'}`
+      : `${Math.round(maxBytes / 1024)} ${lang === 'ru' ? 'КиБ' : 'KiB'}`;
   return `${formatSingle(bytes)} / ${maxLabel}`;
 }
 

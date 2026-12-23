@@ -8,6 +8,8 @@ export {
   validateAdminPassword,
   validateAdminUsername,
 } from './model/adminUtils';
+export { AdminsSettingsTab } from './ui/AdminsSettingsTab';
+export type { AdminsSettingsTabProps } from './ui/AdminsSettingsTab';
 export { CreateAdminDialog } from './ui/CreateAdminDialog';
 export type { CreateAdminDialogProps } from './ui/CreateAdminDialog';
 export { StepUpResetPasswordDialog } from './ui/StepUpResetPasswordDialog';

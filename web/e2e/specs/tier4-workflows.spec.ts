@@ -90,7 +90,7 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
     await loginViaUIAt(page, harness.baseURL, harness.adminUsername, harness.adminPassword);
-    await expect(page.getByRole('heading', { name: 'No nodes registered yet' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Cluster setup checklist' })).toBeVisible();
 
     // 1. Onboard agent-first relay & exit nodes, then activate HAProxy & Xray cores on NodeDetailPage
     const relayName = uniqueSuffix('boot-relay');
@@ -467,7 +467,13 @@ test.describe('Tier 4 — Real-World Operator Workflows', () => {
     try {
       await loginViaUIAt(pageAfter, isolated.baseURL, isolated.adminCredentials.username, newPassword);
 
-      await page.getByRole('link', { name: 'Account Security' }).first().click();
+      await page
+        .getByRole('button', {
+          name: new RegExp(`Account menu for ${isolated.adminCredentials.username}|Admin menu for`, 'i'),
+        })
+        .first()
+        .click();
+      await page.getByRole('menuitem', { name: 'Account Security' }).click();
       await page.locator('#account-tab-sessions').click();
       await page.getByRole('button', { name: 'Revoke All Other Sessions' }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Revoke Other Sessions' }).click();

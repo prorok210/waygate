@@ -137,29 +137,6 @@ export const NAV_ITEMS: NavItemDef[] = [
     iconId: 'settings',
     exact: true,
   },
-  {
-    id: 'admins',
-    label: 'Admin Accounts',
-    labelKey: 'nav.admins',
-    sectionLabel: 'System · Admin Accounts',
-    sectionLabelKey: 'nav.sectionAdmins',
-    to: '/settings/admins',
-    group: 'system',
-    iconId: 'admins',
-    requiredRole: 'owner',
-    matchPrefixes: ['/settings/admins'],
-  },
-  {
-    id: 'account',
-    label: 'Account Security',
-    labelKey: 'nav.account',
-    sectionLabel: 'System · Account Security',
-    sectionLabelKey: 'nav.sectionAccount',
-    to: '/account',
-    group: 'system',
-    iconId: 'account',
-    matchPrefixes: ['/account'],
-  },
 ];
 
 export const MAIN_NAV_GROUPS: Array<{
@@ -175,7 +152,7 @@ export const MAIN_NAV_GROUPS: Array<{
 ];
 
 // 4 direct route slots + 5th "More" drawer trigger in FloatingIconRail
-export const MOBILE_QUICK_IDS = new Set(['overview', 'nodes', 'chains', 'alerts']);
+export const MOBILE_QUICK_IDS = new Set(['overview', 'nodes', 'chains', 'users']);
 
 const NAV_ROLE_RANK: Record<Schemas['AdminRole'], number> = {
   viewer: 1,
@@ -230,9 +207,11 @@ export function resolveActiveSectionKey(pathname: string): I18nKey {
     return 'nav.sectionCreateChain';
   }
 
-  const adminsItem = NAV_ITEMS.find((i) => i.id === 'admins');
-  if (adminsItem && isNavItemActive(adminsItem, norm)) {
-    return adminsItem.sectionLabelKey;
+  if (norm === '/settings/admins' || norm === '/admins') {
+    return 'nav.sectionAdmins';
+  }
+  if (norm === '/account' || norm.startsWith('/account/')) {
+    return 'nav.sectionAccount';
   }
 
   for (const item of NAV_ITEMS) {
@@ -259,9 +238,11 @@ export function resolveActiveSectionLabel(pathname: string): string {
     return 'Chains · Create Chain';
   }
 
-  const adminsItem = NAV_ITEMS.find((i) => i.id === 'admins');
-  if (adminsItem && isNavItemActive(adminsItem, norm)) {
-    return adminsItem.sectionLabel;
+  if (norm === '/settings/admins' || norm === '/admins') {
+    return 'System · Admin Accounts';
+  }
+  if (norm === '/account' || norm.startsWith('/account/')) {
+    return 'System · Account Security';
   }
 
   for (const item of NAV_ITEMS) {

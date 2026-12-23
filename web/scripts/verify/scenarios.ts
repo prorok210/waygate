@@ -9,6 +9,12 @@ export interface Scenario {
   path: string;
   /** Limit to specific viewports (defaults to all viewports). */
   viewports?: ViewportName[];
+  /** Locale override (defaults to 'en'). */
+  locale?: 'en' | 'ru';
+  /** Theme override (defaults to run matrix theme). */
+  theme?: 'dark' | 'light';
+  /** Mocked /api/v1/auth/me role override for RBAC visual checks. */
+  role?: 'owner' | 'operator' | 'viewer';
   /** Real user interactions bringing the page into the state under verification. */
   steps?: (page: Page) => Promise<void>;
 }
@@ -21,7 +27,7 @@ export const viewports: Record<ViewportName, { width: number; height: number }> 
 };
 
 export const themes = ['dark'] as const;
-export type ThemeName = (typeof themes)[number];
+export type ThemeName = 'dark' | 'light';
 
 export const scenarios: Scenario[] = [
   { name: 'overview', path: '/' },
@@ -96,25 +102,16 @@ export const scenarios: Scenario[] = [
     viewports: ['desktop', 'mobile'],
     steps: async (page) => {
       const editPrimaryBtn = page.getByTestId('xray-inbound-edit-primary');
-      const legacyTlsRadio = page.getByRole('radio', { name: 'TLS 1.3' });
-      await editPrimaryBtn.or(legacyTlsRadio).first().waitFor({ state: 'visible' });
-      if (await editPrimaryBtn.isVisible().catch(() => false)) {
-        await editPrimaryBtn.click();
-        const drawer = page.getByTestId('xray-inbound-drawer-form');
-        await drawer.waitFor({ state: 'visible' });
-        await drawer.getByRole('radio', { name: 'TLS 1.3' }).click();
-        await drawer.getByTestId('xray-inbound-split-details').locator('summary').click();
-        const splitSwitch = drawer.getByRole('switch', { name: /Enable XHTTP Split/i });
-        await splitSwitch.waitFor({ state: 'visible' });
-        await splitSwitch.click();
-        await drawer.getByTestId('xray-split-download-panel').waitFor({ state: 'visible' });
-      } else {
-        await legacyTlsRadio.click();
-        const splitSwitch = page.getByRole('switch', { name: /Enable XHTTP Split/i });
-        await splitSwitch.waitFor({ state: 'visible' });
-        await splitSwitch.click();
-        await page.getByTestId('xray-split-download-panel').waitFor({ state: 'visible' });
-      }
+      await editPrimaryBtn.waitFor({ state: 'visible' });
+      await editPrimaryBtn.click();
+      const drawer = page.getByTestId('xray-inbound-drawer-form');
+      await drawer.waitFor({ state: 'visible' });
+      await drawer.getByRole('radio', { name: 'TLS 1.3' }).click();
+      await drawer.getByTestId('xray-inbound-split-details').locator('summary').click();
+      const splitSwitch = drawer.getByRole('switch', { name: /Enable XHTTP Split/i });
+      await splitSwitch.waitFor({ state: 'visible' });
+      await splitSwitch.click();
+      await drawer.getByTestId('xray-split-download-panel').waitFor({ state: 'visible' });
     },
   },
   {
@@ -301,14 +298,6 @@ export const scenarios: Scenario[] = [
       const addBtn = page.getByRole('button', { name: /Add (DNS )?Provider/i }).first();
       await addBtn.waitFor({ state: 'visible' });
       await addBtn.click();
-      await page
-        .locator('[role="dialog"], [data-testid="provider-catalog-card-cloudflare"]')
-        .first()
-        .waitFor({ state: 'visible' });
-      const card = page.getByTestId('provider-catalog-card-cloudflare');
-      if (await card.isVisible().catch(() => false)) {
-        await card.getByRole('button', { name: /^Create$/i }).click();
-      }
       await page.getByRole('dialog').waitFor({ state: 'visible' });
     },
   },
@@ -366,6 +355,12 @@ export const scenarios: Scenario[] = [
       }
       const autoDns = page.getByTestId('mirror-auto-dns-checkbox');
       if (!(await autoDns.isVisible())) {
+        const advToggle = page.getByTestId('mirror-advanced-toggle');
+        if (await advToggle.isVisible().catch(() => false)) {
+          await advToggle.click();
+        }
+      }
+      if (!(await autoDns.isVisible())) {
         await page.locator('#mirror-tls-mode').click();
         await page.getByRole('option', { name: /ACME DNS-01/i }).click();
       }
@@ -394,6 +389,10 @@ export const scenarios: Scenario[] = [
         return;
       }
       await page.locator('#mirror-domain').fill('sub-fi.example.com');
+      const advToggle = page.getByTestId('mirror-advanced-toggle');
+      if (await advToggle.isVisible().catch(() => false)) {
+        await advToggle.click();
+      }
       await page.locator('#mirror-listen-port').fill('443');
       const preflightPanel = page.getByTestId('mirror-preflight-result');
       await preflightPanel.waitFor({ state: 'visible' });
@@ -420,6 +419,25 @@ export const scenarios: Scenario[] = [
       await menuBtn.waitFor({ state: 'visible' });
       await menuBtn.click();
       await page.getByRole('dialog').waitFor({ state: 'visible' });
+    },
+  },
+  { name: 'settings-admins', path: '/settings?tab=admins', viewports: ['desktop', 'mobile'] },
+  { name: 'overview-ru', path: '/', locale: 'ru', viewports: ['desktop', 'mobile'] },
+  { name: 'settings-ru-mobile', path: '/settings', locale: 'ru', viewports: ['mobile'] },
+  { name: 'overview-viewer', path: '/', role: 'viewer', viewports: ['desktop', 'mobile'] },
+  { name: 'overview-light', path: '/', theme: 'light', viewports: ['desktop', 'mobile'] },
+  { name: 'nodes-light', path: '/nodes', theme: 'light', viewports: ['desktop', 'mobile'] },
+  { name: 'settings-light', path: '/settings', theme: 'light', viewports: ['desktop'] },
+  {
+    name: 'chain-detail-fit',
+    path: '/chains/1',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      const fitBtn = page.getByRole('button', { name: /Fit/i }).first();
+      if (await fitBtn.isVisible().catch(() => false)) {
+        await fitBtn.click();
+      }
+      await page.locator('main').waitFor({ state: 'visible' });
     },
   },
 ];

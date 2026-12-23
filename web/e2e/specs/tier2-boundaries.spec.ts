@@ -328,7 +328,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
     }) => {
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/`);
-      await expect(page.getByRole('heading', { name: 'No nodes registered yet' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Cluster setup checklist' })).toBeVisible();
       await expect(
         page.getByRole('region', { name: 'Live Fleet Health' }).getByText('No nodes registered yet'),
       ).toBeVisible();

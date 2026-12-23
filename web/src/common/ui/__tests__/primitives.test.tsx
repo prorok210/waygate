@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { IngressProtocolBadge } from '@/modules/gateways';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
+import { mockMatchMedia } from '@/test/testUtils';
 import {
   Button,
   Chevron,
@@ -493,7 +494,7 @@ describe('Icons & UI Primitives', () => {
       },
     ];
 
-    render(
+    const { unmount } = render(
       <DataTable
         rows={rows}
         columns={columns}
@@ -509,9 +510,6 @@ describe('Icons & UI Primitives', () => {
       />,
     );
 
-    // Custom mobile summary card renders
-    expect(screen.getByTestId('mobile-summary-card')).toHaveTextContent('edge-eu-01 · xray · selected');
-
     // Keyboard Enter/Space on desktop row fires onRowClick
     const dataRow = screen.getByRole('cell', { name: 'edge-eu-01' }).closest('tr')!;
     expect(dataRow).toHaveAttribute('tabindex', '0');
@@ -526,6 +524,31 @@ describe('Icons & UI Primitives', () => {
     await user.click(inlineBtn);
     expect(onInlineAction).toHaveBeenCalledWith(1);
     expect(onRowClick).toHaveBeenCalledTimes(2);
+    unmount();
+
+    // Under mobile media query, DataTable mounts only mobile summary cards
+    const restoreMedia = mockMatchMedia(true);
+    try {
+      render(
+        <DataTable
+          rows={rows}
+          columns={columns}
+          getRowKey={(r) => r.id}
+          selectedRowKey={1}
+          onRowClick={onRowClick}
+          renderMobileCard={(row, { isSelected }) => (
+            <div data-testid="mobile-summary-card">
+              <span>{row.name}</span> · <span>{row.core}</span> ·{' '}
+              <span>{isSelected ? 'selected' : 'idle'}</span>
+            </div>
+          )}
+        />,
+      );
+      expect(screen.queryByRole('table')).not.toBeInTheDocument();
+      expect(screen.getByTestId('mobile-summary-card')).toHaveTextContent('edge-eu-01 · xray · selected');
+    } finally {
+      restoreMedia();
+    }
   });
 
   it('supports client sorting and controlled onSort callbacks with aria-sort', async () => {

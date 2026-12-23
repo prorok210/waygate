@@ -68,7 +68,6 @@
 
 @layer base {
   html {
-    color-scheme: dark;
     background-color: var(--bg-canvas);
     font-size: 16px;
   }

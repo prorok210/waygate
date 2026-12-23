@@ -131,7 +131,7 @@ test.describe('Xray TLS/CDN Security Modes & XHTTP Split (#260)', () => {
     await expect(codeBlock).toContainText('download-settings');
     await expect(codeBlock).toContainText('dl-cdn.example.com');
 
-    await previewView.getByRole('tab', { name: 'Sing-box' }).click();
+    await previewView.getByRole('tab', { name: 'sing-box' }).click();
     await expect(codeBlock).toContainText('"outbounds"');
     await expect(codeBlock).not.toContainText('"type": "vless"');
     await expect(codeBlock).not.toContainText('origin-tls.example.com');

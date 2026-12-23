@@ -156,6 +156,12 @@ const adminsRoute = createRoute({
   component: AdminsRouteView,
 });
 
+const legacyAdminsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/admins',
+  component: AdminsRouteView,
+});
+
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -206,6 +212,7 @@ const routeTree = rootRoute.addChildren([
   auditRoute,
   accountRoute,
   adminsRoute,
+  legacyAdminsRoute,
   settingsRoute,
   loginRoute,
   totpRoute,

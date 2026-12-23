@@ -1,20 +1,22 @@
-import { useMemo } from 'react';
+import { Suspense, lazy } from 'react';
 import type { Schemas } from '@/api/types';
-import { InlineAlertBanner } from '@/common/ui';
+import { InlineAlertBanner, Skeleton } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { resolveHAProxyFormValues, resolveXrayFormValues } from '../../model/nodeCoreModel';
 import { GenericCoreFieldsSection } from './GenericCoreFieldsSection';
-import { HAProxyFrontendsSection } from './HAProxyFrontendsSection';
-import { HAProxyLimitsSection } from './HAProxyLimitsSection';
-import { HAProxyRoutingSection } from './HAProxyRoutingSection';
-import { SingboxInboundsSection } from './SingboxInboundsSection';
-import { SingboxRoutingSection } from './SingboxRoutingSection';
-import { SingboxTransitIdentitySection } from './SingboxTransitIdentitySection';
-import { TransitInboundsSection } from './TransitInboundsSection';
-import { XrayClientInboundsSection } from './XrayClientInboundsSection';
-import { XrayKeepaliveSection } from './XrayKeepaliveSection';
-import { XrayRoutingSniffingSection } from './XrayRoutingSniffingSection';
-import { XrayTransitIdentitySection } from './XrayTransitIdentitySection';
+
+const LazyXrayCoreFormSections = lazy(() => import('./XrayCoreFormSections'));
+const LazyHAProxyCoreFormSections = lazy(() => import('./HAProxyCoreFormSections'));
+const LazySingboxCoreFormSections = lazy(() => import('./SingboxCoreFormSections'));
+
+function CoreFormFallback() {
+  return (
+    <div data-testid="core-form-loading" aria-busy="true" className="flex flex-col gap-4 p-6">
+      <Skeleton variant="text" className="h-5 w-48" />
+      <Skeleton variant="card" className="h-28 w-full" />
+      <Skeleton variant="card" className="h-28 w-full" />
+    </div>
+  );
+}
 
 export interface NodeCoreFormProps {
   node?: Schemas['NodeDTO'];
@@ -74,9 +76,6 @@ export function NodeCoreForm({
   const isHaproxy = coreType === 'haproxy';
   const isSingbox = coreType === 'singbox';
 
-  const xrayValues = useMemo(() => resolveXrayFormValues(node, coreConfig), [node, coreConfig]);
-  const haproxyValues = useMemo(() => resolveHAProxyFormValues(coreConfig), [coreConfig]);
-
   return (
     <div className="flex min-w-0 flex-col divide-y divide-line-divider">
       {hasJsonError ? (
@@ -86,8 +85,8 @@ export function NodeCoreForm({
       ) : null}
 
       {isXray ? (
-        <>
-          <XrayClientInboundsSection
+        <Suspense fallback={<CoreFormFallback />}>
+          <LazyXrayCoreFormSections
             node={node}
             dnsProvider={dnsProvider}
             dnsZones={dnsZones}
@@ -96,57 +95,19 @@ export function NodeCoreForm({
             chains={chains}
             coreConfig={coreConfig}
             savedCoreConfig={savedCoreConfig}
-            onChangeConfig={onChangeConfig}
-          />
-          <XrayTransitIdentitySection
-            node={node}
-            dnsProvider={dnsProvider}
-            dnsZones={dnsZones}
-            dnsZonesError={dnsZonesError}
-            values={xrayValues}
-            realityPublicKey={realityPublicKey ?? node?.reality_public_key}
-            coreConfig={coreConfig}
-            onChangeConfig={onChangeConfig}
+            realityPublicKey={realityPublicKey}
             keygenPending={keygenPending}
             onGenerateKeypair={onGenerateKeypair}
-          />
-          <TransitInboundsSection
-            coreKind="xray"
-            node={node}
-            dnsZones={dnsZones}
-            chains={chains}
-            coreConfig={coreConfig}
-            savedCoreConfig={savedCoreConfig}
             onChangeConfig={onChangeConfig}
           />
-          <XrayKeepaliveSection values={xrayValues} coreConfig={coreConfig} onChangeConfig={onChangeConfig} />
-          <XrayRoutingSniffingSection
-            values={xrayValues}
-            coreConfig={coreConfig}
-            onChangeConfig={onChangeConfig}
-          />
-        </>
+        </Suspense>
       ) : isHaproxy ? (
-        <>
-          <HAProxyFrontendsSection
-            values={haproxyValues}
-            coreConfig={coreConfig}
-            onChangeConfig={onChangeConfig}
-          />
-          <HAProxyLimitsSection
-            values={haproxyValues}
-            coreConfig={coreConfig}
-            onChangeConfig={onChangeConfig}
-          />
-          <HAProxyRoutingSection
-            values={haproxyValues}
-            coreConfig={coreConfig}
-            onChangeConfig={onChangeConfig}
-          />
-        </>
+        <Suspense fallback={<CoreFormFallback />}>
+          <LazyHAProxyCoreFormSections coreConfig={coreConfig} onChangeConfig={onChangeConfig} />
+        </Suspense>
       ) : isSingbox ? (
-        <>
-          <SingboxInboundsSection
+        <Suspense fallback={<CoreFormFallback />}>
+          <LazySingboxCoreFormSections
             node={node}
             dnsProvider={dnsProvider}
             dnsZones={dnsZones}
@@ -155,27 +116,12 @@ export function NodeCoreForm({
             chains={chains}
             coreConfig={coreConfig}
             savedCoreConfig={savedCoreConfig}
-            onChangeConfig={onChangeConfig}
-          />
-          <SingboxTransitIdentitySection
-            node={node}
-            coreConfig={coreConfig}
-            realityPublicKey={realityPublicKey ?? node?.reality_public_key}
+            realityPublicKey={realityPublicKey}
             keygenPending={keygenPending}
             onGenerateKeypair={onGenerateKeypair}
             onChangeConfig={onChangeConfig}
           />
-          <TransitInboundsSection
-            coreKind="singbox"
-            node={node}
-            dnsZones={dnsZones}
-            chains={chains}
-            coreConfig={coreConfig}
-            savedCoreConfig={savedCoreConfig}
-            onChangeConfig={onChangeConfig}
-          />
-          <SingboxRoutingSection coreConfig={coreConfig} onChangeConfig={onChangeConfig} />
-        </>
+        </Suspense>
       ) : (
         <div className="p-6">
           <GenericCoreFieldsSection

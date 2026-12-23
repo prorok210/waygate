@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Schemas } from '@/api/types';
 import { useProbePreferences } from '@/common/hooks/useProbePreferences';
+import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { Button, ConfirmDialog, Plus, SubHeaderStrip, useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -40,10 +41,19 @@ export function GatewaysPage() {
   const { t } = useI18n();
   const { canMutate } = useOptionalAuth();
   const { toast } = useToast();
+  const [searchParams, updateParams] = useSyncedSearchParams();
+  const actionNew = searchParams.get('action') === 'new';
 
   const [protocolFilter, setProtocolFilter] = useState<'all' | Schemas['UpstreamProtocol']>('all');
   const [search, setSearch] = useState('');
-  const [formOpen, setFormOpen] = useState(false);
+  const [localFormOpen, setLocalFormOpen] = useState(false);
+  const formOpen = localFormOpen || (canMutate && actionNew);
+  const setFormOpen = (open: boolean) => {
+    setLocalFormOpen(open);
+    if (!open && actionNew) {
+      updateParams({ action: null }, { replace: true });
+    }
+  };
   const [editingGateway, setEditingGateway] = useState<Schemas['GatewayDTO'] | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Schemas['GatewayDTO'] | null>(null);
   const [conflictDialog, setConflictDialog] = useState<{
