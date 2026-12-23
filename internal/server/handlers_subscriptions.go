@@ -656,7 +656,11 @@ func subscriptionPatchAffectsLiveSync(prev store.Subscription, cur *store.Subscr
 }
 
 func shouldInvalidateMirrorOnPatch(prev store.Subscription, updated *store.Subscription, bindingsChanged bool) bool {
-	return !isEffectiveActiveSubscription(updated) || bindingsChanged || !int64PtrEqual(prev.AccessGroupID, updated.AccessGroupID)
+	return !isEffectiveActiveSubscription(updated) ||
+		bindingsChanged ||
+		!int64PtrEqual(prev.AccessGroupID, updated.AccessGroupID) ||
+		prev.HWIDMode != updated.HWIDMode ||
+		prev.MaxDevices != updated.MaxDevices
 }
 
 func int64PtrEqual(a, b *int64) bool {

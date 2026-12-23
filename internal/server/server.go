@@ -88,6 +88,7 @@ type Server struct {
 	connectedIPs         ConnectedIPProvider
 	latestNodeSnapshot   func(nodeID int64) (metrics.NodeSnapshot, bool)
 	onTopologyChanged    func()
+	isLeader             func() bool
 	latestMetricOverride any
 	totpAlertMu          sync.Mutex
 	totpAlertLastAt      map[int64]time.Time
@@ -170,6 +171,7 @@ func New(cfg Config) (*Server, error) {
 		connectedIPs:              cfg.ConnectedIPs,
 		latestNodeSnapshot:        cfg.LatestNodeSnapshot,
 		onTopologyChanged:         cfg.OnTopologyChanged,
+		isLeader:                  cfg.IsLeader,
 		apiMux:                    http.NewServeMux(),
 		spa:                       newSPAHandler(fsys),
 	}
@@ -474,10 +476,27 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		setAPISecurityHeaders(w.Header())
+		if s.isStandbyWriteBlocked(r) {
+			w.Header().Set("Retry-After", "2")
+			writeError(w, http.StatusServiceUnavailable, "standby_read_only", "control plane replica is in standby mode")
+			return
+		}
 		s.apiMux.ServeHTTP(w, r)
 		return
 	}
 	s.spa.ServeHTTP(w, r)
+}
+
+func (s *Server) isStandbyWriteBlocked(r *http.Request) bool {
+	if s.isLeader == nil || s.isLeader() {
+		return false
+	}
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return false
+	default:
+		return true
+	}
 }
 
 func (s *Server) registerRoutes() {

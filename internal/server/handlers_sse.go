@@ -13,7 +13,10 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 )
 
-const sseSessionCheckTimeout = 2 * time.Second
+const (
+	sseSessionCheckTimeout          = 2 * time.Second
+	defaultSSESessionReverifyPeriod = 2 * time.Minute
+)
 
 type sseSessionCheckStatus uint8
 
@@ -77,6 +80,10 @@ func (s *Server) makeSSESessionExpiryCheck(ac *auth.AuthContext) sseSessionExpir
 	tokenHash := ac.Session.TokenHash
 	sessionID := ac.Session.ID
 	adminID := ac.Admin.ID
+	var maxTTL time.Duration
+	if s.auth != nil {
+		maxTTL = s.auth.SessionMaxTTL()
+	}
 	return func(ctx context.Context, now time.Time) (time.Time, sseSessionCheckStatus) {
 		checkCtx, cancel := context.WithTimeout(ctx, sseSessionCheckTimeout)
 		defer cancel()
@@ -88,11 +95,21 @@ func (s *Server) makeSSESessionExpiryCheck(ac *auth.AuthContext) sseSessionExpir
 			s.effectiveLogger().Warn("sse session expiry check failed; closing stream", "admin_id", adminID, "session_id", sessionID, "err", err)
 			return time.Time{}, sseSessionCheckFailed
 		}
-		if sess == nil || sess.ID != sessionID || sess.AdminID != adminID || !now.Before(sess.ExpiresAt) {
+		if !isSSESessionActive(sess, sessionID, adminID, now, maxTTL) {
 			return time.Time{}, sseSessionCheckExpired
 		}
 		return sess.ExpiresAt.UTC(), sseSessionCheckActive
 	}
+}
+
+func isSSESessionActive(sess *store.Session, sessionID, adminID int64, now time.Time, maxTTL time.Duration) bool {
+	if sess == nil || sess.ID != sessionID || sess.AdminID != adminID || !now.Before(sess.ExpiresAt) {
+		return false
+	}
+	if maxTTL > 0 && !sess.CreatedAt.IsZero() && !now.Before(sess.CreatedAt.Add(maxTTL)) {
+		return false
+	}
+	return true
 }
 
 func writeSSEPrelude(w http.ResponseWriter, rc *http.ResponseController, retryMS int, frameWriteTimeout time.Duration) bool {
@@ -177,21 +194,29 @@ func sseControlExited(ctx context.Context, w http.ResponseWriter, rc *http.Respo
 }
 
 type sseExpiryTracker struct {
-	nowFn       func() time.Time
-	checkExpiry sseSessionExpiryCheck
-	expiresAt   time.Time
-	timer       *time.Timer
-	ch          <-chan time.Time
+	nowFn            func() time.Time
+	checkExpiry      sseSessionExpiryCheck
+	expiresAt        time.Time
+	reverifyInterval time.Duration
+	lastCheckedAt    time.Time
+	timer            *time.Timer
+	ch               <-chan time.Time
 }
 
 func newSSEExpiryTracker(client *SSEClient, nowFn func() time.Time, checkExpiry sseSessionExpiryCheck) (*sseExpiryTracker, bool) {
+	return newSSEExpiryTrackerWithReverify(client, nowFn, checkExpiry, defaultSSESessionReverifyPeriod)
+}
+
+func newSSEExpiryTrackerWithReverify(client *SSEClient, nowFn func() time.Time, checkExpiry sseSessionExpiryCheck, reverifyInterval time.Duration) (*sseExpiryTracker, bool) {
 	timer, ch, alreadyExpired := initSSEExpiryTimer(client, nowFn)
 	return &sseExpiryTracker{
-		nowFn:       nowFn,
-		checkExpiry: checkExpiry,
-		expiresAt:   client.ExpiresAt(),
-		timer:       timer,
-		ch:          ch,
+		nowFn:            nowFn,
+		checkExpiry:      checkExpiry,
+		expiresAt:        client.ExpiresAt(),
+		reverifyInterval: reverifyInterval,
+		lastCheckedAt:    nowFn(),
+		timer:            timer,
+		ch:               ch,
 	}, alreadyExpired
 }
 
@@ -206,13 +231,15 @@ func (tr *sseExpiryTracker) handle(ctx context.Context, w http.ResponseWriter, r
 		return false
 	}
 	now := tr.nowFn()
-	if now.Before(tr.expiresAt) {
+	dueForReverify := tr.checkExpiry != nil && tr.reverifyInterval > 0 && !tr.lastCheckedAt.IsZero() && now.Sub(tr.lastCheckedAt) >= tr.reverifyInterval
+	if now.Before(tr.expiresAt) && !dueForReverify {
 		return false
 	}
 	if tr.checkExpiry == nil {
 		writeSSESessionExpired(w, rc, "session_expired", frameTimeout)
 		return true
 	}
+	tr.lastCheckedAt = now
 	nextExp, status := tr.checkExpiry(ctx, now)
 	if status == sseSessionCheckFailed {
 		return true
@@ -221,8 +248,10 @@ func (tr *sseExpiryTracker) handle(ctx context.Context, w http.ResponseWriter, r
 		writeSSESessionExpired(w, rc, "session_expired", frameTimeout)
 		return true
 	}
-	tr.expiresAt = nextExp.UTC()
-	tr.timer, tr.ch = rearmSSEExpiryTimer(tr.timer, tr.expiresAt.Sub(now))
+	if !nextExp.UTC().Equal(tr.expiresAt) {
+		tr.expiresAt = nextExp.UTC()
+		tr.timer, tr.ch = rearmSSEExpiryTimer(tr.timer, tr.expiresAt.Sub(now))
+	}
 	return false
 }
 

@@ -16,3 +16,11 @@ func IsSymlinkOpenErr(error) bool {
 func CheckNoHardLinks(os.FileInfo, string) error {
 	return nil
 }
+
+func CheckFileOwner(os.FileInfo) error {
+	return nil
+}
+
+func CheckDirOwner(os.FileInfo) error {
+	return nil
+}

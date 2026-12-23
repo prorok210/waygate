@@ -312,6 +312,11 @@ func readFileNoSymlink(path string, requirePrivateMode bool) ([]byte, error) {
 	if requirePrivateMode && fi.Mode().Perm()&^fileMode != 0 {
 		return nil, fmt.Errorf("%w: mode %04o exceeds 0600", ErrInsecurePermissions, fi.Mode().Perm())
 	}
+	if requirePrivateMode {
+		if err := checkFileOwner(fi); err != nil {
+			return nil, err
+		}
+	}
 
 	lr := &io.LimitedReader{R: f, N: maxPEMBytes + 1}
 	data, err := io.ReadAll(lr)
@@ -480,6 +485,9 @@ func verifyLeafDir(target string) error {
 	}
 	if leafInfo.Mode().Perm()&0o077 != 0 {
 		return fmt.Errorf("%w: directory mode %04o exceeds 0700", ErrInsecurePermissions, leafInfo.Mode().Perm())
+	}
+	if err := checkDirOwner(leafInfo); err != nil {
+		return err
 	}
 	return nil
 }

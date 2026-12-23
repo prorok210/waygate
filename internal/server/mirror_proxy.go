@@ -2,15 +2,23 @@ package server
 
 import (
 	"errors"
+	"math"
 	"net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/prorok210/waygate/internal/ratelimit"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
+)
+
+const (
+	defaultMirrorNodeRateLimit       = 600
+	defaultMirrorNodeRateLimitWindow = time.Minute
 )
 
 var defaultMirrorTrustedProxies = []netip.Prefix{
@@ -31,10 +39,26 @@ func NewMirrorSubProxyHandler(
 	dynCfgFn func() sub.DynamicHandlerConfig,
 	trustedProxies ...netip.Prefix,
 ) http.Handler {
+	limiter := ratelimit.New(ratelimit.Config{
+		Limit:  defaultMirrorNodeRateLimit,
+		Window: defaultMirrorNodeRateLimitWindow,
+	})
+	return newMirrorSubProxyHandlerWithLimiter(nodeID, st, subHandler, dynCfgFn, limiter, trustedProxies...)
+}
+
+func newMirrorSubProxyHandlerWithLimiter(
+	nodeID int64,
+	st *store.Store,
+	subHandler http.Handler,
+	dynCfgFn func() sub.DynamicHandlerConfig,
+	limiter *ratelimit.Limiter,
+	trustedProxies ...netip.Prefix,
+) http.Handler {
 	effTrusted := trustedProxies
 	if len(effTrusted) == 0 {
 		effTrusted = defaultMirrorTrustedProxies
 	}
+	rateKey := strconv.FormatInt(nodeID, 10)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if nodeID <= 0 || st == nil || subHandler == nil {
 			http.Error(w, "mirror sub proxy unavailable", http.StatusServiceUnavailable)
@@ -44,6 +68,14 @@ func NewMirrorSubProxyHandler(
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
+		}
+		if limiter != nil {
+			if allowed, retryAfter := limiter.Allow(rateKey); !allowed {
+				retrySec := max(int(math.Ceil(retryAfter.Seconds())), 1)
+				w.Header().Set("Retry-After", strconv.Itoa(retrySec))
+				http.Error(w, "too many mirror proxy requests", http.StatusTooManyRequests)
+				return
+			}
 		}
 		if !ensureMirrorNodeEnabled(w, r, st, nodeID) {
 			return

@@ -347,3 +347,167 @@ func TestDispatcherStopDrainsAfterParentCancel(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, 1, total, "buffered event must drain into PostgreSQL even after parent runCtx is canceled")
 }
+
+func TestDispatcherDeliverTestNotClaimedByProcessDue(t *testing.T) {
+	ctx := context.Background()
+	st := storetest.Open(t)
+	box := openTestBox(t)
+	now := time.Date(2026, 12, 23, 18, 0, 0, 0, time.UTC)
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		close(entered)
+		<-release
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer target.Close()
+
+	wh := &store.EventWebhook{
+		Name:           "test-race-hook",
+		URL:            target.URL + "/hook",
+		Events:         []string{EventNodeOffline},
+		Enabled:        true,
+		TimeoutSeconds: 5,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	require.NoError(t, st.CreateEventWebhookWithSeal(ctx, wh, func(id int64) (string, error) {
+		return box.EncryptStringV2("race-secret", store.AADEventWebhookSecret(id))
+	}))
+
+	disp, err := newDispatcher(Config{
+		Store:  st,
+		Cipher: box,
+		Now:    func() time.Time { return now },
+	}, testHooks{allowLoopback: true})
+	require.NoError(t, err)
+
+	errCh := make(chan error, 1)
+	dlvCh := make(chan *store.EventWebhookDelivery, 1)
+	go func() {
+		dlv, derr := disp.DeliverTest(ctx, wh.ID)
+		dlvCh <- dlv
+		errCh <- derr
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("DeliverTest did not reach receiver")
+	}
+
+	claimed, err := disp.ProcessDue(ctx)
+	require.NoError(t, err)
+	assert.Zero(t, claimed, "ProcessDue must never claim an in-flight webhook.test row")
+
+	close(release)
+	require.NoError(t, <-errCh)
+	dlv := <-dlvCh
+	require.NotNil(t, dlv)
+	assert.Equal(t, store.WebhookDeliveryDelivered, dlv.Status)
+}
+
+func TestDispatcherProcessDueParallelDelivery(t *testing.T) {
+	ctx := context.Background()
+	st := storetest.Open(t)
+	box := openTestBox(t)
+	now := time.Date(2026, 12, 23, 18, 10, 0, 0, time.UTC)
+
+	slowEntered := make(chan struct{})
+	fastDone := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/slow" {
+			close(slowEntered)
+			// Only unblock once the fast webhook completes in the same batch.
+			select {
+			case <-fastDone:
+			case <-r.Context().Done():
+			}
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+		close(fastDone)
+	}))
+	defer server.Close()
+
+	slowWH := &store.EventWebhook{
+		Name:           "slow-hook",
+		URL:            server.URL + "/slow",
+		Events:         []string{EventNodeOffline},
+		Enabled:        true,
+		TimeoutSeconds: 5,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	fastWH := &store.EventWebhook{
+		Name:           "fast-hook",
+		URL:            server.URL + "/fast",
+		Events:         []string{EventNodeOffline},
+		Enabled:        true,
+		TimeoutSeconds: 5,
+		CreatedAt:      now,
+		UpdatedAt:      now,
+	}
+	require.NoError(t, st.CreateEventWebhookWithSeal(ctx, slowWH, func(id int64) (string, error) {
+		return box.EncryptStringV2("slow-secret", store.AADEventWebhookSecret(id))
+	}))
+	require.NoError(t, st.CreateEventWebhookWithSeal(ctx, fastWH, func(id int64) (string, error) {
+		return box.EncryptStringV2("fast-secret", store.AADEventWebhookSecret(id))
+	}))
+
+	_, err := st.EnqueueEventWebhookDeliveries(ctx, "evt-parallel", EventNodeOffline, `{"type":"node.offline"}`, now)
+	require.NoError(t, err)
+
+	disp, err := newDispatcher(Config{
+		Store:       st,
+		Cipher:      box,
+		Now:         func() time.Time { return now },
+		Concurrency: 2,
+	}, testHooks{allowLoopback: true})
+	require.NoError(t, err)
+
+	procCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	processed, err := disp.ProcessDue(procCtx)
+	require.NoError(t, err)
+	assert.Equal(t, 2, processed)
+
+	select {
+	case <-slowEntered:
+	default:
+		t.Fatal("slow receiver was not invoked")
+	}
+	select {
+	case <-fastDone:
+	default:
+		t.Fatal("fast receiver did not complete while slow receiver was blocked")
+	}
+}
+
+func TestDispatcherStartExitsOnContextCancel(t *testing.T) {
+	st := storetest.Open(t)
+	box := openTestBox(t)
+
+	disp, err := NewDispatcher(Config{
+		Store:  st,
+		Cipher: box,
+	})
+	require.NoError(t, err)
+
+	runCtx, cancelRun := context.WithCancel(context.Background())
+	disp.Start(runCtx)
+
+	disp.enqueueMu.RLock()
+	done := disp.workerDone
+	disp.enqueueMu.RUnlock()
+	require.NotNil(t, done)
+
+	cancelRun()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("enqueue worker goroutine leaked after caller canceled ctx without Stop()")
+	}
+}

@@ -117,6 +117,7 @@ func TestAppEndToEnd_ChainReconcileFailureLogsAndReturnsDiagnostics(t *testing.T
 	app, err := NewApp(&cfg, WithListeners(adminLn, subLn), WithLogger(logger), WithAgentClientFactory(factory))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = app.Close(context.Background()) })
+	require.NoError(t, app.Start(context.Background()))
 
 	seedCachedTestAdmin(t, app.store, time.Now().UTC())
 	pwd, _ := getCachedTestAdminCreds(t)

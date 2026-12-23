@@ -53,6 +53,7 @@ const (
 	defaultMinDriftReconcileInterval = 60 * time.Second
 	defaultDNSResolveTimeout         = 5 * time.Second
 	defaultShutdownTimeout           = 10 * time.Second
+	defaultInitialElectionWait       = 2 * time.Second
 )
 
 type appOptions struct {
@@ -926,10 +927,15 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 		a.settingsMgr.SetProviderCatalog(a.providerRegistry)
 	}
 	reconcileMu := a.sharedReconcileMu()
+	var isLeaderFn func() bool
+	if a.leaderElector != nil {
+		isLeaderFn = a.leaderElector.IsLeader
+	}
 	return server.Config{
 		Store:                   a.store,
 		Auth:                    a.authMgr,
 		Cipher:                  a.box,
+		IsLeader:                isLeaderFn,
 		TrustProxyClient:        a.cfg.TrustProxyClient,
 		TrustedProxies:          trustedProxies,
 		SecureCookies:           a.cfg.SecureCookies,
@@ -1117,6 +1123,14 @@ func (a *App) Start(ctx context.Context) error {
 	if a.revocationWatcher != nil {
 		a.revocationWatcher.Seed(runCtx)
 	}
+	if a.shouldRunLeaderGatedLoops() {
+		a.spawnLoop(func() { a.runLeaderGatedLoops(runCtx) })
+		if a.leaderElector != nil {
+			waitCtx, waitCancel := context.WithTimeout(ctx, defaultInitialElectionWait)
+			_ = a.leaderElector.WaitInitialElection(waitCtx)
+			waitCancel()
+		}
+	}
 	a.launchBackgroundLoops(runCtx, adminLn, subLn, tunnelLn)
 
 	a.logger.Info("waygated started",
@@ -1233,9 +1247,6 @@ func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn, tunn
 	}
 	if a.webhookDisp != nil {
 		a.webhookDisp.Start(runCtx)
-	}
-	if a.shouldRunLeaderGatedLoops() {
-		a.spawnLoop(func() { a.runLeaderGatedLoops(runCtx) })
 	}
 }
 

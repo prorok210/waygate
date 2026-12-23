@@ -313,6 +313,11 @@ type Config struct {
 	// or mirror mutations so read caches such as SubProvider invalidate immediately.
 	OnTopologyChanged func()
 
+	// IsLeader optionally reports whether this control-plane replica holds the active
+	// cluster lease. When set and returning false, mutating HTTP requests on /api/*
+	// are rejected with 503 standby_read_only.
+	IsLeader func() bool
+
 	// Logger optionally receives structured server error/warning logs; defaults to slog.Default().
 	Logger *slog.Logger
 

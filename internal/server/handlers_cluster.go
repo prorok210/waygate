@@ -17,6 +17,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/driver/xray"
+	"github.com/prorok210/waygate/internal/redact"
 	"github.com/prorok210/waygate/internal/service/cluster"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
@@ -569,7 +570,14 @@ func (s *Server) resolvePatchRealityKey(w http.ResponseWriter, node *store.Node,
 	}
 	storedPriv, decErr := crypto.DecryptField(s.cipher, node.RealityPrivateKeyEnc, store.AADNodeRealityPrivateKey(node.ID))
 	if decErr != nil {
-		return "", true
+		if s.logger != nil {
+			s.logger.Warn("failed to decrypt stored reality private key during node patch",
+				slog.Int64("node_id", node.ID),
+				slog.String("error", redact.MaskDiagnostic(decErr.Error(), redact.DefaultMaxRunes)),
+			)
+		}
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to verify stored reality private key")
+		return "", false
 	}
 	derivedPub, deriveErr := xray.DeriveRealityPublicKey(strings.TrimSpace(storedPriv))
 	if deriveErr == nil && node.RealityPublicKey != derivedPub {

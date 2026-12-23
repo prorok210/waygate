@@ -32,6 +32,7 @@ const (
 	DefaultPruneInterval    = time.Hour
 	DefaultClaimLease       = 2 * time.Minute
 	DefaultBatchSize        = 25
+	DefaultConcurrency      = 4
 	DefaultQueueSize        = 256
 	DefaultMaxResponseBytes = 64 << 10 // 64 KiB
 	DefaultTimeoutSeconds   = 10
@@ -63,6 +64,7 @@ type Config struct {
 	PruneInterval    time.Duration
 	ClaimLease       time.Duration
 	BatchSize        int
+	Concurrency      int
 	QueueSize        int
 	MaxResponseBytes int64
 }
@@ -89,6 +91,7 @@ type Dispatcher struct {
 	pruneInterval    time.Duration
 	claimLease       time.Duration
 	batchSize        int
+	concurrency      int
 	maxResponseBytes int64
 
 	allowLoopback bool
@@ -146,6 +149,7 @@ func newDispatcher(cfg Config, hooks testHooks) (*Dispatcher, error) {
 		pruneInterval:    defaultDuration(cfg.PruneInterval, DefaultPruneInterval),
 		claimLease:       defaultDuration(cfg.ClaimLease, DefaultClaimLease),
 		batchSize:        defaultInt(cfg.BatchSize, DefaultBatchSize),
+		concurrency:      defaultInt(cfg.Concurrency, DefaultConcurrency),
 		maxResponseBytes: defaultInt64(cfg.MaxResponseBytes, DefaultMaxResponseBytes),
 		allowLoopback:    hooks.allowLoopback,
 		lookup:           hooks.lookup,
@@ -174,7 +178,7 @@ func (d *Dispatcher) Start(ctx context.Context) {
 	d.workerCtx, d.workerCancel = context.WithCancel(context.WithoutCancel(ctx))
 	d.workerDone = make(chan struct{})
 	d.workerRunning = true
-	go d.runEnqueueWorker()
+	go d.runEnqueueWorker(ctx)
 }
 
 // Stop closes the enqueue queue, drains pending items up to ctx deadline, and closes idle connections.
@@ -302,26 +306,58 @@ func (d *Dispatcher) Flush(ctx context.Context) error {
 	}
 }
 
-func (d *Dispatcher) runEnqueueWorker() {
-	defer close(d.workerDone)
-	for job := range d.enqueueCh {
-		if job.flush != nil {
-			close(job.flush)
-			continue
-		}
-		if d.workerCtx.Err() != nil {
+func (d *Dispatcher) runEnqueueWorker(parentCtx context.Context) {
+	defer func() {
+		d.workerCancel()
+		close(d.workerDone)
+	}()
+	for {
+		select {
+		case job, ok := <-d.enqueueCh:
+			if !ok {
+				return
+			}
+			d.handleEnqueueJob(job)
+		case <-parentCtx.Done():
+			// Drain already-buffered jobs using workerCtx (kept alive until Stop's
+			// deadline expires) so shutdown drains cleanly, then exit without leaking.
+			d.drainRemainingEnqueueJobs()
 			return
 		}
-		enqCtx, cancel := context.WithTimeout(d.workerCtx, 5*time.Second)
-		_, err := d.store.EnqueueEventWebhookDeliveries(enqCtx, job.eventID, job.eventType, job.payload, job.createdAt)
-		cancel()
-		if err != nil && d.workerCtx.Err() == nil {
-			d.logger.Warn("webhook enqueue persist failed",
-				"event_type", job.eventType,
-				"event_id", job.eventID,
-				"error", redact.MaskDiagnostic(err.Error(), redact.DefaultMaxRunes),
-			)
+	}
+}
+
+func (d *Dispatcher) drainRemainingEnqueueJobs() {
+	for {
+		select {
+		case job, ok := <-d.enqueueCh:
+			if !ok {
+				return
+			}
+			d.handleEnqueueJob(job)
+		default:
+			return
 		}
+	}
+}
+
+func (d *Dispatcher) handleEnqueueJob(job enqueueJob) {
+	if job.flush != nil {
+		close(job.flush)
+		return
+	}
+	if d.workerCtx.Err() != nil {
+		return
+	}
+	enqCtx, cancel := context.WithTimeout(d.workerCtx, 5*time.Second)
+	_, err := d.store.EnqueueEventWebhookDeliveries(enqCtx, job.eventID, job.eventType, job.payload, job.createdAt)
+	cancel()
+	if err != nil && d.workerCtx.Err() == nil {
+		d.logger.Warn("webhook enqueue persist failed",
+			"event_type", job.eventType,
+			"event_id", job.eventID,
+			"error", redact.MaskDiagnostic(err.Error(), redact.DefaultMaxRunes),
+		)
 	}
 }
 
@@ -359,27 +395,51 @@ func (d *Dispatcher) RunDeliveryLoop(ctx context.Context) {
 	}
 }
 
-// ProcessDue claims and delivers one bounded batch of pending/failed webhook deliveries.
+// ProcessDue claims and delivers one bounded batch of pending/failed webhook deliveries
+// using a bounded worker pool so slow receivers do not head-of-line block healthy targets.
 func (d *Dispatcher) ProcessDue(ctx context.Context) (int, error) {
 	now := d.now().UTC()
 	claimed, err := d.store.ClaimDueEventWebhookDeliveries(ctx, now, d.claimLease, d.batchSize)
 	if err != nil {
 		return 0, err
 	}
-	for _, item := range claimed {
-		if ctx.Err() != nil {
-			return len(claimed), ctx.Err()
-		}
-		if d.claimLease > 0 && d.now().UTC().Sub(now) >= d.claimLease/2 {
-			d.logger.Warn("webhook delivery batch stopped early to stay within claim lease",
-				"claimed", len(claimed),
-				"lease", d.claimLease.String(),
-			)
-			break
-		}
-		d.deliverClaimed(ctx, item)
+	if len(claimed) == 0 {
+		return 0, nil
 	}
-	return len(claimed), nil
+	workers := min(d.concurrency, len(claimed))
+	jobs := make(chan store.ClaimedEventWebhookDelivery, len(claimed))
+	for _, item := range claimed {
+		jobs <- item
+	}
+	close(jobs)
+
+	var (
+		wg       sync.WaitGroup
+		warnOnce sync.Once
+	)
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for item := range jobs {
+				if ctx.Err() != nil {
+					return
+				}
+				if d.claimLease > 0 && d.now().UTC().Sub(now) >= d.claimLease/2 {
+					warnOnce.Do(func() {
+						d.logger.Warn("webhook delivery batch stopped early to stay within claim lease",
+							"claimed", len(claimed),
+							"lease", d.claimLease.String(),
+						)
+					})
+					return
+				}
+				d.deliverClaimed(ctx, item)
+			}
+		}()
+	}
+	wg.Wait()
+	return len(claimed), ctx.Err()
 }
 
 // PruneDeliveries deletes terminal deliveries older than the configured retention period.
@@ -421,7 +481,7 @@ func (d *Dispatcher) DeliverTest(ctx context.Context, webhookID int64) (*store.E
 		PayloadJSON:   string(raw),
 		Status:        store.WebhookDeliveryPending,
 		Attempts:      1,
-		NextAttemptAt: now,
+		NextAttemptAt: now.Add(d.claimLease),
 		CreatedAt:     now,
 	}
 	if err := d.store.CreateEventWebhookDelivery(ctx, delivery); err != nil {

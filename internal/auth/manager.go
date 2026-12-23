@@ -350,10 +350,13 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 		nowFn = func() time.Time { return time.Now().UTC() }
 	}
 	var hashSem chan struct{}
-	if cfg.Argon2MaxConcurrency > 0 {
+	switch {
+	case cfg.Argon2MaxConcurrency > 0:
 		hashSem = make(chan struct{}, cfg.Argon2MaxConcurrency)
-	} else {
+	case defaultArgon2Override.Load():
 		hashSem = getDefaultArgon2Sem()
+	default:
+		hashSem = make(chan struct{}, DefaultArgon2MaxConcurrency)
 	}
 	hashAcquireTimeout := cfg.Argon2AcquireTimeout
 	if hashAcquireTimeout <= 0 {
@@ -443,6 +446,14 @@ func (m *Manager) Audit() *AuditLogger {
 // Now returns the Manager's current UTC time.
 func (m *Manager) Now() time.Time {
 	return m.now().UTC()
+}
+
+// SessionMaxTTL returns the configured absolute maximum session lifetime.
+func (m *Manager) SessionMaxTTL() time.Duration {
+	if m == nil {
+		return 0
+	}
+	return m.sessionMaxTTL
 }
 
 // CreateAdmin validates username & password strength, hashes the password with Argon2id,

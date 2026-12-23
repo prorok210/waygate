@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -12,9 +13,13 @@ import (
 
 const (
 	// DefaultLeaderLockKey is the well-known session advisory lock key ("WAYGATE\x01")
-	// used to elect a single active leader across control-plane replicas sharing a database.
+	// available for callers that opt into a database-wide explicit LockKey.
+	// When LeaderConfig.LockKey is 0, LeaderElector uses a schema-scoped advisory lock
+	// keyed by (leaderAdvisoryLockNamespace, current_schema()) so isolated clusters
+	// sharing one PostgreSQL database do not block each other in standby mode.
 	DefaultLeaderLockKey int64 = 0x5741594741544501
 
+	leaderAdvisoryLockNamespace    = "waygate_leader"
 	defaultLeaderHeartbeatInterval = 5 * time.Second
 	defaultLeaderRetryInterval     = 2 * time.Second
 	leaderUnlockTimeout            = 5 * time.Second
@@ -42,6 +47,8 @@ type LeaderElector struct {
 	retryInterval     time.Duration
 	logger            *slog.Logger
 	isLeader          atomic.Bool
+	firstAttemptOnce  sync.Once
+	firstAttemptCh    chan struct{}
 }
 
 // NewLeaderElector constructs a LeaderElector from cfg.
@@ -57,9 +64,6 @@ func NewLeaderElector(cfg LeaderConfig) (*LeaderElector, error) {
 		return nil, errors.New("cluster: postgres pool max_conns must be >= 2 for leader election")
 	}
 	lockKey := cfg.LockKey
-	if lockKey == 0 {
-		lockKey = DefaultLeaderLockKey
-	}
 	hb := cfg.HeartbeatInterval
 	if hb <= 0 {
 		hb = defaultLeaderHeartbeatInterval
@@ -78,6 +82,7 @@ func NewLeaderElector(cfg LeaderConfig) (*LeaderElector, error) {
 		heartbeatInterval: hb,
 		retryInterval:     retry,
 		logger:            logger,
+		firstAttemptCh:    make(chan struct{}),
 	}, nil
 }
 
@@ -87,6 +92,31 @@ func (e *LeaderElector) IsLeader() bool {
 		return false
 	}
 	return e.isLeader.Load()
+}
+
+// WaitInitialElection blocks until the first pg_try_advisory_lock attempt completes
+// (setting IsLeader to true if acquired) or ctx is canceled.
+func (e *LeaderElector) WaitInitialElection(ctx context.Context) error {
+	if e == nil || e.firstAttemptCh == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-e.firstAttemptCh:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (e *LeaderElector) markFirstAttemptDone() {
+	e.firstAttemptOnce.Do(func() {
+		if e.firstAttemptCh != nil {
+			close(e.firstAttemptCh)
+		}
+	})
 }
 
 // Run blocks until ctx is canceled, continuously competing for the advisory lease.
@@ -129,10 +159,12 @@ func (e *LeaderElector) RunWhenLeader(ctx context.Context, fn func(leaderCtx con
 func (e *LeaderElector) tryLeadOnce(ctx context.Context, fn func(leaderCtx context.Context)) (bool, error) {
 	conn, err := e.pool.Acquire(ctx)
 	if err != nil {
+		e.markFirstAttemptDone()
 		return false, err
 	}
 	acquired, err := e.tryAdvisoryLock(ctx, conn)
 	if err != nil || !acquired {
+		e.markFirstAttemptDone()
 		if err != nil {
 			closeConnDetached(ctx, conn)
 		}
@@ -141,6 +173,7 @@ func (e *LeaderElector) tryLeadOnce(ctx context.Context, fn func(leaderCtx conte
 	}
 
 	e.isLeader.Store(true)
+	e.markFirstAttemptDone()
 	leaderCtx, cancelLeader := context.WithCancel(ctx)
 	var done chan struct{}
 	if fn != nil {
@@ -165,7 +198,12 @@ func (e *LeaderElector) tryAdvisoryLock(ctx context.Context, conn *pgxpool.Conn)
 	qCtx, cancel := context.WithTimeout(ctx, leaderQueryTimeout)
 	defer cancel()
 	var locked bool
-	err := conn.QueryRow(qCtx, `SELECT pg_try_advisory_lock($1)`, e.lockKey).Scan(&locked)
+	var err error
+	if e.lockKey != 0 {
+		err = conn.QueryRow(qCtx, `SELECT pg_try_advisory_lock($1)`, e.lockKey).Scan(&locked)
+	} else {
+		err = conn.QueryRow(qCtx, `SELECT pg_try_advisory_lock(hashtext($1), hashtext(current_schema()))`, leaderAdvisoryLockNamespace).Scan(&locked)
+	}
 	return locked, err
 }
 
@@ -200,7 +238,12 @@ func (e *LeaderElector) releaseAdvisoryLock(ctx context.Context, conn *pgxpool.C
 		return
 	}
 	var unlocked bool
-	err := conn.QueryRow(unlockCtx, `SELECT pg_advisory_unlock($1)`, e.lockKey).Scan(&unlocked)
+	var err error
+	if e.lockKey != 0 {
+		err = conn.QueryRow(unlockCtx, `SELECT pg_advisory_unlock($1)`, e.lockKey).Scan(&unlocked)
+	} else {
+		err = conn.QueryRow(unlockCtx, `SELECT pg_advisory_unlock(hashtext($1), hashtext(current_schema()))`, leaderAdvisoryLockNamespace).Scan(&unlocked)
+	}
 	if err != nil || !unlocked {
 		// Never return a connection with a potentially held session advisory lock to pgxpool.
 		_ = conn.Conn().Close(unlockCtx)

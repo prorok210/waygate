@@ -217,6 +217,7 @@ func TestAppWiringSharesSingleReconcileMu(t *testing.T) {
 	)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = app.Close(context.Background()) })
+	require.NoError(t, app.Start(context.Background()))
 
 	require.NotNil(t, app.reconcileMu)
 	ctx := context.Background()
