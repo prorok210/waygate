@@ -6,6 +6,7 @@ export interface SyntaxToken {
   text: string;
 }
 
+import { formatBinaryUnit } from '@/common/format';
 import { type DiffLine, computeLineDiff } from '@/common/lineDiff';
 
 export type { DiffLine };
@@ -233,5 +234,4 @@ export function formatByteBudget(bytes: number, maxBytes: number, lang: 'en' | '
   return `${formatSingle(bytes)} / ${maxLabel}`;
 }
 
-import { formatBinaryUnit } from '@/common/format';
 export { stableJson } from '@/common/stableJson';

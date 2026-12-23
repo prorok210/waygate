@@ -74,7 +74,13 @@ describe('ApplyChangesModal per-node diff preview', () => {
     expect(within(panel).getByText('"port": 443,')).toBeInTheDocument();
     expect(within(panel).getByText(/cccc3333 → aaaa1111/)).toBeInTheDocument();
 
-    await user.click(within(panel).getByRole('link', { name: /Open core editor/i }));
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('apply-diff-panel-7')).not.toBeInTheDocument();
+
+    await user.click(toggle);
+    const reopenedPanel = await screen.findByTestId('apply-diff-panel-7');
+    await user.click(within(reopenedPanel).getByRole('link', { name: /Open core editor/i }));
     expect(onOpenChange).toHaveBeenCalledWith(false);
     expect(await screen.findByTestId('core-editor-route')).toBeInTheDocument();
   });
