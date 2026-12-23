@@ -358,7 +358,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
         />
       </DndContext>
 
-      {chain ? (
+      {chain && canMutate ? (
         <ChainProbeSection
           chain={chain}
           nodes={nodes}

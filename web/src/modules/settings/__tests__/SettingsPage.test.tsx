@@ -1,6 +1,6 @@
 import { useLocation } from '@tanstack/react-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Schemas } from '@/api/types';
@@ -9,6 +9,7 @@ import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { AuthProvider } from '@/modules/auth';
 import { ExternalMirrorUrlsCard } from '@/modules/settings';
+import { useSubPagePreview } from '@/modules/settings/hooks/useSubPagePreview';
 import { stripPreviewScripts } from '@/modules/settings/model/stripPreviewScripts';
 import { SettingsPage } from '@/pages/SettingsPage';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
@@ -783,14 +784,37 @@ describe('SettingsPage (S17)', () => {
       return jsonResponse({});
     });
 
-    renderSettingsPage('/settings?tab=sub-page', {
+    const viewer: Schemas['AdminIdentity'] = {
       id: 7,
       username: 'readonly-viewer',
       role: 'viewer',
       totp_enabled: false,
-    });
+    };
+    renderSettingsPage('/settings?tab=sub-page', viewer);
 
     expect(await screen.findByDisplayValue('Waygate Access')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Refresh Preview' })).not.toBeInTheDocument();
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
+    });
+    const { result } = renderHook(() => useSubPagePreview(() => {}), {
+      wrapper: ({ children }) => (
+        <I18nProvider>
+          <QueryClientProvider client={queryClient}>
+            <ToastProvider>
+              <AuthProvider skipInitialBoot initialAdmin={viewer}>
+                {children}
+              </AuthProvider>
+            </ToastProvider>
+          </QueryClientProvider>
+        </I18nProvider>
+      ),
+    });
+    act(() => {
+      result.current.refreshPreview();
+    });
+
     const previewCalls = fetchSpy.mock.calls.filter(([input]) => {
       const url = typeof input === 'string' ? input : input.toString();
       return url.includes('/api/v1/settings/subscription-page/preview');

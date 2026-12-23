@@ -109,6 +109,7 @@ export function ExternalMirrorUrlsCard({ onDirtyChange }: ExternalMirrorUrlsCard
       className="waygate-card flex flex-col gap-5 rounded-lg border border-line-hairline bg-surface p-5 sm:p-6"
       onSubmit={(event) => {
         event.preventDefault();
+        if (!canMutate) return;
         addRawCandidates(newUrlInput);
       }}
     >

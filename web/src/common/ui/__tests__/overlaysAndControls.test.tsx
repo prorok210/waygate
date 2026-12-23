@@ -645,6 +645,34 @@ describe('common/ui Overlays & Controls', () => {
     expect(screen.getByLabelText('Redacted Key')).toHaveValue('secret-val');
   });
 
+  it('disables reveal toggle and copy buttons when SecretInput is disabled', async () => {
+    const user = userEvent.setup({ delay: null });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    render(
+      <FormField id="disabled-secret" label="Disabled Secret">
+        <SecretInput id="disabled-secret" value="example-secret-token" copyable disabled />
+      </FormField>,
+    );
+
+    const input = screen.getByLabelText('Disabled Secret');
+    const revealBtn = screen.getByRole('button', { name: 'Reveal secret' });
+    const copyBtn = screen.getByRole('button', { name: 'Copy secret' });
+
+    expect(input).toBeDisabled();
+    expect(revealBtn).toBeDisabled();
+    expect(copyBtn).toBeDisabled();
+
+    await user.click(revealBtn);
+    await user.click(copyBtn);
+    expect(input).toHaveAttribute('type', 'password');
+    expect(writeText).not.toHaveBeenCalled();
+  });
+
   it('wires FormField labels, deduplicated aria-describedby, and role="alert" errors onto TextInput and Textarea', () => {
     render(
       <div>

@@ -115,7 +115,7 @@ export function DnsSettingsTab() {
     : null;
   const deleteBoundNodes = deleteTarget ? (boundNodesByProvider.get(deleteTarget.id) ?? []) : [];
 
-  const isCreateDialogOpen = (createOpen || actionNew) && defaultDescriptor !== null;
+  const isCreateDialogOpen = canMutate && (createOpen || actionNew) && defaultDescriptor !== null;
 
   const handleOpenCreate = () => {
     if (catalogQuery.isError) {

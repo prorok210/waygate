@@ -297,14 +297,16 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
           ) : null}
 
           <div className="flex flex-wrap items-center justify-end gap-2 sm:ml-auto">
-            <Button
-              variant="secondary"
-              size="md"
-              loading={state.isRefreshingPreview}
-              onClick={state.refreshPreview}
-            >
-              {t('settings.subPage.refreshPreviewButton')}
-            </Button>
+            {canMutate ? (
+              <Button
+                variant="secondary"
+                size="md"
+                loading={state.isRefreshingPreview}
+                onClick={state.refreshPreview}
+              >
+                {t('settings.subPage.refreshPreviewButton')}
+              </Button>
+            ) : null}
             {canMutate ? (
               <Button type="submit" variant="primary" size="md" loading={state.isSaving}>
                 {t('settings.subPage.saveButton')}

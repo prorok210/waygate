@@ -139,7 +139,9 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
               />
             </FormField>
 
-            <label className="waygate-touch-target flex cursor-pointer items-center gap-2 text-[0.8125rem] text-fg-secondary">
+            <label
+              className={`waygate-touch-target flex items-center gap-2 text-[0.8125rem] text-fg-secondary ${!canMutate || !state.canClearToken ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+            >
               <input
                 type="checkbox"
                 checked={state.clearToken}
