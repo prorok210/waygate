@@ -1,0 +1,331 @@
+{
+  "components": {
+    "auth-softlockdialog": {
+      "id": "auth-softlockdialog",
+      "name": "SoftLockDialog",
+      "path": "./src/modules/auth/ui/SoftLockDialog.stories.tsx",
+      "import": "import { SoftLockDialog } from './SoftLockDialog';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "auth-softlockdialog--default": {
+          "id": "auth-softlockdialog--default",
+          "name": "Default",
+          "snippet": "const Default = () => (\n  <SoftLockDialog\n    open\n    username=\"admin-ops\"\n    passkeysEnabled\n    onUnlock={fn()}\n    onSignOut={fn()}\n  />\n);",
+          "template": [
+            "const Default = () => (\n  <SoftLockDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "username",
+              "text": "\n    username=\"admin-ops\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "passkeysEnabled",
+              "text": "\n    passkeysEnabled",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUnlock",
+              "text": "\n    onUnlock={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSignOut",
+              "text": "\n    onSignOut={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "username",
+                "passkeysEnabled",
+                "onUnlock",
+                "onSignOut"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "auth-softlockdialog--without-passkeys": {
+          "id": "auth-softlockdialog--without-passkeys",
+          "name": "Without Passkeys",
+          "snippet": "const WithoutPasskeys = () => (\n  <SoftLockDialog\n    open\n    username=\"admin-ops\"\n    passkeysEnabled={false}\n    onUnlock={fn()}\n    onSignOut={fn()}\n  />\n);",
+          "template": [
+            "const WithoutPasskeys = () => (\n  <SoftLockDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "username",
+              "text": "\n    username=\"admin-ops\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "passkeysEnabled",
+              "text": "\n    passkeysEnabled={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUnlock",
+              "text": "\n    onUnlock={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSignOut",
+              "text": "\n    onSignOut={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "username",
+                "passkeysEnabled",
+                "onUnlock",
+                "onSignOut"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "auth-softlockdialog--rate-limited": {
+          "id": "auth-softlockdialog--rate-limited",
+          "name": "Rate Limited",
+          "snippet": "const RateLimited = () => (\n  <SoftLockDialog\n    open\n    username=\"admin-ops\"\n    passkeysEnabled={false}\n    onUnlock={fn()}\n    onSignOut={fn()}\n  />\n);",
+          "template": [
+            "const RateLimited = () => (\n  <SoftLockDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "username",
+              "text": "\n    username=\"admin-ops\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "passkeysEnabled",
+              "text": "\n    passkeysEnabled={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUnlock",
+              "text": "\n    onUnlock={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSignOut",
+              "text": "\n    onSignOut={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "username",
+                "passkeysEnabled",
+                "onUnlock",
+                "onSignOut"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "auth-softlockdialog--totp-step": {
+          "id": "auth-softlockdialog--totp-step",
+          "name": "Totp Step",
+          "snippet": "const TotpStep = () => (\n  <SoftLockDialog\n    open\n    username=\"admin-ops\"\n    passkeysEnabled={false}\n    onUnlock={fn()}\n    onSignOut={fn()}\n  />\n);",
+          "template": [
+            "const TotpStep = () => (\n  <SoftLockDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "username",
+              "text": "\n    username=\"admin-ops\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "passkeysEnabled",
+              "text": "\n    passkeysEnabled={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUnlock",
+              "text": "\n    onUnlock={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSignOut",
+              "text": "\n    onSignOut={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "username",
+                "passkeysEnabled",
+                "onUnlock",
+                "onSignOut"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "auth-softlockdialog--mobile": {
+          "id": "auth-softlockdialog--mobile",
+          "name": "Mobile",
+          "snippet": "const Mobile = () => (\n  <SoftLockDialog\n    open\n    username=\"admin-ops\"\n    passkeysEnabled\n    onUnlock={fn()}\n    onSignOut={fn()}\n  />\n);",
+          "template": [
+            "const Mobile = () => (\n  <SoftLockDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "username",
+              "text": "\n    username=\"admin-ops\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "passkeysEnabled",
+              "text": "\n    passkeysEnabled",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUnlock",
+              "text": "\n    onUnlock={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSignOut",
+              "text": "\n    onSignOut={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "username",
+                "passkeysEnabled",
+                "onUnlock",
+                "onSignOut"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "auth-softlockdialog--russian-locale": {
+          "id": "auth-softlockdialog--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <SoftLockDialog\n    open\n    username=\"admin-ops\"\n    passkeysEnabled\n    onUnlock={fn()}\n    onSignOut={fn()}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <SoftLockDialog",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "username",
+              "text": "\n    username=\"admin-ops\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "passkeysEnabled",
+              "text": "\n    passkeysEnabled",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUnlock",
+              "text": "\n    onUnlock={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSignOut",
+              "text": "\n    onSignOut={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "username",
+                "passkeysEnabled",
+                "onUnlock",
+                "onSignOut"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
