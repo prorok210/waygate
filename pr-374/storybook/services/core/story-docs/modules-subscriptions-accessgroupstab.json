@@ -1,0 +1,733 @@
+{
+  "components": {
+    "modules-subscriptions-accessgroupstab": {
+      "id": "modules-subscriptions-accessgroupstab",
+      "name": "AccessGroupsTab",
+      "path": "./src/modules/subscriptions/ui/AccessGroupsTab.stories.tsx",
+      "import": "import { AccessGroupsTab } from './AccessGroupsTab';\nimport { MOCK_ACCESS_GROUPS, MOCK_CHAINS } from '@/app/mocks/fixtures';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "modules-subscriptions-accessgroupstab--default": {
+          "id": "modules-subscriptions-accessgroupstab--default",
+          "name": "Default",
+          "snippet": "const Default = () => (\n  <AccessGroupsTab\n    groups={MOCK_ACCESS_GROUPS}\n    chains={MOCK_CHAINS}\n    isLoading={false}\n    errorMessage={null}\n    canMutate\n    formState={{ open: false, mode: 'create', group: null }}\n    deleteTarget={null}\n    saving={false}\n    deleting={false}\n    onRetry={fn()}\n    onOpenCreate={fn()}\n    onOpenEdit={fn()}\n    onCloseForm={fn()}\n    onCreate={fn(async () => undefined)}\n    onUpdate={fn(async () => undefined)}\n    onRequestDelete={fn()}\n    onCancelDelete={fn()}\n    onConfirmDelete={fn(async () => undefined)}\n  />\n);",
+          "template": [
+            "const Default = () => (\n  <AccessGroupsTab",
+            {
+              "kind": "attr",
+              "arg": "groups",
+              "text": "\n    groups={MOCK_ACCESS_GROUPS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={MOCK_CHAINS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isLoading",
+              "text": "\n    isLoading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "errorMessage",
+              "text": "\n    errorMessage={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "formState",
+              "text": "\n    formState={{ open: false, mode: 'create', group: null }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "deleteTarget",
+              "text": "\n    deleteTarget={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "saving",
+              "text": "\n    saving={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "deleting",
+              "text": "\n    deleting={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenCreate",
+              "text": "\n    onOpenCreate={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenEdit",
+              "text": "\n    onOpenEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCloseForm",
+              "text": "\n    onCloseForm={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCreate",
+              "text": "\n    onCreate={fn(async () => undefined)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUpdate",
+              "text": "\n    onUpdate={fn(async () => undefined)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRequestDelete",
+              "text": "\n    onRequestDelete={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCancelDelete",
+              "text": "\n    onCancelDelete={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onConfirmDelete",
+              "text": "\n    onConfirmDelete={fn(async () => undefined)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "groups",
+                "chains",
+                "isLoading",
+                "errorMessage",
+                "canMutate",
+                "formState",
+                "deleteTarget",
+                "saving",
+                "deleting",
+                "onRetry",
+                "onOpenCreate",
+                "onOpenEdit",
+                "onCloseForm",
+                "onCreate",
+                "onUpdate",
+                "onRequestDelete",
+                "onCancelDelete",
+                "onConfirmDelete"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "modules-subscriptions-accessgroupstab--empty": {
+          "id": "modules-subscriptions-accessgroupstab--empty",
+          "name": "Empty",
+          "snippet": "const Empty = () => (\n  <AccessGroupsTab\n    groups={[]}\n    chains={MOCK_CHAINS}\n    isLoading={false}\n    errorMessage={null}\n    canMutate\n    formState={{ open: false, mode: 'create', group: null }}\n    deleteTarget={null}\n    saving={false}\n    deleting={false}\n    onRetry={fn()}\n    onOpenCreate={fn()}\n    onOpenEdit={fn()}\n    onCloseForm={fn()}\n    onCreate={fn(async () => undefined)}\n    onUpdate={fn(async () => undefined)}\n    onRequestDelete={fn()}\n    onCancelDelete={fn()}\n    onConfirmDelete={fn(async () => undefined)}\n  />\n);",
+          "template": [
+            "const Empty = () => (\n  <AccessGroupsTab",
+            {
+              "kind": "attr",
+              "arg": "groups",
+              "text": "\n    groups={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={MOCK_CHAINS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isLoading",
+              "text": "\n    isLoading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "errorMessage",
+              "text": "\n    errorMessage={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "formState",
+              "text": "\n    formState={{ open: false, mode: 'create', group: null }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "deleteTarget",
+              "text": "\n    deleteTarget={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "saving",
+              "text": "\n    saving={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "deleting",
+              "text": "\n    deleting={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenCreate",
+              "text": "\n    onOpenCreate={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenEdit",
+              "text": "\n    onOpenEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCloseForm",
+              "text": "\n    onCloseForm={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCreate",
+              "text": "\n    onCreate={fn(async () => undefined)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUpdate",
+              "text": "\n    onUpdate={fn(async () => undefined)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRequestDelete",
+              "text": "\n    onRequestDelete={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCancelDelete",
+              "text": "\n    onCancelDelete={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onConfirmDelete",
+              "text": "\n    onConfirmDelete={fn(async () => undefined)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "groups",
+                "chains",
+                "isLoading",
+                "errorMessage",
+                "canMutate",
+                "formState",
+                "deleteTarget",
+                "saving",
+                "deleting",
+                "onRetry",
+                "onOpenCreate",
+                "onOpenEdit",
+                "onCloseForm",
+                "onCreate",
+                "onUpdate",
+                "onRequestDelete",
+                "onCancelDelete",
+                "onConfirmDelete"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "modules-subscriptions-accessgroupstab--viewer-read-only": {
+          "id": "modules-subscriptions-accessgroupstab--viewer-read-only",
+          "name": "Viewer Read Only",
+          "snippet": "const ViewerReadOnly = () => (\n  <AccessGroupsTab\n    groups={MOCK_ACCESS_GROUPS}\n    chains={MOCK_CHAINS}\n    isLoading={false}\n    errorMessage={null}\n    canMutate={false}\n    formState={{ open: false, mode: 'create', group: null }}\n    deleteTarget={null}\n    saving={false}\n    deleting={false}\n    onRetry={fn()}\n    onOpenCreate={fn()}\n    onOpenEdit={fn()}\n    onCloseForm={fn()}\n    onCreate={fn(async () => undefined)}\n    onUpdate={fn(async () => undefined)}\n    onRequestDelete={fn()}\n    onCancelDelete={fn()}\n    onConfirmDelete={fn(async () => undefined)}\n  />\n);",
+          "template": [
+            "const ViewerReadOnly = () => (\n  <AccessGroupsTab",
+            {
+              "kind": "attr",
+              "arg": "groups",
+              "text": "\n    groups={MOCK_ACCESS_GROUPS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={MOCK_CHAINS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isLoading",
+              "text": "\n    isLoading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "errorMessage",
+              "text": "\n    errorMessage={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "formState",
+              "text": "\n    formState={{ open: false, mode: 'create', group: null }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "deleteTarget",
+              "text": "\n    deleteTarget={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "saving",
+              "text": "\n    saving={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "deleting",
+              "text": "\n    deleting={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenCreate",
+              "text": "\n    onOpenCreate={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenEdit",
+              "text": "\n    onOpenEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCloseForm",
+              "text": "\n    onCloseForm={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCreate",
+              "text": "\n    onCreate={fn(async () => undefined)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUpdate",
+              "text": "\n    onUpdate={fn(async () => undefined)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRequestDelete",
+              "text": "\n    onRequestDelete={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCancelDelete",
+              "text": "\n    onCancelDelete={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onConfirmDelete",
+              "text": "\n    onConfirmDelete={fn(async () => undefined)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "groups",
+                "chains",
+                "isLoading",
+                "errorMessage",
+                "canMutate",
+                "formState",
+                "deleteTarget",
+                "saving",
+                "deleting",
+                "onRetry",
+                "onOpenCreate",
+                "onOpenEdit",
+                "onCloseForm",
+                "onCreate",
+                "onUpdate",
+                "onRequestDelete",
+                "onCancelDelete",
+                "onConfirmDelete"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "modules-subscriptions-accessgroupstab--load-error": {
+          "id": "modules-subscriptions-accessgroupstab--load-error",
+          "name": "Load Error",
+          "snippet": "const LoadError = () => (\n  <AccessGroupsTab\n    groups={MOCK_ACCESS_GROUPS}\n    chains={MOCK_CHAINS}\n    isLoading={false}\n    errorMessage=\"Failed to load access groups.\"\n    canMutate\n    formState={{ open: false, mode: 'create', group: null }}\n    deleteTarget={null}\n    saving={false}\n    deleting={false}\n    onRetry={fn()}\n    onOpenCreate={fn()}\n    onOpenEdit={fn()}\n    onCloseForm={fn()}\n    onCreate={fn(async () => undefined)}\n    onUpdate={fn(async () => undefined)}\n    onRequestDelete={fn()}\n    onCancelDelete={fn()}\n    onConfirmDelete={fn(async () => undefined)}\n  />\n);",
+          "template": [
+            "const LoadError = () => (\n  <AccessGroupsTab",
+            {
+              "kind": "attr",
+              "arg": "groups",
+              "text": "\n    groups={MOCK_ACCESS_GROUPS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={MOCK_CHAINS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isLoading",
+              "text": "\n    isLoading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "errorMessage",
+              "text": "\n    errorMessage=\"Failed to load access groups.\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "formState",
+              "text": "\n    formState={{ open: false, mode: 'create', group: null }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "deleteTarget",
+              "text": "\n    deleteTarget={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "saving",
+              "text": "\n    saving={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "deleting",
+              "text": "\n    deleting={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenCreate",
+              "text": "\n    onOpenCreate={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenEdit",
+              "text": "\n    onOpenEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCloseForm",
+              "text": "\n    onCloseForm={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCreate",
+              "text": "\n    onCreate={fn(async () => undefined)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUpdate",
+              "text": "\n    onUpdate={fn(async () => undefined)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRequestDelete",
+              "text": "\n    onRequestDelete={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCancelDelete",
+              "text": "\n    onCancelDelete={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onConfirmDelete",
+              "text": "\n    onConfirmDelete={fn(async () => undefined)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "groups",
+                "chains",
+                "isLoading",
+                "errorMessage",
+                "canMutate",
+                "formState",
+                "deleteTarget",
+                "saving",
+                "deleting",
+                "onRetry",
+                "onOpenCreate",
+                "onOpenEdit",
+                "onCloseForm",
+                "onCreate",
+                "onUpdate",
+                "onRequestDelete",
+                "onCancelDelete",
+                "onConfirmDelete"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "modules-subscriptions-accessgroupstab--mobile-viewport": {
+          "id": "modules-subscriptions-accessgroupstab--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => (\n  <AccessGroupsTab\n    groups={MOCK_ACCESS_GROUPS}\n    chains={MOCK_CHAINS}\n    isLoading={false}\n    errorMessage={null}\n    canMutate\n    formState={{ open: false, mode: 'create', group: null }}\n    deleteTarget={null}\n    saving={false}\n    deleting={false}\n    onRetry={fn()}\n    onOpenCreate={fn()}\n    onOpenEdit={fn()}\n    onCloseForm={fn()}\n    onCreate={fn(async () => undefined)}\n    onUpdate={fn(async () => undefined)}\n    onRequestDelete={fn()}\n    onCancelDelete={fn()}\n    onConfirmDelete={fn(async () => undefined)}\n  />\n);",
+          "template": [
+            "const MobileViewport = () => (\n  <AccessGroupsTab",
+            {
+              "kind": "attr",
+              "arg": "groups",
+              "text": "\n    groups={MOCK_ACCESS_GROUPS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={MOCK_CHAINS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isLoading",
+              "text": "\n    isLoading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "errorMessage",
+              "text": "\n    errorMessage={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "formState",
+              "text": "\n    formState={{ open: false, mode: 'create', group: null }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "deleteTarget",
+              "text": "\n    deleteTarget={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "saving",
+              "text": "\n    saving={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "deleting",
+              "text": "\n    deleting={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenCreate",
+              "text": "\n    onOpenCreate={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenEdit",
+              "text": "\n    onOpenEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCloseForm",
+              "text": "\n    onCloseForm={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCreate",
+              "text": "\n    onCreate={fn(async () => undefined)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUpdate",
+              "text": "\n    onUpdate={fn(async () => undefined)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRequestDelete",
+              "text": "\n    onRequestDelete={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCancelDelete",
+              "text": "\n    onCancelDelete={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onConfirmDelete",
+              "text": "\n    onConfirmDelete={fn(async () => undefined)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "groups",
+                "chains",
+                "isLoading",
+                "errorMessage",
+                "canMutate",
+                "formState",
+                "deleteTarget",
+                "saving",
+                "deleting",
+                "onRetry",
+                "onOpenCreate",
+                "onOpenEdit",
+                "onCloseForm",
+                "onCreate",
+                "onUpdate",
+                "onRequestDelete",
+                "onCancelDelete",
+                "onConfirmDelete"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
