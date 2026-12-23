@@ -130,30 +130,45 @@ func (d *DualProcessSupervisor) ApplySidecar(ctx context.Context, cfg SidecarCon
 		return fmt.Errorf("agent: swap sni-mux config: %w", err)
 	}
 
+	cfgCopy := cfg
+	cfgCopy.Args = append([]string(nil), cfg.Args...)
+	cfgCopy.ConfigPath = cfgPath
+
 	spec := CoreProcessSpec{
-		CoreType:   cfg.CoreType,
-		BinaryPath: cfg.BinaryPath,
-		Args:       append([]string(nil), cfg.Args...),
+		CoreType:   cfgCopy.CoreType,
+		BinaryPath: cfgCopy.BinaryPath,
+		Args:       append([]string(nil), cfgCopy.Args...),
 		ConfigPath: cfgPath,
-		WorkDir:    cfg.WorkDir,
+		WorkDir:    cfgCopy.WorkDir,
 	}
 	if err := d.sidecar.Restart(ctx, spec); err != nil {
 		rollbackErr := d.rollbackSidecarLocked(ctx, cfgPath, prevBytes, hadPrev)
 		return errors.Join(fmt.Errorf("agent: start sni-mux sidecar failed: %w", err), rollbackErr)
 	}
 
-	if err := writeFileAtomic0600(d.lastGoodPath, configBytes); err != nil {
+	lastGoodPath := d.lastGoodPathFor(cfgPath)
+	if err := writeFileAtomic0600(lastGoodPath, configBytes); err != nil {
 		rollbackErr := d.rollbackSidecarLocked(ctx, cfgPath, prevBytes, hadPrev)
 		return errors.Join(fmt.Errorf("agent: persist sni-mux last-good config: %w", err), rollbackErr)
 	}
-	d.sidecarCfg = cfg
+	d.sidecarCfg = cfgCopy
 	d.sidecarEnabled = true
 	return nil
+}
+
+func (d *DualProcessSupervisor) lastGoodPathFor(cfgPath string) string {
+	if filepath.Clean(cfgPath) == filepath.Clean(d.sidecarCfgPath) {
+		return d.lastGoodPath
+	}
+	return filepath.Join(filepath.Dir(cfgPath), filepath.Base(cfgPath)+".last-good")
 }
 
 func (d *DualProcessSupervisor) rollbackSidecarLocked(ctx context.Context, cfgPath string, prevBytes []byte, hadPrev bool) error {
 	if !hadPrev {
 		_ = os.Remove(cfgPath)
+		if d.sidecarEnabled && d.sidecarCfg.ConfigPath != "" && filepath.Clean(d.sidecarCfg.ConfigPath) != filepath.Clean(cfgPath) {
+			return d.restartSidecarLocked(ctx)
+		}
 		return d.sidecar.StopAny(ctx)
 	}
 	if err := writeFileAtomic0600(cfgPath, prevBytes); err != nil {
@@ -161,6 +176,14 @@ func (d *DualProcessSupervisor) rollbackSidecarLocked(ctx context.Context, cfgPa
 	}
 	if !d.sidecarEnabled {
 		return nil
+	}
+	return d.restartSidecarLocked(ctx)
+}
+
+func (d *DualProcessSupervisor) restartSidecarLocked(ctx context.Context) error {
+	cfgPath := d.sidecarCfg.ConfigPath
+	if cfgPath == "" {
+		cfgPath = d.sidecarCfgPath
 	}
 	spec := CoreProcessSpec{
 		CoreType:   d.sidecarCfg.CoreType,

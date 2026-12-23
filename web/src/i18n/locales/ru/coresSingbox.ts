@@ -101,8 +101,8 @@ export const coresSingboxRu = {
   anytlsFallbackServerLabel: 'Сервер fallback AnyTLS',
   anytlsFallbackPortLabel: 'Порт fallback AnyTLS',
   anytlsFallbackWarning:
-    'Необязательный loopback fallback на cover-site. Официальный SagerNet/sing-box v1.14.10 (issue #4652) отклоняет неизвестное поле «fallback» при проверке sing-box check; оставьте пустым на стандартной сборке.',
+    'Требуется патченная сборка sing-box с поддержкой anytls.fallback. Официальный SagerNet/sing-box v1.14.10 (issue #4652) отклоняет неизвестное поле «fallback» при проверке sing-box check; оставьте пустым на стандартной сборке.',
   validationAnytlsFallbackLoopback: 'Сервер fallback должен быть loopback IP (127.0.0.1 или ::1).',
   validationAnytlsFallbackPort:
-    'Порт fallback должен быть от 1 до 65535 и отличаться от API-портов (9090, 10085) и порта входа.',
+    'Порт fallback должен быть от 1 до 65535 и отличаться от зарезервированных портов (8090, 8091, 9090, 9223, 10085) и порта входа.',
 } as const satisfies DeepStringify<typeof coresSingboxEn>;

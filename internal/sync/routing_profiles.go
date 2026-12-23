@@ -50,6 +50,32 @@ func convertStoreRoutingProfiles(
 	return outProfiles, outBindings, nil
 }
 
+func collectBoundRoutingProfileGatewayIDs(state topology.ClusterState) map[int64]struct{} {
+	boundProfileIDs := make(map[int64]struct{})
+	for _, bindings := range state.NodeRoutingProfiles {
+		for _, b := range bindings {
+			if b.ProfileID > 0 {
+				boundProfileIDs[b.ProfileID] = struct{}{}
+			}
+		}
+	}
+	needed := make(map[int64]struct{})
+	for _, p := range state.RoutingProfiles {
+		if !p.Enabled || p.CoreType != topology.RoutingCoreTypeXray {
+			continue
+		}
+		if _, isBound := boundProfileIDs[p.ID]; !isBound {
+			continue
+		}
+		for _, r := range p.Rules {
+			if r.Action == topology.RoutingActionGateway && r.GatewayID > 0 {
+				needed[r.GatewayID] = struct{}{}
+			}
+		}
+	}
+	return needed
+}
+
 func (s *ClusterSyncer) resolveRoutingProfileGateways(
 	ctx context.Context,
 	state topology.ClusterState,
@@ -61,17 +87,7 @@ func (s *ClusterSyncer) resolveRoutingProfileGateways(
 	if !decryptSecrets || len(state.RoutingProfiles) == 0 || len(state.NodeRoutingProfiles) == 0 {
 		return nil, nil
 	}
-	needed := make(map[int64]struct{})
-	for _, p := range state.RoutingProfiles {
-		if !p.Enabled || p.CoreType != topology.RoutingCoreTypeXray {
-			continue
-		}
-		for _, r := range p.Rules {
-			if r.Action == topology.RoutingActionGateway && r.GatewayID > 0 {
-				needed[r.GatewayID] = struct{}{}
-			}
-		}
-	}
+	needed := collectBoundRoutingProfileGatewayIDs(state)
 	if len(needed) == 0 {
 		return nil, nil
 	}

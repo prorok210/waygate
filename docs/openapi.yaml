@@ -9734,6 +9734,7 @@ components:
       properties:
         bindings:
           type: array
+          maxItems: 64
           items:
             $ref: "#/components/schemas/NodeRoutingProfileBindingDTO"
 

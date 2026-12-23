@@ -54,6 +54,7 @@ export const routingProfilesRu = {
   toastDeleted: 'Профиль маршрутизации удалён',
   toastBindingsSaved: 'Привязки профилей узла обновлены',
   errorSaveFailed: 'Не удалось сохранить профиль маршрутизации.',
+  errorDeleteFailed: 'Не удалось удалить профиль маршрутизации.',
   errorDeleteConflict: 'Сначала отвяжите профиль от всех узлов перед удалением.',
   errorNameRequired: 'Имя должно начинаться с буквы или цифры и содержать только [a-zA-Z0-9._-].',
   errorNoRules: 'Добавьте хотя бы одно правило.',

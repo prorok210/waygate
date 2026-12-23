@@ -149,6 +149,22 @@ func findInboundPortOwner(inbounds []core.ClientInboundDescriptor, port int) str
 	return ""
 }
 
+// CheckNodeRoutingProfileCoreTypeConflict rejects changing a node's core_type while
+// routing profiles are still bound to that node.
+func CheckNodeRoutingProfileCoreTypeConflict(ctx context.Context, st *store.Store, prevCoreType, nextCoreType string, nodeID int64) (string, error) {
+	if NormalizeCoreTypeForDiff(prevCoreType) == NormalizeCoreTypeForDiff(nextCoreType) {
+		return "", nil
+	}
+	bindings, err := st.ListNodeRoutingProfiles(ctx, nodeID)
+	if err != nil {
+		return "", fmt.Errorf("failed to load node routing profile bindings: %w", err)
+	}
+	if len(bindings) > 0 {
+		return fmt.Sprintf("cannot change core_type from %q to %q while %d routing profile(s) are bound to this node", prevCoreType, nextCoreType, len(bindings)), nil
+	}
+	return "", nil
+}
+
 // CheckNodeTransitInboundRefs verifies no chain references a removed/disabled transit inbound on candidate.
 func CheckNodeTransitInboundRefs(reg *core.Registry, candidate *store.Node, chains []store.Chain) (string, error) {
 	reg = effectiveRegistry(reg)

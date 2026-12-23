@@ -374,4 +374,5 @@ export const chainsRu = {
   transitProtocolAuto: 'Авто (по входу)',
   poolGroupLabel: 'Группа пула',
   poolStrategyLabel: 'Стратегия пула',
+  poolStrategyDefault: 'По умолчанию (urltest)',
 } as const satisfies DeepStringify<typeof chainsEn>;

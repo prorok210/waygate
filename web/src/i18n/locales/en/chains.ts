@@ -370,4 +370,5 @@ export const chainsEn = {
   transitProtocolAuto: 'Auto (inbound default)',
   poolGroupLabel: 'Pool group',
   poolStrategyLabel: 'Pool strategy',
+  poolStrategyDefault: 'Default (urltest)',
 } as const;

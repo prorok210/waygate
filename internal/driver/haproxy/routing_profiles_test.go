@@ -33,7 +33,7 @@ func TestHAProxyRoutingProfilesRenderAndRejectInjection(t *testing.T) {
 		RoutingProfiles: []topology.RoutingProfileConfig{{
 			ID: 1, Name: "l4-guard", CoreType: topology.RoutingCoreTypeHAProxy, Enabled: true,
 			Rules: []topology.RoutingRuleConfig{
-				{Action: topology.HAProxyActionRateLimit, MaxConn: 50, RateLimitPerSec: 10, RateLimitWindowS: 10},
+				{Action: topology.HAProxyActionRateLimit, MaxConn: 50, RateLimitPerSec: 10, RateLimitWindowS: 20},
 				{Action: topology.HAProxyActionRateLimit, SourceCIDRs: []string{"2001:db8::/32"}, RateLimitPerSec: 5, RateLimitWindowS: 20},
 				{Action: topology.HAProxyActionReject, SourceCIDRs: []string{"203.0.113.0/24"}},
 				{Action: topology.HAProxyActionReject, SourceCIDRs: []string{"192.0.2.0/24"}, SNI: []string{"combo.example.com"}},
@@ -80,4 +80,49 @@ func TestHAProxyRoutingProfilesRenderAndRejectInjection(t *testing.T) {
 		NodeName: "edge-ha",
 	})
 	require.Error(t, err)
+
+	// Reject conflicting rate_limit_window_sec values sharing the same frontend.
+	state.RoutingProfiles[0].Rules = []topology.RoutingRuleConfig{
+		{Action: topology.HAProxyActionRateLimit, RateLimitPerSec: 10, RateLimitWindowS: 10},
+		{Action: topology.HAProxyActionRateLimit, SourceCIDRs: []string{"2001:db8::/32"}, RateLimitPerSec: 5, RateLimitWindowS: 20},
+	}
+	_, err = driverhaproxy.New().Render(core.RenderContext{
+		Registry: reg,
+		State:    state,
+		NodeName: "edge-ha",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "rate_limit_window_sec")
+
+	// Reject ambiguous backend_node_id when multiple chains on the same port target the same next-hop node.
+	haNode.CoreConfigJSON = `{"sni_routing_mode":"always"}`
+	state.Nodes[0] = haNode
+	state.Nodes[1].RealitySNI = "a.example.com"
+	state.Nodes[1].CoreConfigJSON = `{"client_inbounds":[{"tag":"alt","port":8450,"security_mode":"reality","reality_sni":"b.example.com","reality_dest":"www.example.com:443"}]}`
+	state.Chains = []topology.ChainConfig{
+		{
+			ID: 5, Name: "c-ha-1", EntryPort: 443, Enabled: true, EgressMode: topology.ChainModeDirect,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4},
+			},
+		},
+		{
+			ID: 6, Name: "c-ha-2", EntryPort: 443, ClientInboundTag: "alt", Enabled: true, EgressMode: topology.ChainModeDirect,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2, TransitFamily: topology.TransitFamilyIPv4},
+			},
+		},
+	}
+	state.RoutingProfiles[0].Rules = []topology.RoutingRuleConfig{
+		{Action: topology.HAProxyActionBackend, SNI: []string{"alias.example.com"}, BackendNodeID: 2},
+	}
+	_, err = driverhaproxy.New().Render(core.RenderContext{
+		Registry: reg,
+		State:    state,
+		NodeName: "edge-ha",
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "ambiguous")
 }

@@ -330,9 +330,9 @@ export function NodeCoreEditPage() {
           onSaveSuccess={goBackToCoreTab}
         />
       )}
-      {node && (effectiveDriver === 'xray' || effectiveDriver === 'haproxy') ? (
+      {node && (node.core_type === 'xray' || node.core_type === 'haproxy') ? (
         <div className="mt-4">
-          <NodeRoutingProfilesCard nodeId={node.id} coreType={effectiveDriver} />
+          <NodeRoutingProfilesCard nodeId={node.id} coreType={node.core_type} />
         </div>
       ) : null}
 

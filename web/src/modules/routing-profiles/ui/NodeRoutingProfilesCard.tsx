@@ -124,10 +124,11 @@ export function NodeRoutingProfilesCard({ nodeId, coreType }: NodeRoutingProfile
                 </div>
                 {checked ? (
                   <div className="flex items-center gap-2">
-                    <span className="type-meta text-fg-secondary">
+                    <label htmlFor={`rp-priority-${p.id}`} className="type-meta text-fg-secondary">
                       {t('routingProfiles.nodeCardPriorityLabel')}
-                    </span>
+                    </label>
                     <TextInput
+                      id={`rp-priority-${p.id}`}
                       monospace
                       disabled={!canMutate}
                       className="w-20"

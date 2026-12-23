@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -191,6 +192,9 @@ func (s *Store) UpdateRoutingProfileLocked(ctx context.Context, id int64, mergeF
 	for _, gwID := range gatewayIDs {
 		var exists int
 		if err := tx.QueryRow(ctx, `SELECT 1 FROM external_gateways WHERE id = $1`, gwID).Scan(&exists); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, fmt.Errorf("%w: referenced external gateway %d not found", ErrInvalidInput, gwID)
+			}
 			return nil, mapDBError("store: verify routing profile gateway", err)
 		}
 	}

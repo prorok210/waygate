@@ -261,6 +261,25 @@ func (s *Store) DeleteExternalGateway(ctx context.Context, id int64) error {
 		return fmt.Errorf("store: delete external gateway: %w: gateway is referenced by %d chain(s)", ErrConflict, refCount)
 	}
 
+	var profileRefCount int
+	if err := tx.QueryRow(ctx, `
+		SELECT COUNT(*)
+		FROM routing_profiles rp
+		WHERE jsonb_typeof(rp.rules_json) = 'array'
+		  AND EXISTS (
+			SELECT 1
+			FROM jsonb_array_elements(rp.rules_json) AS rule
+			WHERE rule->>'action' = 'gateway'
+			  AND rule->'gateway_id' = to_jsonb($1::bigint)
+		  )`,
+		id,
+	).Scan(&profileRefCount); err != nil {
+		return mapDBError("store: check external gateway routing profile references", err)
+	}
+	if profileRefCount > 0 {
+		return fmt.Errorf("store: delete external gateway: %w: gateway is referenced by %d routing profile(s)", ErrConflict, profileRefCount)
+	}
+
 	tag, err := tx.Exec(ctx, `DELETE FROM external_gateways WHERE id = $1`, id)
 	if err != nil {
 		return mapDeleteDBError("store: delete external gateway", err)

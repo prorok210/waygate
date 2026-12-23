@@ -100,6 +100,55 @@ func TestValidateRoutingProfileXrayAndHAProxyStrictSeparation(t *testing.T) {
 		Rules:    []RoutingRuleConfig{{Action: RoutingActionDirect, GatewayID: 1, Domains: []string{"example.com"}}},
 	}
 	require.Error(t, ValidateRoutingProfile(&badDirect))
+
+	// Reject source_cidrs on HAProxy backend rules (fail-closed rather than silently dropping).
+	badBackendCIDR := RoutingProfileConfig{
+		Name:     "bad-backend-cidr",
+		CoreType: RoutingCoreTypeHAProxy,
+		Rules: []RoutingRuleConfig{{
+			Action:        HAProxyActionBackend,
+			SNI:           []string{"app.example.com"},
+			SourceCIDRs:   []string{"203.0.113.0/24"},
+			BackendNodeID: 7,
+		}},
+	}
+	require.Error(t, ValidateRoutingProfile(&badBackendCIDR))
+}
+
+func TestValidateChainPoolsAndProtocolsFailClosed(t *testing.T) {
+	nodes := map[int64]CompiledNode{
+		1: {CoreType: CoreTypeXray, Cfg: NodeConfig{ID: 1, Name: "xray-entry"}},
+		2: {CoreType: CoreTypeSingbox, Cfg: NodeConfig{ID: 2, Name: "sb-1"}},
+		3: {CoreType: CoreTypeSingbox, Cfg: NodeConfig{ID: 3, Name: "sb-2"}},
+		4: {CoreType: CoreTypeSingbox, Cfg: NodeConfig{ID: 4, Name: "sb-3"}},
+		5: {CoreType: CoreTypeXray, Cfg: NodeConfig{ID: 5, Name: "xray-exit"}},
+	}
+
+	// Reject transit_protocol: anytls from Xray upstream node.
+	err := validateChainPoolsAndProtocols(1, []ChainHopConfig{
+		{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
+		{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 2, TransitProtocol: ClientProtocolAnyTLS},
+	}, nodes)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "anytls")
+
+	// Reject transit_protocol: anytls targeting Xray node.
+	err = validateChainPoolsAndProtocols(2, []ChainHopConfig{
+		{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 2},
+		{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 5, TransitProtocol: ClientProtocolAnyTLS},
+	}, nodes)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "anytls")
+
+	// Reject 3+ hop failover pool targeting an Xray upstream node at validation time.
+	err = validateChainPoolsAndProtocols(3, []ChainHopConfig{
+		{HopOrder: 0, Kind: ChainHopKindNode, NodeID: 1},
+		{HopOrder: 1, Kind: ChainHopKindNode, NodeID: 2, PoolGroup: "eu", PoolStrategy: PoolStrategyFailover},
+		{HopOrder: 2, Kind: ChainHopKindNode, NodeID: 3, PoolGroup: "eu", PoolStrategy: PoolStrategyFailover},
+		{HopOrder: 3, Kind: ChainHopKindNode, NodeID: 4, PoolGroup: "eu", PoolStrategy: PoolStrategyFailover},
+	}, nodes)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "failover")
 }
 
 func TestResolveNodeRoutingProfilesOrderingAndFiltering(t *testing.T) {

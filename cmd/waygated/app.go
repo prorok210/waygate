@@ -1218,6 +1218,8 @@ func (a *App) initLeaderElector() {
 	if a.leaderElector != nil || a.store == nil || a.store.Pool() == nil {
 		return
 	}
+	// Leader election holds a pinned session-level advisory lock on the shared pool;
+	// requires session-mode PostgreSQL (not transaction pooling) and max_conns >= 2.
 	elector, err := clusterelect.NewLeaderElector(clusterelect.LeaderConfig{
 		Pool:   a.store.Pool(),
 		Logger: a.logger,

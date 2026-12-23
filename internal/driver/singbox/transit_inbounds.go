@@ -174,6 +174,9 @@ func validateSingboxTransitInboundSecurity(tin *TransitInboundConfig, sec string
 
 func validateSingboxTransitInboundProtocolFields(tin *TransitInboundConfig) error {
 	proto := tin.EffectiveProtocol()
+	if proto != topology.ClientProtocolHysteria2 && hasSingboxTransitHysteria2Params(tin) {
+		return fmt.Errorf("xray: singbox transit_inbound %q hysteria2 fields (obfs, obfs_password, up_mbps, down_mbps) are only valid for protocol %q", tin.Tag, topology.ClientProtocolHysteria2)
+	}
 	if proto == topology.ClientProtocolAnyTLS {
 		if tin.WSPath != "" || tin.WSHost != "" || tin.GRPCServiceName != "" {
 			return fmt.Errorf("xray: singbox transit_inbound %q vless transport fields (ws_path, ws_host, grpc_service_name) are not valid for protocol %q", tin.Tag, topology.ClientProtocolAnyTLS)
@@ -197,6 +200,13 @@ func validateSingboxTransitInboundProtocolFields(tin *TransitInboundConfig) erro
 		return validateSingboxTransitHysteria2Fields(tin)
 	}
 	return validateSingboxTransitInboundTransportFields(tin)
+}
+
+func hasSingboxTransitHysteria2Params(tin *TransitInboundConfig) bool {
+	return strings.TrimSpace(tin.Obfs) != "" ||
+		strings.TrimSpace(tin.ObfsPassword) != "" ||
+		tin.UpMbps != 0 ||
+		tin.DownMbps != 0
 }
 
 func validateSingboxTransitHysteria2Fields(tin *TransitInboundConfig) error {

@@ -995,6 +995,9 @@ func (a *singboxPlanAccumulator) buildSingboxBalancerMembers(canon singboxCanoni
 	if fbTag == "" {
 		return []string{primaryTag, secondaryTag}, nil
 	}
+	if err := a.validateInboundTransitProtocol(nextHop, fbTag, nextVN, topology.TransitFamilyIPv4); err != nil {
+		return nil, err
+	}
 	fallbackTag := canon.outPrefix + "-fb"
 	if err := a.addNextHopOutboundForInboundWithUUID(fallbackTag, fbTag, nextVN, topology.TransitFamilyIPv4, canon.transitUUID); err != nil {
 		return nil, err
@@ -1003,10 +1006,20 @@ func (a *singboxPlanAccumulator) buildSingboxBalancerMembers(canon singboxCanoni
 }
 
 func (a *singboxPlanAccumulator) validateHopTransitProtocol(nextHop topology.ChainHopConfig, nextVN topology.CompiledNode, family string) error {
+	if err := a.validateInboundTransitProtocol(nextHop, nextHop.TransitInboundTag, nextVN, family); err != nil {
+		return err
+	}
+	if fbTag := strings.TrimSpace(nextHop.FallbackTransitInboundTag); fbTag != "" {
+		return a.validateInboundTransitProtocol(nextHop, fbTag, nextVN, family)
+	}
+	return nil
+}
+
+func (a *singboxPlanAccumulator) validateInboundTransitProtocol(nextHop topology.ChainHopConfig, inboundTag string, nextVN topology.CompiledNode, family string) error {
 	if family == topology.TransitFamilyWG0 || nextHop.TransitProtocol == "" {
 		return nil
 	}
-	tin, err := topology.ResolveNodeTransitInbound(nextVN, nextHop.TransitInboundTag, a.compiled.Defaults)
+	tin, err := topology.ResolveNodeTransitInbound(nextVN, inboundTag, a.compiled.Defaults)
 	if err != nil {
 		return err
 	}

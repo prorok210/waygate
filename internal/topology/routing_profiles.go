@@ -462,6 +462,9 @@ func validateHAProxyRuleAction(idx int, r *RoutingRuleConfig) error {
 			r.RateLimitWindowS = 10
 		}
 	case HAProxyActionBackend:
+		if len(r.SourceCIDRs) > 0 {
+			return fmt.Errorf("topology: haproxy rule[%d] action %q does not support source_cidrs", idx, r.Action)
+		}
 		if len(r.SNI) == 0 || r.BackendNodeID <= 0 {
 			return fmt.Errorf("topology: haproxy rule[%d] action %q requires sni and backend_node_id > 0", idx, r.Action)
 		}

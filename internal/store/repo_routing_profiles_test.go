@@ -2,11 +2,16 @@ package store
 
 import (
 	"context"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+func formatInt64(v int64) string {
+	return strconv.FormatInt(v, 10)
+}
 
 func TestRoutingProfilesCRUDNodeBindingAndDeleteConflict(t *testing.T) {
 	t.Parallel()
@@ -63,11 +68,37 @@ func TestRoutingProfilesCRUDNodeBindingAndDeleteConflict(t *testing.T) {
 	require.ErrorIs(t, err, ErrConflict)
 	xp.CoreType = "xray"
 
+	// Cannot change node core_type via UpdateNode or PersistNodeCoreSwitch while routing profiles are bound.
+	xrayNode.CoreType = "haproxy"
+	err = st.UpdateNode(ctx, xrayNode)
+	require.ErrorIs(t, err, ErrConflict)
+	_, err = st.PersistNodeCoreSwitch(ctx, xrayNode, NodeRuntimeStatus{LastSeenAt: xrayNode.UpdatedAt})
+	require.ErrorIs(t, err, ErrConflict)
+	xrayNode.CoreType = "xray"
+
 	// Snapshot includes routing profiles and bindings.
 	snap, err := st.LoadClusterSnapshot(ctx)
 	require.NoError(t, err)
 	require.Len(t, snap.RoutingProfiles, 2)
 	require.Len(t, snap.NodeRoutingProfiles, 1)
+
+	// External gateway referenced by a routing profile cannot be deleted (ErrConflict).
+	gw := &ExternalGateway{
+		Name: "rp-gw-guard", Protocol: "vless", ConfigEnc: "v1:placeholder",
+		SummaryJSON: `{"host":"203.0.113.50","port":443}`,
+	}
+	require.NoError(t, st.CreateExternalGateway(ctx, gw))
+	gwProfile := &RoutingProfile{
+		Name:      "route-to-gw",
+		CoreType:  "xray",
+		RulesJSON: `[{"action":"gateway","domains":["app.example.com"],"gateway_id":` + formatInt64(gw.ID) + `}]`,
+		Enabled:   true,
+	}
+	require.NoError(t, st.CreateRoutingProfile(ctx, gwProfile))
+	err = st.DeleteExternalGateway(ctx, gw.ID)
+	require.ErrorIs(t, err, ErrConflict)
+	require.NoError(t, st.DeleteRoutingProfile(ctx, gwProfile.ID))
+	require.NoError(t, st.DeleteExternalGateway(ctx, gw.ID))
 
 	// Unbind and delete cleanly.
 	require.NoError(t, st.ReplaceNodeRoutingProfiles(ctx, xrayNode.ID, nil))

@@ -37,7 +37,31 @@ func collectHAProxyRoutingRules(profiles []topology.RoutingProfileConfig) (
 			}
 		}
 	}
+	if err = validateHAProxyRateLimitWindows(rateLimits); err != nil {
+		return nil, nil, nil, nil, err
+	}
 	return rateLimits, cidrRejects, sniRejects, sniBackends, nil
+}
+
+func validateHAProxyRateLimitWindows(rateLimits []topology.RoutingRuleConfig) error {
+	seenWin := 0
+	for _, r := range rateLimits {
+		if r.RateLimitPerSec <= 0 {
+			continue
+		}
+		win := r.RateLimitWindowS
+		if win <= 0 {
+			win = 10
+		}
+		if seenWin == 0 {
+			seenWin = win
+			continue
+		}
+		if win != seenWin {
+			return fmt.Errorf("core: haproxy rate_limit rules sharing a frontend must use the same rate_limit_window_sec (got %ds and %ds)", seenWin, win)
+		}
+	}
+	return nil
 }
 
 func summarizeHAProxyRateLimits(rateLimits []topology.RoutingRuleConfig) (hasConn, hasRate bool, maxWin int) {
@@ -139,12 +163,21 @@ func writeHAProxySNIBackendRules(
 	sniBackends []topology.RoutingRuleConfig,
 ) error {
 	backendByNodeID := make(map[int64]int64, len(edgesOnPort))
+	ambiguousNodeIDs := make(map[int64]bool)
 	for _, e := range edgesOnPort {
-		if e.NextHopNodeID > 0 {
-			backendByNodeID[e.NextHopNodeID] = e.ChainID
+		if e.NextHopNodeID <= 0 {
+			continue
 		}
+		if prevChainID, exists := backendByNodeID[e.NextHopNodeID]; exists && prevChainID != e.ChainID {
+			ambiguousNodeIDs[e.NextHopNodeID] = true
+			continue
+		}
+		backendByNodeID[e.NextHopNodeID] = e.ChainID
 	}
 	for _, r := range sniBackends {
+		if ambiguousNodeIDs[r.BackendNodeID] {
+			return fmt.Errorf("core: haproxy node %q port %d routing rule targets ambiguous backend_node_id %d referenced by multiple chains", nodeName, port, r.BackendNodeID)
+		}
 		chainID, ok := backendByNodeID[r.BackendNodeID]
 		if !ok {
 			continue

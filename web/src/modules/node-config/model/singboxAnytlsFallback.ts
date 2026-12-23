@@ -27,6 +27,8 @@ export function applyAnytlsFallback(
   }
 }
 
+const RESERVED_LOOPBACK_FALLBACK_PORTS = new Set([8090, 8091, 9090, 9223, 10085]);
+
 export function validateAnytlsFallback(
   serverRaw: string,
   portRaw: string,
@@ -45,8 +47,7 @@ export function validateAnytlsFallback(
     !fbPort ||
     fbPort < 1 ||
     fbPort > 65535 ||
-    fbPort === 9090 ||
-    fbPort === 10085 ||
+    RESERVED_LOOPBACK_FALLBACK_PORTS.has(fbPort) ||
     (listenPort !== undefined && fbPort === listenPort)
   ) {
     errs.fallback_server_port = t('cores.singboxForm.validationAnytlsFallbackPort');

@@ -92,19 +92,7 @@ func routingProfileGatewayIDs(cfg *topology.RoutingProfileConfig) []int64 {
 	return ids
 }
 
-func (s *Server) validateAndMarshalRoutingProfile(r *http.Request, cfg *topology.RoutingProfileConfig) (string, error) {
-	if err := topology.ValidateRoutingProfile(cfg); err != nil {
-		return "", err
-	}
-	if err := s.validateRoutingProfileGateways(r, cfg); err != nil {
-		return "", err
-	}
-	rulesBytes, err := json.Marshal(nonNilRules(cfg.Rules))
-	if err != nil {
-		return "", errors.New("invalid rules")
-	}
-	return string(rulesBytes), nil
-}
+const maxNodeRoutingProfileBindings = 64
 
 func (s *Server) routeRoutingProfiles(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requireAuth(w, r)
@@ -152,19 +140,24 @@ func (s *Server) handleCreateRoutingProfile(w http.ResponseWriter, r *http.Reque
 		Rules:       req.Rules,
 		Enabled:     enabled,
 	}
-	rulesJSON, err := s.validateAndMarshalRoutingProfile(r, &cfg)
-	if err != nil {
-		if errors.Is(err, errRoutingGatewayNotFound) || errors.Is(err, errRoutingValidation) {
-			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
-			return
-		}
-		if err := topology.ValidateRoutingProfile(&cfg); err != nil {
+	if err := topology.ValidateRoutingProfile(&cfg); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
+	if err := s.validateRoutingProfileGateways(r, &cfg); err != nil {
+		if errors.Is(err, errRoutingGatewayNotFound) {
 			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 			return
 		}
 		writeStoreError(w, err, "referenced external gateway not found", "routing profile conflict")
 		return
 	}
+	rulesBytes, err := json.Marshal(nonNilRules(cfg.Rules))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid rules")
+		return
+	}
+	rulesJSON := string(rulesBytes)
 	row := &store.RoutingProfile{
 		Name:        cfg.Name,
 		CoreType:    cfg.CoreType,
@@ -295,8 +288,8 @@ func (s *Server) handleRoutingProfilePatch(w http.ResponseWriter, r *http.Reques
 			writeError(w, http.StatusBadRequest, "bad_request", errValidation.Error())
 			return
 		}
-		if errors.Is(err, store.ErrNotFound) {
-			writeStoreError(w, err, "routing profile or referenced gateway not found", "routing profile conflict")
+		if errors.Is(err, store.ErrInvalidInput) {
+			writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 			return
 		}
 		writeStoreError(w, err, "routing profile not found", "routing profile conflict")
@@ -347,6 +340,10 @@ func (s *Server) routeNodeRoutingProfiles(w http.ResponseWriter, r *http.Request
 			handleDecodeError(w, err)
 			return
 		}
+		if len(req.Bindings) > maxNodeRoutingProfileBindings {
+			writeError(w, http.StatusBadRequest, "bad_request", "too many routing profile bindings (max 64)")
+			return
+		}
 		bindings := make([]store.NodeRoutingProfile, len(req.Bindings))
 		for i, b := range req.Bindings {
 			bindings[i] = store.NodeRoutingProfile{
@@ -367,10 +364,7 @@ func (s *Server) routeNodeRoutingProfiles(w http.ResponseWriter, r *http.Request
 	}
 }
 
-var (
-	errRoutingValidation      = errors.New("invalid routing profile")
-	errRoutingGatewayNotFound = errors.New("referenced external gateway not found")
-)
+var errRoutingGatewayNotFound = errors.New("referenced external gateway not found")
 
 func (s *Server) validateRoutingProfileGateways(r *http.Request, cfg *topology.RoutingProfileConfig) error {
 	for _, gwID := range routingProfileGatewayIDs(cfg) {

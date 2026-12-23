@@ -15,7 +15,7 @@ export function CanvasHopPoolFields({ index, hop, canMutate, onChange }: CanvasH
 
   return (
     <details className="rounded-sm border border-line-hairline bg-input/30 px-2 py-1.5">
-      <summary className="type-meta cursor-pointer text-fg-secondary select-none">
+      <summary className="type-meta flex min-h-9 cursor-pointer items-center text-fg-secondary select-none">
         {t('chains.hopAdvancedPoolSummary')}
       </summary>
       <div className="mt-2 flex flex-col gap-2">
@@ -70,7 +70,7 @@ export function CanvasHopPoolFields({ index, hop, canMutate, onChange }: CanvasH
                 })
               }
               options={[
-                { value: '', label: 'urltest' },
+                { value: '', label: t('chains.poolStrategyDefault') },
                 { value: 'urltest', label: 'urltest' },
                 { value: 'failover', label: 'failover' },
               ]}

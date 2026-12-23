@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { ApiError } from '@/api/errors';
 import {
   Button,
   ConfirmDialog,
@@ -77,8 +78,15 @@ export function RoutingProfilesTab() {
     try {
       await deleteMut.mutateAsync(deleting.id);
       toast({ title: t('routingProfiles.toastDeleted'), severity: 'success' });
-    } catch {
-      toast({ title: t('routingProfiles.errorDeleteConflict'), severity: 'error' });
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        toast({ title: t('routingProfiles.errorDeleteConflict'), severity: 'error' });
+      } else {
+        toast({
+          title: err instanceof Error && err.message ? err.message : t('routingProfiles.errorDeleteFailed'),
+          severity: 'error',
+        });
+      }
     } finally {
       setDeleting(null);
     }

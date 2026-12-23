@@ -741,6 +741,13 @@ func (s *Server) validatePatchNodeStorePreconditions(w http.ResponseWriter, r *h
 			return false
 		}
 	}
+	if reason, err := cluster.CheckNodeRoutingProfileCoreTypeConflict(r.Context(), s.store, prevNode.CoreType, node.CoreType, node.ID); err != nil {
+		writeStoreError(w, err, "node not found", "")
+		return false
+	} else if reason != "" {
+		writeError(w, http.StatusConflict, "conflict", reason)
+		return false
+	}
 	if node.DNSProviderID != nil {
 		if *node.DNSProviderID <= 0 {
 			writeError(w, http.StatusBadRequest, "bad_request", "dns_provider_id must be a positive provider id")

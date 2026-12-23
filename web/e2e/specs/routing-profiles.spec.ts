@@ -59,7 +59,22 @@ test.describe('Routing Profiles (Xray L7 & HAProxy L4)', () => {
     await expectToast(page, /Unbind this profile/i);
     await expect(page.getByTestId('routing-profile-row-e2e-xray-block')).toBeVisible();
 
-    // Delete unbound HAProxy profile cleanly.
+    // Unbind Xray profile on the node edit page, then delete both profiles cleanly.
+    await page.goto(`/nodes/${xrayNode.id}/core/edit`);
+    await expect(page.getByRole('heading', { name: 'Routing Profiles', exact: true })).toBeVisible();
+    await page.getByRole('switch', { name: 'e2e-xray-block' }).click();
+    await page.getByRole('button', { name: 'Save Bindings' }).click();
+    await expectToast(page, /Node routing profiles updated/i);
+
+    await page.goto('/settings?tab=routing');
+    await page
+      .getByTestId('routing-profile-row-e2e-xray-block')
+      .getByRole('button', { name: 'Delete' })
+      .click();
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
+    await expectToast(page, /Routing profile deleted/i);
+    await expect(page.getByTestId('routing-profile-row-e2e-xray-block')).toHaveCount(0);
+
     await page
       .getByTestId('routing-profile-row-e2e-ha-guard')
       .getByRole('button', { name: 'Delete' })

@@ -69,6 +69,9 @@ func TestSingboxAnyTLSFallbackValidationAndRender(t *testing.T) {
 		`{"client_inbounds":[{"tag":"a","protocol":"anytls","port":443,"tls_cert_file":"/c","tls_key_file":"/k","fallback":{"server":"example.com","server_port":9480}}]}`,
 		`{"client_inbounds":[{"tag":"a","protocol":"anytls","port":443,"tls_cert_file":"/c","tls_key_file":"/k","fallback":{"server":"127.0.0.1","server_port":0}}]}`,
 		`{"client_inbounds":[{"tag":"a","protocol":"anytls","port":443,"tls_cert_file":"/c","tls_key_file":"/k","fallback":{"server":"127.0.0.1","server_port":9090}}]}`,
+		`{"client_inbounds":[{"tag":"a","protocol":"anytls","port":443,"tls_cert_file":"/c","tls_key_file":"/k","fallback":{"server":"127.0.0.1","server_port":8090}}]}`,
+		`{"client_inbounds":[{"tag":"a","protocol":"anytls","port":443,"tls_cert_file":"/c","tls_key_file":"/k","fallback":{"server":"127.0.0.1","server_port":8091}}]}`,
+		`{"client_inbounds":[{"tag":"a","protocol":"anytls","port":443,"tls_cert_file":"/c","tls_key_file":"/k","fallback":{"server":"127.0.0.1","server_port":9223}}]}`,
 		`{"client_inbounds":[{"tag":"a","protocol":"anytls","port":443,"tls_cert_file":"/c","tls_key_file":"/k","fallback":{"server":"127.0.0.1","server_port":443}}]}`,
 		`{"client_inbounds":[{"tag":"a","protocol":"vless","port":443,"security_mode":"tls","tls_cert_file":"/c","tls_key_file":"/k","fallback":{"server":"127.0.0.1","server_port":9480}}]}`,
 	}
@@ -155,4 +158,68 @@ func TestSingboxHysteria2TransitAndHopPoolRenderAndRejectUnsupported(t *testing.
 	_, err = core.CompileCluster(reg, state, false)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "hysteria2")
+}
+
+func TestSingboxTransitInboundRejectsHysteria2FieldsOnOtherProtocols(t *testing.T) {
+	drv := driversingbox.NewSingboxDriver()
+	badConfigs := []string{
+		`{"transit_inbounds":[{"tag":"v-t","protocol":"vless","port":8448,"security_mode":"tls","tls_cert_file":"/c","tls_key_file":"/k","obfs":"salamander","obfs_password":"secret"}]}`,
+		`{"transit_inbounds":[{"tag":"v-t","protocol":"vless","port":8448,"security_mode":"tls","tls_cert_file":"/c","tls_key_file":"/k","up_mbps":50}]}`,
+		`{"transit_inbounds":[{"tag":"a-t","protocol":"anytls","port":8448,"tls_cert_file":"/c","tls_key_file":"/k","down_mbps":100}]}`,
+		`{"transit_inbounds":[{"tag":"a-t","protocol":"anytls","port":8448,"tls_cert_file":"/c","tls_key_file":"/k","obfs":"salamander"}]}`,
+	}
+	for _, raw := range badConfigs {
+		_, err := drv.NormalizeCoreConfig(raw)
+		assert.Error(t, err, "expected rejection for %s", raw)
+	}
+}
+
+func TestSingboxFallbackTransitInboundProtocolMismatchRejected(t *testing.T) {
+	drv := driversingbox.NewSingboxDriver()
+	priv1, pub1 := testSingboxKeys(t)
+	priv2, pub2 := testSingboxKeys(t)
+
+	nextCoreJSON := `{"transit_inbounds":[
+		{"tag":"pri-vless","protocol":"vless","port":8448,"security_mode":"tls","tls_cert_file":"/etc/ssl/c.pem","tls_key_file":"/etc/ssl/k.key","tls_sni":"pool.example.com"},
+		{"tag":"fb-anytls","protocol":"anytls","port":8449,"tls_cert_file":"/etc/ssl/c.pem","tls_key_file":"/etc/ssl/k.key","tls_sni":"pool.example.com"}
+	]}`
+	state := topology.ClusterState{
+		Nodes: []topology.NodeConfig{
+			{
+				ID: 1, Name: "sb-entry", Enabled: true, CoreType: core.CoreTypeSingbox,
+				PublicIPv4: "192.0.2.1", RealityMode: topology.RealityModeExternal,
+				RealitySNI: "entry.example.com", RealityDest: "entry.example.com:443",
+				RealityPrivateKey: priv1, RealityPublicKey: pub1, RealityShortID: "1122aabb",
+				CoreConfigJSON: `{}`,
+			},
+			{
+				ID: 2, Name: "sb-exit", Enabled: true, CoreType: core.CoreTypeSingbox,
+				PublicIPv4: "198.51.100.2", RealityMode: topology.RealityModeExternal,
+				RealitySNI: "exit.example.com", RealityDest: "exit.example.com:443",
+				RealityPrivateKey: priv2, RealityPublicKey: pub2, RealityShortID: "1122aabb",
+				CoreConfigJSON: nextCoreJSON,
+			},
+		},
+		Chains: []topology.ChainConfig{{
+			ID: 9, Name: "fb-proto-mismatch", Enabled: true, EgressMode: topology.ChainModeDirect,
+			Hops: []topology.ChainHopConfig{
+				{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: 1},
+				{
+					HopOrder: 1, Kind: topology.ChainHopKindNode, NodeID: 2,
+					TransitFamily:             topology.TransitFamilyIPv4,
+					TransitInboundTag:         "pri-vless",
+					FallbackTransitInboundTag: "fb-anytls",
+					TransitProtocol:           topology.ClientProtocolVLESS,
+					TransitUUID:               "11111111-1111-4111-8111-111111111111",
+				},
+			},
+		}},
+		Bindings: []topology.SubscriptionBinding{
+			{ChainID: 9, ClientUUID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa", XrayEmail: "alice@example.com", Status: topology.UserStatusActive, Enabled: true},
+		},
+	}
+
+	_, err := drv.Render(core.RenderContext{State: state, NodeName: "sb-entry"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "transit_protocol")
 }

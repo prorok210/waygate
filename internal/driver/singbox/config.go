@@ -958,6 +958,18 @@ func validateSingboxAnyTLSFallback(kind, tag string, listenPort int, fb *AnyTLSF
 	if fb.ServerPort == topology.DefaultSingboxClashAPIPort {
 		return fmt.Errorf("xray: singbox %s %q fallback.server_port collides with clash_api port (%d)", kind, tag, topology.DefaultSingboxClashAPIPort)
 	}
+	for _, reserved := range []struct {
+		port int
+		name string
+	}{
+		{8090, "waygated admin"},
+		{8091, "waygated subscription"},
+		{9223, "waygate-agent"},
+	} {
+		if fb.ServerPort == reserved.port {
+			return fmt.Errorf("xray: singbox %s %q fallback.server_port collides with %s default port (%d)", kind, tag, reserved.name, reserved.port)
+		}
+	}
 	if listenPort > 0 && fb.ServerPort == listenPort {
 		return fmt.Errorf("xray: singbox %s %q fallback.server_port must differ from inbound listen port %d", kind, tag, listenPort)
 	}

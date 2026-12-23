@@ -45,9 +45,16 @@ type LeaderElector struct {
 }
 
 // NewLeaderElector constructs a LeaderElector from cfg.
+// Multi-replica leader election relies on session-level advisory locks and requires
+// session-mode PostgreSQL connections (not transaction-mode poolers such as PgBouncer
+// transaction pooling) as well as pool max_conns >= 2 so the pinned lease connection
+// cannot starve application queries.
 func NewLeaderElector(cfg LeaderConfig) (*LeaderElector, error) {
 	if cfg.Pool == nil {
 		return nil, errors.New("cluster: postgres pool is required for leader election")
+	}
+	if pc := cfg.Pool.Config(); pc != nil && pc.MaxConns < 2 {
+		return nil, errors.New("cluster: postgres pool max_conns must be >= 2 for leader election")
 	}
 	lockKey := cfg.LockKey
 	if lockKey == 0 {

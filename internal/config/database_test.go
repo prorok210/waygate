@@ -168,6 +168,7 @@ func TestDatabaseConfigValidationRedactionAndURLFileHardening(t *testing.T) {
 		mutate func(*DatabaseConfig)
 	}{
 		{"max_conns_zero", func(d *DatabaseConfig) { d.MaxConns = 0 }},
+		{"max_conns_one", func(d *DatabaseConfig) { d.MaxConns = 1 }},
 		{"max_conns_over", func(d *DatabaseConfig) { d.MaxConns = MaxDBMaxConns + 1 }},
 		{"min_conns_neg", func(d *DatabaseConfig) { d.MinConns = -1 }},
 		{"min_gt_max", func(d *DatabaseConfig) { d.MaxConns = 4; d.MinConns = 5 }},

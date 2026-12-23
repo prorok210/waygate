@@ -90,3 +90,54 @@ func TestDualProcessSupervisorLifecycleValidationAndRollback(t *testing.T) {
 	assert.False(t, primary.IsRunning("xray"))
 	assert.False(t, dual.SidecarRunning())
 }
+
+func TestDualProcessSupervisorArgsIsolationAndCustomConfigPathRollback(t *testing.T) {
+	root := t.TempDir()
+	rtDir := filepath.Join(root, "run")
+	logDir := filepath.Join(root, "logs")
+	customDir := filepath.Join(root, "custom-mux")
+	customCfgPath := filepath.Join(customDir, "custom.json")
+
+	primary, err := NewProcessSupervisor(ProcessSupervisorConfig{
+		RuntimeDir:   rtDir,
+		LogsDir:      logDir,
+		StartupGrace: 40 * time.Millisecond,
+		StopTimeout:  2 * time.Second,
+	})
+	require.NoError(t, err)
+	dual, err := NewDualProcessSupervisor(primary)
+	require.NoError(t, err)
+	defer func() { _ = dual.Close() }()
+
+	callerArgs := []string{"30"}
+	goodCfg := []byte(`{"listen":"127.0.0.1:9455"}`)
+	require.NoError(t, dual.ApplySidecar(context.Background(), SidecarConfig{
+		BinaryPath: "/bin/sleep",
+		Args:       callerArgs,
+		ConfigPath: customCfgPath,
+	}, goodCfg))
+
+	// Mutating caller's Args slice must not affect stored sidecar config.
+	callerArgs[0] = "999"
+	assert.Equal(t, []string{"30"}, dual.sidecarCfg.Args)
+
+	// Per-path last-good file is persisted alongside customCfgPath, not in default sni-mux subdir.
+	customLastGood := filepath.Join(customDir, "custom.json.last-good")
+	lgBytes, err := os.ReadFile(customLastGood)
+	require.NoError(t, err)
+	assert.Equal(t, goodCfg, lgBytes)
+	_, err = os.Stat(dual.lastGoodPath)
+	require.ErrorIs(t, err, os.ErrNotExist)
+
+	// Failed apply on customCfgPath rolls back customCfgPath and keeps sidecar running with original args.
+	err = dual.ApplySidecar(context.Background(), SidecarConfig{
+		BinaryPath: "/usr/bin/false",
+		ConfigPath: customCfgPath,
+	}, []byte(`{"listen":"127.0.0.1:9456"}`))
+	require.Error(t, err)
+	restored, err := os.ReadFile(customCfgPath)
+	require.NoError(t, err)
+	assert.Equal(t, goodCfg, restored)
+	assert.True(t, dual.SidecarRunning())
+	assert.Equal(t, []string{"30"}, dual.sidecarCfg.Args)
+}

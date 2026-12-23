@@ -1156,6 +1156,9 @@ func validateChainPoolsAndProtocols(chainID int64, hops []ChainHopConfig, nodesB
 	if err := validateChainPoolGroups(chainID, hops, nodesByID); err != nil {
 		return err
 	}
+	if err := validateChainAnyTLSHops(chainID, hops, nodesByID); err != nil {
+		return err
+	}
 	return validateChainHysteria2Hops(chainID, hops, nodesByID)
 }
 
@@ -1197,7 +1200,39 @@ func validateSinglePoolGroup(chainID int64, hops []ChainHopConfig, start int, se
 	if start > 0 && hops[start-1].Kind == ChainHopKindNode && nodesByID[hops[start-1].NodeID].CoreType == CoreTypeHAProxy {
 		return 0, fmt.Errorf("xray: chain %d pool_group %q is not supported immediately after haproxy node %q", chainID, g, nodesByID[hops[start-1].NodeID].Cfg.Name)
 	}
+	if strategy == PoolStrategyFailover && end-start+1 > 2 && start > 0 && hops[start-1].Kind == ChainHopKindNode {
+		prevVN := nodesByID[hops[start-1].NodeID]
+		if prevVN.CoreType == CoreTypeXray {
+			return 0, fmt.Errorf("xray: chain %d failover pool %q supports at most 2 hops on xray node %q (got %d); use urltest for 3+ hops", chainID, g, prevVN.Cfg.Name, end-start+1)
+		}
+	}
 	return end, nil
+}
+
+func validateChainAnyTLSHops(chainID int64, hops []ChainHopConfig, nodesByID map[int64]CompiledNode) error {
+	for i := 1; i < len(hops); i++ {
+		h := hops[i]
+		if h.Kind != ChainHopKindNode || h.TransitProtocol != ClientProtocolAnyTLS {
+			continue
+		}
+		targetVN := nodesByID[h.NodeID]
+		if targetVN.CoreType != CoreTypeSingbox {
+			return fmt.Errorf("xray: chain %d hop %d anytls transit requires singbox target node (got %q)", chainID, h.HopOrder, targetVN.CoreType)
+		}
+		prevIdx := i - 1
+		if h.PoolGroup != "" {
+			for prevIdx > 0 && hops[prevIdx].PoolGroup == h.PoolGroup {
+				prevIdx--
+			}
+		}
+		if hops[prevIdx].Kind == ChainHopKindNode {
+			prevVN := nodesByID[hops[prevIdx].NodeID]
+			if prevVN.CoreType == CoreTypeXray {
+				return fmt.Errorf("xray: chain %d hop %d anytls transit is not supported from xray upstream node %q", chainID, h.HopOrder, prevVN.Cfg.Name)
+			}
+		}
+	}
+	return nil
 }
 
 func validateChainHysteria2Hops(chainID int64, hops []ChainHopConfig, nodesByID map[int64]CompiledNode) error {

@@ -120,4 +120,16 @@ func TestLeaderElectorValidation(t *testing.T) {
 	require.Error(t, err)
 	var nilElector *LeaderElector
 	assert.False(t, nilElector.IsLeader())
+
+	if dsn := os.Getenv("WAYGATE_TEST_DATABASE_URL"); dsn != "" {
+		cfg, err := pgxpool.ParseConfig(dsn)
+		require.NoError(t, err)
+		cfg.MaxConns = 1
+		pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+		require.NoError(t, err)
+		defer pool.Close()
+		_, err = NewLeaderElector(LeaderConfig{Pool: pool})
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "max_conns")
+	}
 }

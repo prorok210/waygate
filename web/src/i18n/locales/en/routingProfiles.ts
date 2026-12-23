@@ -51,6 +51,7 @@ export const routingProfilesEn = {
   toastDeleted: 'Routing profile deleted',
   toastBindingsSaved: 'Node routing profiles updated',
   errorSaveFailed: 'Failed to save routing profile.',
+  errorDeleteFailed: 'Failed to delete routing profile.',
   errorDeleteConflict: 'Unbind this profile from all nodes before deleting it.',
   errorNameRequired: 'Name must start with a letter or digit and use only [a-zA-Z0-9._-].',
   errorNoRules: 'Add at least one rule.',
