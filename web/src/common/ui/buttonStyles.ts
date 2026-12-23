@@ -6,7 +6,8 @@ export type ButtonVariant =
 export type ButtonSize = 'sm' | 'md';
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
-  primary: 'waygate-cta-primary border border-white/15 text-btn-primary-text hover:border-white/25',
+  primary:
+    'waygate-cta-primary border border-btn-primary-text/15 text-btn-primary-text hover:border-btn-primary-text/25',
   secondary:
     'bg-btn-secondary-bg border border-btn-secondary-border text-btn-secondary-text hover:bg-elevated-hover hover:border-line-control-hover',
   ghost:

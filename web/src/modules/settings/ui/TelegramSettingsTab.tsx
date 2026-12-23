@@ -256,7 +256,7 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
                       type="button"
                       aria-label={t('settings.telegram.removeChatIdAria', { id: chatId })}
                       onClick={() => state.handleRemoveChatId(chatId)}
-                      className="waygate-touch-target grid size-6 place-items-center rounded-sm text-fg-secondary hover:bg-white/10 hover:text-fg"
+                      className="waygate-touch-target grid size-6 place-items-center rounded-sm text-fg-secondary hover:bg-elevated-hover hover:text-fg"
                     >
                       <CloseIcon size={12} />
                     </button>

@@ -51,8 +51,8 @@ export function Switch({
     >
       <BaseSwitch.Thumb
         className={cn(
-          'pointer-events-none block size-3.5 rounded-full bg-fg transition-transform duration-150 ease-out',
-          checked ? 'translate-x-4' : 'translate-x-0',
+          'pointer-events-none block size-3.5 rounded-full transition-transform duration-150 ease-out',
+          checked ? 'translate-x-4 bg-btn-primary-text' : 'translate-x-0 bg-fg',
         )}
       />
     </BaseSwitch.Root>

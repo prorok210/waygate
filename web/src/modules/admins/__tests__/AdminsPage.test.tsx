@@ -7,7 +7,7 @@ import type { Schemas } from '@/api/types';
 import { ToastProvider } from '@/common/ui';
 import { I18nProvider } from '@/i18n';
 import { AuthProvider, useAuth } from '@/modules/auth';
-import { AdminsPage } from '@/pages/AdminsPage';
+import { AdminsSettingsTab } from '@/modules/admins';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 
 function AuthHarness({
@@ -56,7 +56,7 @@ function renderAdminsPage(options?: {
             <AuthHarness initialAdmin={currentAdmin} onStatusChange={options?.onStatusChange} />
             <TestMemoryRouter
               initialEntries={['/settings/admins']}
-              routes={[{ path: '/settings/admins', element: <AdminsPage /> }]}
+              routes={[{ path: '/settings/admins', element: <AdminsSettingsTab embedded /> }]}
             />
           </AuthProvider>
         </ToastProvider>

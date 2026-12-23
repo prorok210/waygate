@@ -206,7 +206,7 @@ export function WebhookStatusPanel({ status, loading, error, onRetry }: WebhookS
         </div>
         <pre
           translate="no"
-          className="type-mono overflow-x-auto rounded-md border border-line-hairline bg-input p-4 text-fg-code"
+          className="type-mono overflow-x-auto rounded-md border border-line-hairline bg-input p-4 text-fg"
         >
           <code>{curlSnippet}</code>
         </pre>

@@ -198,4 +198,38 @@ describe('Cluster explicit pending changes flow', () => {
       'Конфигурация на диске отличается от целевой',
     );
   });
+
+  it('renders localized core-type StatusBadge label instead of hardcoded English Unknown fallback', () => {
+    render(
+      <I18nProvider initialLang="ru">
+        <ApplyChangesModal
+          open
+          onOpenChange={vi.fn()}
+          pending={{
+            has_pending: true,
+            pending_count: 1,
+            disruptive_count: 0,
+            nodes: [
+              {
+                node_id: 9,
+                node_name: 'agent-only-09',
+                core_type: '' as unknown as 'xray',
+                reason: 'not_applied',
+                restart_mode: 'reload_graceful',
+                disruptive: false,
+                last_error: '',
+              },
+            ],
+          }}
+          applying={false}
+          applyError={null}
+          onConfirmApply={vi.fn()}
+        />
+      </I18nProvider>,
+    );
+
+    const modal = screen.getByTestId('apply-changes-modal');
+    expect(modal).toHaveTextContent('Неизвестно');
+    expect(modal).not.toHaveTextContent('Unknown');
+  });
 });

@@ -190,8 +190,8 @@ export function SubscriptionDeliveryDrawer({
                         ) : null}
                       </div>
                       <Link
-                        to="/chains"
-                        search={{ chain: String(chain.chain_id) }}
+                        to="/chains/$id"
+                        params={{ id: String(chain.chain_id) }}
                         aria-label={t('subscriptions.deliveryDrawer.inspectChainAria', {
                           name: chain.chain_name,
                         })}
