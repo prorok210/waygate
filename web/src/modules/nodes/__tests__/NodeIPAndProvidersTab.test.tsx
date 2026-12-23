@@ -6,7 +6,7 @@ import { AuthProvider } from '@/modules/auth';
 import { ipApi } from '@/modules/ip';
 import { NodeIPAndProvidersTab, NodeProvidersCard, nodesApi, useProviderZones } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
-import { createUser, selectRadixOption } from '@/test/testUtils';
+import { createUser, mockMatchMedia, selectRadixOption } from '@/test/testUtils';
 import { makeNode, makeNodeDetail, renderWithProviders } from '@/test/nodeTestHelpers';
 
 const CATALOG: Schemas['ProviderDescriptorDTO'][] = [
@@ -282,7 +282,7 @@ describe('NodeIPAndProvidersTab', () => {
       .mockResolvedValueOnce(makeNode({ dns_provider_id: null }));
 
     const { wrapper } = renderWithProviders(<NodeIPAndProvidersTab detail={detailWithProvider} />);
-    render(wrapper);
+    const { unmount } = render(wrapper);
 
     expect(screen.getByTestId('bound-provider-summary-8')).toHaveTextContent('cf-dns');
 
@@ -291,9 +291,6 @@ describe('NodeIPAndProvidersTab', () => {
     expect(within(checksTable).getByText('198.51.100.11:443')).toBeInTheDocument();
     expect(within(checksTable).getByText('[2001:db8::10]:443')).toBeInTheDocument();
     expect(within(checksTable).getByText('connection timed out')).toBeInTheDocument();
-    const checksMobile = within(checksSection).getByTestId('datatable-mobile-cards');
-    expect(within(checksMobile).getByText('198.51.100.11:443')).toBeInTheDocument();
-    expect(within(checksMobile).getByText('[2001:db8::10]:443')).toBeInTheDocument();
 
     await user.click(screen.getByTestId('node-providers-edit-btn'));
     await user.click(screen.getByTestId('node-detail-providers-unbind-dns-provider'));
@@ -307,6 +304,21 @@ describe('NodeIPAndProvidersTab', () => {
         dns_provider_meta: {},
       }),
     );
+    unmount();
+
+    const restoreMedia = mockMatchMedia(true);
+    try {
+      const { wrapper: mobileWrapper } = renderWithProviders(
+        <NodeIPAndProvidersTab detail={detailWithProvider} />,
+      );
+      render(mobileWrapper);
+      const mobileSection = screen.getByRole('region', { name: 'Latest IP Health Checks' });
+      const checksMobile = await within(mobileSection).findByTestId('datatable-mobile-cards');
+      expect(within(checksMobile).getByText('198.51.100.11:443')).toBeInTheDocument();
+      expect(within(checksMobile).getByText('[2001:db8::10]:443')).toBeInTheDocument();
+    } finally {
+      restoreMedia();
+    }
   });
 
   it('binds Cloudflare DNS provider inline and saves zone, record_name, and proxied metadata', async () => {
@@ -387,7 +399,7 @@ describe('NodeIPAndProvidersTab', () => {
     });
 
     const { wrapper } = renderWithProviders(<NodeIPAndProvidersTab detail={detail} />);
-    render(wrapper);
+    const { unmount } = render(wrapper);
 
     const dnsMetaStrip = screen.getByTestId('bound-provider-meta-8');
     expect(dnsMetaStrip).toHaveClass('rounded-md', 'border', 'border-line-hairline', 'bg-input/60');
@@ -404,9 +416,21 @@ describe('NodeIPAndProvidersTab', () => {
     const checksSection = screen.getByRole('region', { name: 'Latest IP Health Checks' });
     const checksTable = await within(checksSection).findByRole('table');
     expect(within(checksTable).getByText('[2001:db8::]:8443')).toBeInTheDocument();
-    expect(
-      within(within(checksSection).getByTestId('datatable-mobile-cards')).getByText('[2001:db8::]:8443'),
-    ).toBeInTheDocument();
+    unmount();
+
+    const restoreMedia = mockMatchMedia(true);
+    try {
+      const { wrapper: mobileWrapper } = renderWithProviders(<NodeIPAndProvidersTab detail={detail} />);
+      render(mobileWrapper);
+      const mobileSection = screen.getByRole('region', { name: 'Latest IP Health Checks' });
+      expect(
+        within(await within(mobileSection).findByTestId('datatable-mobile-cards')).getByText(
+          '[2001:db8::]:8443',
+        ),
+      ).toBeInTheDocument();
+    } finally {
+      restoreMedia();
+    }
   });
 
   it('renders empty-meta inset strip and resolved dnsZones names in NodeProvidersCard', () => {
@@ -535,7 +559,7 @@ describe('NodeIPAndProvidersTab', () => {
     const { wrapper: errorWrapper } = renderWithProviders(
       <NodeIPAndProvidersTab detail={makeNodeDetail({ latest_ip_checks: longErrorChecks })} />,
     );
-    render(errorWrapper);
+    const { unmount: unmountError } = render(errorWrapper);
 
     const errorRegion = screen.getByRole('region', { name: 'Latest IP Health Checks' });
     const errorTable = await within(errorRegion).findByRole('table');
@@ -552,13 +576,25 @@ describe('NodeIPAndProvidersTab', () => {
     );
     expect(desktopDetailText.className).toContain('break-words');
     expect(desktopDetailText.className).toContain('[overflow-wrap:anywhere]');
+    unmountError();
 
-    const mobileCards = within(errorRegion).getByTestId('datatable-mobile-cards');
-    const mobileDetailText = within(mobileCards).getByText(
-      'tcp connect failed: dial tcp6 [2001:db8:a:1ffd::1]:443: connect: no route to host',
-    );
-    expect(mobileDetailText.className).toContain('break-words');
-    expect(mobileDetailText.className).toContain('[overflow-wrap:anywhere]');
+    const restoreMedia = mockMatchMedia(true);
+    try {
+      vi.spyOn(ipApi, 'listChecks').mockResolvedValueOnce({ items: longErrorChecks });
+      const { wrapper: mobileErrorWrapper } = renderWithProviders(
+        <NodeIPAndProvidersTab detail={makeNodeDetail({ latest_ip_checks: longErrorChecks })} />,
+      );
+      render(mobileErrorWrapper);
+      const mobileRegion = screen.getByRole('region', { name: 'Latest IP Health Checks' });
+      const mobileCards = await within(mobileRegion).findByTestId('datatable-mobile-cards');
+      const mobileDetailText = within(mobileCards).getByText(
+        'tcp connect failed: dial tcp6 [2001:db8:a:1ffd::1]:443: connect: no route to host',
+      );
+      expect(mobileDetailText.className).toContain('break-words');
+      expect(mobileDetailText.className).toContain('[overflow-wrap:anywhere]');
+    } finally {
+      restoreMedia();
+    }
   });
 
   it('wraps full 45-char IPv6 endpoints cleanly inside the widened Endpoint cell without overflow', async () => {

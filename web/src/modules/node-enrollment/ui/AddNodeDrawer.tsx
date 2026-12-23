@@ -154,7 +154,7 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
           </div>
         )}
       >
-        <div className="shrink-0 border-b border-line-hairline px-6 py-3">
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-line-hairline px-6 py-3">
           <SegmentedControl
             value={join.connectionMode}
             onValueChange={join.setConnectionMode}
@@ -165,6 +165,17 @@ export function AddNodeDrawer({ open, onOpenChange, onCreated }: AddNodeDrawerPr
               { value: 'direct', label: t('nodes.addDrawer.modeDirectTab') },
             ]}
           />
+          {isReverseMode ? (
+            <div className="flex items-center gap-2 text-[0.75rem] font-medium">
+              <span className="rounded-full bg-accent-tint px-2.5 py-0.5 text-accent-signal">
+                {t('nodes.addDrawer.wizardStepConfigure')}
+              </span>
+              <span className="text-fg-muted">→</span>
+              <span className="rounded-full bg-elevated px-2.5 py-0.5 text-fg-muted">
+                {t('nodes.addDrawer.wizardStepWait')}
+              </span>
+            </div>
+          ) : null}
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">

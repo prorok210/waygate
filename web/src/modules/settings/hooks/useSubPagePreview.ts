@@ -51,7 +51,7 @@ function formatSubPageIssue(issue: SubPageFieldIssue, t: ReturnType<typeof useI1
 
 export function useSubPagePreview(onDirtyChange: (dirty: boolean) => void) {
   const { toast } = useToast();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { canMutate } = useOptionalAuth();
   const queryClient = useQueryClient();
 
@@ -199,7 +199,7 @@ export function useSubPagePreview(onDirtyChange: (dirty: boolean) => void) {
   });
 
   const localizeValidation = () => {
-    const { errors, payload } = validateSubPageForm(form);
+    const { errors, payload } = validateSubPageForm(form, lang);
     const localized: Partial<Record<keyof SubPageFormState, string>> = {};
     for (const [key, issue] of Object.entries(errors) as Array<
       [keyof SubPageFormState, SubPageFieldIssue | undefined]

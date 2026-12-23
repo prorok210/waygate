@@ -1,10 +1,12 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import './styles/global.css';
+import { applyTheme, detectInitialTheme } from '@/common/theme';
 import { detectInitialLang, loadCoreLocale } from '@/i18n';
 import { App } from './app/App';
 
 async function bootstrap(): Promise<void> {
+  applyTheme(detectInitialTheme());
   const initialLang = detectInitialLang();
   const localePromise = loadCoreLocale(initialLang);
 

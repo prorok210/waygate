@@ -124,3 +124,36 @@ export async function getRadixSelectOptions(
   await user.keyboard('{Escape}');
   return items;
 }
+
+export function mockMatchMedia(matches: boolean): () => void {
+  const original = window.matchMedia;
+  const listeners = new Set<() => void>();
+  window.matchMedia = (query: string) =>
+    ({
+      matches,
+      media: query,
+      onchange: null,
+      addEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
+        if (typeof cb === 'function') {
+          listeners.add(cb as () => void);
+        }
+      },
+      removeEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
+        if (typeof cb === 'function') {
+          listeners.delete(cb as () => void);
+        }
+      },
+      addListener: (cb: () => void) => {
+        listeners.add(cb);
+      },
+      removeListener: (cb: () => void) => {
+        listeners.delete(cb);
+      },
+      dispatchEvent: () => false,
+    }) as MediaQueryList;
+
+  return () => {
+    listeners.clear();
+    window.matchMedia = original;
+  };
+}

@@ -74,10 +74,14 @@ describe('Mirrors UI flows (MSW)', () => {
     await user.click(screen.getByTestId('mirror-check-2'));
     expect(await screen.findByText(/Healthcheck completed/i)).toBeInTheDocument();
 
-    // Open create drawer -> pre-filled Mirror Subdomain on bound zone, defaults to :443, all fields flat (no accordion)
+    // Open create drawer -> pre-filled Mirror Subdomain on bound zone, defaults to :443, advanced fields collapsed
     await user.click(screen.getByTestId('add-mirror-button'));
     const subInput = (await screen.findByLabelText(/Mirror Subdomain/i)) as HTMLInputElement;
     expect(subInput.value).toMatch(/^[a-z]+-[a-z]+$/);
+    const advToggle = screen.getByTestId('mirror-advanced-toggle');
+    expect(advToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(advToggle);
+    expect(advToggle).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByLabelText(/Listen Mode/i)).toBeInTheDocument();
     expect(screen.getByLabelText(/HTTPS Port/i)).toHaveValue(443);
     expect(screen.getByTestId('mirror-dns-proxied-checkbox')).toBeInTheDocument();
@@ -163,6 +167,7 @@ describe('Mirrors UI flows (MSW)', () => {
     const domainInput = screen.getByLabelText(/Mirror Domain/i);
     await user.clear(domainInput);
     await user.type(domainInput, 'alpn-edge.example.com');
+    await user.click(screen.getByTestId('mirror-advanced-toggle'));
     await selectRadixOption(user, screen.getByLabelText(/TLS Mode/i), 'acme_alpn01');
     expect(screen.getByLabelText(/HTTPS Port/i)).toHaveValue(443);
 
@@ -209,6 +214,7 @@ describe('Mirrors UI flows (MSW)', () => {
     await screen.findByRole('table');
     await user.click(screen.getByTestId('add-mirror-button'));
     await screen.findByTestId('mirror-domain-zone-mode');
+    await user.click(screen.getByTestId('mirror-advanced-toggle'));
 
     // Node 1 (xray + exit_sni_mux=true) auto-selects dedicated_port on :2096 (avoids :443 and direct_port :8443)
     expect(screen.getByLabelText(/HTTPS Port/i)).toHaveValue(2096);
@@ -304,6 +310,7 @@ describe('Mirrors UI flows (MSW)', () => {
     await screen.findByRole('table');
     await user.click(screen.getByTestId('add-mirror-button'));
     await screen.findByTestId('mirror-domain-zone-mode');
+    await user.click(screen.getByTestId('mirror-advanced-toggle'));
 
     await selectRadixOption(user, screen.getByLabelText(/TLS Mode/i), 'custom_pem');
     const preflightPanel = await screen.findByTestId('mirror-preflight-result');

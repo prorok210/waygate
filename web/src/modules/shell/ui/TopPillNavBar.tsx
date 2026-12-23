@@ -3,15 +3,18 @@ import type { SSEConnectionState } from '@/api/sseClient';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { getCommandShortcutLabel } from '@/common/platform';
+import { useTheme } from '@/common/theme';
 import {
   BrandLockupHorizontal,
   Chevron,
   DropdownMenu,
   Menu,
+  MoonIcon,
   NavAccount,
   NavAdmins,
   NavAlerts,
   Search,
+  SunIcon,
 } from '@/common/ui';
 import type { DropdownMenuItemConfig } from '@/common/ui';
 import { LangSwitcher, useI18n, usePlural } from '@/i18n';
@@ -63,6 +66,7 @@ export function TopPillNavBar({
   const navigate = useNavigate();
   const { t } = useI18n();
   const plural = usePlural();
+  const { theme, toggleTheme } = useTheme();
 
   const username = admin?.username ?? 'admin';
   const initials = getInitials(username);
@@ -82,7 +86,7 @@ export function TopPillNavBar({
             id: 'admins',
             label: t('nav.admins'),
             icon: <NavAdmins size={16} />,
-            onSelect: () => void navigate({ to: '/settings/admins' }),
+            onSelect: () => void navigate({ to: '/settings', search: { tab: 'admins' } }),
           },
         ]
       : []),
@@ -165,6 +169,19 @@ export function TopPillNavBar({
         <div className="hidden items-center md:flex">
           <LangSwitcher size="sm" />
         </div>
+
+        {/* Persistent Light / Dark Theme toggle */}
+        <button
+          type="button"
+          data-testid="theme-toggle"
+          onClick={toggleTheme}
+          aria-pressed={theme === 'light'}
+          aria-label={theme === 'light' ? t('nav.themeSwitchToDark') : t('nav.themeSwitchToLight')}
+          title={theme === 'light' ? t('nav.themeSwitchToDark') : t('nav.themeSwitchToLight')}
+          className="waygate-touch-target grid size-9 shrink-0 place-items-center rounded-md text-fg-secondary transition-[background-color,color] duration-150 ease-out hover:bg-elevated hover:text-fg"
+        >
+          {theme === 'light' ? <MoonIcon size={17} /> : <SunIcon size={17} />}
+        </button>
 
         {/* Quiet ghost Notifications trigger with compact count badge */}
         <button

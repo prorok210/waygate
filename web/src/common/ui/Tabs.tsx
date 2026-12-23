@@ -1,4 +1,4 @@
-import { createContext, forwardRef, useContext, useState } from 'react';
+import { createContext, forwardRef, useCallback, useContext, useState } from 'react';
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { Tabs as BaseTabs } from '@base-ui/react/tabs';
 import { cn } from '@/common/cn';
@@ -79,14 +79,61 @@ export interface TabsListProps extends ComponentPropsWithoutRef<'div'> {
   variant?: TabsVariant;
 }
 
+function updateScrollFades(
+  el: HTMLElement,
+  setEdges: React.Dispatch<React.SetStateAction<{ left: boolean; right: boolean }>>,
+) {
+  const left = el.scrollLeft > 2;
+  const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
+  setEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
+}
+
 export const TabsList = forwardRef<HTMLDivElement, TabsListProps>(
-  ({ variant = 'pill', className, children, ...rest }, ref) => {
+  ({ variant = 'pill', className, children, onScroll, ...rest }, ref) => {
     const { activateOnFocus, loopFocus } = useContext(TabsActivationContext);
-    return (
+    const [scrollEdges, setScrollEdges] = useState({ left: false, right: false });
+
+    const setMergedRef = useCallback(
+      (node: HTMLDivElement | null) => {
+        let forwardedCleanup: (() => void) | void;
+        if (typeof ref === 'function') {
+          forwardedCleanup = ref(node);
+        } else if (ref) {
+          ref.current = node;
+        }
+        let observer: ResizeObserver | undefined;
+        if (node && variant === 'underline') {
+          updateScrollFades(node, setScrollEdges);
+          if (typeof ResizeObserver !== 'undefined') {
+            observer = new ResizeObserver(() => updateScrollFades(node, setScrollEdges));
+            observer.observe(node);
+          }
+        }
+        return () => {
+          observer?.disconnect();
+          if (typeof forwardedCleanup === 'function') {
+            forwardedCleanup();
+          } else if (typeof ref === 'function') {
+            ref(null);
+          } else if (ref) {
+            ref.current = null;
+          }
+        };
+      },
+      [ref, variant],
+    );
+
+    const listEl = (
       <BaseTabs.List
-        ref={ref}
+        ref={setMergedRef}
         activateOnFocus={activateOnFocus}
         loopFocus={loopFocus}
+        onScroll={(event) => {
+          if (variant === 'underline') {
+            updateScrollFades(event.currentTarget, setScrollEdges);
+          }
+          onScroll?.(event);
+        }}
         className={cn(
           variant === 'pill'
             ? 'inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1'
@@ -97,6 +144,30 @@ export const TabsList = forwardRef<HTMLDivElement, TabsListProps>(
       >
         {children}
       </BaseTabs.List>
+    );
+
+    if (variant !== 'underline') {
+      return listEl;
+    }
+
+    return (
+      <div className="relative max-w-full min-w-0">
+        {listEl}
+        {scrollEdges.left ? (
+          <div
+            aria-hidden="true"
+            data-testid="tabs-scroll-fade-left"
+            className="pointer-events-none absolute inset-y-0 left-0 w-7 bg-gradient-to-r from-canvas to-transparent md:hidden"
+          />
+        ) : null}
+        {scrollEdges.right ? (
+          <div
+            aria-hidden="true"
+            data-testid="tabs-scroll-fade-right"
+            className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-canvas to-transparent md:hidden"
+          />
+        ) : null}
+      </div>
     );
   },
 );
@@ -120,8 +191,8 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
         'transition-[background-color,color,border-color] duration-150 ease-out',
         'disabled:cursor-not-allowed disabled:opacity-45 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45',
         variant === 'pill'
-          ? 'waygate-pill h-8 rounded-sm border border-transparent px-3 text-fg-secondary hover:text-fg data-[active]:waygate-pill-active data-[active]:border-accent-signal/35 data-[active]:text-fg'
-          : 'h-10 border-b-2 border-transparent px-1 text-[0.8125rem] text-fg-secondary hover:text-fg data-[active]:border-accent-signal data-[active]:text-accent-signal md:-mb-px',
+          ? 'waygate-pill h-9 rounded-sm border border-transparent px-3 text-fg-secondary hover:text-fg data-[active]:waygate-pill-active data-[active]:border-accent-signal/35 data-[active]:text-fg md:h-8'
+          : '-mb-px h-11 border-b-2 border-transparent px-1 text-[0.8125rem] text-fg-secondary hover:text-fg data-[active]:border-accent-signal data-[active]:text-accent-signal md:h-10',
         className,
       )}
       {...rest}

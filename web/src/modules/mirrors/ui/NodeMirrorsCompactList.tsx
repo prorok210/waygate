@@ -119,7 +119,7 @@ export function NodeMirrorsCompactList({
                     </span>
                   ) : expiry.level === 'expiring' ? (
                     <span className="shrink-0 rounded-sm bg-warn-tint px-1 text-[0.625rem] font-medium text-warn">
-                      {expiry.daysLeft ?? 0}d
+                      {t('mirrors.cert.daysShort', { days: expiry.daysLeft ?? 0 })}
                     </span>
                   ) : null}
                 </>

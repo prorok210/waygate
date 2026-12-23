@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
+import { useMediaQuery } from '@/common/hooks/useMediaQuery';
 import {
   Button,
   ConfirmDialog,
@@ -35,6 +36,7 @@ import type { UserStatusFilter } from '@/modules/users';
 
 export function UsersPage() {
   const { t } = useI18n();
+  const isMobile = useMediaQuery('(max-width: 767px)');
   const { canMutate } = useOptionalAuth();
   const plural = usePlural();
   const statusLabel = useStatusLabel();
@@ -196,7 +198,10 @@ export function UsersPage() {
     <div className="flex flex-col gap-5">
       <SubHeaderStrip
         title={t('users.title')}
-        freshness={t('users.freshness', { total: page.allUsers.length, active: page.activeCount })}
+        freshness={t(isMobile ? 'users.freshnessMobile' : 'users.freshness', {
+          total: page.allUsers.length,
+          active: page.activeCount,
+        })}
         actions={
           canMutate ? (
             <Button variant="primary" size="md" leftIcon={<Plus size={16} />} onClick={page.openCreateUser}>

@@ -53,7 +53,7 @@ export function NodeAgentCertMeta({ node, mtlsCert }: NodeAgentCertMetaProps) {
   return (
     <div className="flex max-w-full min-w-0 flex-col items-start gap-0.5">
       <span
-        className={cn('type-mono-sm max-w-full truncate', mtlsTextClass)}
+        className={cn('type-mono-sm max-w-full break-words sm:truncate', mtlsTextClass)}
         title={mtlsTooltip || undefined}
       >
         {certLabel}
@@ -61,7 +61,7 @@ export function NodeAgentCertMeta({ node, mtlsCert }: NodeAgentCertMetaProps) {
       {effectiveSerial || effectiveNotAfter ? (
         <span
           data-testid="node-cert-meta"
-          className="type-mono-sm max-w-full truncate text-fg-muted tabular-nums"
+          className="type-mono-sm max-w-full leading-snug break-words text-fg-muted tabular-nums sm:truncate"
           title={mtlsTooltip || undefined}
         >
           {effectiveSerial ? (

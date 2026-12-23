@@ -30,6 +30,7 @@ function sanitizeBytes(raw: number): number {
 
 export function computeTrafficSummary(
   subscriptions: readonly Schemas['SubscriptionDTO'][],
+  lang: 'en' | 'ru' = 'en',
 ): OverviewTrafficSummary {
   let totalUsedBytes = 0;
   let activeUsedBytes = 0;
@@ -46,7 +47,7 @@ export function computeTrafficSummary(
     }
   }
 
-  const usedFormatted = formatBytes(totalUsedBytes);
+  const usedFormatted = formatBytes(totalUsedBytes, lang);
   const { value: usedValue, unit: usedUnit } = splitFormattedBytes(usedFormatted);
 
   return {
@@ -57,7 +58,7 @@ export function computeTrafficSummary(
     usedValue,
     usedUnit,
     usedFormatted,
-    activeUsedFormatted: formatBytes(activeUsedBytes),
-    inactiveUsedFormatted: formatBytes(inactiveUsedBytes),
+    activeUsedFormatted: formatBytes(activeUsedBytes, lang),
+    inactiveUsedFormatted: formatBytes(inactiveUsedBytes, lang),
   };
 }

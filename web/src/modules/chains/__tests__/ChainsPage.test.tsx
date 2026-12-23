@@ -7,7 +7,7 @@ import { gatewaysApi } from '@/modules/gateways';
 import { nodesApi } from '@/modules/nodes';
 import { subscriptionsApi } from '@/modules/subscriptions';
 import { ChainsPage } from '@/pages/ChainsPage';
-import { renderWithRoutes } from '@/test/testUtils';
+import { mockMatchMedia, renderWithRoutes } from '@/test/testUtils';
 import { chainsApi } from '../api/chains.queries';
 import { SAMPLE_CHAINS, SAMPLE_GATEWAYS, SAMPLE_NODES } from './fixtures';
 
@@ -92,11 +92,17 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
   it('navigates on mobile card tap and keyboard Enter, and opens /chains/new from Create Chain button', async () => {
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
 
-    const view1 = renderChainsPage('/chains');
-    await screen.findByText('Configured Chains (2)');
-    fireEvent.click(screen.getByTestId('chain-mobile-card-2'));
-    expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/2');
-    view1.unmount();
+    const restoreMedia = mockMatchMedia(true);
+    let view1: ReturnType<typeof renderChainsPage>;
+    try {
+      view1 = renderChainsPage('/chains');
+      await screen.findByText('Configured Chains (2)');
+      fireEvent.click(screen.getByTestId('chain-mobile-card-2'));
+      expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/2');
+      view1.unmount();
+    } finally {
+      restoreMedia();
+    }
 
     const view2 = renderChainsPage('/chains');
     await screen.findByText('Configured Chains (2)');
@@ -318,7 +324,7 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [...SAMPLE_CHAINS, blackholeChain] });
     vi.spyOn(chainsApi, 'probe').mockRejectedValue('unexpected non-error rejection');
 
-    renderChainsPage('/chains', 'ru');
+    const ruDesktop = renderChainsPage('/chains', 'ru');
     expect(await screen.findByText('Настроенные цепочки (3)')).toBeInTheDocument();
 
     const table = screen.getByRole('table');
@@ -327,11 +333,6 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     expect(within(table).getByText('Блокировка')).toBeInTheDocument();
     expect(within(table).queryByText('Gateway (gw-egress-01)')).not.toBeInTheDocument();
     expect(within(table).queryByText('Direct')).not.toBeInTheDocument();
-
-    // Mobile cards also render localized egress labels
-    expect(screen.getByTestId('chain-mobile-card-1')).toHaveTextContent('Шлюз (gw-egress-01)');
-    expect(screen.getByTestId('chain-mobile-card-2')).toHaveTextContent('Прямой');
-    expect(screen.getByTestId('chain-mobile-card-3')).toHaveTextContent('Блокировка');
 
     // Localized egress search works in RU without toolbar Reset button
     fireEvent.change(screen.getByLabelText('Поиск цепочек'), { target: { value: 'Прямой' } });
@@ -345,6 +346,19 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     await user.click(within(row).getByRole('button', { name: 'Проверить' }));
 
     expect(await screen.findByText('Не удалось выполнить проверку цепочки.')).toBeInTheDocument();
+    ruDesktop.unmount();
+
+    // Mobile cards also render localized egress labels
+    const restoreMedia = mockMatchMedia(true);
+    try {
+      renderChainsPage('/chains', 'ru');
+      await screen.findByText('Настроенные цепочки (3)');
+      expect(screen.getByTestId('chain-mobile-card-1')).toHaveTextContent('Шлюз (gw-egress-01)');
+      expect(screen.getByTestId('chain-mobile-card-2')).toHaveTextContent('Прямой');
+      expect(screen.getByTestId('chain-mobile-card-3')).toHaveTextContent('Блокировка');
+    } finally {
+      restoreMedia();
+    }
   });
 
   it('renders hop counts cleanly in HOPS without ENTRY PORT or :Auto across desktop and mobile cards in EN/RU', async () => {
@@ -405,19 +419,37 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     expect(within(rowCustom).getByText('1 hop')).toBeInTheDocument();
     expect(rowCustom.textContent).not.toContain(':9443');
 
-    // Mobile cards show clean hop counts without port clutter or :Auto
-    const mobileAuto = screen.getByTestId('chain-mobile-card-10');
-    expect(mobileAuto).toHaveTextContent('1 hop');
-    expect(mobileAuto.textContent).not.toMatch(/:Auto\b|:443/i);
     enView.unmount();
 
-    // RU localization check
-    renderChainsPage('/chains', 'ru');
+    // Mobile cards (EN) show clean hop counts without port clutter or :Auto
+    const restoreEnMobile = mockMatchMedia(true);
+    try {
+      const enMobileView = renderChainsPage('/chains', 'en');
+      await screen.findByText('Configured Chains (3)');
+      const mobileAuto = screen.getByTestId('chain-mobile-card-10');
+      expect(mobileAuto).toHaveTextContent('1 hop');
+      expect(mobileAuto.textContent).not.toMatch(/:Auto\b|:443/i);
+      enMobileView.unmount();
+    } finally {
+      restoreEnMobile();
+    }
+
+    // RU localization check (desktop + mobile)
+    const ruDesktopView = renderChainsPage('/chains', 'ru');
     expect(await screen.findByText('Настроенные цепочки (3)')).toBeInTheDocument();
     const ruTable = screen.getByRole('table');
     expect(within(ruTable).getByRole('columnheader', { name: 'ХОПЫ' })).toBeInTheDocument();
     expect(within(ruTable).queryByRole('columnheader', { name: 'ПОРТ ВХОДА' })).not.toBeInTheDocument();
-    expect(screen.getByTestId('chain-mobile-card-10')).toHaveTextContent('1 хоп');
-    expect(screen.getByTestId('chain-mobile-card-10').textContent).not.toContain(':443');
+    ruDesktopView.unmount();
+
+    const restoreRuMobile = mockMatchMedia(true);
+    try {
+      renderChainsPage('/chains', 'ru');
+      await screen.findByText('Настроенные цепочки (3)');
+      expect(screen.getByTestId('chain-mobile-card-10')).toHaveTextContent('1 хоп');
+      expect(screen.getByTestId('chain-mobile-card-10').textContent).not.toContain(':443');
+    } finally {
+      restoreRuMobile();
+    }
   });
 });

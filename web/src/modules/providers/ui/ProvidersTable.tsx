@@ -208,7 +208,7 @@ export function ProvidersTable({
               </div>
             </div>
           </div>
-          <ProviderBoundNodesCell nodes={bound} onSelectNode={onSelectNode} />
+          <ProviderBoundNodesCell nodes={bound} onSelectNode={onSelectNode} showLabel className="shrink-0" />
         </div>
 
         {testState && !testState.ok && testState.detail ? (

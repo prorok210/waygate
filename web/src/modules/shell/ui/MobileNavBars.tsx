@@ -4,7 +4,8 @@ import type { SSEConnectionState } from '@/api/sseClient';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { parseRouterTarget } from '@/common/router';
-import { Drawer, MoreVertical } from '@/common/ui';
+import { useTheme } from '@/common/theme';
+import { Drawer, MoonIcon, MoreVertical, SunIcon } from '@/common/ui';
 import { LangSwitcher, useI18n } from '@/i18n';
 import { useDrawerFocusRestore } from '../hooks/useDrawerFocusRestore';
 import { useRouteCloseDrawer } from '../hooks/useRouteCloseDrawer';
@@ -49,6 +50,7 @@ export function MobileNavBars({
   onReconnectSSE,
 }: MobileNavBarsProps) {
   const { t } = useI18n();
+  const { theme, toggleTheme } = useTheme();
   const moreButtonRef = useRef<HTMLButtonElement | null>(null);
   const mobileDrawerAnchorRef = useRef<HTMLButtonElement | null>(null);
   const mobileQuickItems = NAV_ITEMS.filter((item) => MOBILE_QUICK_IDS.has(item.id));
@@ -81,7 +83,19 @@ export function MobileNavBars({
               onReconnect={onReconnectSSE}
               className="px-1"
             />
-            <LangSwitcher size="sm" />
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-testid="mobile-theme-toggle"
+                onClick={toggleTheme}
+                aria-pressed={theme === 'light'}
+                aria-label={theme === 'light' ? t('nav.themeSwitchToDark') : t('nav.themeSwitchToLight')}
+                className="waygate-touch-target grid size-9 shrink-0 place-items-center rounded-md border border-line-hairline bg-surface text-fg-secondary hover:bg-elevated hover:text-fg"
+              >
+                {theme === 'light' ? <MoonIcon size={16} /> : <SunIcon size={16} />}
+              </button>
+              <LangSwitcher size="sm" />
+            </div>
           </div>
         }
       >
@@ -140,7 +154,7 @@ export function MobileNavBars({
         </nav>
       </Drawer>
 
-      {/* Mobile 5-slot docked bottom quick-triage bar (Overview / Nodes / Chains / Alerts / More) */}
+      {/* Mobile 5-slot docked bottom quick-triage bar (Overview / Nodes / Chains / Users / More) */}
       <nav
         aria-label={t('nav.mobileQuickNavigation')}
         className="fixed inset-x-0 bottom-0 z-30 grid grid-cols-5 items-center gap-1 border-t border-line-hairline bg-rail/95 px-2 py-1.5 pb-[max(6px,env(safe-area-inset-bottom))] backdrop-blur-md lg:hidden"

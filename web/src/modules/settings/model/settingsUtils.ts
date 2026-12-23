@@ -1,6 +1,6 @@
 import type { Schemas } from '@/api/types';
 
-export type SettingsTabId = 'general' | 'core' | 'sub-page' | 'dns' | 'telegram' | 'system';
+export type SettingsTabId = 'general' | 'core' | 'sub-page' | 'dns' | 'telegram' | 'system' | 'admins';
 
 export const MAX_TEMPLATE_BYTES = 256 * 1024;
 export const MAX_JSON_BODY_BYTES = 1024 * 1024;
@@ -27,6 +27,7 @@ export function resolveSettingsTab(raw: string | null): SettingsTabId {
     case 'dns':
     case 'telegram':
     case 'system':
+    case 'admins':
       return raw;
     default:
       return 'general';

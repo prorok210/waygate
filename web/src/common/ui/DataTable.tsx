@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useMemo, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { cn } from '@/common/cn';
+import { useMediaQuery } from '@/common/hooks/useMediaQuery';
 import { Button } from './Button';
 import { DataTableFooter } from './DataTableFooter';
 import {
@@ -23,6 +24,7 @@ import type {
   DataTableSort,
 } from './DataTable.types';
 import { InlineAlertBanner } from './InlineAlertBanner';
+import { Select } from './Select';
 import { Skeleton } from './Skeleton';
 import { ArrowUpDown, Chevron } from './icons';
 
@@ -59,6 +61,8 @@ export function DataTable<T>({
     () => ({ ...DEFAULT_DATA_TABLE_LABELS, ...labels }),
     [labels],
   );
+  const isMobile = useMediaQuery('(max-width: 767px)');
+  const sortableColumns = useMemo(() => columns.filter((col) => Boolean(col.sortable)), [columns]);
   const [internalSort, setInternalSort] = useState<DataTableSort | null>(null);
   const isControlledSort = Boolean(onSort);
   const activeSort = isControlledSort ? (sort ?? null) : internalSort;
@@ -145,15 +149,10 @@ export function DataTable<T>({
           />
         </div>
       ) : loading ? (
-        <Fragment key="datatable-loading">
-          <div className="hidden flex-col gap-2 px-5 py-4 md:flex">
-            {Array.from({ length: 6 }, (_, idx) => (
-              <Skeleton key={`desktop-skeleton-${idx}`} variant="row" />
-            ))}
-          </div>
+        isMobile ? (
           <div
             key="datatable-mobile-skeleton"
-            className="flex flex-col gap-2 p-3 md:hidden"
+            className="flex flex-col gap-2 p-3"
             data-testid="datatable-mobile-skeleton"
           >
             {Array.from({ length: mobileSkeletonCount }, (_, idx) => (
@@ -174,213 +173,264 @@ export function DataTable<T>({
               </div>
             ))}
           </div>
-        </Fragment>
+        ) : (
+          <div key="datatable-desktop-skeleton" className="flex flex-col gap-2 px-5 py-4">
+            {Array.from({ length: 6 }, (_, idx) => (
+              <Skeleton key={`desktop-skeleton-${idx}`} variant="row" />
+            ))}
+          </div>
+        )
       ) : sortedRows.length === 0 ? (
         <div className="px-5 py-4 [&>div]:border-0 [&>div]:bg-transparent [&>div]:shadow-none">
           {isFiltered && filteredEmptyState ? filteredEmptyState : emptyState}
         </div>
+      ) : isMobile ? (
+        <div
+          key="datatable-mobile-cards"
+          className="flex flex-col gap-2 p-3"
+          data-testid="datatable-mobile-cards"
+        >
+          {sortableColumns.length > 0 ? (
+            <div className="flex items-center gap-2 pb-1">
+              <div className="min-w-0 flex-1">
+                <Select
+                  aria-label={resolvedLabels.sortBy}
+                  value={activeSort?.key ?? ''}
+                  onValueChange={(nextKey) => {
+                    if (!nextKey) {
+                      if (!onSort) setInternalSort(null);
+                      return;
+                    }
+                    const next: DataTableSort = {
+                      key: nextKey,
+                      direction: activeSort?.key === nextKey ? activeSort.direction : 'asc',
+                    };
+                    if (onSort) onSort(next);
+                    else setInternalSort(next);
+                  }}
+                  options={[
+                    ...(!onSort || !activeSort
+                      ? [{ value: '', label: resolvedLabels.sortOrderPlaceholder }]
+                      : []),
+                    ...sortableColumns.map((col) => ({
+                      value: col.key,
+                      label: col.sortLabel ?? (typeof col.header === 'string' ? col.header : col.key),
+                    })),
+                  ]}
+                />
+              </div>
+              {activeSort ? (
+                <Button
+                  type="button"
+                  variant="icon-only"
+                  size="md"
+                  aria-label={
+                    activeSort.direction === 'asc'
+                      ? resolvedLabels.sortDescending
+                      : resolvedLabels.sortAscending
+                  }
+                  onClick={() => handleToggleSort(activeSort.key)}
+                >
+                  <Chevron size={14} direction={activeSort.direction === 'asc' ? 'up' : 'down'} />
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+          {sortedRows.map((row) => {
+            const key = getRowKey(row);
+            const isExpanded = expandable?.expandedKeys.has(key) ?? false;
+            const isSelected =
+              selectedRowKey !== undefined && selectedRowKey !== null && selectedRowKey === key;
+
+            return (
+              <div
+                key={key}
+                tabIndex={onRowClick ? 0 : undefined}
+                data-selected={isSelected ? 'true' : undefined}
+                onClick={
+                  onRowClick
+                    ? (event) => {
+                        if (isInteractiveDescendant(event.target, event.currentTarget)) return;
+                        onRowClick(row);
+                      }
+                    : undefined
+                }
+                onKeyDown={onRowClick ? (event) => handleRowKeyDown(event, row) : undefined}
+                className={cn(...getMobileCardClassParts(isSelected, hasRowClick))}
+              >
+                {renderMobileCard
+                  ? renderMobileCard(row, { isSelected, isExpanded })
+                  : columns.map((col) => (
+                      <div key={col.key} className="flex items-start justify-between gap-3">
+                        <span className="type-header shrink-0 pt-0.5 text-fg-muted">{col.header}</span>
+                        <div className="min-w-0 text-right">{col.renderCell(row)}</div>
+                      </div>
+                    ))}
+                {expandable ? (
+                  <div
+                    className="border-t border-line-divider pt-2"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      aria-expanded={isExpanded}
+                      onClick={() => expandable.onToggle(key, row)}
+                    >
+                      {isExpanded ? resolvedLabels.hideDetails : resolvedLabels.showDetails}
+                    </Button>
+                    {isExpanded ? (
+                      <div className="mt-2 rounded-md bg-input p-3">{expandable.renderExpanded(row)}</div>
+                    ) : null}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
       ) : (
-        <Fragment key="datatable-rows">
-          <div
-            ref={scrollContainerRef}
-            onScroll={(event) => updateTableScrollEdges(event.currentTarget)}
-            className="waygate-table-scroll hidden overflow-x-auto md:block"
+        <div
+          key="datatable-desktop-rows"
+          ref={scrollContainerRef}
+          onScroll={(event) => updateTableScrollEdges(event.currentTarget)}
+          className="waygate-table-scroll overflow-x-auto"
+        >
+          <table
+            className={cn(
+              'w-full text-left',
+              tableLayout === 'fixed' && 'table-fixed',
+              isPillList ? 'border-separate border-spacing-y-2 px-5 pb-2' : 'border-collapse',
+              tableClassName,
+            )}
           >
-            <table
-              className={cn(
-                'w-full text-left',
-                tableLayout === 'fixed' && 'table-fixed',
-                isPillList ? 'border-separate border-spacing-y-2 px-5 pb-2' : 'border-collapse',
-                tableClassName,
-              )}
-            >
-              <thead>
-                <tr className="h-10 border-b border-line-hairline bg-capsule">
-                  {hasExpandable ? (
-                    <th className={cn('w-11 pr-2', isPillList ? 'pl-2' : 'first:pl-5')}>
-                      <span className="sr-only">{resolvedLabels.expandRow}</span>
-                    </th>
-                  ) : null}
-                  {columns.map((col) => {
-                    const canSort = Boolean(col.sortable);
-                    const sortDir: false | 'asc' | 'desc' =
-                      canSort && activeSort?.key === col.key ? activeSort.direction : false;
-
-                    return (
-                      <th
-                        key={col.key}
-                        scope="col"
-                        aria-sort={getAriaSortValue(canSort, sortDir)}
-                        className={cn(...getHeaderClassParts(col, isPillList))}
-                      >
-                        {canSort ? (
-                          <button
-                            type="button"
-                            onClick={() => handleToggleSort(col.key)}
-                            className="waygate-touch-target group/sort inline-flex items-center gap-1 hover:text-fg"
-                          >
-                            <span>{col.header}</span>
-                            {sortDir ? (
-                              <Chevron size={12} direction={sortDir === 'asc' ? 'up' : 'down'} />
-                            ) : (
-                              <ArrowUpDown
-                                size={12}
-                                className="text-fg-muted/70 transition-colors group-hover/sort:text-fg-secondary"
-                              />
-                            )}
-                          </button>
-                        ) : (
-                          col.header
-                        )}
-                      </th>
-                    );
-                  })}
-                </tr>
-              </thead>
-
-              <tbody>
-                {sortedRows.map((row) => {
-                  const key = getRowKey(row);
-                  const isExpanded = expandable?.expandedKeys.has(key) ?? false;
-                  const isSelected =
-                    selectedRowKey !== undefined && selectedRowKey !== null && selectedRowKey === key;
+            <thead>
+              <tr className="h-10 border-b border-line-hairline bg-capsule">
+                {hasExpandable ? (
+                  <th className={cn('w-11 pr-2', isPillList ? 'pl-2' : 'first:pl-5')}>
+                    <span className="sr-only">{resolvedLabels.expandRow}</span>
+                  </th>
+                ) : null}
+                {columns.map((col) => {
+                  const canSort = Boolean(col.sortable);
+                  const sortDir: false | 'asc' | 'desc' =
+                    canSort && activeSort?.key === col.key ? activeSort.direction : false;
 
                   return (
-                    <Fragment key={key}>
-                      <tr
-                        tabIndex={onRowClick ? 0 : undefined}
-                        data-selected={isSelected ? 'true' : undefined}
-                        aria-selected={selectedRowKey !== undefined ? isSelected : undefined}
-                        onClick={
-                          onRowClick
-                            ? (event) => {
-                                if (isInteractiveDescendant(event.target, event.currentTarget)) return;
-                                onRowClick(row);
-                              }
-                            : undefined
-                        }
-                        onKeyDown={onRowClick ? (event) => handleRowKeyDown(event, row) : undefined}
-                        className={cn(...getRowClassParts(isPillList, isSelected, hasRowClick))}
-                      >
-                        {expandable ? (
-                          <td
-                            className={cn(
-                              'py-2.5 pr-2 transition-[background-color] duration-150 ease-out',
-                              isPillList
-                                ? cn('rounded-l-md pl-2', isSelected ? 'bg-accent-tint' : 'bg-elevated')
-                                : cn('first:pl-5', isSelected ? 'bg-accent-tint' : 'bg-surface'),
-                              expandHoverClasses,
-                            )}
-                          >
-                            <button
-                              type="button"
-                              aria-expanded={isExpanded}
-                              aria-label={
-                                isExpanded ? resolvedLabels.collapseDetails : resolvedLabels.expandDetails
-                              }
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                expandable.onToggle(key, row);
-                              }}
-                              className="waygate-touch-target grid size-7 place-items-center rounded-sm text-fg-secondary hover:bg-white/6 hover:text-fg"
-                            >
-                              <Chevron size={14} direction={isExpanded ? 'down' : 'right'} />
-                            </button>
-                          </td>
-                        ) : null}
-                        {columns.map((col, colIdx) => (
-                          <td
-                            key={col.key}
-                            className={cn(
-                              ...getDataCellClassParts({
-                                col,
-                                cellIdx: colIdx + (hasExpandable ? 1 : 0),
-                                cellCount: totalColumnCount,
-                                isPillList,
-                                isSelected,
-                                hasRowClick,
-                              }),
-                            )}
-                          >
-                            {col.renderCell(row)}
-                          </td>
-                        ))}
-                      </tr>
-                      {expandable && isExpanded ? (
-                        <tr>
-                          <td
-                            colSpan={totalColumnCount}
-                            className="border-t border-line-divider bg-input px-5 py-4"
-                          >
-                            {expandable.renderExpanded(row)}
-                          </td>
-                        </tr>
-                      ) : null}
-                    </Fragment>
+                    <th
+                      key={col.key}
+                      scope="col"
+                      aria-sort={getAriaSortValue(canSort, sortDir)}
+                      className={cn(...getHeaderClassParts(col, isPillList))}
+                    >
+                      {canSort ? (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleSort(col.key)}
+                          className="waygate-touch-target group/sort inline-flex items-center gap-1 hover:text-fg"
+                        >
+                          <span>{col.header}</span>
+                          {sortDir ? (
+                            <Chevron size={12} direction={sortDir === 'asc' ? 'up' : 'down'} />
+                          ) : (
+                            <ArrowUpDown
+                              size={12}
+                              className="text-fg-muted/70 transition-colors group-hover/sort:text-fg-secondary"
+                            />
+                          )}
+                        </button>
+                      ) : (
+                        col.header
+                      )}
+                    </th>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
+              </tr>
+            </thead>
 
-          <div
-            key="datatable-mobile-cards"
-            className="flex flex-col gap-2 p-3 md:hidden"
-            data-testid="datatable-mobile-cards"
-          >
-            {sortedRows.map((row) => {
-              const key = getRowKey(row);
-              const isExpanded = expandable?.expandedKeys.has(key) ?? false;
-              const isSelected =
-                selectedRowKey !== undefined && selectedRowKey !== null && selectedRowKey === key;
+            <tbody>
+              {sortedRows.map((row) => {
+                const key = getRowKey(row);
+                const isExpanded = expandable?.expandedKeys.has(key) ?? false;
+                const isSelected =
+                  selectedRowKey !== undefined && selectedRowKey !== null && selectedRowKey === key;
 
-              return (
-                <div
-                  key={key}
-                  tabIndex={onRowClick ? 0 : undefined}
-                  data-selected={isSelected ? 'true' : undefined}
-                  onClick={
-                    onRowClick
-                      ? (event) => {
-                          if (isInteractiveDescendant(event.target, event.currentTarget)) return;
-                          onRowClick(row);
-                        }
-                      : undefined
-                  }
-                  onKeyDown={onRowClick ? (event) => handleRowKeyDown(event, row) : undefined}
-                  className={cn(...getMobileCardClassParts(isSelected, hasRowClick))}
-                >
-                  {renderMobileCard
-                    ? renderMobileCard(row, { isSelected, isExpanded })
-                    : columns.map((col) => (
-                        <div key={col.key} className="flex items-start justify-between gap-3">
-                          <span className="type-header shrink-0 pt-0.5 text-fg-muted">{col.header}</span>
-                          <div className="min-w-0 text-right">{col.renderCell(row)}</div>
-                        </div>
-                      ))}
-                  {expandable ? (
-                    <div
-                      className="border-t border-line-divider pt-2"
-                      onClick={(event) => event.stopPropagation()}
+                return (
+                  <Fragment key={key}>
+                    <tr
+                      tabIndex={onRowClick ? 0 : undefined}
+                      data-selected={isSelected ? 'true' : undefined}
+                      aria-selected={selectedRowKey !== undefined ? isSelected : undefined}
+                      onClick={
+                        onRowClick
+                          ? (event) => {
+                              if (isInteractiveDescendant(event.target, event.currentTarget)) return;
+                              onRowClick(row);
+                            }
+                          : undefined
+                      }
+                      onKeyDown={onRowClick ? (event) => handleRowKeyDown(event, row) : undefined}
+                      className={cn(...getRowClassParts(isPillList, isSelected, hasRowClick))}
                     >
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        aria-expanded={isExpanded}
-                        onClick={() => expandable.onToggle(key, row)}
-                      >
-                        {isExpanded ? resolvedLabels.hideDetails : resolvedLabels.showDetails}
-                      </Button>
-                      {isExpanded ? (
-                        <div className="mt-2 rounded-md bg-input p-3">{expandable.renderExpanded(row)}</div>
+                      {expandable ? (
+                        <td
+                          className={cn(
+                            'py-2.5 pr-2 transition-[background-color] duration-150 ease-out',
+                            isPillList
+                              ? cn('rounded-l-md pl-2', isSelected ? 'bg-accent-tint' : 'bg-elevated')
+                              : cn('first:pl-5', isSelected ? 'bg-accent-tint' : 'bg-surface'),
+                            expandHoverClasses,
+                          )}
+                        >
+                          <button
+                            type="button"
+                            aria-expanded={isExpanded}
+                            aria-label={
+                              isExpanded ? resolvedLabels.collapseDetails : resolvedLabels.expandDetails
+                            }
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              expandable.onToggle(key, row);
+                            }}
+                            className="waygate-touch-target grid size-7 place-items-center rounded-sm text-fg-secondary hover:bg-elevated hover:text-fg"
+                          >
+                            <Chevron size={14} direction={isExpanded ? 'down' : 'right'} />
+                          </button>
+                        </td>
                       ) : null}
-                    </div>
-                  ) : null}
-                </div>
-              );
-            })}
-          </div>
-        </Fragment>
+                      {columns.map((col, colIdx) => (
+                        <td
+                          key={col.key}
+                          className={cn(
+                            ...getDataCellClassParts({
+                              col,
+                              cellIdx: colIdx + (hasExpandable ? 1 : 0),
+                              cellCount: totalColumnCount,
+                              isPillList,
+                              isSelected,
+                              hasRowClick,
+                            }),
+                          )}
+                        >
+                          {col.renderCell(row)}
+                        </td>
+                      ))}
+                    </tr>
+                    {expandable && isExpanded ? (
+                      <tr>
+                        <td
+                          colSpan={totalColumnCount}
+                          className="border-t border-line-divider bg-input px-5 py-4"
+                        >
+                          {expandable.renderExpanded(row)}
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {pagination ? <DataTableFooter pagination={pagination} labels={resolvedLabels} /> : null}

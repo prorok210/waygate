@@ -123,6 +123,7 @@ export const mirrorsEn = {
     expiresAt: 'Expires {{date}}',
     noCert: 'Pending / no certificate',
     expiringSoon: 'Expiring soon ({{days}}d)',
+    daysShort: '{{days}}d',
     expired: 'Certificate expired',
     lastRenewedAt: 'Renewed {{date}}',
     autoDnsProxied: 'Auto DNS · Proxied',

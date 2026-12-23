@@ -111,6 +111,12 @@ describe('build-tokens.mjs', () => {
     expect(css).toContain('--radius-lg: 12px;');
     expect(css).toContain('--radius-xl: 14px;');
     expect(css).toContain('--radius-full: 9999px;');
+    expect(css).toContain("[data-theme='light'] {");
+    expect(css).toContain('color-scheme: light;');
+    expect(css).toContain('--color-canvas: #f4f6fa;');
+    expect(css).toContain('--color-fg: #0f172a;');
+    expect(css).toContain('--bg-canvas: #f4f6fa;');
+    expect(css).toContain('--text-primary: #0f172a;');
   });
 });
 

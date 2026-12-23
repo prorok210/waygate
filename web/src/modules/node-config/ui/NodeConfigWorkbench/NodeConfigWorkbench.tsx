@@ -47,7 +47,7 @@ export function NodeConfigWorkbench({
   onDirtyChange,
   onSaveSuccess,
 }: NodeConfigWorkbenchProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
 
   const wb = useNodeConfigWorkbench({
     nodeId,
@@ -143,7 +143,7 @@ export function NodeConfigWorkbench({
 
                 {showBudgetIndicator ? (
                   <span className={cn('type-mono-sm', wb.templateOverBudget ? 'text-crit' : 'text-warn')}>
-                    {formatByteBudget(wb.templateBytes, wb.maxTemplateBytes)}
+                    {formatByteBudget(wb.templateBytes, wb.maxTemplateBytes, lang)}
                   </span>
                 ) : null}
 
@@ -222,7 +222,15 @@ export function NodeConfigWorkbench({
           />
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line-divider bg-elevated/45 px-5 py-3">
+        <div
+          data-testid={wb.isDirty && !wb.isInitialSetup ? 'sticky-save-bar' : undefined}
+          className={cn(
+            'flex flex-wrap items-center justify-between gap-3 border-t border-line-divider px-5 py-3',
+            wb.isDirty && !wb.isInitialSetup
+              ? 'sticky bottom-[4.75rem] z-20 border-warn/40 bg-elevated/95 shadow-overlay backdrop-blur-md lg:bottom-0'
+              : 'bg-elevated/45',
+          )}
+        >
           <div className="flex flex-wrap items-center gap-2.5">
             {wb.isInitialSetup ? (
               <Pill size="sm" className="mono border-transparent bg-info-tint text-info">
@@ -231,7 +239,7 @@ export function NodeConfigWorkbench({
             ) : null}
             {!isRawLikeMode && showBudgetIndicator ? (
               <span className={cn('type-mono-sm', wb.anyOverBudget ? 'text-crit' : 'text-warn')}>
-                {formatByteBudget(activeBytes, maxBytes)}
+                {formatByteBudget(activeBytes, maxBytes, lang)}
               </span>
             ) : null}
             {canResetToBuilder ? (

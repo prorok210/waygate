@@ -20,6 +20,7 @@ import {
   KeyRound,
   Lock as LucideLock,
   Menu as LucideMenu,
+  Moon as LucideMoon,
   PanelLeft as LucidePanelLeft,
   Pause,
   Pencil as LucidePencil,
@@ -32,6 +33,7 @@ import {
   SlidersHorizontal as LucideSliders,
   SquareTerminal,
   Star as LucideStar,
+  Sun as LucideSun,
   Trash2 as LucideTrash,
   X,
 } from 'lucide-react';
@@ -188,4 +190,12 @@ export function ServerIcon(props: IconProps) {
 
 export function SlidersIcon(props: IconProps) {
   return renderActionIcon(LucideSliders, props);
+}
+
+export function SunIcon(props: IconProps) {
+  return renderActionIcon(LucideSun, props);
+}
+
+export function MoonIcon(props: IconProps) {
+  return renderActionIcon(LucideMoon, props);
 }

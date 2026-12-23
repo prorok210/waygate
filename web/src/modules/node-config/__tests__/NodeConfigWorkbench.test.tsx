@@ -198,7 +198,7 @@ describe('NodeConfigWorkbench', () => {
     expect(screen.queryByRole('radio', { name: /Template/i })).not.toBeInTheDocument();
 
     // Edit Primary inbound via drawer -> switching to Raw silently renders live preview into the Raw editor
-    await user.click(screen.getByTestId('xray-inbound-edit-primary'));
+    await user.click(await screen.findByTestId('xray-inbound-edit-primary'));
     const drawer = await screen.findByTestId('xray-inbound-drawer-form');
     await selectRadixOption(user, within(drawer).getByLabelText(/Client Transport/i), 'vision');
     await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));

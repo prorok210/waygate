@@ -1,4 +1,4 @@
-import { useCallback, useContext, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useContext, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
 import type { SSEConnectionState } from '@/api/sseClient';
@@ -14,13 +14,15 @@ import {
   useClusterPending,
 } from '@/modules/cluster';
 import { SSEConnectionStateContext, SSEControlsContext } from '@/modules/live';
+import { useCommandPaletteShortcut } from '../hooks/useCommandPaletteShortcut';
 import { useShellLiveData } from '../hooks/useShellLiveData';
 import { useSidebarExpanded } from '../hooks/useSidebarExpanded';
 import type { CommandPaletteAction, CommandPaletteEntity } from '../model/shellTypes';
-import { CommandPalette } from './CommandPalette';
 import { FloatingIconRail } from './FloatingIconRail';
 import { NotificationsDrawer } from './NotificationsDrawer';
 import { TopPillNavBar } from './TopPillNavBar';
+
+const LazyCommandPalette = lazy(() => import('./CommandPalette'));
 
 export interface AppShellProps {
   admin: Schemas['AdminIdentity'] | null;
@@ -71,7 +73,7 @@ function AppShellLayout({
   onMuteAlert1h,
   onInspectAlert,
   onSignOut,
-  commandEntities = [],
+  commandEntities,
   commandActions,
   defaultSidebarExpanded = true,
   pendingChanges,
@@ -97,8 +99,14 @@ function AppShellLayout({
   const sseControlsCtx = useContext(SSEControlsContext);
   const sidebar = useSidebarExpanded(defaultSidebarExpanded);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [commandMounted, setCommandMounted] = useState(commandOpen);
   const bellButtonRef = useRef<HTMLButtonElement | null>(null);
   const mobileMenuButtonRef = useRef<HTMLButtonElement | null>(null);
+
+  if (commandOpen && !commandMounted) {
+    setCommandMounted(true);
+  }
+  useCommandPaletteShortcut(commandOpen, onCommandOpenChange);
 
   const effectiveSseState = sseStateCtx ? sseStateCtx.state : sseState;
   const effectivePaused = ssePaused ?? (sseStateCtx ? sseStateCtx.paused : sseState === 'paused');
@@ -191,14 +199,24 @@ function AppShellLayout({
         onDismissMuteError={onDismissMuteError}
       />
 
-      <CommandPalette
-        open={commandOpen}
-        onOpenChange={onCommandOpenChange}
-        adminRole={admin?.role}
-        entities={commandEntities}
-        quickActions={commandActions}
-        loading={commandLoading}
-      />
+      {commandMounted ? (
+        <Suspense fallback={null}>
+          <LazyCommandPalette
+            open={commandOpen}
+            onOpenChange={onCommandOpenChange}
+            adminRole={admin?.role}
+            entities={commandEntities}
+            quickActions={commandActions}
+            loading={commandLoading}
+            firingAlerts={firingAlerts}
+            pendingChangesCount={pendingChanges?.pending_count ?? 0}
+            onApplyPendingChanges={
+              !isViewer && pendingChanges?.has_pending ? () => onApplyModalOpenChange(true) : undefined
+            }
+            registerShortcut={false}
+          />
+        </Suspense>
+      ) : null}
 
       <ApplyChangesModal
         open={applyModalOpen}
@@ -256,10 +274,8 @@ function LiveAppShell(props: AppShellProps) {
   };
 
   const live = useShellLiveData({
-    commandOpen,
     hasFiringAlertsOverride: props.firingAlerts !== undefined,
     hasActiveMutesOverride: props.activeMutes !== undefined,
-    hasCommandEntitiesOverride: props.commandEntities !== undefined,
     firingAlertsOverride: props.firingAlerts,
     activeMutesOverride: props.activeMutes,
     onToast: props.onToast,
@@ -267,7 +283,6 @@ function LiveAppShell(props: AppShellProps) {
 
   const resolvedFiringAlerts = props.firingAlerts ?? live.firingAlerts;
   const resolvedActiveMutes = props.activeMutes ?? live.activeMutes;
-  const resolvedCommandEntities = props.commandEntities ?? live.commandEntities;
   const resolvedOnMute1h = props.onMuteAlert1h ?? live.muteAlert1h;
 
   return (
@@ -276,8 +291,8 @@ function LiveAppShell(props: AppShellProps) {
       firingAlerts={resolvedFiringAlerts}
       activeMutes={resolvedActiveMutes}
       onMuteAlert1h={resolvedOnMute1h}
-      commandEntities={resolvedCommandEntities}
-      commandLoading={props.commandEntities === undefined ? live.commandPaletteLoading : false}
+      commandEntities={props.commandEntities}
+      commandLoading={props.commandEntities === undefined ? undefined : false}
       mutingAlertIds={props.onMuteAlert1h ? undefined : live.mutingAlertIds}
       mutedAlertIds={props.onMuteAlert1h ? undefined : live.mutedAlertIds}
       muteError={props.onMuteAlert1h ? undefined : live.muteError}

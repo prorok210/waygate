@@ -454,27 +454,29 @@ describe('OverviewPage (S03)', () => {
 
     renderOverview({ onAddNode });
 
-    await waitFor(() => {
-      expect(screen.getByRole('heading', { level: 2, name: 'No nodes registered yet' })).toBeInTheDocument();
-    });
+    const onboarding = await screen.findByTestId('empty-cluster-onboarding');
+    expect(
+      within(onboarding).getByRole('heading', { level: 2, name: 'Cluster setup checklist' }),
+    ).toBeInTheDocument();
+    expect(within(onboarding).getByTestId('onboarding-step-node')).toBeInTheDocument();
+    expect(within(onboarding).getByTestId('onboarding-step-core')).toBeInTheDocument();
+    expect(within(onboarding).getByTestId('onboarding-step-chain')).toBeInTheDocument();
+    expect(within(onboarding).getByTestId('onboarding-step-user')).toBeInTheDocument();
+    expect(within(onboarding).getByText('0 of 4 completed')).toBeInTheDocument();
+
     expect(screen.queryByRole('button', { name: /Filters/i })).not.toBeInTheDocument();
     expect(screen.getByText('No telemetry points recorded for this window')).toBeInTheDocument();
     expect(screen.getByText('All clear · No alerts firing')).toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: /\+ Add Node/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Run IP Checks/i })).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Add Node' })).toHaveLength(1);
     expect(screen.queryByRole('region', { name: 'Fleet Distribution' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'IP Health & Active Rotations' })).not.toBeInTheDocument();
     const activeNodesEmpty = screen.getByText('Active Nodes').closest('a') as HTMLElement;
     expect(within(activeNodesEmpty).queryByRole('img')).not.toBeInTheDocument();
-    const emptyCard = screen
-      .getByRole('heading', { name: 'No nodes registered yet' })
-      .closest('.waygate-card');
-    expect(emptyCard).not.toBeNull();
-    const emptyAddBtn = within(emptyCard as HTMLElement).getByRole('button', { name: 'Add Node' });
-    expect(emptyAddBtn.querySelector('svg')).not.toBeNull();
-    await user.click(emptyAddBtn);
+    const onboardingAddBtn = within(onboarding).getByRole('button', { name: 'Add Node' });
+    expect(onboardingAddBtn.querySelector('svg')).not.toBeNull();
+    await user.click(onboardingAddBtn);
     expect(onAddNode).toHaveBeenCalledTimes(1);
   });
 

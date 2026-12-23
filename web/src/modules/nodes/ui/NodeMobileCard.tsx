@@ -2,12 +2,27 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
-import { Chevron, StatusBadge } from '@/common/ui';
+import {
+  Button,
+  Chevron,
+  DropdownMenu,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  Mirror,
+  MoreHorizontal,
+  PauseIcon,
+  PlayIcon,
+  Refresh,
+  Rollback,
+  StatusBadge,
+  Trash,
+} from '@/common/ui';
 import type { StatusTone } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
   getNodeAgentLinkStatus,
   getNodeAttentionMessage,
+  isNodeCoreConfigured,
   isReverseTunnelNode,
   nodeNeedsAttention,
 } from '../model/nodeValidation';
@@ -23,6 +38,13 @@ export interface NodeMobileCardProps {
   mirrorBadge?: ReactNode;
   ipBadges?: ReactNode;
   extraErrors?: readonly NodeErrorEntry[];
+  canMutate?: boolean;
+  isBusy?: boolean;
+  onSync?: (nodeId: number) => void;
+  onRestart?: (node: Schemas['NodeDTO']) => void;
+  onToggleEnabled?: (node: Schemas['NodeDTO'], nextEnabled: boolean) => void;
+  onMakeMirror?: (node: Schemas['NodeDTO']) => void;
+  onDelete?: (node: Schemas['NodeDTO']) => void;
 }
 
 export function NodeMobileCard({
@@ -31,6 +53,13 @@ export function NodeMobileCard({
   mirrorBadge,
   ipBadges,
   extraErrors = [],
+  canMutate = false,
+  isBusy = false,
+  onSync,
+  onRestart,
+  onToggleEnabled,
+  onMakeMirror,
+  onDelete,
 }: NodeMobileCardProps) {
   const { t } = useI18n();
   const linkStatus = getNodeAgentLinkStatus(node);
@@ -44,6 +73,10 @@ export function NodeMobileCard({
 
   const hasAgentError = nodeNeedsAttention(node);
   const hasAnyError = hasAgentError || extraErrors.length > 0;
+  const coreConfigured = isNodeCoreConfigured(node);
+  const reverse = isReverseTunnelNode(node);
+  const hasMenuActions = Boolean(onRestart || onToggleEnabled || onMakeMirror || onDelete);
+  const hasQuickActions = canMutate && (Boolean(onSync) || hasMenuActions);
 
   return (
     <div
@@ -72,7 +105,7 @@ export function NodeMobileCard({
           <Chevron direction="right" size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-fg-muted" />
         </div>
         <NodeEndpointsCell node={node} variant="mobile" />
-        {isReverseTunnelNode(node) ? (
+        {reverse ? (
           <NodeConnectionBadge node={node} compact />
         ) : (
           <span
@@ -123,6 +156,86 @@ export function NodeMobileCard({
               </span>
             </div>
           ))}
+        </div>
+      ) : null}
+
+      {hasQuickActions ? (
+        <div
+          className="flex items-center justify-end gap-2 border-t border-line-divider pt-2"
+          onClick={(event) => event.stopPropagation()}
+        >
+          {onSync ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-h-9 flex-1"
+              leftIcon={<Refresh size={14} />}
+              disabled={!node.enabled || !coreConfigured || isBusy}
+              onClick={() => onSync(node.id)}
+            >
+              {t('nodes.sync')}
+            </Button>
+          ) : null}
+          {hasMenuActions ? (
+            <DropdownMenu
+              align="end"
+              trigger={
+                <Button
+                  variant="icon-only"
+                  size="md"
+                  aria-label={`${t('common.moreActions')} ${node.name}`}
+                  data-testid={`mobile-node-actions-menu-${node.id}`}
+                >
+                  <MoreHorizontal size={15} />
+                </Button>
+              }
+            >
+              {onRestart ? (
+                <DropdownMenuItem
+                  value="restart"
+                  icon={<Rollback size={14} />}
+                  disabled={!node.enabled || !coreConfigured || isBusy}
+                  onSelect={() => onRestart(node)}
+                >
+                  {t('nodes.restart')}
+                </DropdownMenuItem>
+              ) : null}
+              {onToggleEnabled ? (
+                <DropdownMenuItem
+                  value="toggle"
+                  icon={node.enabled ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
+                  disabled={isBusy}
+                  onSelect={() => onToggleEnabled(node, !node.enabled)}
+                >
+                  {node.enabled ? t('nodes.disable') : t('nodes.enable')}
+                </DropdownMenuItem>
+              ) : null}
+              {onMakeMirror ? (
+                <DropdownMenuItem
+                  value="mirror"
+                  icon={<Mirror size={14} />}
+                  disabled={!reverse || !node.enabled || isBusy}
+                  onSelect={() => onMakeMirror(node)}
+                >
+                  {t('nodes.makeSubscriptionMirror')}
+                </DropdownMenuItem>
+              ) : null}
+              {onDelete ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    value="delete"
+                    tone="danger"
+                    icon={<Trash size={14} />}
+                    disabled={isBusy}
+                    onSelect={() => onDelete(node)}
+                  >
+                    {t('nodes.delete')}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenu>
+          ) : null}
         </div>
       ) : null}
     </div>

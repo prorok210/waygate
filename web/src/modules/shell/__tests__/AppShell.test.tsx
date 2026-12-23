@@ -5,7 +5,8 @@ import type { Schemas } from '@/api/types';
 import { I18nProvider } from '@/i18n';
 import { NotFoundPage } from '@/pages/NotFoundPage';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
-import { AppShell, CommandPalette, NAV_ITEMS } from '../index';
+import { AppShell, NAV_ITEMS } from '../index';
+import { CommandPalette } from '../ui/CommandPalette';
 
 const MOCK_ALERT: Schemas['AlertEventDTO'] = {
   id: 42,
@@ -177,12 +178,13 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
       '/subscriptions',
     );
 
-    // Unified 5-slot mobile bottom bar: Overview / Nodes / Chains / Alerts / More
+    // Unified 5-slot mobile bottom bar: Overview / Nodes / Chains / Users / More
     const mobileQuickNav = screen.getByRole('navigation', { name: 'Mobile quick navigation' });
     expect(within(mobileQuickNav).getByRole('link', { name: 'Overview' })).toBeInTheDocument();
     expect(within(mobileQuickNav).getByRole('link', { name: 'Nodes' })).toBeInTheDocument();
     expect(within(mobileQuickNav).getByRole('link', { name: 'Chains' })).toBeInTheDocument();
-    expect(within(mobileQuickNav).getByRole('link', { name: 'Alerts' })).toBeInTheDocument();
+    expect(within(mobileQuickNav).getByRole('link', { name: 'Users' })).toBeInTheDocument();
+    expect(within(mobileQuickNav).queryByRole('link', { name: 'Alerts' })).not.toBeInTheDocument();
     expect(within(mobileQuickNav).getByRole('button', { name: 'More' })).toBeInTheDocument();
 
     // TopPillNavBar omits the duplicate active-section pill while keeping Logo, Search, SSE, Lang, Bell, Admin
@@ -364,7 +366,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(screen.getByText('Polling (15s)')).toBeInTheDocument();
 
     await user.keyboard('{Control>}k{/Control}');
-    const dialog = screen.getByRole('dialog', { name: 'Command palette and search' });
+    const dialog = await screen.findByRole('dialog', { name: 'Command palette and search' });
     expect(dialog).toHaveAttribute('aria-modal', 'true');
     const combo = within(dialog).getByRole('combobox');
     expect(combo).toBeInTheDocument();
@@ -563,7 +565,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(screen.getByTestId('viewer-readonly-banner')).toHaveTextContent('Read-only viewer session');
     const sidebar = screen.getByRole('complementary', { name: 'Sidebar rail' });
     expect(within(sidebar).queryByRole('link', { name: 'Admin Accounts' })).not.toBeInTheDocument();
-    expect(within(sidebar).getByRole('link', { name: 'Account Security' })).toBeInTheDocument();
+    expect(within(sidebar).queryByRole('link', { name: 'Account Security' })).not.toBeInTheDocument();
   });
 
   it('localizes CommandPalette group headings in RU, deduplicates entries, and keeps active subtitle readable', () => {

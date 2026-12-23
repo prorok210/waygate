@@ -108,6 +108,8 @@ export function NodesTable({
     {
       key: 'name',
       header: t('nodes.colNode'),
+      sortable: true,
+      sortAccessor: (node) => node.name,
       stickyFirst: true,
       className: 'pr-2 xl:pr-2',
       renderCell: (node) => {
@@ -165,6 +167,8 @@ export function NodesTable({
     {
       key: 'core',
       header: t('nodes.colCore'),
+      sortable: true,
+      sortAccessor: (node) => node.core_type,
       className: 'px-2 xl:px-2',
       renderCell: (node) => (
         <div className="flex flex-wrap items-center gap-1.5">
@@ -237,7 +241,7 @@ export function NodesTable({
                     <Button
                       variant="icon-only"
                       size="sm"
-                      className="h-7 w-7 p-0"
+                      className="size-9 p-0 md:h-7 md:w-7"
                       aria-label={t('nodes.sync')}
                       disabled={!node.enabled || !coreConfigured || isBusy}
                       onClick={() => onSync(node.id)}
@@ -251,7 +255,7 @@ export function NodesTable({
                       <Button
                         variant="icon-only"
                         size="sm"
-                        className="h-7 w-7 p-0"
+                        className="size-9 p-0 md:h-7 md:w-7"
                         aria-label={moreActionsLabel}
                         title={t('common.moreActions')}
                         data-testid={`node-actions-menu-${node.id}`}
@@ -338,6 +342,13 @@ export function NodesTable({
           mirrorBadge={renderMirrorBadge?.(node)}
           ipBadges={renderIpBadges?.(node)}
           extraErrors={getExtraErrors?.(node)}
+          canMutate={canMutate}
+          isBusy={pendingActionNodeId === node.id}
+          onSync={onSync}
+          onRestart={onRestart}
+          onToggleEnabled={onToggleEnabled}
+          onMakeMirror={onMakeMirror}
+          onDelete={onDelete}
         />
       )}
       toolbar={

@@ -173,6 +173,7 @@ export function buildNodeTelemetryViewModel(
   latestMetrics: Schemas['NodeLatestMetricsDTO'] | null | undefined,
   points: readonly Schemas['MetricPointDTO'][],
   usersUnit = 'users',
+  lang: 'en' | 'ru' = 'en',
 ): NodeTelemetryViewModel {
   const series = buildNodeTelemetrySeries(points);
 
@@ -180,6 +181,7 @@ export function buildNodeTelemetryViewModel(
     cpu: resolveTelemetryAxisScale('percent', series.cpu, { fixedYAxisMax: 100 }),
     memory: resolveTelemetryAxisScale('bytes', series.memory, {
       initialMaxTotal: latestMetrics?.mem_total_bytes ?? 0,
+      lang,
     }),
     network: resolveTelemetryAxisScale('throughput', series.network),
     disk: resolveTelemetryAxisScale('percent', series.disk, { fixedYAxisMax: 100 }),
@@ -187,10 +189,12 @@ export function buildNodeTelemetryViewModel(
     load1: resolveTelemetryAxisScale('decimal', series.load1, { decimals: 2 }),
   };
 
-  const memParts = latestMetrics ? formatBytesParts(safeNonNegative(latestMetrics.mem_used_bytes)) : null;
+  const memParts = latestMetrics
+    ? formatBytesParts(safeNonNegative(latestMetrics.mem_used_bytes), lang)
+    : null;
   const memTotalFormatted =
     latestMetrics && Number.isFinite(latestMetrics.mem_total_bytes) && latestMetrics.mem_total_bytes > 0
-      ? formatBytes(latestMetrics.mem_total_bytes)
+      ? formatBytes(latestMetrics.mem_total_bytes, lang)
       : null;
 
   const hasNetworkMetrics =

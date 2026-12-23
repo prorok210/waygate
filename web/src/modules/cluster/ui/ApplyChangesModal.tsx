@@ -1,6 +1,10 @@
+import { useContext, useState } from 'react';
+import { QueryClientContext } from '@tanstack/react-query';
 import type { Schemas } from '@/api/types';
-import { Button, Dialog, InlineAlertBanner, Pill, Skeleton, StatusBadge } from '@/common/ui';
+import { cn } from '@/common/cn';
+import { Button, Chevron, Dialog, InlineAlertBanner, Pill, Skeleton, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { PendingNodeDiffPreview } from './PendingNodeDiffPreview';
 
 export interface ApplyChangesModalProps {
   open: boolean;
@@ -44,10 +48,21 @@ export function ApplyChangesModal({
   onConfirmApply,
 }: ApplyChangesModalProps) {
   const { t } = useI18n();
+  const queryClient = useContext(QueryClientContext);
+  const [expandedNodeIds, setExpandedNodeIds] = useState<Set<number>>(() => new Set());
   const nodes = Array.isArray(pending?.nodes) ? pending.nodes : [];
   const hasNodes = nodes.length > 0;
   const showLoading = loading && !hasNodes;
   const hasDisruptive = (pending?.disruptive_count ?? 0) > 0;
+
+  const toggleExpanded = (nodeId: number) => {
+    setExpandedNodeIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(nodeId)) next.delete(nodeId);
+      else next.add(nodeId);
+      return next;
+    });
+  };
 
   return (
     <Dialog
@@ -143,18 +158,50 @@ export function ApplyChangesModal({
                       />
                     </div>
 
-                    <div className="flex flex-wrap items-center gap-2 pl-7 text-[0.75rem] text-fg-secondary">
-                      {node.reason === 'observed_drift' ? (
-                        <StatusBadge variant="drifted" size="sm" label={t(getReasonLabelKey(node.reason))} />
-                      ) : (
-                        <span>{t(getReasonLabelKey(node.reason))}</span>
-                      )}
+                    <div className="flex flex-wrap items-center justify-between gap-2 pl-7 text-[0.75rem] text-fg-secondary">
+                      <div className="flex flex-wrap items-center gap-2">
+                        {node.reason === 'observed_drift' ? (
+                          <StatusBadge
+                            variant="drifted"
+                            size="sm"
+                            label={t(getReasonLabelKey(node.reason))}
+                          />
+                        ) : (
+                          <span>{t(getReasonLabelKey(node.reason))}</span>
+                        )}
+                      </div>
+                      {queryClient ? (
+                        <button
+                          type="button"
+                          aria-expanded={expandedNodeIds.has(node.node_id)}
+                          data-testid={`apply-diff-toggle-${node.node_id}`}
+                          onClick={() => toggleExpanded(node.node_id)}
+                          className="waygate-touch-target inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[0.75rem] font-medium text-accent-signal hover:bg-accent-tint focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                        >
+                          <span>
+                            {expandedNodeIds.has(node.node_id)
+                              ? t('cluster.applyModal.hideDiff')
+                              : t('cluster.applyModal.showDiff')}
+                          </span>
+                          <Chevron
+                            size={12}
+                            className={cn(
+                              'transition-transform duration-150 ease-out',
+                              expandedNodeIds.has(node.node_id) && 'rotate-180',
+                            )}
+                          />
+                        </button>
+                      ) : null}
                     </div>
 
                     {node.last_error ? (
                       <div className="pl-7 text-[0.75rem] break-words text-crit">
                         {t('cluster.applyModal.previousErrorLabel', { error: node.last_error })}
                       </div>
+                    ) : null}
+
+                    {queryClient && expandedNodeIds.has(node.node_id) ? (
+                      <PendingNodeDiffPreview nodeId={node.node_id} onNavigate={() => onOpenChange(false)} />
                     ) : null}
                   </li>
                 ))}

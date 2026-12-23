@@ -17,6 +17,7 @@ import {
 import addonMsw from 'msw-storybook-addon';
 import { parseStandardSearch, stringifyStandardSearch } from '@/common/router';
 import { ToastProvider } from '@/common/ui';
+import { applyTheme, getActiveTheme, type ThemeMode } from '@/common/theme';
 import { I18nProvider, registerLocaleMessages, type Lang } from '@/i18n';
 import { en } from '@/i18n/locales/en';
 import { ru } from '@/i18n/locales/ru';
@@ -107,7 +108,13 @@ function EmptyChildRoute() {
   return null;
 }
 
-function StoryProviders({ Story, locale }: { Story: ComponentType; locale: Lang }) {
+function StoryProviders({ Story, locale, theme }: { Story: ComponentType; locale: Lang; theme: ThemeMode }) {
+  useEffect(() => {
+    if (getActiveTheme() !== theme) {
+      applyTheme(theme, false);
+    }
+  }, [theme]);
+
   const [state] = useState(() => {
     const queryClient = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: 0 } },
@@ -188,9 +195,22 @@ export default definePreview({
         dynamicTitle: true,
       },
     },
+    theme: {
+      description: 'Color theme',
+      toolbar: {
+        title: 'Theme',
+        icon: 'mirror',
+        items: [
+          { value: 'dark', title: 'Dark' },
+          { value: 'light', title: 'Light' },
+        ],
+        dynamicTitle: true,
+      },
+    },
   },
   initialGlobals: {
     locale: 'en',
+    theme: 'dark',
   },
   afterEach: async () => {
     await waitForTwoFrames();
@@ -203,7 +223,8 @@ export default definePreview({
   decorators: [
     (Story, { globals }) => {
       const locale: Lang = globals['locale'] === 'ru' ? 'ru' : 'en';
-      return <StoryProviders Story={Story} locale={locale} />;
+      const theme: ThemeMode = globals['theme'] === 'light' ? 'light' : 'dark';
+      return <StoryProviders Story={Story} locale={locale} theme={theme} />;
     },
   ],
 });

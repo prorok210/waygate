@@ -40,7 +40,7 @@ export function NodeOverviewTab({
   onRevokeCert,
   canMutate = true,
 }: NodeOverviewTabProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { node, latest_metrics, xray_status, chains, dns_provider } = detail;
   const boundProviders = dns_provider ? [dns_provider] : [];
 
@@ -74,8 +74,8 @@ export function NodeOverviewTab({
   const rootDisk = hostInfo?.disks?.find((d) => d.mountpoint === '/') ?? hostInfo?.disks?.[0];
   const diskCaption = rootDisk
     ? t('nodes.overview.memoryRatio', {
-        used: formatBytes(rootDisk.used_bytes),
-        total: formatBytes(rootDisk.total_bytes),
+        used: formatBytes(rootDisk.used_bytes, lang),
+        total: formatBytes(rootDisk.total_bytes, lang),
       })
     : diskSummary.level === 'critical'
       ? t('nodes.overview.diskCritical')
@@ -180,8 +180,8 @@ export function NodeOverviewTab({
             <span className="type-meta max-w-full truncate text-fg-secondary tabular-nums">
               {memPct !== null && latest_metrics
                 ? t('nodes.overview.memoryRatio', {
-                    used: formatBytes(latest_metrics.mem_used_bytes),
-                    total: formatBytes(latest_metrics.mem_total_bytes),
+                    used: formatBytes(latest_metrics.mem_used_bytes, lang),
+                    total: formatBytes(latest_metrics.mem_total_bytes, lang),
                   })
                 : t('nodes.overview.awaitingMetrics')}
             </span>
@@ -200,8 +200,8 @@ export function NodeOverviewTab({
             <span className="type-meta max-w-full truncate text-fg-secondary tabular-nums">
               {hasSwap
                 ? t('nodes.overview.memoryRatio', {
-                    used: formatBytes(swapUsed),
-                    total: formatBytes(swapTotal),
+                    used: formatBytes(swapUsed, lang),
+                    total: formatBytes(swapTotal, lang),
                   })
                 : hostInfo
                   ? t('nodes.host.swapNotConfiguredShort')

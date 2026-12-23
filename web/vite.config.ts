@@ -149,12 +149,7 @@ export default defineConfig({
               priority: 35,
             },
             {
-              name: 'vendor-base-ui-core',
-              test: /[\\/]node_modules[\\/](?:@base-ui[\\/]react[\\/](?:button|input|field|fieldset|radio|radio-group|merge-props|use-render|tooltip[\\/]trigger[\\/]TooltipTriggerDataAttributes|internals[\\/](?:composite|direction-context|field-|form-context|labelable-provider|use-button|TransitionStatusDataAttributes|createBaseUIEventDetails|createFlushBeforePaint|getStateAttributesProps|handleHiddenInputInvalid|noop|reason-parts|reasons|resolveRenderedAriaLabel|resolveRenderedId|serializeValue|stateAttributesMapping|useAnimationsFinished|useBaseUiId|useOpenChangeComplete|useRenderElement|useTransitionStatus|useValueChanged)|utils[\\/](?:dispatchClickWithModifiers|getFiniteAnimations|resolveClassName|resolveRef|resolveStyle|useFocusableWhenDisabled|useRegisteredLabelId|popups[\\/](?:CommonPopupDataAttributes|CommonTriggerDataAttributes|constants|element|event|popupStateMapping)))|@base-ui[\\/]utils[\\/](?!store[\\/]|lruMemoize)|@floating-ui[\\/]utils[\\/]|@babel[\\/]runtime[\\/])/,
-              priority: 32,
-            },
-            {
-              name: 'vendor-base-ui-overlays',
+              name: 'vendor-base-ui',
               test: /[\\/]node_modules[\\/](?:@base-ui|@floating-ui|tabbable|reselect)[\\/]/,
               priority: 30,
             },
@@ -192,6 +187,21 @@ export default defineConfig({
               name: 'i18n-core-ru',
               test: /[\\/]src[\\/]i18n[\\/]locales[\\/]ru[\\/](?:core|common|auth|nav)\.ts$/,
               priority: 22,
+            },
+            {
+              name: 'module-core-form-xray',
+              test: /[\\/]src[\\/]modules[\\/]node-config[\\/]ui[\\/]NodeConfigWorkbench[\\/]Xray.*\.tsx$/,
+              priority: 16,
+            },
+            {
+              name: 'module-core-form-singbox',
+              test: /[\\/]src[\\/]modules[\\/]node-config[\\/]ui[\\/]NodeConfigWorkbench[\\/]Singbox.*\.tsx$/,
+              priority: 16,
+            },
+            {
+              name: 'module-core-form-haproxy',
+              test: /[\\/]src[\\/]modules[\\/]node-config[\\/]ui[\\/]NodeConfigWorkbench[\\/]HAProxy(?:CoreFormSections|FrontendsSection|LimitsSection|RoutingSection)\.tsx$/,
+              priority: 16,
             },
             {
               name: 'module-node-config-workbench',

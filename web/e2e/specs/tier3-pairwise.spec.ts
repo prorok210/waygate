@@ -400,9 +400,12 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page.getByRole('region', { name: 'IP Health & Active Rotations' })).toHaveCount(0);
 
       await page.keyboard.press('Control+k');
-      await page.getByRole('combobox').fill('Run IP Checks');
+      const paletteCombo = page
+        .getByRole('dialog', { name: 'Command palette and search' })
+        .getByRole('combobox');
+      await paletteCombo.fill('Run IP Checks');
       await expect(page.getByRole('option', { name: /Run IP Checks/i })).toHaveCount(0);
-      await page.getByRole('combobox').fill('Add Node');
+      await paletteCombo.fill('Add Node');
       await page
         .getByRole('option', { name: /Add Node/i })
         .first()

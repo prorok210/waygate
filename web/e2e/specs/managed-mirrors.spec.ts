@@ -315,6 +315,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       const { certPEM, keyPEM } = await generateEphemeralMirrorCert(certDir, mirrorDomain);
 
       await page.locator('#mirror-domain').fill(mirrorDomain);
+      await page.getByTestId('mirror-advanced-toggle').click();
       // On a core_type=none reverse node, Create defaults to Dedicated Port on :443.
       // Auto-preflight fires automatically and surfaces CAP_NET_BIND_SERVICE hint on unprivileged E2E agent.
       await expect(page.locator('#mirror-listen-mode')).toContainText(/Dedicated Port/i);
@@ -563,6 +564,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.getByTestId('add-mirror-button').click();
       const subdomainInput = page.locator('#mirror-subdomain');
       await expect(subdomainInput).toBeVisible();
+      await page.getByTestId('mirror-advanced-toggle').click();
       const generatedSub = await subdomainInput.inputValue();
       expect(generatedSub).toMatch(/^[a-z0-9-]+$/);
       await expect(page.locator('#mirror-tls-mode')).toContainText(/ACME DNS-01/i);
@@ -678,6 +680,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.reload();
       await page.getByTestId('add-mirror-button').click();
       await expect(page.locator('#mirror-subdomain')).toBeVisible();
+      await page.getByTestId('mirror-advanced-toggle').click();
 
       await page.locator('#mirror-node-id').click();
       await page.getByRole('option', { name: new RegExp(haRevNode.name) }).click();

@@ -30,7 +30,7 @@ export function NodeTelemetryTab({
   error = null,
   onRetry,
 }: NodeTelemetryTabProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const chartLabels = useTelemetryChartLabels();
   const usersUnit = t('nodes.overview.usersUnit');
   const { node, latest_metrics, xray_status } = detail;
@@ -59,8 +59,8 @@ export function NodeTelemetryTab({
 
   const { series, scales, memParts, memTotalFormatted, netTotalParts, coreAvailability, coreUptime } =
     useMemo(
-      () => buildNodeTelemetryViewModel(latest_metrics, points, usersUnit),
-      [latest_metrics, points, usersUnit],
+      () => buildNodeTelemetryViewModel(latest_metrics, points, usersUnit, lang),
+      [latest_metrics, points, usersUnit, lang],
     );
   const coreLabel =
     coreStatus.coreType === 'xray'
@@ -123,7 +123,7 @@ export function NodeTelemetryTab({
       headlineUnit={
         memParts ? (memTotalFormatted ? `${memParts.unit} / ${memTotalFormatted}` : memParts.unit) : undefined
       }
-      formatValue={formatBytes}
+      formatValue={(v) => formatBytes(v, lang)}
       formatTotal={scales.memory.formatTotal}
       formatAxisTick={scales.memory.formatAxisTick}
       loading={loading}

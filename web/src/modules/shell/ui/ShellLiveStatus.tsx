@@ -67,7 +67,7 @@ export function ShellLiveStatus({
   return (
     <div
       className={cn(
-        'inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-[0.75rem] font-medium',
+        'inline-flex h-9 items-center gap-2 rounded-md px-2 text-[0.75rem] font-medium md:h-8 md:gap-1.5',
         className,
       )}
     >
@@ -84,7 +84,7 @@ export function ShellLiveStatus({
           aria-pressed={effectivePaused}
           aria-label={effectivePaused ? t('live.resumeUpdates') : t('live.pauseUpdates')}
           title={effectivePaused ? t('live.resumeUpdates') : t('live.pauseUpdates')}
-          className="waygate-touch-target grid size-6 shrink-0 place-items-center rounded-sm text-fg-muted transition-[background-color,color] duration-150 ease-out hover:bg-elevated hover:text-fg"
+          className="waygate-touch-target grid size-9 shrink-0 place-items-center rounded-sm text-fg-muted transition-[background-color,color] duration-150 ease-out hover:bg-elevated hover:text-fg md:size-6"
         >
           {effectivePaused ? <PlayIcon size={12} /> : <PauseIcon size={12} />}
         </button>
@@ -96,7 +96,7 @@ export function ShellLiveStatus({
           onClick={onReconnect}
           aria-label={t('live.reconnectNow')}
           title={t('live.reconnectNow')}
-          className="waygate-touch-target grid size-6 shrink-0 place-items-center rounded-sm text-warn transition-[background-color,color] duration-150 ease-out hover:bg-warn-tint"
+          className="waygate-touch-target grid size-9 shrink-0 place-items-center rounded-sm text-warn transition-[background-color,color] duration-150 ease-out hover:bg-warn-tint md:size-6"
         >
           <Refresh size={12} />
         </button>

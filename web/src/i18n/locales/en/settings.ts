@@ -11,6 +11,7 @@ export const settingsEn = {
     subPage: 'Subscription Page',
     dns: 'DNS',
     telegram: 'Telegram Bot',
+    admins: 'Admins',
     system: 'System',
   },
   retry: 'Retry',

@@ -279,6 +279,15 @@ export const DrawerStage3PreflightHints = meta.story({
   ),
   play: async ({ userEvent }) => {
     const body = document.body;
+    const toggle = await waitFor(
+      () => {
+        const el = body.querySelector<HTMLButtonElement>('[data-testid="mirror-advanced-toggle"]');
+        expect(el).toBeTruthy();
+        return el!;
+      },
+      { timeout: 5_000 },
+    );
+    await userEvent.click(toggle);
     const portInput = await waitFor(
       () => {
         const el = body.querySelector<HTMLInputElement>('#mirror-listen-port');

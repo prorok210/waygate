@@ -47,7 +47,7 @@ function SubscriptionFormBody({
   onClose,
   onSuccess,
 }: SubscriptionFormBodyProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const {
     form,
@@ -242,7 +242,7 @@ function SubscriptionFormBody({
                     : computedLimitBytes === 0
                       ? t('subscriptions.form.trafficLimitHelperUnlimited')
                       : t('subscriptions.form.trafficLimitHelperConfigured', {
-                          limit: formatBytesCompact(computedLimitBytes),
+                          limit: formatBytesCompact(computedLimitBytes, lang),
                         })
                 }
                 error={error}

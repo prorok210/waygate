@@ -11,6 +11,7 @@ export interface SegmentedQuotaBarProps {
   segments?: number;
   unlimitedLabel?: string;
   usedLabel?: string;
+  unitLang?: 'en' | 'ru';
   ariaLabel?: string;
   className?: string;
 }
@@ -23,6 +24,7 @@ export function SegmentedQuotaBar({
   segments = 10,
   unlimitedLabel = 'Unlimited',
   usedLabel = 'used',
+  unitLang = 'en',
   ariaLabel = 'Subscription traffic quota',
   className,
 }: SegmentedQuotaBarProps) {
@@ -31,8 +33,17 @@ export function SegmentedQuotaBar({
   const pct = isUnlimited ? 0 : Math.max(0, Math.min(100, Math.round((usedBytes / limitBytes) * 100)));
   const filledCount = isUnlimited ? 0 : Math.min(safeSegments, Math.round((pct / 100) * safeSegments));
 
-  const usedFormatted = formatBytesGiB(usedBytes, { zeroLabel: '0 GiB', highPrecisionUnderTen: true });
-  const limitFormatted = formatBytesGiB(limitBytes, { zeroLabel: '0 GiB', highPrecisionUnderTen: true });
+  const zeroLabel = unitLang === 'ru' ? '0 ГиБ' : '0 GiB';
+  const usedFormatted = formatBytesGiB(usedBytes, {
+    zeroLabel,
+    highPrecisionUnderTen: true,
+    lang: unitLang,
+  });
+  const limitFormatted = formatBytesGiB(limitBytes, {
+    zeroLabel,
+    highPrecisionUnderTen: true,
+    lang: unitLang,
+  });
 
   const valueText = isUnlimited
     ? `${usedFormatted} ${usedLabel} · ${unlimitedLabel}`

@@ -23,6 +23,8 @@ export {
 export type { OverviewChartPoint, OverviewChartSeries, TelemetryMetricKey } from './model/telemetrySeries';
 export { computeTrafficSummary } from './model/trafficSummary';
 export type { OverviewTrafficSummary } from './model/trafficSummary';
+export { EmptyClusterOnboarding } from './ui/EmptyClusterOnboarding';
+export type { EmptyClusterOnboardingProps } from './ui/EmptyClusterOnboarding';
 export { LiveFleetList } from './ui/LiveFleetList';
 export type { LiveFleetListProps } from './ui/LiveFleetList';
 export { OverviewKpiGrid } from './ui/OverviewKpiGrid';

@@ -43,7 +43,7 @@ export function NodeHostTablesSection({
       header: t('nodes.host.colUsage'),
       renderCell: (d) => (
         <ProportionalBar
-          label={`${formatBytes(d.used_bytes)} / ${formatBytes(d.total_bytes)}`}
+          label={`${formatBytes(d.used_bytes, lang)} / ${formatBytes(d.total_bytes, lang)}`}
           percent={d.used_pct}
           color={d.used_pct > 75 ? 'warn' : 'teal'}
         />
@@ -53,7 +53,9 @@ export function NodeHostTablesSection({
       key: 'avail',
       header: t('nodes.host.colAvailable'),
       align: 'right',
-      renderCell: (d) => <span className="type-mono-sm text-fg-secondary">{formatBytes(d.avail_bytes)}</span>,
+      renderCell: (d) => (
+        <span className="type-mono-sm text-fg-secondary">{formatBytes(d.avail_bytes, lang)}</span>
+      ),
     },
   ];
 
@@ -159,11 +161,11 @@ export function NodeHostTablesSection({
                     </div>
                   </div>
                   <span className="type-mono-sm shrink-0 text-fg-secondary">
-                    {t('nodes.host.colAvailable')}: {formatBytes(d.avail_bytes)}
+                    {t('nodes.host.colAvailable')}: {formatBytes(d.avail_bytes, lang)}
                   </span>
                 </div>
                 <ProportionalBar
-                  label={`${formatBytes(d.used_bytes)} / ${formatBytes(d.total_bytes)}`}
+                  label={`${formatBytes(d.used_bytes, lang)} / ${formatBytes(d.total_bytes, lang)}`}
                   percent={d.used_pct}
                   color={d.used_pct > 75 ? 'warn' : 'teal'}
                 />

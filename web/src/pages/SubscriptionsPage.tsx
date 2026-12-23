@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
@@ -44,7 +43,6 @@ export function SubscriptionsPage() {
   const plural = usePlural();
   const tableLabels = useDataTableLabels();
   const page = useSubscriptionsPage();
-  const [mirrorCreateOpen, setMirrorCreateOpen] = useState(false);
 
   const usersQuery = useQuery(usersQueries.list());
   const generalSettingsQuery = useQuery({
@@ -284,7 +282,7 @@ export function SubscriptionsPage() {
               variant="primary"
               size="md"
               leftIcon={<Plus size={16} />}
-              onClick={() => setMirrorCreateOpen(true)}
+              onClick={() => page.setMirrorCreateOpen(true)}
               data-testid="add-mirror-button"
             >
               {t('mirrors.addMirror')}
@@ -372,8 +370,8 @@ export function SubscriptionsPage() {
             content: (
               <MirrorsSettingsTab
                 nodes={nodesQuery.data?.items ?? []}
-                createOpen={mirrorCreateOpen}
-                onCreateOpenChange={setMirrorCreateOpen}
+                createOpen={page.mirrorCreateOpen}
+                onCreateOpenChange={page.setMirrorCreateOpen}
                 manualUrlsCount={manualUrlsCount}
                 section={page.activeMirrorSection}
                 onSectionChange={page.setMirrorSection}

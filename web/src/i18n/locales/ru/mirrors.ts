@@ -127,6 +127,7 @@ export const mirrorsRu = {
     expiresAt: 'Истекает {{date}}',
     noCert: 'Ожидает / нет сертификата',
     expiringSoon: 'Скоро истекает ({{days}} д.)',
+    daysShort: '{{days}}д',
     expired: 'Сертификат истёк',
     lastRenewedAt: 'Обновлён {{date}}',
     autoDnsProxied: 'Авто-DNS · Proxy',

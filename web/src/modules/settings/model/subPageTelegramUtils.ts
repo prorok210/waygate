@@ -67,7 +67,10 @@ export type SubPageFieldIssue =
   | { kind: 'customHtmlBudget'; actualBytes: number; maxBytes: number }
   | { kind: 'payloadTooLarge'; maxLabel: string };
 
-export function validateSubPageForm(form: SubPageFormState): {
+export function validateSubPageForm(
+  form: SubPageFormState,
+  lang: 'en' | 'ru' = 'en',
+): {
   errors: Partial<Record<keyof SubPageFormState, SubPageFieldIssue>>;
   payload: Schemas['UpdateSubscriptionPageSettingsRequest'] | null;
 } {
@@ -139,7 +142,7 @@ export function validateSubPageForm(form: SubPageFormState): {
   if (totalBytes > MAX_JSON_BODY_BYTES) {
     errors.custom_template_html = {
       kind: 'payloadTooLarge',
-      maxLabel: formatKiB(MAX_JSON_BODY_BYTES),
+      maxLabel: formatKiB(MAX_JSON_BODY_BYTES, lang),
     };
     return { errors, payload: null };
   }

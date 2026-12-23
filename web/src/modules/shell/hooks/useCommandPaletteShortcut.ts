@@ -1,7 +1,12 @@
 import { useEffect } from 'react';
 
-export function useCommandPaletteShortcut(open: boolean, onOpenChange: (open: boolean) => void) {
+export function useCommandPaletteShortcut(
+  open: boolean,
+  onOpenChange: (open: boolean) => void,
+  enabled = true,
+) {
   useEffect(() => {
+    if (!enabled) return;
     const handleGlobalKey = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         const target = event.target as HTMLElement | null;
@@ -22,5 +27,5 @@ export function useCommandPaletteShortcut(open: boolean, onOpenChange: (open: bo
 
     window.addEventListener('keydown', handleGlobalKey);
     return () => window.removeEventListener('keydown', handleGlobalKey);
-  }, [open, onOpenChange]);
+  }, [open, onOpenChange, enabled]);
 }

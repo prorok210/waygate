@@ -8,7 +8,7 @@ import { chainsApi } from '@/modules/chains';
 import { nodesApi } from '@/modules/nodes';
 import { subscriptionsApi } from '@/modules/subscriptions';
 import { UsersPage } from '@/pages/UsersPage';
-import { renderWithRoutes } from '@/test/testUtils';
+import { mockMatchMedia, renderWithRoutes } from '@/test/testUtils';
 import { usersApi } from '../api/users.queries';
 
 const sampleUsers: Schemas['UserDTO'][] = [
@@ -418,7 +418,7 @@ describe('UsersPage', () => {
       )
       .mockResolvedValue({ ok: true });
 
-    renderUsersPage('/users');
+    const desktopView = renderUsersPage('/users');
     const table = await screen.findByRole('table');
 
     // Desktop row Delete -> Cancel closes without calling API
@@ -442,17 +442,24 @@ describe('UsersPage', () => {
     await waitFor(() => {
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     });
+    desktopView.unmount();
 
     // Mobile card Delete button also opens ConfirmDialog without expanding/navigating
-    const mobileCards = screen.getByTestId('datatable-mobile-cards');
-    const daveCard = within(mobileCards).getByRole('link', { name: 'dave.qa' }).closest('[tabindex]')!;
-    await user.click(within(daveCard as HTMLElement).getByRole('button', { name: 'Delete' }));
-    const mobileDialog = await screen.findByRole('alertdialog');
-    expect(within(mobileDialog).getByText('Delete user dave.qa?')).toBeInTheDocument();
-    await user.click(within(mobileDialog).getByRole('button', { name: 'Delete User' }));
-    await waitFor(() => {
-      expect(removeSpy).toHaveBeenCalledWith(2);
-    });
+    const restoreMedia = mockMatchMedia(true);
+    try {
+      renderUsersPage('/users');
+      const mobileCards = await screen.findByTestId('datatable-mobile-cards');
+      const daveCard = within(mobileCards).getByRole('link', { name: 'dave.qa' }).closest('[tabindex]')!;
+      await user.click(within(daveCard as HTMLElement).getByRole('button', { name: 'Delete' }));
+      const mobileDialog = await screen.findByRole('alertdialog');
+      expect(within(mobileDialog).getByText('Delete user dave.qa?')).toBeInTheDocument();
+      await user.click(within(mobileDialog).getByRole('button', { name: 'Delete User' }));
+      await waitFor(() => {
+        expect(removeSpy).toHaveBeenCalledWith(2);
+      });
+    } finally {
+      restoreMedia();
+    }
   });
 
   it('shows inline validation error and blocks submit when initial subscription Limit (GiB) is negative', async () => {

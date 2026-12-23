@@ -42,7 +42,7 @@ export function SubscriptionDeliveryHero({
   onNavigateUser,
   onManageMirrors,
 }: SubscriptionDeliveryHeroProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const isUnlimited = sub.traffic_limit_bytes <= 0;
   const resetText = t(`subscriptions.resetStrategies.${sub.traffic_reset_strategy}`);
   const expiryText = formatDateShortUTC(sub.expire_at, t('common.never'));
@@ -91,7 +91,7 @@ export function SubscriptionDeliveryHero({
               <div className="flex items-baseline gap-1.5">
                 <span className="type-kpi text-fg">{formatBytesGiBNumber(sub.traffic_used_bytes)}</span>
                 <span className="type-kpi-unit text-fg-muted">
-                  / {formatLimitDisplay(sub.traffic_limit_bytes, t('subscriptions.unlimited'))}
+                  / {formatLimitDisplay(sub.traffic_limit_bytes, t('subscriptions.unlimited'), lang)}
                 </span>
               </div>
             ) : null}

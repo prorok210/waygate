@@ -107,6 +107,10 @@ export const commonRu = {
     expandRow: 'Развернуть строку',
     expandDetails: 'Развернуть детали',
     collapseDetails: 'Свернуть детали',
+    sortBy: 'Сортировка',
+    sortOrderPlaceholder: 'Порядок сортировки…',
+    sortAscending: 'По возрастанию',
+    sortDescending: 'По убыванию',
   },
   chart: {
     peak: 'Пик',

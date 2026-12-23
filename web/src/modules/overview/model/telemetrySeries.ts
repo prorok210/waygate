@@ -209,8 +209,8 @@ interface OverviewMetricDescriptor {
   fixedYAxisMax?: number;
   hasSecondary: boolean;
   mapPoint: (pt: Schemas['MetricPointDTO']) => OverviewChartPoint;
-  formatValue: (safeValue: number, usersUnit: string) => string;
-  resolveAxisScale: (series: OverviewChartSeries, usersUnit: string) => TelemetryAxisScale;
+  formatValue: (safeValue: number, usersUnit: string, lang: 'en' | 'ru') => string;
+  resolveAxisScale: (series: OverviewChartSeries, usersUnit: string, lang: 'en' | 'ru') => TelemetryAxisScale;
 }
 
 const OVERVIEW_METRIC_DESCRIPTORS: Record<TelemetryMetricKey, OverviewMetricDescriptor> = {
@@ -248,10 +248,11 @@ const OVERVIEW_METRIC_DESCRIPTORS: Record<TelemetryMetricKey, OverviewMetricDesc
         total: totalBytes > 0 ? totalBytes : null,
       };
     },
-    formatValue: (safeValue) => formatBytes(safeValue),
-    resolveAxisScale: (series) =>
+    formatValue: (safeValue, _usersUnit, lang) => formatBytes(safeValue, lang),
+    resolveAxisScale: (series, _usersUnit, lang) =>
       resolveTelemetryAxisScale('bytes', series.points, {
         initialMaxTotal: series.maxTotalBytes ?? 0,
+        lang,
       }),
   },
   users: {
@@ -295,15 +296,17 @@ export function formatOverviewMetricValue(
   value: number,
   metric: TelemetryMetricKey,
   usersUnit = 'users',
+  lang: 'en' | 'ru' = 'en',
 ): string {
   const safe = Number.isFinite(value) ? Math.max(0, value) : 0;
-  return OVERVIEW_METRIC_DESCRIPTORS[metric].formatValue(safe, usersUnit);
+  return OVERVIEW_METRIC_DESCRIPTORS[metric].formatValue(safe, usersUnit, lang);
 }
 
 export function resolveOverviewAxisScale(
   series: OverviewChartSeries,
   metric: TelemetryMetricKey,
   usersUnit: string,
+  lang: 'en' | 'ru' = 'en',
 ): TelemetryAxisScale {
-  return OVERVIEW_METRIC_DESCRIPTORS[metric].resolveAxisScale(series, usersUnit);
+  return OVERVIEW_METRIC_DESCRIPTORS[metric].resolveAxisScale(series, usersUnit, lang);
 }

@@ -17,7 +17,6 @@ export type { NavGroupId, NavIconId, NavItemDef } from './model/navConfig';
 export type { CommandPaletteAction, CommandPaletteEntity } from './model/shellTypes';
 export { AppShell } from './ui/AppShell';
 export type { AppShellProps } from './ui/AppShell';
-export { CommandPalette } from './ui/CommandPalette';
 export type { CommandPaletteProps } from './ui/CommandPalette';
 export { FloatingIconRail } from './ui/FloatingIconRail';
 export type { FloatingIconRailProps } from './ui/FloatingIconRail';

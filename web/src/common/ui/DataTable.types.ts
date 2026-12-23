@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 export interface DataTableColumn<T> {
   key: string;
   header: string;
+  sortLabel?: string;
   sortable?: boolean;
   sortAccessor?: (row: T) => string | number | boolean | null | undefined;
   align?: 'left' | 'right';
@@ -53,6 +54,10 @@ export interface DataTableLabels {
   expandRow?: string;
   expandDetails?: string;
   collapseDetails?: string;
+  sortBy?: string;
+  sortOrderPlaceholder?: string;
+  sortAscending?: string;
+  sortDescending?: string;
 }
 
 export const DEFAULT_DATA_TABLE_LABELS: Required<DataTableLabels> = {
@@ -68,6 +73,10 @@ export const DEFAULT_DATA_TABLE_LABELS: Required<DataTableLabels> = {
   expandRow: 'Expand row',
   expandDetails: 'Expand details',
   collapseDetails: 'Collapse details',
+  sortBy: 'Sort by',
+  sortOrderPlaceholder: 'Sort order…',
+  sortAscending: 'Sort ascending',
+  sortDescending: 'Sort descending',
 };
 
 export interface DataTableProps<T> {

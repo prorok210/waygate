@@ -104,13 +104,8 @@ const AuditPage = lazy(
 const AccountPage = lazy(
   withNamespaces(['account'], () => import('@/pages/AccountPage').then((m) => ({ default: m.AccountPage }))),
 );
-const AdminsPage = lazy(
-  withNamespaces(['admins', 'settings'], () =>
-    import('@/pages/AdminsPage').then((m) => ({ default: m.AdminsPage })),
-  ),
-);
 const SettingsPage = lazy(
-  withNamespaces(['settings', 'mirrors', 'cores', 'nodes', 'providers'], () =>
+  withNamespaces(['settings', 'admins', 'mirrors', 'cores', 'nodes', 'providers'], () =>
     import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
   ),
 );
@@ -252,7 +247,7 @@ export function AccountRouteView() {
 }
 
 export function AdminsRouteView() {
-  return <AdminsPage />;
+  return <RouterRedirect to="/settings?tab=admins" replace />;
 }
 
 export function SettingsRouteView() {

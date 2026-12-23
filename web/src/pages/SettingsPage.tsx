@@ -3,6 +3,8 @@ import { useBlocker, useLocation } from '@tanstack/react-router';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { ConfirmDialog, RouterRedirect, SubHeaderStrip, Tabs } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { AdminsSettingsTab } from '@/modules/admins';
+import { useOptionalAuth } from '@/modules/auth';
 import { useDirtyGuard } from '@/modules/live';
 import {
   CoreSettingsTab,
@@ -17,6 +19,7 @@ import type { SettingsTabId } from '@/modules/settings';
 
 export function SettingsPage() {
   const { t } = useI18n();
+  const { isOwner } = useOptionalAuth();
   const pathname = useLocation({ select: (loc) => loc.pathname });
   const [searchParams, updateParams] = useSyncedSearchParams();
   const rawTab = searchParams.get('tab');
@@ -31,7 +34,7 @@ export function SettingsPage() {
     setTabDirty(dirty);
   }, []);
 
-  const tabTracksDirty = activeTab !== 'system' && activeTab !== 'dns';
+  const tabTracksDirty = activeTab !== 'system' && activeTab !== 'dns' && activeTab !== 'admins';
   const isDirty = !isLegacyMirrorsTab && tabTracksDirty && tabDirty;
 
   useDirtyGuard({
@@ -65,6 +68,55 @@ export function SettingsPage() {
     commitTab(nextTab);
   };
 
+  const items = [
+    {
+      id: 'settings-tab-general',
+      value: 'general' as const,
+      label: t('settings.tabs.general'),
+      content: <GeneralSettingsTab onDirtyChange={handleDirtyChange} />,
+    },
+    {
+      id: 'settings-tab-core',
+      value: 'core' as const,
+      label: t('settings.tabs.core'),
+      content: <CoreSettingsTab onDirtyChange={handleDirtyChange} />,
+    },
+    {
+      id: 'settings-tab-sub-page',
+      value: 'sub-page' as const,
+      label: t('settings.tabs.subPage'),
+      content: <SubPageSettingsTab onDirtyChange={handleDirtyChange} />,
+    },
+    {
+      id: 'settings-tab-dns',
+      value: 'dns' as const,
+      label: t('settings.tabs.dns'),
+      content: <DnsSettingsTab />,
+    },
+    {
+      id: 'settings-tab-telegram',
+      value: 'telegram' as const,
+      label: t('settings.tabs.telegram'),
+      content: <TelegramSettingsTab onDirtyChange={handleDirtyChange} />,
+    },
+    ...(isOwner || activeTab === 'admins'
+      ? [
+          {
+            id: 'settings-tab-admins',
+            value: 'admins' as const,
+            label: t('settings.tabs.admins'),
+            content: <AdminsSettingsTab embedded />,
+          },
+        ]
+      : []),
+    {
+      id: 'settings-tab-system',
+      value: 'system' as const,
+      label: t('settings.tabs.system'),
+      content: <SystemTab />,
+    },
+  ];
+
   return (
     <div className="flex flex-col gap-5 pb-8">
       <SubHeaderStrip title={t('settings.title')} freshness={t('settings.subtitle')} />
@@ -75,44 +127,7 @@ export function SettingsPage() {
         variant="underline"
         aria-label={t('settings.tabsAria')}
         listClassName="w-full"
-        items={[
-          {
-            id: 'settings-tab-general',
-            value: 'general',
-            label: t('settings.tabs.general'),
-            content: <GeneralSettingsTab onDirtyChange={handleDirtyChange} />,
-          },
-          {
-            id: 'settings-tab-core',
-            value: 'core',
-            label: t('settings.tabs.core'),
-            content: <CoreSettingsTab onDirtyChange={handleDirtyChange} />,
-          },
-          {
-            id: 'settings-tab-sub-page',
-            value: 'sub-page',
-            label: t('settings.tabs.subPage'),
-            content: <SubPageSettingsTab onDirtyChange={handleDirtyChange} />,
-          },
-          {
-            id: 'settings-tab-dns',
-            value: 'dns',
-            label: t('settings.tabs.dns'),
-            content: <DnsSettingsTab />,
-          },
-          {
-            id: 'settings-tab-telegram',
-            value: 'telegram',
-            label: t('settings.tabs.telegram'),
-            content: <TelegramSettingsTab onDirtyChange={handleDirtyChange} />,
-          },
-          {
-            id: 'settings-tab-system',
-            value: 'system',
-            label: t('settings.tabs.system'),
-            content: <SystemTab />,
-          },
-        ]}
+        items={items}
       />
 
       <ConfirmDialog

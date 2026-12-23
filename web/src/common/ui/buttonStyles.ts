@@ -19,12 +19,12 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'h-8 px-3 text-[0.75rem] font-medium gap-1.5',
+  sm: 'h-9 px-3 text-[0.75rem] font-medium gap-1.5 md:h-8',
   md: 'h-9 px-4 text-[0.8125rem] font-medium gap-2',
 };
 
 const ICON_ONLY_SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: 'size-8 p-0',
+  sm: 'size-9 p-0 md:size-8',
   md: 'size-9 p-0',
 };
 

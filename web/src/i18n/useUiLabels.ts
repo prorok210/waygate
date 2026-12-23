@@ -52,6 +52,10 @@ export function useDataTableLabels() {
       expandRow: t('common.table.expandRow'),
       expandDetails: t('common.table.expandDetails'),
       collapseDetails: t('common.table.collapseDetails'),
+      sortBy: t('common.table.sortBy'),
+      sortOrderPlaceholder: t('common.table.sortOrderPlaceholder'),
+      sortAscending: t('common.table.sortAscending'),
+      sortDescending: t('common.table.sortDescending'),
     }),
     [lang, t],
   );

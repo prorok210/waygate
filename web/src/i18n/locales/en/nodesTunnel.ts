@@ -99,5 +99,12 @@ export const nodesAddDrawerReverseEn = {
   reversePresetDisabled: 'Disabled on creation',
   reversePresetIpv4: 'IPv4: {{ip}}',
   reversePresetIpv6: 'IPv6: {{ip}}',
+  wizardStepConfigure: 'Step 1 · Configure',
+  wizardStepWait: 'Step 2 · Wait for node',
+  waitingForEnrollment: 'Waiting for agent enrollment and first heartbeat…',
+  waitingForEnrollmentNamed: 'Waiting for {{name}} to connect and send its first heartbeat…',
+  enrolledSuccessTitle: 'Node enrolled and online',
+  enrolledSuccessDesc: '{{name}} connected to the control plane.',
+  openEnrolledNode: 'Open Node',
   done: 'Done',
 } as const;

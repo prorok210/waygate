@@ -40,6 +40,9 @@ export function useSubscriptionsPage() {
 
   const activeTab: SubscriptionsTab = searchParams.get('tab') === 'mirrors' ? 'mirrors' : 'subscriptions';
   const activeMirrorSection: MirrorsSectionView = resolveMirrorSection(searchParams.get('section'));
+  const actionNew = searchParams.get('action') === 'new';
+  const actionNewSub = actionNew && activeTab === 'subscriptions' && canMutate;
+  const actionNewMirror = actionNew && activeTab === 'mirrors' && canMutate;
   const [mirrorDefaultsDirty, setMirrorDefaultsDirty] = useState(false);
   const [pendingMirrorLeave, setPendingMirrorLeave] = useState<PendingMirrorLeave | null>(null);
   const allowLeaveRef = useRef(false);
@@ -85,6 +88,7 @@ export function useSubscriptionsPage() {
     subscription: Schemas['SubscriptionDTO'] | null;
   }>({ open: false, mode: 'create', subscription: null });
   const [deleteTarget, setDeleteTarget] = useState<Schemas['SubscriptionDTO'] | null>(null);
+  const [localMirrorCreateOpen, setLocalMirrorCreateOpen] = useState(false);
   const [resettingId, setResettingId] = useState<number | null>(null);
 
   const listParams = useMemo(
@@ -179,12 +183,21 @@ export function useSubscriptionsPage() {
 
   const commitTab = (next: SubscriptionsTab) => {
     setMirrorDefaultsDirty(false);
-    updateSearchParams(next === 'mirrors' ? { tab: 'mirrors', sub: null } : { tab: null, section: null });
+    updateSearchParams(
+      next === 'mirrors'
+        ? { tab: 'mirrors', sub: null, action: null }
+        : { tab: null, section: null, action: null },
+    );
   };
 
   const commitMirrorSection = (next: MirrorsSectionView) => {
     setMirrorDefaultsDirty(false);
-    updateSearchParams({ tab: 'mirrors', sub: null, section: next === 'managed' ? null : next });
+    updateSearchParams({
+      tab: 'mirrors',
+      sub: null,
+      section: next === 'managed' ? null : next,
+      action: null,
+    });
   };
 
   return {
@@ -234,8 +247,36 @@ export function useSubscriptionsPage() {
     parsedUserId,
     parsedSubId,
     searchText,
-    formState,
-    setFormState,
+    mirrorCreateOpen: localMirrorCreateOpen || actionNewMirror,
+    setMirrorCreateOpen: (open: boolean) => {
+      setLocalMirrorCreateOpen(open);
+      if (!open && actionNewMirror) {
+        updateSearchParams({ action: null }, { replace: true });
+      }
+    },
+    formState:
+      actionNewSub && !formState.open
+        ? { open: true, mode: 'create' as const, subscription: null }
+        : formState,
+    setFormState: (
+      next:
+        | { open: boolean; mode: 'create' | 'edit'; subscription: Schemas['SubscriptionDTO'] | null }
+        | ((prev: {
+            open: boolean;
+            mode: 'create' | 'edit';
+            subscription: Schemas['SubscriptionDTO'] | null;
+          }) => { open: boolean; mode: 'create' | 'edit'; subscription: Schemas['SubscriptionDTO'] | null }),
+    ) => {
+      const effectiveFormState =
+        actionNewSub && !formState.open
+          ? { open: true, mode: 'create' as const, subscription: null }
+          : formState;
+      const resolved = typeof next === 'function' ? next(effectiveFormState) : next;
+      setFormState(resolved);
+      if (!resolved.open && actionNewSub) {
+        updateSearchParams({ action: null }, { replace: true });
+      }
+    },
     deleteTarget,
     setDeleteTarget,
     resettingId,
