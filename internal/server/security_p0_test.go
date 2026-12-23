@@ -345,4 +345,10 @@ func TestHandlePutAndDeleteNodeRawConfigPolicy(t *testing.T) {
 	}, nil).Once()
 	assert.Equal(t, http.StatusOK, env.doReq(http.MethodPut, "/api/v1/nodes/"+nodeIDStr+"/config", downgradeBody, ownerSess).Code)
 	assert.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/nodes/"+nodeIDStr, nil, ownerSess).Code)
+
+	// Missing node fails closed in GetNodeByID before invoking the node controller.
+	assert.Equal(t, http.StatusNotFound, env.doReq(http.MethodPut, "/api/v1/nodes/999999/config", map[string]any{"apply": false}, ownerSess).Code)
+	assert.Equal(t, http.StatusNotFound, env.doReq(http.MethodPost, "/api/v1/nodes/999999/config/preview", map[string]any{}, ownerSess).Code)
+	assert.Equal(t, http.StatusNotFound, env.doReq(http.MethodPost, "/api/v1/nodes/999999/config/validate", map[string]any{}, ownerSess).Code)
+	assert.Equal(t, http.StatusNotFound, env.doReq(http.MethodPost, "/api/v1/nodes/999999/config/reset", map[string]any{"apply": false}, ownerSess).Code)
 }

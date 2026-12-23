@@ -473,22 +473,17 @@ func collectManagedWGTransitListens(managed *xraywire.Config) map[string]string 
 }
 
 func validateXrayLogSection(obj map[string]any, sentinel error) error {
-	logVal, hasLog := obj["log"]
-	if !hasLog || logVal == nil {
-		return nil
-	}
-	logMap, ok := logVal.(map[string]any)
-	if !ok {
-		return fmt.Errorf("%w: log must be a JSON object", sentinel)
+	logMap, err := lookupXrayMap(obj, "log", "log", sentinel)
+	if err != nil || logMap == nil {
+		return err
 	}
 	for _, field := range []string{"access", "error"} {
-		val, exists := logMap[field]
-		if !exists || val == nil {
-			continue
+		s, exists, err := lookupXrayString(logMap, field, "log."+field, sentinel)
+		if err != nil {
+			return err
 		}
-		s, ok := val.(string)
-		if !ok {
-			return fmt.Errorf("%w: log.%s must be a string", sentinel, field)
+		if !exists {
+			continue
 		}
 		trimmed := strings.TrimSpace(s)
 		if trimmed == "" || strings.EqualFold(trimmed, "none") {
@@ -635,13 +630,9 @@ func validateBurstObservatoryFields(burstMap map[string]any, sentinel error) err
 	if err := validateBurstSubjectSelector(burstMap, sentinel); err != nil {
 		return err
 	}
-	pingVal, exists := burstMap["pingConfig"]
-	if !exists || pingVal == nil {
-		return nil
-	}
-	pingMap, ok := pingVal.(map[string]any)
-	if !ok {
-		return fmt.Errorf("%w: burstObservatory.pingConfig must be a JSON object", sentinel)
+	pingMap, err := lookupXrayMap(burstMap, "pingConfig", "burstObservatory.pingConfig", sentinel)
+	if err != nil || pingMap == nil {
+		return err
 	}
 	return validateBurstPingConfig(pingMap, sentinel)
 }
@@ -681,7 +672,10 @@ func validateBurstPingConfig(pingMap map[string]any, sentinel error) error {
 }
 
 func validateBurstProbeURLField(pingMap map[string]any, field string, allowEmpty bool, sentinel error) error {
-	val, exists := pingMap[field]
+	val, exists, err := topology.LookupCaseInsensitiveField(pingMap, field)
+	if err != nil {
+		return fmt.Errorf("%w: burstObservatory.pingConfig.%s: %w", sentinel, field, err)
+	}
 	if !exists {
 		return nil
 	}
@@ -708,8 +702,14 @@ func validateXrayTemplateTopLevelKeys(tmplObj map[string]any) error {
 }
 
 func validateXrayTemplateObjectSections(tmplObj map[string]any) error {
-	if _, err := lookupXrayMap(tmplObj, "stats", "stats", core.ErrInvalidTemplate); err != nil {
-		return err
+	statsVal, hasStats, err := topology.LookupCaseInsensitiveField(tmplObj, "stats")
+	if err != nil {
+		return fmt.Errorf("%w: stats: %w", core.ErrInvalidTemplate, err)
+	}
+	if hasStats {
+		if _, ok := statsVal.(map[string]any); !ok {
+			return fmt.Errorf("%w: stats must be a JSON object", core.ErrInvalidTemplate)
+		}
 	}
 	policyMap, err := lookupXrayMap(tmplObj, "policy", "policy", core.ErrInvalidTemplate)
 	if err != nil {

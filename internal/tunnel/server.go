@@ -150,7 +150,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		subProxyHandler:           cfg.SubProxyHandler,
 		isCertRevoked:             cfg.IsCertRevoked,
 		trustProxyClient:          cfg.TrustProxyClient,
-		trustedProxies:            append([]netip.Prefix(nil), cfg.TrustedProxies...),
+		trustedProxies:            slices.Clone(cfg.TrustedProxies),
 		keepAliveInterval:         cfg.KeepAliveInterval,
 		handshakeTimeout:          cfg.HandshakeTimeout,
 		maxStreamsPerNode:         cfg.MaxStreamsPerNode,

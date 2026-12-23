@@ -140,6 +140,14 @@ func TestXrayTemplateModeSecurityHardeningH2(t *testing.T) {
 		{"policy disable statsUserUplink case bypass", `{"policy":{"Levels":{"0":{"STATSUSERUPLINK":false}}}}`},
 		{"policy disable statsOutboundUplink", `{"policy":{"system":{"statsOutboundUplink":false}}}`},
 		{"policy stats duplicate collision", `{"policy":{"system":{"statsInboundUplink":true,"StatsInboundUplink":false}}}`},
+		{"stats null", `{"stats":null}`},
+		{"stats uppercase null", `{"STATS":null}`},
+		{"log access case bypass", `{"log":{"ACCESS":"/etc/waygate-agent/pki/node.key"}}`},
+		{"log error case bypass", `{"log":{"ERROR":"/etc/shadow"}}`},
+		{"burstObservatory pingConfig destination case bypass", `{"burstObservatory":{"PINGCONFIG":{"DESTINATION":"http://127.0.0.1:8080/health"}}}`},
+		{"burstObservatory pingConfig connectivity case bypass", `{"burstObservatory":{"pingConfig":{"CONNECTIVITY":"http://169.254.169.254/"}}}`},
+		{"observatory probeURL case bypass", `{"observatory":{"PROBEURL":"http://127.0.0.1:8080/health"}}`},
+		{"inbound reserved tag case bypass", `{"inbounds":[{"tag":"api","protocol":"dokodemo-door","listen":"127.0.0.1"},{"TAG":"client-in-1","protocol":"vless","listen":"0.0.0.0","port":443,"streamSettings":{"security":"tls"}}]}`},
 	}
 
 	for _, tc := range blocked {
@@ -174,4 +182,25 @@ func TestXrayTemplateModeSecurityHardeningH2(t *testing.T) {
 	noBlockState.Nodes = []topology.NodeConfig{noBlockNode}
 	_, rerr := drv.Render(core.RenderContext{State: noBlockState, NodeName: noBlockNode.Name})
 	require.NoError(t, rerr)
+}
+
+func TestXrayRawModeCaseInsensitiveValidationP0(t *testing.T) {
+	t.Parallel()
+	drv := driverxray.NewXrayDriver()
+	badRaw := []struct {
+		name string
+		raw  string
+	}{
+		{"log access uppercase bypass", `{"LOG":{"ACCESS":"/etc/waygate-agent/pki/node.key"},"inbounds":[{"tag":"api","protocol":"dokodemo-door","listen":"127.0.0.1","port":10085}]}`},
+		{"log error uppercase bypass", `{"log":{"ERROR":"/etc/shadow"},"inbounds":[{"tag":"api","protocol":"dokodemo-door","listen":"127.0.0.1","port":10085}]}`},
+		{"log duplicate collision", `{"log":{"access":"none"},"LOG":{"access":"/etc/shadow"},"inbounds":[{"tag":"api","protocol":"dokodemo-door","listen":"127.0.0.1","port":10085}]}`},
+		{"observatory probeURL uppercase bypass", `{"OBSERVATORY":{"PROBEURL":"http://127.0.0.1:8080/ping"},"inbounds":[{"tag":"api","protocol":"dokodemo-door","listen":"127.0.0.1","port":10085}]}`},
+		{"burstObservatory pingConfig destination uppercase bypass", `{"BURSTOBSERVATORY":{"PINGCONFIG":{"DESTINATION":"http://127.0.0.1:8080/ping"}},"inbounds":[{"tag":"api","protocol":"dokodemo-door","listen":"127.0.0.1","port":10085}]}`},
+		{"burstObservatory pingConfig connectivity uppercase bypass", `{"burstObservatory":{"pingConfig":{"CONNECTIVITY":"http://169.254.169.254/"}},"inbounds":[{"tag":"api","protocol":"dokodemo-door","listen":"127.0.0.1","port":10085}]}`},
+	}
+	for _, tc := range badRaw {
+		t.Run(tc.name, func(t *testing.T) {
+			require.ErrorIs(t, drv.ValidateWireConfig([]byte(tc.raw)), core.ErrInvalidRawConfig)
+		})
+	}
 }

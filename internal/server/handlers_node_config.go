@@ -173,14 +173,18 @@ func (s *Server) routeNodeConfigRevealSecrets(w http.ResponseWriter, r *http.Req
 	writeJSON(w, http.StatusOK, snap)
 }
 
-func (s *Server) resolveTargetConfigMode(ctx context.Context, id int64, requested *string) string {
+func (s *Server) resolveTargetConfigMode(ctx context.Context, id int64, requested *string) (string, error) {
 	if requested != nil {
-		return strings.ToLower(strings.TrimSpace(*requested))
+		return strings.ToLower(strings.TrimSpace(*requested)), nil
 	}
-	if node, err := s.store.GetNodeByID(ctx, id); err == nil && node != nil {
-		return strings.ToLower(strings.TrimSpace(node.ConfigMode))
+	node, err := s.store.GetNodeByID(ctx, id)
+	if err != nil {
+		return "", err
 	}
-	return ""
+	if node == nil {
+		return "", store.ErrNotFound
+	}
+	return strings.ToLower(strings.TrimSpace(node.ConfigMode)), nil
 }
 
 func (s *Server) handlePutNodeConfig(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
@@ -193,10 +197,16 @@ func (s *Server) handlePutNodeConfig(w http.ResponseWriter, r *http.Request, ac 
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	var existingMode string
-	if node, err := s.store.GetNodeByID(r.Context(), id); err == nil && node != nil {
-		existingMode = strings.ToLower(strings.TrimSpace(node.ConfigMode))
+	node, err := s.store.GetNodeByID(r.Context(), id)
+	if err != nil {
+		writeStoreError(w, err, "node not found", "")
+		return
 	}
+	if node == nil {
+		writeStoreError(w, store.ErrNotFound, "node not found", "")
+		return
+	}
+	existingMode := strings.ToLower(strings.TrimSpace(node.ConfigMode))
 	targetMode := existingMode
 	if req.ConfigMode != nil {
 		targetMode = strings.ToLower(strings.TrimSpace(*req.ConfigMode))
@@ -297,7 +307,11 @@ func (s *Server) routeNodeConfigPreview(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	effectiveMode := s.resolveTargetConfigMode(r.Context(), id, req.ConfigMode)
+	effectiveMode, err := s.resolveTargetConfigMode(r.Context(), id, req.ConfigMode)
+	if err != nil {
+		writeStoreError(w, err, "node not found", "")
+		return
+	}
 	if !s.enforceRawConfigPolicy(w, ac, effectiveMode, false) {
 		return
 	}
@@ -353,7 +367,11 @@ func (s *Server) routeNodeConfigValidate(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	effectiveMode := s.resolveTargetConfigMode(r.Context(), id, req.ConfigMode)
+	effectiveMode, err := s.resolveTargetConfigMode(r.Context(), id, req.ConfigMode)
+	if err != nil {
+		writeStoreError(w, err, "node not found", "")
+		return
+	}
 	if !s.enforceRawConfigPolicy(w, ac, effectiveMode, false) {
 		return
 	}
@@ -389,7 +407,11 @@ func (s *Server) routeNodeConfigReset(w http.ResponseWriter, r *http.Request) {
 		writeServiceUnavailable(w, "node controller is not configured")
 		return
 	}
-	currentMode := s.resolveTargetConfigMode(r.Context(), id, nil)
+	currentMode, err := s.resolveTargetConfigMode(r.Context(), id, nil)
+	if err != nil {
+		writeStoreError(w, err, "node not found", "")
+		return
+	}
 	if !s.enforceRawConfigPolicy(w, ac, currentMode, true) {
 		return
 	}

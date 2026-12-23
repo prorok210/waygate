@@ -474,7 +474,7 @@ func (g *GenericCoreManager) finalizeAppliedConfig(ctx context.Context, rawConfi
 	return resp
 }
 
-func (g *GenericCoreManager) verifyDiskConfigBeforeStart(ctx context.Context) error {
+func (g *GenericCoreManager) verifyDiskConfigBeforeStart() error {
 	if g.hooks.PreStartVerify == nil {
 		return nil
 	}
@@ -485,7 +485,6 @@ func (g *GenericCoreManager) verifyDiskConfigBeforeStart(ctx context.Context) er
 		}
 		return err
 	}
-	_ = ctx
 	return g.hooks.PreStartVerify(data)
 }
 
@@ -494,7 +493,7 @@ func (g *GenericCoreManager) Restart(ctx context.Context, req proto.RestartCoreR
 	g.applyMu.Lock()
 	defer g.applyMu.Unlock()
 
-	if err := g.verifyDiskConfigBeforeStart(ctx); err != nil {
+	if err := g.verifyDiskConfigBeforeStart(); err != nil {
 		ver, _ := g.runner.Version(ctx)
 		return proto.RestartCoreResponse{
 			Restarted:   false,

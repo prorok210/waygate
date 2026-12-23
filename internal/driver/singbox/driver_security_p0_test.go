@@ -7,6 +7,8 @@ import (
 
 	"github.com/prorok210/waygate/internal/core"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
+	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestSingboxRawModeSecurityValidationP0(t *testing.T) {
@@ -54,10 +56,45 @@ func TestSingboxRawModeSecurityValidationP0(t *testing.T) {
 		{"raw route rule_set path non-string", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}],"route":{"rule_set":[{"tag":"rs","type":"local","path":123}]}}`},
 		{"raw route rule_set url non-string", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}],"route":{"rule_set":[{"tag":"rs","type":"remote","url":["https://example.com/a.srs"]}]}}`},
 		{"raw inbound transport type non-string", `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true},"transport":{"type":42}}]}`},
+		{"raw log output uppercase bypass", `{"LOG":{"OUTPUT":"/etc/waygate-agent/pki/node.key"},"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}]}`},
+		{"raw log duplicate collision", `{"log":{"output":"stdout"},"LOG":{"output":"/etc/shadow"},"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}]}`},
+		{"raw experimental v2ray_api listen uppercase bypass", `{"EXPERIMENTAL":{"V2RAY_API":{"LISTEN":"0.0.0.0:10085"}},"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}]}`},
+		{"raw experimental v2ray_api listen collision", `{"experimental":{"v2ray_api":{"listen":"127.0.0.1:10085","Listen":"0.0.0.0:10085"}},"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}]}`},
+		{"raw experimental clash_api external_controller uppercase bypass", `{"EXPERIMENTAL":{"CLASH_API":{"EXTERNAL_CONTROLLER":"0.0.0.0:9090"}},"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}]}`},
+		{"raw experimental clash_api external_ui uppercase bypass", `{"experimental":{"clash_api":{"external_controller":"127.0.0.1:9090","EXTERNAL_UI":"/tmp/ui"}},"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}]}`},
+		{"raw experimental cache_file path uppercase bypass", `{"EXPERIMENTAL":{"CACHE_FILE":{"PATH":"/etc/shadow"}},"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"tls":{"enabled":true}}]}`},
+		{"raw experimental v2ray_api port collides with mixed-case inbound fields", `{"EXPERIMENTAL":{"V2RAY_API":{"LISTEN":"127.0.0.1:10085"}},"inbounds":[{"TYPE":"vless","TAG":"vl-in","listen":"0.0.0.0","LISTEN_PORT":10085,"tls":{"enabled":true}}]}`},
 	}
 	for _, tc := range badCases {
 		t.Run(tc.name, func(t *testing.T) {
 			require.ErrorIs(t, drv.ValidateWireConfig([]byte(tc.raw)), core.ErrInvalidRawConfig)
 		})
 	}
+}
+
+func TestSingboxTemplateModeCaseInsensitiveExperimentalP0(t *testing.T) {
+	t.Parallel()
+	drv := driversingbox.NewSingboxDriver()
+	priv, pub := testSingboxKeys(t)
+	node := topology.NodeConfig{
+		ID:                1,
+		Name:              "sb-sec-tmpl",
+		CoreType:          core.CoreTypeSingbox,
+		ConfigMode:        core.ConfigModeTemplate,
+		ConfigTemplate:    `{"EXPERIMENTAL":{"V2RAY_API":{"LISTEN":"127.0.0.1:10085","STATS":{"ENABLED":false}}}}`,
+		PublicIPv4:        "198.51.100.20",
+		RealityMode:       topology.RealityModeSelfSteal,
+		RealitySNI:        "sb.example.com",
+		CoverTLSPort:      9443,
+		DirectPort:        443,
+		TransitPort:       8444,
+		ClientTransport:   "xhttp",
+		TransitTransport:  "xhttp",
+		RealityPrivateKey: priv,
+		RealityPublicKey:  pub,
+		Enabled:           true,
+	}
+	nc := core.NodeContextFromNode(node)
+	nc.BuildTags = &proto.CoreBuildTags{Known: true, HasV2RayAPI: true, HasClashAPI: true}
+	require.ErrorIs(t, drv.ValidateNode(nc), core.ErrInvalidTemplate)
 }

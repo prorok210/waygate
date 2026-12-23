@@ -3,13 +3,19 @@ package tunnel
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/binary"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/coder/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -38,10 +44,207 @@ func newTestTunnelServerForSecurity(t *testing.T, enrollLimit int) *Server {
 	return srv
 }
 
-func TestTunnelWSAuthenticatedReadLimitBounded(t *testing.T) {
+type frameBufferingConn struct {
+	net.Conn
+	mu     sync.Mutex
+	buffer bool
+	buf    bytes.Buffer
+}
+
+func (c *frameBufferingConn) Write(p []byte) (int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.buffer {
+		return c.buf.Write(p)
+	}
+	return c.Conn.Write(p)
+}
+
+func (c *frameBufferingConn) setBuffering(enabled bool) {
+	c.mu.Lock()
+	c.buffer = enabled
+	c.mu.Unlock()
+}
+
+func (c *frameBufferingConn) takeBuffered() []byte {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := append([]byte(nil), c.buf.Bytes()...)
+	c.buf.Reset()
+	return out
+}
+
+func makeYamuxDiscardDataFrame(streamID, payloadLen uint32) []byte {
+	frame := make([]byte, 12+payloadLen)
+	// version=0, typeData=0, flags=0
+	binary.BigEndian.PutUint32(frame[4:8], streamID)
+	binary.BigEndian.PutUint32(frame[8:12], payloadLen)
+	return frame
+}
+
+func TestTunnelWSAuthenticatedReadLimitEnforced(t *testing.T) {
 	t.Parallel()
-	assert.Equal(t, 4<<20, wsAuthenticatedReadLimit)
-	assert.Greater(t, wsAuthenticatedReadLimit, wsHandshakeReadLimit)
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	srvCert, err := pki.IssueTunnelServerCert(ca, []netip.Addr{netip.MustParseAddr("127.0.0.1")}, []string{"localhost"})
+	require.NoError(t, err)
+	agentCK, err := pki.IssueNodeClientCert(ca, "agent-ws-limit")
+	require.NoError(t, err)
+
+	reg := NewRegistry(nil, nil)
+	srv, err := NewServer(ServerConfig{
+		CACertPEM:     ca.CertPEM,
+		ServerCertPEM: srvCert.CertPEM,
+		ServerKeyPEM:  srvCert.KeyPEM,
+		Registry:      reg,
+		ResolveNode:   func(context.Context, string) (int64, error) { return 77, nil },
+		Clock:         func() time.Time { return time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC) },
+	})
+	require.NoError(t, err)
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	srvCtx, cancelSrv := context.WithCancel(context.Background())
+	srvDone := make(chan struct{})
+	go func() {
+		defer close(srvDone)
+		_ = srv.Serve(srvCtx, ln)
+	}()
+	t.Cleanup(func() {
+		cancelSrv()
+		<-srvDone
+	})
+
+	dialAuthWS := func(t *testing.T) (*websocket.Conn, *frameBufferingConn, *tls.Conn, context.Context, context.CancelFunc) {
+		t.Helper()
+		outerTLS, tlsErr := pki.ClientTLSConfig(ca.CertPEM, agentCK.CertPEM, agentCK.KeyPEM, "127.0.0.1")
+		require.NoError(t, tlsErr)
+		httpClient := &http.Client{Transport: &http.Transport{TLSClientConfig: outerTLS}}
+		dialCtx, dialCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		wsConn, resp, dialErr := websocket.Dial(dialCtx, "wss://"+ln.Addr().String()+PathTunnelWS, &websocket.DialOptions{
+			HTTPClient: httpClient,
+		})
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		require.NoError(t, dialErr)
+		wsConn.SetReadLimit(wsAuthenticatedReadLimit)
+
+		caPool := x509.NewCertPool()
+		caPool.AddCert(ca.Cert)
+		cliPair, pairErr := tls.X509KeyPair(agentCK.CertPEM, agentCK.KeyPEM)
+		require.NoError(t, pairErr)
+		bufConn := &frameBufferingConn{Conn: websocket.NetConn(dialCtx, wsConn, websocket.MessageBinary)}
+		innerTLS := tls.Client(bufConn, &tls.Config{
+			MinVersion:   tls.VersionTLS13,
+			RootCAs:      caPool,
+			ServerName:   pki.DefaultTunnelServerCN,
+			Certificates: []tls.Certificate{cliPair},
+		})
+		require.NoError(t, innerTLS.HandshakeContext(dialCtx))
+		require.Eventually(t, func() bool {
+			return len(reg.ListSessions()) == 1
+		}, 3*time.Second, 10*time.Millisecond)
+		return wsConn, bufConn, innerTLS, dialCtx, dialCancel
+	}
+
+	// 1. After inner mTLS succeeds, a single 96 KiB WS frame (> 64 KiB handshake limit) is drained and the session stays alive.
+	ws1, buf1, tls1, ctx1, cancel1 := dialAuthWS(t)
+	defer cancel1()
+	buf1.setBuffering(true)
+	_, err = tls1.Write(makeYamuxDiscardDataFrame(99, 96<<10))
+	require.NoError(t, err)
+	singleFrame96K := buf1.takeBuffered()
+	buf1.setBuffering(false)
+	require.Greater(t, len(singleFrame96K), wsHandshakeReadLimit)
+	require.NoError(t, ws1.Write(ctx1, websocket.MessageBinary, singleFrame96K))
+
+	// Send a yamux ping (type=2, flags=flagSYN=1, opaque=42) and assert the pong proves the 96 KiB frame succeeded.
+	pingFrame := [12]byte{0, 2, 0, 1, 0, 0, 0, 0, 0, 0, 0, 42}
+	_, err = tls1.Write(pingFrame[:])
+	require.NoError(t, err)
+	var pong [12]byte
+	require.NoError(t, tls1.SetReadDeadline(time.Now().Add(3*time.Second)))
+	_, err = io.ReadFull(tls1, pong[:])
+	require.NoError(t, err, "session must remain alive after a 96 KiB post-auth WS frame")
+	assert.Equal(t, byte(2), pong[1])
+	assert.Equal(t, uint32(42), binary.BigEndian.Uint32(pong[8:12]))
+	assert.Len(t, reg.ListSessions(), 1)
+	_ = ws1.CloseNow()
+	require.Eventually(t, func() bool {
+		return len(reg.ListSessions()) == 0
+	}, 3*time.Second, 10*time.Millisecond)
+
+	// 2. A single WS frame exceeding wsAuthenticatedReadLimit (4 MiB) MUST close with StatusMessageTooBig and drop the session.
+	ws2, buf2, tls2, ctx2, cancel2 := dialAuthWS(t)
+	defer cancel2()
+	buf2.setBuffering(true)
+	_, err = tls2.Write(makeYamuxDiscardDataFrame(99, wsAuthenticatedReadLimit))
+	require.NoError(t, err)
+	oversizedFrame := buf2.takeBuffered()
+	buf2.setBuffering(false)
+	require.Greater(t, len(oversizedFrame), wsAuthenticatedReadLimit)
+	_ = ws2.Write(ctx2, websocket.MessageBinary, oversizedFrame)
+
+	require.NoError(t, tls2.SetReadDeadline(time.Now().Add(3*time.Second)))
+	var drain [64]byte
+	var readErr error
+	for readErr == nil {
+		_, readErr = tls2.Read(drain[:])
+	}
+	require.Error(t, readErr)
+	assert.Equal(t, websocket.StatusMessageTooBig, websocket.CloseStatus(readErr),
+		"post-auth WS frame exceeding wsAuthenticatedReadLimit must close with StatusMessageTooBig")
+	_ = ws2.CloseNow()
+	require.Eventually(t, func() bool {
+		return len(reg.ListSessions()) == 0
+	}, 3*time.Second, 10*time.Millisecond)
+}
+
+func TestTunnelTrustedProxiesEmptySliceDisablesLoopbackTrust(t *testing.T) {
+	t.Parallel()
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	srvCert, err := pki.IssueTunnelServerCert(ca, []netip.Addr{netip.MustParseAddr("127.0.0.1")}, []string{"localhost"})
+	require.NoError(t, err)
+
+	newSrv := func(trusted []netip.Prefix) *Server {
+		srv, sErr := NewServer(ServerConfig{
+			CACertPEM:        ca.CertPEM,
+			ServerCertPEM:    srvCert.CertPEM,
+			ServerKeyPEM:     srvCert.KeyPEM,
+			Registry:         NewRegistry(nil, nil),
+			ResolveNode:      func(context.Context, string) (int64, error) { return 1, nil },
+			TrustProxyClient: true,
+			TrustedProxies:   trusted,
+		})
+		require.NoError(t, sErr)
+		return srv
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "https://tunnel.example.com"+PathEnroll, nil)
+	req.RemoteAddr = "127.0.0.1:4444"
+	req.Header.Set("X-Forwarded-For", "198.51.100.99")
+
+	// Explicit non-nil empty slice disables default loopback trust.
+	disabledSrv := newSrv([]netip.Prefix{})
+	assert.NotNil(t, disabledSrv.trustedProxies)
+	assert.Empty(t, disabledSrv.trustedProxies)
+	assert.Equal(t, "127.0.0.1", disabledSrv.clientIPFromRequest(req))
+
+	disabledSrv.maxUnauthHTTPConns = 10
+	disabledSrv.maxUnauthHTTPPerIP = 1
+	c1 := &stubAddrConn{remote: &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 1001}}
+	c2 := &stubAddrConn{remote: &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 1002}}
+	disabledSrv.trackUnauthHTTPConn(c1, http.StateNew)
+	disabledSrv.trackUnauthHTTPConn(c2, http.StateNew)
+	assert.False(t, c1.closed)
+	assert.True(t, c2.closed, "loopback must not be exempted when TrustedProxies is explicitly empty")
+
+	// Nil slice preserves default loopback trust.
+	defaultSrv := newSrv(nil)
+	assert.Nil(t, defaultSrv.trustedProxies)
+	assert.Equal(t, "198.51.100.99", defaultSrv.clientIPFromRequest(req))
 }
 
 func TestTunnelEnrollGetRateLimitAndConnectionClose(t *testing.T) {

@@ -859,15 +859,27 @@ func validateTemplateObservatorySection(tmplObj map[string]any, managed *xraywir
 	return validateObservatoryFields(obsMap, core.ErrInvalidTemplate)
 }
 
+func validateObservatoryProbeURL(obsMap map[string]any, sentinel error) error {
+	rawURLVal, exists, err := topology.LookupCaseInsensitiveField(obsMap, "probeURL")
+	if err != nil {
+		return fmt.Errorf("%w: observatory.probeURL: %w", sentinel, err)
+	}
+	if !exists {
+		return nil
+	}
+	rawURL, ok := rawURLVal.(string)
+	if !ok {
+		return fmt.Errorf("%w: observatory.probeURL must be a string", sentinel)
+	}
+	if _, err := upstream.ValidateProbeURL(rawURL, upstream.ValidateOptions{}); err != nil {
+		return fmt.Errorf("%w: invalid observatory.probeURL: %w", sentinel, err)
+	}
+	return nil
+}
+
 func validateObservatoryFields(obsMap map[string]any, sentinel error) error {
-	if rawURLVal, exists := obsMap["probeURL"]; exists {
-		rawURL, ok := rawURLVal.(string)
-		if !ok {
-			return fmt.Errorf("%w: observatory.probeURL must be a string", sentinel)
-		}
-		if _, err := upstream.ValidateProbeURL(rawURL, upstream.ValidateOptions{}); err != nil {
-			return fmt.Errorf("%w: invalid observatory.probeURL: %w", sentinel, err)
-		}
+	if err := validateObservatoryProbeURL(obsMap, sentinel); err != nil {
+		return err
 	}
 	if intervalVal, exists := obsMap["probeInterval"]; exists {
 		interval, ok := intervalVal.(string)
@@ -1037,7 +1049,10 @@ func validateSingleTemplateInbound(raw any, managedByTag map[string]xraywire.Inb
 	if !ok || m == nil {
 		return false, fmt.Errorf("%w: inbound entry must be a JSON object", core.ErrInvalidTemplate)
 	}
-	tag, _ := m["tag"].(string)
+	tag, _, err := lookupXrayString(m, "tag", "inbound.tag", core.ErrInvalidTemplate)
+	if err != nil {
+		return false, err
+	}
 	if tag == "api" {
 		if err := validateAPIInboundMap(m, core.ErrInvalidTemplate); err != nil {
 			return false, err
@@ -1120,7 +1135,7 @@ func mergeXrayTemplateObjects(tmplObj, managedObj map[string]any, _ *xraywire.Co
 	out = core.CloneJSONMap(out)
 	// Always ensure core telemetry/api/policy are present if omitted, and merge managed inbounds/outbounds/routing/observatory.
 	for _, key := range []string{"log", "api", "stats"} {
-		if _, exists := out[key]; !exists {
+		if v, exists := out[key]; !exists || v == nil {
 			out[key] = managedObj[key]
 		}
 	}
@@ -1371,20 +1386,20 @@ func validateRawXrayStructure(obj map[string]any) error {
 }
 
 func validateRawXrayObservatory(obj map[string]any) error {
-	if obsVal, hasObs := obj["observatory"]; hasObs && obsVal != nil {
-		obsMap, ok := obsVal.(map[string]any)
-		if !ok {
-			return fmt.Errorf("%w: observatory must be a JSON object", core.ErrInvalidRawConfig)
-		}
+	obsMap, err := lookupXrayMap(obj, "observatory", "observatory", core.ErrInvalidRawConfig)
+	if err != nil {
+		return err
+	}
+	if obsMap != nil {
 		if err := validateObservatoryFields(obsMap, core.ErrInvalidRawConfig); err != nil {
 			return err
 		}
 	}
-	if burstVal, hasBurst := obj["burstObservatory"]; hasBurst && burstVal != nil {
-		burstMap, ok := burstVal.(map[string]any)
-		if !ok {
-			return fmt.Errorf("%w: burstObservatory must be a JSON object", core.ErrInvalidRawConfig)
-		}
+	burstMap, err := lookupXrayMap(obj, "burstObservatory", "burstObservatory", core.ErrInvalidRawConfig)
+	if err != nil {
+		return err
+	}
+	if burstMap != nil {
 		if err := validateBurstObservatoryFields(burstMap, core.ErrInvalidRawConfig); err != nil {
 			return err
 		}
