@@ -315,6 +315,46 @@
                 "fileName": "src/common/ui/Dialog.tsx"
               }
             ]
+          },
+          "dismissible": {
+            "name": "dismissible",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "DialogProps",
+              "fileName": "src/common/ui/Dialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "DialogProps",
+                "fileName": "src/common/ui/Dialog.tsx"
+              }
+            ]
+          },
+          "backdropClassName": {
+            "name": "backdropClassName",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "DialogProps",
+              "fileName": "src/common/ui/Dialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "DialogProps",
+                "fileName": "src/common/ui/Dialog.tsx"
+              }
+            ]
           }
         }
       },
@@ -522,6 +562,35 @@
         },
         "bodyClassName": {
           "name": "bodyClassName",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "dismissible": {
+          "name": "dismissible",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
+            }
+          }
+        },
+        "backdropClassName": {
+          "name": "backdropClassName",
           "description": "",
           "type": {
             "required": false,

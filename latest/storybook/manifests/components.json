@@ -213,6 +213,16 @@
         "$ref": "../services/core/story-docs/ui-telemetrychart.json#/components/ui-telemetrychart"
       }
     },
+    "account-passkeyscard": {
+      "id": "account-passkeyscard",
+      "name": "PasskeysCard",
+      "docgen": {
+        "$ref": "../services/core/docgen/account-passkeyscard.json#/components/account-passkeyscard"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/account-passkeyscard.json#/components/account-passkeyscard"
+      }
+    },
     "account-totpsecuritycard": {
       "id": "account-totpsecuritycard",
       "name": "TotpSecurityCard",
@@ -241,6 +251,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/audit-auditfiltersbar.json#/components/audit-auditfiltersbar"
+      }
+    },
+    "auth-softlockdialog": {
+      "id": "auth-softlockdialog",
+      "name": "SoftLockDialog",
+      "docgen": {
+        "$ref": "../services/core/docgen/auth-softlockdialog.json#/components/auth-softlockdialog"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/auth-softlockdialog.json#/components/auth-softlockdialog"
       }
     },
     "auth-stepupdialog": {

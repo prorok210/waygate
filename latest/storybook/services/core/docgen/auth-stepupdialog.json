@@ -48,6 +48,27 @@
               }
             ]
           },
+          "passkeysAvailable": {
+            "name": "passkeysAvailable",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "StepUpDialogProps",
+              "fileName": "src/modules/auth/ui/StepUpDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "StepUpDialogProps",
+                "fileName": "src/modules/auth/ui/StepUpDialog.tsx"
+              }
+            ]
+          },
           "username": {
             "name": "username",
             "required": false,
@@ -72,6 +93,25 @@
             "required": false,
             "type": {
               "name": "(payload: { password: string; totp_code?: string | undefined; }) => Promise<void | { elevated_seconds_remaining: number; elevated_until: string; ok: boolean; step_up_expires_at: string; }>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "StepUpDialogProps",
+              "fileName": "src/modules/auth/ui/StepUpDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "StepUpDialogProps",
+                "fileName": "src/modules/auth/ui/StepUpDialog.tsx"
+              }
+            ]
+          },
+          "onPasskeyVerify": {
+            "name": "onPasskeyVerify",
+            "required": false,
+            "type": {
+              "name": "() => Promise<void | { elevated_seconds_remaining: number; elevated_until: string; ok: boolean; step_up_expires_at: string; }>"
             },
             "description": "",
             "defaultValue": null,
@@ -153,6 +193,22 @@
             }
           }
         },
+        "passkeysAvailable": {
+          "name": "passkeysAvailable",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
         "username": {
           "name": "username",
           "description": "",
@@ -178,6 +234,20 @@
           "table": {
             "type": {
               "summary": "(payload: { password: string; totp_code?: string | undefined; }) => Promise<void | { elevated_seconds_remaining: number; elevated_until: string; ok: boolean; step_up_expires_at: string; }>"
+            }
+          }
+        },
+        "onPasskeyVerify": {
+          "name": "onPasskeyVerify",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => Promise<void | { elevated_seconds_remaining: number; elevated_until: string; ok: boolean; step_up_expires_at: string; }>"
+          },
+          "table": {
+            "type": {
+              "summary": "() => Promise<void | { elevated_seconds_remaining: number; elevated_until: string; ok: boolean; step_up_expires_at: string; }>"
             }
           }
         },
