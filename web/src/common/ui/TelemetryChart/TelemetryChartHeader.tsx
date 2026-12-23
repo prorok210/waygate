@@ -259,7 +259,7 @@ export function TelemetryChartHeader({
             />
           ) : null}
 
-          <Button variant="ghost" size="sm" aria-pressed={showTable} onClick={onToggleTable}>
+          <Button variant="ghost" size="sm" onClick={onToggleTable}>
             {showTable ? tableToggleLabels.showChart : tableToggleLabels.showTable}
           </Button>
 

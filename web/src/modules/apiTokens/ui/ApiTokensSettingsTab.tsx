@@ -53,6 +53,7 @@ export function ApiTokensSettingsTab() {
       header: t('apiTokens.columns.name'),
       sortable: true,
       sortAccessor: (row) => row.name,
+      className: 'pr-1.5 first:pl-3.5 xl:px-3 xl:first:pl-5',
       renderCell: (row) => (
         <div className="flex flex-col gap-0.5">
           <span translate="no" className="type-table text-fg">
@@ -67,6 +68,7 @@ export function ApiTokensSettingsTab() {
     {
       key: 'role',
       header: t('apiTokens.columns.role'),
+      className: 'px-1.5 xl:px-3',
       renderCell: (row) => (
         <Pill size="sm" className="bg-capsule text-fg-secondary">
           {t(`apiTokens.roles.${row.role}`)}
@@ -76,8 +78,9 @@ export function ApiTokensSettingsTab() {
     {
       key: 'scopes',
       header: t('apiTokens.columns.scopes'),
+      className: 'px-1.5 xl:px-3',
       renderCell: (row) => (
-        <div className="flex max-w-xs flex-wrap gap-1">
+        <div className="flex max-w-[180px] flex-wrap gap-1 xl:max-w-xs">
           {row.scopes.map((scope) => (
             <Pill key={scope} size="sm" translate="no" className="mono bg-capsule text-fg-secondary">
               {scope}
@@ -89,6 +92,7 @@ export function ApiTokensSettingsTab() {
     {
       key: 'allowed_cidrs',
       header: t('apiTokens.columns.cidrs'),
+      className: 'px-1.5 xl:px-3',
       renderCell: (row) =>
         row.allowed_cidrs.length > 0 ? (
           <span translate="no" className="type-mono-sm text-fg-secondary">
@@ -101,11 +105,13 @@ export function ApiTokensSettingsTab() {
     {
       key: 'status',
       header: t('apiTokens.columns.status'),
+      className: 'px-1.5 xl:px-3',
       renderCell: renderStatusBadge,
     },
     {
       key: 'last_used_at',
       header: t('apiTokens.columns.lastUsed'),
+      className: 'px-1.5 xl:px-3',
       renderCell: (row) => (
         <span translate="no" className="type-mono-sm text-fg-secondary">
           {row.last_used_at ? formatDateTime(row.last_used_at) : t('apiTokens.neverUsed')}
@@ -115,6 +121,7 @@ export function ApiTokensSettingsTab() {
     {
       key: 'expires_at',
       header: t('apiTokens.columns.expires'),
+      className: 'px-1.5 xl:px-3',
       renderCell: (row) => (
         <span translate="no" className="type-mono-sm text-fg-secondary">
           {row.expires_at ? formatDateTime(row.expires_at) : t('apiTokens.noExpiry')}
@@ -125,6 +132,7 @@ export function ApiTokensSettingsTab() {
       key: 'actions',
       header: t('apiTokens.columns.actions'),
       align: 'right',
+      className: 'pl-1.5 last:pr-3.5 xl:px-3 xl:last:pr-5',
       renderCell: (row) => {
         const isRevoked = Boolean(row.revoked_at);
         return (

@@ -94,7 +94,10 @@ test.describe('Node Core Client Inbounds & Chain Inbound Selection (#261)', () =
     await page.getByTestId('workbench-preview-btn').click();
     const previewView = page.getByTestId('node-config-preview-view');
     await expect(previewView).toBeVisible();
-    await previewView.getByRole('tab', { name: 'VLESS' }).click();
+    await expect(previewView).toHaveAttribute('data-loading', 'false');
+    const vlessTab = previewView.getByRole('tab', { name: 'VLESS' });
+    await expect(vlessTab).toBeVisible();
+    await vlessTab.click();
     await expect(previewView).toContainText(/vision-2443/i);
     await expect(previewView.getByTestId('node-config-preview-code')).toContainText('flow=xtls-rprx-vision');
     await previewView.getByRole('button', { name: /Close/i }).click();

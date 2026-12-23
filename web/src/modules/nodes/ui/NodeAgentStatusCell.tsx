@@ -98,7 +98,7 @@ export function NodeAgentStatusCell({ node, showStatusDot = true, middleSlot }: 
       {middleSlot}
 
       {node.last_seen_at ? (
-        <span className="inline-flex min-h-4 items-center gap-1 text-[0.6875rem] leading-tight whitespace-nowrap text-fg-muted tabular-nums">
+        <span className="inline-flex min-h-4 items-center gap-1 text-[0.6875rem] leading-tight text-fg-muted tabular-nums xl:whitespace-nowrap">
           <span>
             {t('nodes.agentStatus.lastSeen', {
               time: formatUtcTimestamp(node.last_seen_at),

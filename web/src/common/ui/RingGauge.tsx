@@ -194,7 +194,7 @@ export function RingGauge({
         resolvedLayout === 'column'
           ? 'flex-col justify-center gap-2 text-center'
           : compact
-            ? 'gap-3'
+            ? 'gap-2'
             : 'flex-wrap gap-4',
         className,
       )}
@@ -335,10 +335,10 @@ export function RingGauge({
                     />
                   )}
                   <span
-                    title={slice.label}
                     className={cn(
-                      'truncate',
-                      compact ? 'text-[0.75rem] text-fg-secondary' : 'type-table text-fg',
+                      compact
+                        ? 'text-[0.75rem] leading-tight text-fg-secondary'
+                        : 'type-table truncate text-fg',
                     )}
                   >
                     {slice.label}

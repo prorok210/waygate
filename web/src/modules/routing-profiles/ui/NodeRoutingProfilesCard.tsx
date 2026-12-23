@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { formatRoutingCoreName } from '../model/routingProfileModel';
 import { Button, InlineAlertBanner, Switch, TextInput, useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useOptionalAuth } from '@/modules/auth';
@@ -76,7 +77,7 @@ export function NodeRoutingProfilesCard({ nodeId, coreType }: NodeRoutingProfile
         <div>
           <h3 className="type-meta font-semibold text-fg">{t('routingProfiles.nodeCardTitle')}</h3>
           <p className="type-meta mt-0.5 text-fg-secondary">
-            {t('routingProfiles.nodeCardSubtitle', { coreType })}
+            {t('routingProfiles.nodeCardSubtitle', { coreType: formatRoutingCoreName(coreType) })}
           </p>
         </div>
         {canMutate && compatible.length > 0 ? (

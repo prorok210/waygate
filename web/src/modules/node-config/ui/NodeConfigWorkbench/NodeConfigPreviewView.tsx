@@ -103,7 +103,12 @@ export function NodeConfigPreviewView({
   const lines = activeText ? activeText.split('\n') : [];
 
   return (
-    <div data-testid="node-config-preview-view" className="flex flex-col">
+    <div
+      data-testid="node-config-preview-view"
+      aria-busy={previewPending || undefined}
+      data-loading={previewPending ? 'true' : 'false'}
+      className="flex flex-col"
+    >
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-line-divider bg-rail px-4">
         <div className="flex min-w-0 flex-1 items-center gap-3 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
           <Tabs<PreviewPaneTab>
@@ -137,6 +142,20 @@ export function NodeConfigPreviewView({
         </div>
 
         <div className="flex shrink-0 items-center gap-1.5 py-1.5">
+          {previewPending && (activeText || showEmptySubState) ? (
+            <span
+              data-testid="node-config-preview-loading"
+              role="status"
+              aria-live="polite"
+              className="type-meta inline-flex items-center gap-1.5 pr-1 text-fg-muted"
+            >
+              <span
+                aria-hidden="true"
+                className="animate-spin-fast inline-block size-3 shrink-0 rounded-full border-2 border-current border-t-transparent"
+              />
+              <span>{t('common.loading')}</span>
+            </span>
+          ) : null}
           {showRevealToggle && onToggleRevealSecrets ? (
             <Button
               variant="ghost"

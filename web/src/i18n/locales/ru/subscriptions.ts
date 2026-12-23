@@ -42,7 +42,7 @@ export const subscriptionsRu = {
     actions: 'Действия',
   },
   chainCountZero: '0 цепочек',
-  chainsMore: '+ещё {{count}}',
+  chainsMore: '+ ещё {{count}}',
   moreChainsHeading: 'Ещё цепочки',
   statuses: {
     all: 'Все',

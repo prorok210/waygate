@@ -88,7 +88,6 @@ export function MobileNavBars({
                 type="button"
                 data-testid="mobile-theme-toggle"
                 onClick={toggleTheme}
-                aria-pressed={theme === 'light'}
                 aria-label={theme === 'light' ? t('nav.themeSwitchToDark') : t('nav.themeSwitchToLight')}
                 className="waygate-touch-target grid size-9 shrink-0 place-items-center rounded-md border border-line-hairline bg-surface text-fg-secondary hover:bg-elevated hover:text-fg"
               >

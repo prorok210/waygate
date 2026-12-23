@@ -108,14 +108,21 @@ export function SubscriptionsPage() {
 
   const isMirrors = page.activeTab === 'mirrors';
   const isGroups = page.activeTab === 'groups';
-  const freshnessText = isGroups
-    ? t('subscriptions.accessGroups.groupsCount', { count: accessGroups.groups.length })
-    : plural(isMirrors ? mirrorsCount : page.totalSubs, {
-        one: t(isMirrors ? 'mirrors.shownCountOne' : 'subscriptions.shownCountOne'),
-        few: t(isMirrors ? 'mirrors.shownCountFew' : 'subscriptions.shownCountFew'),
-        many: t(isMirrors ? 'mirrors.shownCountMany' : 'subscriptions.shownCountMany'),
-        other: t(isMirrors ? 'mirrors.shownCountMany' : 'subscriptions.shownCountMany'),
-      });
+  const isHeaderCountPending = isGroups
+    ? accessGroups.isLoading && !accessGroups.errorMessage
+    : isMirrors
+      ? mirrorsQuery.isPending && !mirrorsQuery.isError
+      : page.isPending && !page.errorMessage;
+  const freshnessText = isHeaderCountPending
+    ? undefined
+    : isGroups
+      ? t('subscriptions.accessGroups.groupsCount', { count: accessGroups.groups.length })
+      : plural(isMirrors ? mirrorsCount : page.totalSubs, {
+          one: t(isMirrors ? 'mirrors.shownCountOne' : 'subscriptions.shownCountOne'),
+          few: t(isMirrors ? 'mirrors.shownCountFew' : 'subscriptions.shownCountFew'),
+          many: t(isMirrors ? 'mirrors.shownCountMany' : 'subscriptions.shownCountMany'),
+          other: t(isMirrors ? 'mirrors.shownCountMany' : 'subscriptions.shownCountMany'),
+        });
 
   const headerAction = !page.canMutate ? undefined : isGroups ? (
     <Button

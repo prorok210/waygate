@@ -227,7 +227,7 @@ export const mirrorsEn = {
     cancelReplaceCertButton: 'Keep existing certificate',
     existingCertHint: 'Existing encrypted certificate & private key are stored on server.',
     certPemLabel: 'Certificate PEM (full chain / Origin Cert)',
-    certPemPlaceholder: '-----BEGIN CERTIFICATE-----\n...',
+    certPemPlaceholder: '-----BEGIN CERTIFICATE-----\n…',
     keyPemLabel: 'Private Key PEM (encrypted at rest)',
     keyPemPlaceholder: 'Paste PKCS#8 or EC private key in PEM format',
     enabledLabel: 'Enabled on creation',

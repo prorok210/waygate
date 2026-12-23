@@ -9,6 +9,20 @@ export function isL7RoutingCoreType(coreType: RoutingCoreType): boolean {
   return coreType === 'xray' || coreType === 'singbox';
 }
 
+export function formatRoutingCoreName(coreType?: string): string {
+  if (!coreType) return '';
+  switch (coreType.trim().toLowerCase()) {
+    case 'xray':
+      return 'Xray';
+    case 'singbox':
+      return 'sing-box';
+    case 'haproxy':
+      return 'HAProxy';
+    default:
+      return coreType;
+  }
+}
+
 export interface RoutingRuleDraft {
   clientKey: string;
   name: string;
