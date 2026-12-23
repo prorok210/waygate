@@ -222,15 +222,16 @@ export function buildSideBySideRows(diff: DiffLine[]): SideBySideRow[] {
 
 export function formatByteBudget(bytes: number, maxBytes: number, lang: 'en' | 'ru' = 'en'): string {
   const formatSingle = (b: number) => {
-    if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} ${lang === 'ru' ? 'МиБ' : 'MiB'}`;
-    if (b >= 1024) return `${(b / 1024).toFixed(1)} ${lang === 'ru' ? 'КиБ' : 'KiB'}`;
-    return `${b} ${lang === 'ru' ? 'Б' : 'B'}`;
+    if (b >= 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(2)} ${formatBinaryUnit('MiB', lang)}`;
+    if (b >= 1024) return `${(b / 1024).toFixed(1)} ${formatBinaryUnit('KiB', lang)}`;
+    return `${b} ${formatBinaryUnit('B', lang)}`;
   };
   const maxLabel =
     maxBytes >= 1024 * 1024
-      ? `${Math.round(maxBytes / (1024 * 1024))} ${lang === 'ru' ? 'МиБ' : 'MiB'}`
-      : `${Math.round(maxBytes / 1024)} ${lang === 'ru' ? 'КиБ' : 'KiB'}`;
+      ? `${Math.round(maxBytes / (1024 * 1024))} ${formatBinaryUnit('MiB', lang)}`
+      : `${Math.round(maxBytes / 1024)} ${formatBinaryUnit('KiB', lang)}`;
   return `${formatSingle(bytes)} / ${maxLabel}`;
 }
 
+import { formatBinaryUnit } from '@/common/format';
 export { stableJson } from '@/common/stableJson';

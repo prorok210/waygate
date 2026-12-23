@@ -22,6 +22,8 @@ export function useJoinEnrollmentWait(
   useEffect(() => {
     if (!open || tokenId === null || !sseControls) return;
     return sseControls.subscribe('node_status', (ev) => {
+      if (ev.action === 'deleted') return;
+      if (ev.action !== 'created' && !ev.last_seen_at) return;
       const evName = (ev.name ?? '').trim().toLowerCase();
       const matchesName = Boolean(normalizedExpected && evName === normalizedExpected);
       const isCreated = ev.action === 'created';

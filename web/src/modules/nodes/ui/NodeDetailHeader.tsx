@@ -272,7 +272,7 @@ export function NodeDetailHeader({
                 {[
                   hostInfo.arch,
                   t('nodes.host.vcpu', { cores: hostInfo.cpu.cores }),
-                  formatBytes(hostInfo.memory.ram_total_bytes),
+                  formatBytes(hostInfo.memory.ram_total_bytes, lang),
                 ]
                   .filter(Boolean)
                   .join(' · ')}
@@ -309,7 +309,7 @@ export function NodeDetailHeader({
               <span className="type-meta truncate text-fg-muted">{t('nodes.header.hostUnavailable')}</span>
               {latest_metrics?.mem_total_bytes ? (
                 <span className="type-mono-sm text-fg-secondary tabular-nums">
-                  RAM {formatBytes(latest_metrics.mem_total_bytes)}
+                  RAM {formatBytes(latest_metrics.mem_total_bytes, lang)}
                 </span>
               ) : null}
             </div>

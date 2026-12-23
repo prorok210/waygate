@@ -79,10 +79,13 @@ export interface TabsListProps extends ComponentPropsWithoutRef<'div'> {
   variant?: TabsVariant;
 }
 
-function updateScrollFades(el: HTMLElement, setEdges: (next: { left: boolean; right: boolean }) => void) {
+function updateScrollFades(
+  el: HTMLElement,
+  setEdges: React.Dispatch<React.SetStateAction<{ left: boolean; right: boolean }>>,
+) {
   const left = el.scrollLeft > 2;
   const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 2;
-  setEdges({ left, right });
+  setEdges((prev) => (prev.left === left && prev.right === right ? prev : { left, right }));
 }
 
 export const TabsList = forwardRef<HTMLDivElement, TabsListProps>(
@@ -92,14 +95,30 @@ export const TabsList = forwardRef<HTMLDivElement, TabsListProps>(
 
     const setMergedRef = useCallback(
       (node: HTMLDivElement | null) => {
-        if (typeof ref === 'function') ref(node);
-        else if (ref) ref.current = node;
-        if (!node || variant !== 'underline') return;
-        updateScrollFades(node, setScrollEdges);
-        if (typeof ResizeObserver === 'undefined') return;
-        const observer = new ResizeObserver(() => updateScrollFades(node, setScrollEdges));
-        observer.observe(node);
-        return () => observer.disconnect();
+        let forwardedCleanup: (() => void) | void;
+        if (typeof ref === 'function') {
+          forwardedCleanup = ref(node);
+        } else if (ref) {
+          ref.current = node;
+        }
+        let observer: ResizeObserver | undefined;
+        if (node && variant === 'underline') {
+          updateScrollFades(node, setScrollEdges);
+          if (typeof ResizeObserver !== 'undefined') {
+            observer = new ResizeObserver(() => updateScrollFades(node, setScrollEdges));
+            observer.observe(node);
+          }
+        }
+        return () => {
+          observer?.disconnect();
+          if (typeof forwardedCleanup === 'function') {
+            forwardedCleanup();
+          } else if (typeof ref === 'function') {
+            ref(null);
+          } else if (ref) {
+            ref.current = null;
+          }
+        };
       },
       [ref, variant],
     );

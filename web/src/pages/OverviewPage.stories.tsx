@@ -1,5 +1,5 @@
 import { http, HttpResponse } from 'msw';
-import { expect } from 'storybook/test';
+import { expect, within } from 'storybook/test';
 import preview from '../../.storybook/preview';
 import { handlers } from '@/app/mocks/handlers';
 import { SSEProvider } from '@/modules/live';
@@ -60,8 +60,8 @@ export const EmptyCluster = meta.story({
   play: async ({ canvas }) => {
     const onboarding = await canvas.findByTestId('empty-cluster-onboarding');
     await expect(onboarding).toBeVisible();
-    await expect(canvas.getByRole('heading', { name: 'Cluster setup checklist' })).toBeVisible();
-    await expect(canvas.getAllByRole('button', { name: 'Add Node' }).length).toBeGreaterThanOrEqual(1);
+    await expect(within(onboarding).getByRole('heading', { name: 'Cluster setup checklist' })).toBeVisible();
+    await expect(within(onboarding).getAllByRole('button', { name: 'Add Node' })).toHaveLength(1);
     await expect(canvas.queryByRole('button', { name: /Run IP Checks/i })).not.toBeInTheDocument();
   },
 });

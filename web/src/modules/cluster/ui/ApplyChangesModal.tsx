@@ -201,7 +201,7 @@ export function ApplyChangesModal({
                     ) : null}
 
                     {queryClient && expandedNodeIds.has(node.node_id) ? (
-                      <PendingNodeDiffPreview nodeId={node.node_id} />
+                      <PendingNodeDiffPreview nodeId={node.node_id} onNavigate={() => onOpenChange(false)} />
                     ) : null}
                   </li>
                 ))}

@@ -27,10 +27,11 @@ describe('ApplyChangesModal per-node diff preview', () => {
       deployed_fetch_error: '',
     });
 
+    const onOpenChange = vi.fn();
     renderWithProviders(
       <ApplyChangesModal
         open
-        onOpenChange={vi.fn()}
+        onOpenChange={onOpenChange}
         applying={false}
         applyError={null}
         onConfirmApply={vi.fn()}
@@ -51,6 +52,12 @@ describe('ApplyChangesModal per-node diff preview', () => {
           ],
         }}
       />,
+      {
+        routes: [
+          { path: '/', element: <div /> },
+          { path: '/nodes/$id/core/edit', element: <div data-testid="core-editor-route" /> },
+        ],
+      },
     );
 
     expect(getConfigSpy).not.toHaveBeenCalled();
@@ -67,8 +74,8 @@ describe('ApplyChangesModal per-node diff preview', () => {
     expect(within(panel).getByText('"port": 443,')).toBeInTheDocument();
     expect(within(panel).getByText(/cccc3333 → aaaa1111/)).toBeInTheDocument();
 
-    await user.click(toggle);
-    expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.queryByTestId('apply-diff-panel-7')).not.toBeInTheDocument();
+    await user.click(within(panel).getByRole('link', { name: /Open core editor/i }));
+    expect(onOpenChange).toHaveBeenCalledWith(false);
+    expect(await screen.findByTestId('core-editor-route')).toBeInTheDocument();
   });
 });

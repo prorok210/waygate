@@ -281,8 +281,8 @@
   --color-line-hairline: rgba(15, 23, 42, 0.12);
   --color-line-divider: rgba(15, 23, 42, 0.08);
   --color-line-rim: rgba(15, 23, 42, 0.18);
-  --color-line-control: #94a3b8;
-  --color-line-control-hover: #64748b;
+  --color-line-control: #64748b;
+  --color-line-control-hover: #475569;
   --color-accent: #0f766e;
   --color-accent-action: #0f766e;
   --color-accent-action-hover: #0d6962;
@@ -348,8 +348,8 @@
   --border-hairline: rgba(15, 23, 42, 0.12);
   --border-row-divider: rgba(15, 23, 42, 0.08);
   --border-rim: rgba(15, 23, 42, 0.18);
-  --border-control: #94a3b8;
-  --border-control-hover: #64748b;
+  --border-control: #64748b;
+  --border-control-hover: #475569;
   --border-kpi-active: rgba(15, 118, 110, 0.36);
   --border-pill-active: rgba(15, 118, 110, 0.34);
   --bg-canvas-glow: none;

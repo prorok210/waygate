@@ -44,7 +44,7 @@ export function OverviewTelemetryCard({
   onRetry,
   className,
 }: OverviewTelemetryCardProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const chartLabels = useTelemetryChartLabels();
   const usersUnit = t('overview.telemetryUsersUnit');
   const isSingleNode = typeof selectedTarget === 'number';
@@ -60,8 +60,8 @@ export function OverviewTelemetryCard({
   const secondaryColor: TelemetrySecondaryColor = 'teal';
 
   const { yAxisMax, formatAxisTick, formatTotal } = useMemo(
-    () => resolveOverviewAxisScale(series, activeMetric, usersUnit),
-    [activeMetric, series, usersUnit],
+    () => resolveOverviewAxisScale(series, activeMetric, usersUnit, lang),
+    [activeMetric, series, usersUnit, lang],
   );
 
   return (
@@ -119,7 +119,7 @@ export function OverviewTelemetryCard({
       secondaryColor={secondaryColor}
       unit={activeMetric === 'users' ? usersUnit : series.unit}
       yAxisMax={yAxisMax}
-      formatValue={(val) => formatOverviewMetricValue(val, activeMetric, usersUnit)}
+      formatValue={(val) => formatOverviewMetricValue(val, activeMetric, usersUnit, lang)}
       formatAxisTick={formatAxisTick}
       formatTotal={formatTotal}
       tabs={tabs}

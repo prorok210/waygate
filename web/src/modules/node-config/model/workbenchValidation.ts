@@ -78,6 +78,7 @@ export interface WorkbenchValidationIssue {
 export function findWorkbenchValidationIssue(
   input: WorkbenchValidationInput,
   t: TranslateFn,
+  lang: 'en' | 'ru' = 'en',
 ): WorkbenchValidationIssue | null {
   if (input.isTemplateEmpty) {
     return {
@@ -102,10 +103,10 @@ export function findWorkbenchValidationIssue(
       title: t('nodes.workbench.budgetExceededTitle'),
       description: input.templateOverBudget
         ? t('nodes.workbench.templateOverBudget', {
-            budget: formatByteBudget(input.templateBytes, input.maxTemplateBytes),
+            budget: formatByteBudget(input.templateBytes, input.maxTemplateBytes, lang),
           })
         : t('nodes.workbench.bodyOverBudget', {
-            budget: formatByteBudget(input.totalBodyBytes, input.maxBodyBytes),
+            budget: formatByteBudget(input.totalBodyBytes, input.maxBodyBytes, lang),
           }),
     };
   }

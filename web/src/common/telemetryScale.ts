@@ -94,6 +94,7 @@ export function resolveTelemetryAxisScale(
     fixedYAxisMax?: number;
     unitLabel?: string;
     decimals?: number;
+    lang?: 'en' | 'ru';
   },
 ): TelemetryAxisScale {
   if (kind === 'percent') {
@@ -115,10 +116,11 @@ export function resolveTelemetryAxisScale(
   }
   if (kind === 'bytes') {
     const yAxisMax = niceBinaryBytesMax(maxVal, maxTotal);
+    const lang = options?.lang ?? 'en';
     return {
       yAxisMax,
-      formatAxisTick: (v) => formatBytesAxisTick(v, yAxisMax),
-      formatTotal: formatBytes,
+      formatAxisTick: (v) => formatBytesAxisTick(v, yAxisMax, lang),
+      formatTotal: (v) => formatBytes(v, lang),
     };
   }
   const unitSuffix = options?.unitLabel ? ` ${options.unitLabel}` : '';

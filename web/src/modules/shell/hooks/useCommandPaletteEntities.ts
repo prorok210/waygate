@@ -20,9 +20,11 @@ export interface CommandPaletteEntitiesResult {
   loading: boolean;
 }
 
+const EMPTY_FIRING_ALERTS: readonly Schemas['AlertEventDTO'][] = [];
+
 export function useCommandPaletteEntities({
   enabled,
-  firingAlerts = [],
+  firingAlerts = EMPTY_FIRING_ALERTS,
 }: UseCommandPaletteEntitiesOptions): CommandPaletteEntitiesResult {
   const { t, lang } = useI18n();
   const plural = usePlural();

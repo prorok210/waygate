@@ -274,10 +274,8 @@ function LiveAppShell(props: AppShellProps) {
   };
 
   const live = useShellLiveData({
-    commandOpen,
     hasFiringAlertsOverride: props.firingAlerts !== undefined,
     hasActiveMutesOverride: props.activeMutes !== undefined,
-    hasCommandEntitiesOverride: props.commandEntities !== undefined,
     firingAlertsOverride: props.firingAlerts,
     activeMutesOverride: props.activeMutes,
     onToast: props.onToast,

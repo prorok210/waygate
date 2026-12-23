@@ -200,7 +200,7 @@ export default defineConfig({
             },
             {
               name: 'module-core-form-haproxy',
-              test: /[\\/]src[\\/]modules[\\/]node-config[\\/]ui[\\/]NodeConfigWorkbench[\\/]HAProxy(?:CoreFormSections|FrontendsSection|LimitsSection)\.tsx$/,
+              test: /[\\/]src[\\/]modules[\\/]node-config[\\/]ui[\\/]NodeConfigWorkbench[\\/]HAProxy(?:CoreFormSections|FrontendsSection|LimitsSection|RoutingSection)\.tsx$/,
               priority: 16,
             },
             {

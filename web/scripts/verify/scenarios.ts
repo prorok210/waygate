@@ -74,10 +74,10 @@ export const scenarios: Scenario[] = [
     name: 'nodes',
     path: '/nodes',
     steps: async (page) => {
+      if ((page.viewportSize()?.width ?? 1440) < 768) return;
       const firstRow = page.locator('tbody tr').first();
-      if (await firstRow.isVisible().catch(() => false)) {
-        await firstRow.hover();
-      }
+      await firstRow.waitFor({ state: 'visible' });
+      await firstRow.hover();
     },
   },
   { name: 'node-detail', path: '/nodes/1', viewports: ['desktop'] },
@@ -197,12 +197,12 @@ export const scenarios: Scenario[] = [
     steps: async (page) => {
       const dialog = page.getByRole('dialog');
       await dialog.waitFor({ state: 'visible' });
-      const directMode = dialog.getByText(/Direct connection/i);
-      if (await directMode.isVisible().catch(() => false)) {
-        await directMode.click();
-      }
+      const directMode = dialog.getByRole('radio', { name: /Direct connection/i });
+      await directMode.waitFor({ state: 'visible' });
+      await directMode.click();
       const settingsToggle = dialog.getByTestId('node-settings-toggle');
-      if ((await settingsToggle.getAttribute('aria-expanded').catch(() => 'false')) !== 'true') {
+      await settingsToggle.waitFor({ state: 'visible' });
+      if ((await settingsToggle.getAttribute('aria-expanded')) !== 'true') {
         await settingsToggle.click();
       }
       const bindProviderBtn = dialog.getByTestId('add-node-bind-provider-btn');
@@ -354,11 +354,10 @@ export const scenarios: Scenario[] = [
         await page.locator('#mirror-domain').fill('acme-eu.example.com');
       }
       const autoDns = page.getByTestId('mirror-auto-dns-checkbox');
-      if (!(await autoDns.isVisible())) {
-        const advToggle = page.getByTestId('mirror-advanced-toggle');
-        if (await advToggle.isVisible().catch(() => false)) {
-          await advToggle.click();
-        }
+      const advToggle = page.getByTestId('mirror-advanced-toggle');
+      await autoDns.or(advToggle).first().waitFor({ state: 'visible' });
+      if ((await advToggle.count()) > 0 && !(await autoDns.isVisible())) {
+        await advToggle.click();
       }
       if (!(await autoDns.isVisible())) {
         await page.locator('#mirror-tls-mode').click();
@@ -390,10 +389,12 @@ export const scenarios: Scenario[] = [
       }
       await page.locator('#mirror-domain').fill('sub-fi.example.com');
       const advToggle = page.getByTestId('mirror-advanced-toggle');
-      if (await advToggle.isVisible().catch(() => false)) {
+      const listenPort = page.locator('#mirror-listen-port');
+      await listenPort.or(advToggle).first().waitFor({ state: 'visible' });
+      if ((await advToggle.count()) > 0 && (await advToggle.getAttribute('aria-expanded')) !== 'true') {
         await advToggle.click();
       }
-      await page.locator('#mirror-listen-port').fill('443');
+      await listenPort.fill('443');
       const preflightPanel = page.getByTestId('mirror-preflight-result');
       await preflightPanel.waitFor({ state: 'visible' });
       await preflightPanel.scrollIntoViewIfNeeded();
@@ -433,10 +434,9 @@ export const scenarios: Scenario[] = [
     path: '/chains/1',
     viewports: ['desktop'],
     steps: async (page) => {
-      const fitBtn = page.getByRole('button', { name: /Fit/i }).first();
-      if (await fitBtn.isVisible().catch(() => false)) {
-        await fitBtn.click();
-      }
+      const fitBtn = page.getByTestId('canvas-zoom-fit-btn');
+      await fitBtn.waitFor({ state: 'visible' });
+      await fitBtn.click();
       await page.locator('main').waitFor({ state: 'visible' });
     },
   },

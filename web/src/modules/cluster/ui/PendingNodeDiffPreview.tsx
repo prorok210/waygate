@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
+import { nodesKeys } from '@/api/queryKeys';
 import { cn } from '@/common/cn';
 import { computeLineDiff, extractCompactDiffLines } from '@/common/lineDiff';
 import { InlineAlertBanner, Skeleton } from '@/common/ui';
@@ -9,12 +10,13 @@ import { clusterApi } from '../api/cluster.api';
 
 export interface PendingNodeDiffPreviewProps {
   nodeId: number;
+  onNavigate?: () => void;
 }
 
-export function PendingNodeDiffPreview({ nodeId }: PendingNodeDiffPreviewProps) {
+export function PendingNodeDiffPreview({ nodeId, onNavigate }: PendingNodeDiffPreviewProps) {
   const { t } = useI18n();
   const configQuery = useQuery({
-    queryKey: ['cluster', 'pendingDiff', nodeId],
+    queryKey: nodesKeys.config(nodeId, false),
     queryFn: ({ signal }) => clusterApi.getNodeConfig(nodeId, { signal }),
     staleTime: 10_000,
     retry: false,
@@ -110,6 +112,7 @@ export function PendingNodeDiffPreview({ nodeId }: PendingNodeDiffPreviewProps) 
         <Link
           to="/nodes/$id/core/edit"
           params={{ id: String(nodeId) }}
+          onClick={onNavigate}
           className="type-meta font-medium text-accent-signal hover:underline"
         >
           {t('cluster.applyModal.diffOpenEditor')}

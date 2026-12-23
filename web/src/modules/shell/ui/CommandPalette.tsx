@@ -48,10 +48,12 @@ interface PaletteEntry {
   onSelect: () => void;
 }
 
+const EMPTY_ENTITIES: CommandPaletteEntity[] = [];
+
 function CommandPaletteBody({
   onOpenChange,
   adminRole,
-  entities = [],
+  entities = EMPTY_ENTITIES,
   quickActions,
   loading = false,
   pendingChangesCount = 0,
@@ -205,8 +207,8 @@ function CommandPaletteBody({
 
   const scrollEntryIntoView = (entry: PaletteEntry | undefined) => {
     if (!entry) return;
-    const node = listboxRef.current?.querySelector(`[id="cmd-opt-${entry.id}"]`);
-    if (node && typeof node.scrollIntoView === 'function') {
+    const node = document.getElementById(`cmd-opt-${entry.id}`);
+    if (node && listboxRef.current?.contains(node) && typeof node.scrollIntoView === 'function') {
       node.scrollIntoView({ block: 'nearest' });
     }
   };
@@ -393,9 +395,7 @@ function CommandPaletteDialog({
       setSessionKey((k) => k + 1);
     }
   }
-  useCommandPaletteShortcut(open, (next) => {
-    if (registerShortcut) onOpenChange(next);
-  });
+  useCommandPaletteShortcut(open, onOpenChange, registerShortcut);
 
   return (
     <Dialog

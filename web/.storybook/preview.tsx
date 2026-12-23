@@ -17,6 +17,7 @@ import {
 import addonMsw from 'msw-storybook-addon';
 import { parseStandardSearch, stringifyStandardSearch } from '@/common/router';
 import { ToastProvider } from '@/common/ui';
+import { applyTheme } from '@/common/theme';
 import { I18nProvider, registerLocaleMessages, type Lang } from '@/i18n';
 import { en } from '@/i18n/locales/en';
 import { ru } from '@/i18n/locales/ru';
@@ -217,11 +218,7 @@ export default definePreview({
     (Story, { globals }) => {
       const locale: Lang = globals['locale'] === 'ru' ? 'ru' : 'en';
       const theme = globals['theme'] === 'light' ? 'light' : 'dark';
-      if (typeof document !== 'undefined') {
-        document.documentElement.setAttribute('data-theme', theme);
-        document.documentElement.classList.toggle('dark', theme === 'dark');
-        document.documentElement.classList.toggle('light', theme === 'light');
-      }
+      applyTheme(theme, false);
       return <StoryProviders Story={Story} locale={locale} />;
     },
   ],

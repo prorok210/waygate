@@ -67,6 +67,19 @@ describe('useJoinEnrollmentWait', () => {
     expect(result.current).toBeNull();
 
     act(() => {
+      sse.emit('node_status', makeNodeStatus({ action: 'deleted', node_id: 99, name: 'edge-join-99' }));
+    });
+    expect(result.current).toBeNull();
+
+    act(() => {
+      sse.emit(
+        'node_status',
+        makeNodeStatus({ action: 'updated', node_id: 99, name: 'edge-join-99', last_seen_at: null }),
+      );
+    });
+    expect(result.current).toBeNull();
+
+    act(() => {
       sse.emit('node_status', makeNodeStatus({ node_id: 99, name: 'EDGE-JOIN-99' }));
     });
     expect(result.current).toEqual({ nodeId: 99, name: 'EDGE-JOIN-99' });

@@ -49,7 +49,7 @@ export function useNodeConfigWorkbench({
   onSaveSuccess,
 }: UseNodeConfigWorkbenchOptions) {
   const queryClient = useQueryClient();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const dnsZonesState = useNodeWorkbenchDnsZones(dnsProvider);
   const { copyTextWithToast, formatJsonWithToast, notifyValidationIssue, notifyRevealToggle } =
     useWorkbenchClipboard();
@@ -275,6 +275,7 @@ export function useNodeConfigWorkbench({
         snapshotHasMaskedCustomTemplate,
       },
       t,
+      lang,
     );
     if (!issue) return true;
     notifyValidationIssue(issue, () => void applyRevealToggleState());

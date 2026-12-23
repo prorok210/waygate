@@ -44,7 +44,7 @@ export function NodeMirrorsCompactList({
   onEditMirror,
   canMutate = true,
 }: NodeMirrorsCompactListProps) {
-  const { t, lang } = useI18n();
+  const { t } = useI18n();
   const isReverse = node.connection_mode === 'reverse';
   const mirrorsQuery = useQuery({
     ...mirrorsQueries.list(node.id),
@@ -119,8 +119,7 @@ export function NodeMirrorsCompactList({
                     </span>
                   ) : expiry.level === 'expiring' ? (
                     <span className="shrink-0 rounded-sm bg-warn-tint px-1 text-[0.625rem] font-medium text-warn">
-                      {expiry.daysLeft ?? 0}
-                      {lang === 'ru' ? 'д' : 'd'}
+                      {t('mirrors.cert.daysShort', { days: expiry.daysLeft ?? 0 })}
                     </span>
                   ) : null}
                 </>

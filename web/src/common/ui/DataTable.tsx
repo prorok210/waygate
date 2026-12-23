@@ -209,10 +209,12 @@ export function DataTable<T>({
                     else setInternalSort(next);
                   }}
                   options={[
-                    { value: '', label: resolvedLabels.sortOrderPlaceholder },
+                    ...(!onSort || !activeSort
+                      ? [{ value: '', label: resolvedLabels.sortOrderPlaceholder }]
+                      : []),
                     ...sortableColumns.map((col) => ({
                       value: col.key,
-                      label: typeof col.header === 'string' ? col.header : col.key,
+                      label: col.sortLabel ?? (typeof col.header === 'string' ? col.header : col.key),
                     })),
                   ]}
                 />
@@ -389,7 +391,7 @@ export function DataTable<T>({
                               e.stopPropagation();
                               expandable.onToggle(key, row);
                             }}
-                            className="waygate-touch-target grid size-7 place-items-center rounded-sm text-fg-secondary hover:bg-white/6 hover:text-fg"
+                            className="waygate-touch-target grid size-7 place-items-center rounded-sm text-fg-secondary hover:bg-elevated hover:text-fg"
                           >
                             <Chevron size={14} direction={isExpanded ? 'down' : 'right'} />
                           </button>

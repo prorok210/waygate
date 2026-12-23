@@ -28,7 +28,7 @@ export type { TelemetryTarget };
 export function useClusterOverview() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const {
     reducedMotion,
     sseState: effectiveSseState,
@@ -109,7 +109,7 @@ export function useClusterOverview() {
     summary?.total_users,
   ]);
 
-  const trafficSummary = useMemo(() => computeTrafficSummary(subscriptions), [subscriptions]);
+  const trafficSummary = useMemo(() => computeTrafficSummary(subscriptions, lang), [subscriptions, lang]);
 
   const alertSummary = useMemo(() => {
     const firing: Schemas['AlertEventDTO'][] = [];

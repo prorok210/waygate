@@ -183,12 +183,21 @@ export function useSubscriptionsPage() {
 
   const commitTab = (next: SubscriptionsTab) => {
     setMirrorDefaultsDirty(false);
-    updateSearchParams(next === 'mirrors' ? { tab: 'mirrors', sub: null } : { tab: null, section: null });
+    updateSearchParams(
+      next === 'mirrors'
+        ? { tab: 'mirrors', sub: null, action: null }
+        : { tab: null, section: null, action: null },
+    );
   };
 
   const commitMirrorSection = (next: MirrorsSectionView) => {
     setMirrorDefaultsDirty(false);
-    updateSearchParams({ tab: 'mirrors', sub: null, section: next === 'managed' ? null : next });
+    updateSearchParams({
+      tab: 'mirrors',
+      sub: null,
+      section: next === 'managed' ? null : next,
+      action: null,
+    });
   };
 
   return {
@@ -258,7 +267,11 @@ export function useSubscriptionsPage() {
             subscription: Schemas['SubscriptionDTO'] | null;
           }) => { open: boolean; mode: 'create' | 'edit'; subscription: Schemas['SubscriptionDTO'] | null }),
     ) => {
-      const resolved = typeof next === 'function' ? next(formState) : next;
+      const effectiveFormState =
+        actionNewSub && !formState.open
+          ? { open: true, mode: 'create' as const, subscription: null }
+          : formState;
+      const resolved = typeof next === 'function' ? next(effectiveFormState) : next;
       setFormState(resolved);
       if (!resolved.open && actionNewSub) {
         updateSearchParams({ action: null }, { replace: true });

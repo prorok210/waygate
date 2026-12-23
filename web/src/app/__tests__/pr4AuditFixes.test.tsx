@@ -9,6 +9,7 @@ import { gatewaysApi } from '@/modules/gateways';
 import { SSEProvider } from '@/modules/live';
 import { nodesApi } from '@/modules/nodes';
 import { NAV_ITEMS, TopPillNavBar } from '@/modules/shell';
+import { CommandPalette } from '@/modules/shell/ui/CommandPalette';
 import { SubscriptionDeliveryDrawer, subscriptionsApi } from '@/modules/subscriptions';
 import { usersApi } from '@/modules/users';
 import { AlertsPage } from '@/pages/AlertsPage';
@@ -30,6 +31,19 @@ describe('PR-4 audit regressions', () => {
   it('fails closed for owner-only nav items and TopPillNavBar when role or admin is missing', () => {
     expect(NAV_ITEMS.find((item) => item.id === 'admins')).toBeUndefined();
     expect(NAV_ITEMS.find((item) => item.id === 'account')).toBeUndefined();
+
+    for (const role of [null, undefined, 'viewer', 'operator'] as const) {
+      const view = renderWithProviders(
+        <CommandPalette open onOpenChange={vi.fn()} adminRole={role} entities={[]} />,
+      );
+      expect(screen.queryByRole('option', { name: /Admin Accounts/i })).not.toBeInTheDocument();
+      view.unmount();
+    }
+    const ownerView = renderWithProviders(
+      <CommandPalette open onOpenChange={vi.fn()} adminRole="owner" entities={[]} />,
+    );
+    expect(screen.getByRole('option', { name: /Admin Accounts/i })).toBeInTheDocument();
+    ownerView.unmount();
 
     renderWithProviders(
       <TopPillNavBar

@@ -6,13 +6,10 @@ import type { ToastInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { alertsApi, alertsKeys, alertsQueries } from '@/modules/alerts';
 import { metricsKeys, metricsQueries } from '@/modules/overview';
-import type { CommandPaletteEntity } from '../model/shellTypes';
 
 export interface UseShellLiveDataOptions {
-  commandOpen?: boolean;
   hasFiringAlertsOverride: boolean;
   hasActiveMutesOverride?: boolean;
-  hasCommandEntitiesOverride?: boolean;
   firingAlertsOverride?: Schemas['AlertEventDTO'][];
   activeMutesOverride?: Schemas['AlertMuteDTO'][];
   onToast?: (input: ToastInput) => void;
@@ -21,16 +18,12 @@ export interface UseShellLiveDataOptions {
 export interface ShellLiveDataResult {
   firingAlerts: Schemas['AlertEventDTO'][];
   activeMutes: Schemas['AlertMuteDTO'][];
-  commandEntities: CommandPaletteEntity[];
-  commandPaletteLoading: boolean;
   mutingAlertIds: ReadonlySet<number>;
   mutedAlertIds: ReadonlySet<number>;
   muteError: string | null;
   dismissMuteError: () => void;
   muteAlert1h: (alertEvent: Schemas['AlertEventDTO']) => void;
 }
-
-const EMPTY_COMMAND_ENTITIES: CommandPaletteEntity[] = [];
 
 export function useShellLiveData({
   hasFiringAlertsOverride,
@@ -211,8 +204,6 @@ export function useShellLiveData({
   return {
     firingAlerts,
     activeMutes,
-    commandEntities: EMPTY_COMMAND_ENTITIES,
-    commandPaletteLoading: false,
     mutingAlertIds,
     mutedAlertIds,
     muteError,
