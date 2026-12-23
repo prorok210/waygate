@@ -76,7 +76,8 @@ func (d *Driver) ValidateNode(nc core.NodeContext) error {
 		if err != nil {
 			return err
 		}
-		enforcePrivateCIDR := !isExplicitlyDisabledBlockPrivateIPs(nodeCfg.BlockPrivateIPs)
+		enforcePrivateCIDR := isExplicitlyEnabledBlockPrivateIPs(nodeCfg.BlockPrivateIPs) ||
+			(!isExplicitlyDisabledBlockPrivateIPs(nodeCfg.BlockPrivateIPs) && templateHasFreedomOutbound(tmplObj))
 		if err := validateXrayTemplateSafety(tmplObj, nil, enforcePrivateCIDR); err != nil {
 			return err
 		}
@@ -929,6 +930,29 @@ func isExplicitlyDisabledBlockPrivateIPs(mode string) bool {
 	default:
 		return false
 	}
+}
+
+func isExplicitlyEnabledBlockPrivateIPs(mode string) bool {
+	switch strings.ToLower(strings.TrimSpace(mode)) {
+	case topology.BlockPrivateIPsOn, topology.BlockPrivateIPsTrue:
+		return true
+	default:
+		return false
+	}
+}
+
+func templateHasFreedomOutbound(tmplObj map[string]any) bool {
+	rawOutbounds, exists, err := topology.LookupCaseInsensitiveField(tmplObj, "outbounds")
+	if err != nil || !exists {
+		return false
+	}
+	for _, ob := range core.SliceOfMaps(rawOutbounds) {
+		proto, _, perr := lookupXrayString(ob, "protocol", "outbounds[].protocol", core.ErrInvalidTemplate)
+		if perr == nil && strings.EqualFold(strings.TrimSpace(proto), "freedom") {
+			return true
+		}
+	}
+	return false
 }
 
 func managedBlocksPrivateCIDRs(managed *xraywire.Config) bool {

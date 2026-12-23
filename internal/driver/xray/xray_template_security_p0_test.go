@@ -132,8 +132,8 @@ func TestXrayTemplateModeSecurityHardeningH2(t *testing.T) {
 		{"inbound vmess", `{"inbounds":[{"tag":"api","protocol":"dokodemo-door","listen":"127.0.0.1"},{"tag":"vm","protocol":"vmess","listen":"0.0.0.0","port":8443}]}`},
 		{"inbound wireguard", `{"inbounds":[{"tag":"api","protocol":"dokodemo-door","listen":"127.0.0.1"},{"tag":"wg","protocol":"wireguard","listen":"0.0.0.0","port":51820}]}`},
 		{"inbound vless missing security on wildcard", `{"inbounds":[{"tag":"api","protocol":"dokodemo-door","listen":"127.0.0.1"},{"tag":"vl","protocol":"vless","listen":"0.0.0.0","port":8080}]}`},
-		{"routing domainStrategy AsIs", `{"routing":{"domainStrategy":"AsIs"}}`},
-		{"routing domainStrategy case bypass", `{"routing":{"domainstrategy":"AsIs"}}`},
+		{"routing domainStrategy AsIs with freedom outbound", `{"outbounds":[{"tag":"free","protocol":"freedom"}],"routing":{"domainStrategy":"AsIs"}}`},
+		{"routing domainStrategy case bypass with freedom outbound", `{"outbounds":[{"tag":"free","protocol":"freedom"}],"routing":{"domainstrategy":"AsIs"}}`},
 		{"routing domainStrategy duplicate collision", `{"routing":{"domainStrategy":"IPOnDemand","DomainStrategy":"AsIs"}}`},
 		{"routing rule non-object", `{"routing":{"rules":["not-an-object"]}}`},
 		{"policy disable statsInboundUplink", `{"policy":{"system":{"statsInboundUplink":false}}}`},
@@ -161,6 +161,21 @@ func TestXrayTemplateModeSecurityHardeningH2(t *testing.T) {
 			require.ErrorIs(t, rerr, core.ErrInvalidTemplate)
 		})
 	}
+
+	// In auto mode with no freedom outbound, ValidateNode allows saving Waygate's own rendered AsIs config
+	// (e.g. a node without freedom egress), while Render still rejects AsIs once private-CIDR blocking applies.
+	asIsNode := node
+	asIsNode.ConfigTemplate = `{"routing":{"domainStrategy":"AsIs"}}`
+	require.NoError(t, drv.ValidateNode(core.NodeContextFromNode(asIsNode)))
+	asIsState := baseState
+	asIsState.Nodes = []topology.NodeConfig{asIsNode}
+	_, asIsRenderErr := drv.Render(core.RenderContext{State: asIsState, NodeName: asIsNode.Name})
+	require.ErrorIs(t, asIsRenderErr, core.ErrInvalidTemplate)
+
+	// Explicitly enabled block_private_ips rejects AsIs even without a template freedom outbound.
+	enforcedNode := asIsNode
+	enforcedNode.BlockPrivateIPs = topology.BlockPrivateIPsOn
+	require.ErrorIs(t, drv.ValidateNode(core.NodeContextFromNode(enforcedNode)), core.ErrInvalidTemplate)
 
 	// Explicitly allowed IP-resolving domainStrategy succeeds when private-CIDR blocking is enabled.
 	for _, allowedDS := range []string{topology.DomainStrategyIPOnDemand, topology.DomainStrategyIPIfNonMatch} {
