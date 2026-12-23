@@ -14,7 +14,7 @@
             "name": "sub",
             "required": true,
             "type": {
-              "name": "{ chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; }"
+              "name": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }"
             },
             "description": "",
             "defaultValue": null,
@@ -309,11 +309,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "{ chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; }"
+            "value": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }"
           },
           "table": {
             "type": {
-              "summary": "{ chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; }"
+              "summary": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }"
             }
           }
         },
