@@ -1,1 +1,0 @@
-import{n as e}from"./rolldown-runtime-Dxh6kD9_.js";import{i as t,r as n}from"./useNavigate-CXnb0PLO.js";function r(e){return t({from:e.from,shouldThrow:e.shouldThrow,structuralSharing:e.structuralSharing,strict:e.strict,select:t=>{let n=e.strict===!1?t.params:t._strictParams;return e.select?e.select(n):n}})}function i(){return(i=e((()=>{n()})))()}export{r as n,i as t};
