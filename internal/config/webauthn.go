@@ -62,6 +62,8 @@ func validateWebAuthnRPID(raw string) (string, error) {
 	if lower == "localhost" {
 		return lower, nil
 	}
+	// webauthn_rp_id is a trusted admin-config value; multi-label public suffixes
+	// (for example, "co.uk") are not rejected here and must not be configured.
 	if err := validatePublicFQDN(lower); err != nil {
 		return "", fmt.Errorf("%w: webauthn_rp_id: %w", ErrInvalidConfig, err)
 	}

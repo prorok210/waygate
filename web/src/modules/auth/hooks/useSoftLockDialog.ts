@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ApiError } from '@/api/client';
 import type { Schemas } from '@/api/types';
 import type { InlineAlertSeverity } from '@/common/ui';
@@ -28,8 +28,19 @@ export function useSoftLockDialog({ initialUsername, passkeysEnabled, onUnlock }
   const [error, setError] = useState<SoftLockError | null>(null);
   const [isPending, setIsPending] = useState(false);
   const [passkeyPending, setPasskeyPending] = useState(false);
+  const [cooldownSec, setCooldownSec] = useState(0);
 
   const canUsePasskey = passkeysEnabled && isWebAuthnSupported() && !challengeToken;
+
+  useEffect(() => {
+    if (cooldownSec <= 0) return;
+    const timer = window.setInterval(() => {
+      setCooldownSec((prev) => (prev <= 1 ? 0 : prev - 1));
+    }, 1000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [cooldownSec]);
 
   const resetToCredentials = useCallback(() => {
     setChallengeToken(null);
@@ -38,7 +49,7 @@ export function useSoftLockDialog({ initialUsername, passkeysEnabled, onUnlock }
   }, []);
 
   const submitCredentials = useCallback(async () => {
-    if (isPending || passkeyPending) return;
+    if (isPending || passkeyPending || cooldownSec > 0) return;
     const trimmedUser = username.trim();
     if (trimmedUser.length < 2) {
       setError({ message: t('auth.usernameRangeError') });
@@ -66,6 +77,10 @@ export function useSoftLockDialog({ initialUsername, passkeysEnabled, onUnlock }
       setError({ code: t('auth.authErrorCode'), message: t('auth.unexpectedAuthResponse') });
     } catch (err) {
       if (err instanceof ApiError) {
+        const waitSec = err.status === 429 ? (err.retryAfterSec ?? 60) : undefined;
+        if (waitSec !== undefined) {
+          setCooldownSec(waitSec);
+        }
         setError({
           severity: err.status === 429 ? 'warning' : 'error',
           code: err.status === 429 ? t('auth.rateLimitedCode') : err.code.toUpperCase(),
@@ -75,7 +90,7 @@ export function useSoftLockDialog({ initialUsername, passkeysEnabled, onUnlock }
               : err.status === 401
                 ? t('auth.invalidCredentials')
                 : t('auth.authError'),
-          retryAfterSec: err.retryAfterSec ?? undefined,
+          retryAfterSec: waitSec ?? err.retryAfterSec ?? undefined,
         });
       } else {
         setError({
@@ -87,10 +102,10 @@ export function useSoftLockDialog({ initialUsername, passkeysEnabled, onUnlock }
     } finally {
       setIsPending(false);
     }
-  }, [isPending, onUnlock, passkeyPending, password, t, username]);
+  }, [cooldownSec, isPending, onUnlock, passkeyPending, password, t, username]);
 
   const submitTotp = useCallback(async () => {
-    if (isPending || passkeyPending || !challengeToken) return;
+    if (isPending || passkeyPending || cooldownSec > 0 || !challengeToken) return;
     const cleanCode = totpCode.trim();
     if (cleanCode.length === 0) {
       setError({ message: t('auth.stepUpTotpRequiredError') });
@@ -109,6 +124,10 @@ export function useSoftLockDialog({ initialUsername, passkeysEnabled, onUnlock }
       setError({ code: t('auth.authErrorCode'), message: t('auth.unexpectedVerifyResponse') });
     } catch (err) {
       if (err instanceof ApiError) {
+        const waitSec = err.status === 429 ? (err.retryAfterSec ?? 60) : undefined;
+        if (waitSec !== undefined) {
+          setCooldownSec(waitSec);
+        }
         setError({
           severity: err.status === 429 ? 'warning' : 'error',
           code: err.status === 429 ? t('auth.rateLimitedCode') : err.code.toUpperCase(),
@@ -118,7 +137,7 @@ export function useSoftLockDialog({ initialUsername, passkeysEnabled, onUnlock }
               : err.code === 'invalid_challenge'
                 ? t('auth.challengeExpiredMessage')
                 : t('auth.totpInvalid'),
-          retryAfterSec: err.retryAfterSec ?? undefined,
+          retryAfterSec: waitSec ?? err.retryAfterSec ?? undefined,
         });
       } else {
         setError({
@@ -130,10 +149,10 @@ export function useSoftLockDialog({ initialUsername, passkeysEnabled, onUnlock }
     } finally {
       setIsPending(false);
     }
-  }, [challengeToken, isPending, onUnlock, passkeyPending, t, totpCode]);
+  }, [challengeToken, cooldownSec, isPending, onUnlock, passkeyPending, t, totpCode]);
 
   const submitPasskey = useCallback(async () => {
-    if (isPending || passkeyPending || !canUsePasskey) return;
+    if (isPending || passkeyPending || cooldownSec > 0 || !canUsePasskey) return;
     setPasskeyPending(true);
     setError(null);
     try {
@@ -153,6 +172,10 @@ export function useSoftLockDialog({ initialUsername, passkeysEnabled, onUnlock }
       if (isPasskeyCancelledError(err)) {
         setError({ severity: 'info', message: t('auth.passkeyCancelled') });
       } else if (err instanceof ApiError) {
+        const waitSec = err.status === 429 ? (err.retryAfterSec ?? 60) : undefined;
+        if (waitSec !== undefined) {
+          setCooldownSec(waitSec);
+        }
         setError({
           severity: err.status === 429 ? 'warning' : 'error',
           code: err.status === 429 ? t('auth.rateLimitedCode') : err.code.toUpperCase(),
@@ -166,7 +189,7 @@ export function useSoftLockDialog({ initialUsername, passkeysEnabled, onUnlock }
                   : err.code === 'invalid_challenge'
                     ? t('auth.passkeyInvalidChallenge')
                     : t('auth.passkeyFailed'),
-          retryAfterSec: err.retryAfterSec ?? undefined,
+          retryAfterSec: waitSec ?? err.retryAfterSec ?? undefined,
         });
       } else {
         setError({ severity: 'error', message: t('auth.passkeyFailed') });
@@ -174,7 +197,7 @@ export function useSoftLockDialog({ initialUsername, passkeysEnabled, onUnlock }
     } finally {
       setPasskeyPending(false);
     }
-  }, [canUsePasskey, isPending, onUnlock, passkeyPending, t]);
+  }, [canUsePasskey, cooldownSec, isPending, onUnlock, passkeyPending, t]);
 
   return {
     username,
@@ -184,6 +207,7 @@ export function useSoftLockDialog({ initialUsername, passkeysEnabled, onUnlock }
     error,
     isPending,
     passkeyPending,
+    cooldownSec,
     canUsePasskey,
     setUsername: (next: string) => {
       setUsername(next);

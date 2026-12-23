@@ -216,8 +216,17 @@ func (s *Server) routePasskeyLoginFinish(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusUnauthorized, "passkey_failed", "malformed passkey assertion response")
 		return
 	}
+	// Discoverable passkey logins deliberately skip checkLoginBackoff so valid
+	// hardware-backed assertions remain usable during unrelated password-spray
+	// lockouts; IP rate limiting still applies via checkAuthRateLimit above, and
+	// post-resolution verification/clone failures feed recordLoginBackoffFailure
+	// below so attackers cannot bypass password login backoff via passkey endpoints.
 	res, err := s.auth.FinishPasskeyLogin(r.Context(), req.ChallengeToken, ip, r.UserAgent(), parsed)
 	if err != nil {
+		var pfErr *auth.PasskeyLoginFailureError
+		if errors.As(err, &pfErr) && pfErr.Username != "" {
+			s.recordLoginBackoffFailure(ip, pfErr.Username)
+		}
 		s.handlePasskeyAuthError(w, err, true, "passkey sign-in failed")
 		return
 	}
@@ -289,6 +298,10 @@ func (s *Server) routePasskeyStepUpFinish(w http.ResponseWriter, r *http.Request
 	}
 	parsed, err := protocol.ParseCredentialRequestResponseBytes(credBytes)
 	if err != nil {
+		failErr := s.auth.RecordPasskeyStepUpFailure(r.Context(), ac.Admin.ID, ac.Session.ID, s.clientIP(r), "malformed_assertion")
+		if s.handlePasskeyStepUpError(w, r, ac.Session.ID, failErr) {
+			return
+		}
 		writeError(w, http.StatusBadRequest, "passkey_failed", "malformed passkey assertion response")
 		return
 	}
@@ -302,13 +315,7 @@ func (s *Server) routePasskeyStepUpFinish(w http.ResponseWriter, r *http.Request
 		parsed,
 	)
 	if err != nil {
-		if errors.Is(err, auth.ErrStepUpSessionRevoked) || errors.Is(err, auth.ErrUnauthenticated) {
-			s.handleStepUpError(w, r, ac.Session.ID, err, "passkey verification failed")
-			return
-		}
-		var backoffErr *auth.TOTPBackoffError
-		if errors.As(err, &backoffErr) {
-			writeRateLimitError(w, backoffErr.RetryAfter, "too many authentication attempts")
+		if s.handlePasskeyStepUpError(w, r, ac.Session.ID, err) {
 			return
 		}
 		s.handlePasskeyAuthError(w, err, false, "passkey verification failed")
@@ -326,6 +333,19 @@ func (s *Server) routePasskeyStepUpFinish(w http.ResponseWriter, r *http.Request
 		ElevatedUntil:            expUTC,
 		ElevatedSecondsRemaining: rem,
 	})
+}
+
+func (s *Server) handlePasskeyStepUpError(w http.ResponseWriter, r *http.Request, sessionID int64, err error) bool {
+	if errors.Is(err, auth.ErrStepUpSessionRevoked) || errors.Is(err, auth.ErrUnauthenticated) {
+		s.handleStepUpError(w, r, sessionID, err, "passkey verification failed")
+		return true
+	}
+	var backoffErr *auth.TOTPBackoffError
+	if errors.As(err, &backoffErr) {
+		writeRateLimitError(w, backoffErr.RetryAfter, "too many authentication attempts")
+		return true
+	}
+	return false
 }
 
 func (s *Server) handlePasskeyAuthError(w http.ResponseWriter, err error, isLogin bool, fallbackMsg string) {

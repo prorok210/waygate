@@ -43,6 +43,7 @@ export function SoftLockDialog({
   };
 
   const busy = state.isPending || state.passkeyPending;
+  const coolingDown = state.cooldownSec > 0;
 
   return (
     <Dialog
@@ -65,9 +66,13 @@ export function SoftLockDialog({
             variant="primary"
             size="md"
             loading={state.isPending}
-            disabled={state.passkeyPending}
+            disabled={state.passkeyPending || coolingDown}
           >
-            {state.challengeToken ? t('auth.verifyTotp') : t('auth.softLockSubmit')}
+            {coolingDown
+              ? t('auth.tryAgainIn', { sec: state.cooldownSec })
+              : state.challengeToken
+                ? t('auth.verifyTotp')
+                : t('auth.softLockSubmit')}
           </Button>
         </>
       }
@@ -90,7 +95,7 @@ export function SoftLockDialog({
             severity={state.error.severity ?? 'error'}
             code={state.error.code}
             message={state.error.message}
-            retryAfterSec={state.error.retryAfterSec}
+            retryAfterSec={coolingDown ? state.cooldownSec : state.error.retryAfterSec}
           />
         ) : null}
       </div>
@@ -102,7 +107,7 @@ export function SoftLockDialog({
             variant="secondary"
             size="md"
             loading={state.passkeyPending}
-            disabled={busy}
+            disabled={busy || coolingDown}
             className="min-h-11 w-full"
             leftIcon={<Key size={16} />}
             onClick={() => void state.submitPasskey()}

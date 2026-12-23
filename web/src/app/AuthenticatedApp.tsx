@@ -113,7 +113,8 @@ async function authSignOut(
 }
 
 export function AuthenticatedApp({ onUnauthorized }: { onUnauthorized: () => void }) {
-  const { admin, isSoftLocked, passkeysEnabled, unlockSession, clearSession, refreshSession } = useAuth();
+  const { admin, isSoftLocked, passkeysEnabled, passkeysCount, unlockSession, clearSession, refreshSession } =
+    useAuth();
   const { toast } = useToast();
   const { t } = useI18n();
   const queryClient = useQueryClient();
@@ -152,7 +153,7 @@ export function AuthenticatedApp({ onUnauthorized }: { onUnauthorized: () => voi
           <SoftLockDialog
             open={isSoftLocked}
             username={admin.username}
-            passkeysEnabled={passkeysEnabled}
+            passkeysEnabled={passkeysEnabled && passkeysCount > 0}
             onUnlock={handleUnlock}
             onSignOut={handleSignOut}
           />

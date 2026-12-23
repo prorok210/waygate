@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -38,7 +39,7 @@ type softAuthenticator struct {
 	signCount  uint32
 }
 
-func newSoftAuthenticator(t *testing.T, rpID string) *softAuthenticator {
+func newSoftAuthenticator(t *testing.T) *softAuthenticator {
 	t.Helper()
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	require.NoError(t, err)
@@ -48,7 +49,7 @@ func newSoftAuthenticator(t *testing.T, rpID string) *softAuthenticator {
 	return &softAuthenticator{
 		key:       key,
 		credID:    credID,
-		rpID:      rpID,
+		rpID:      testPasskeyRPID,
 		signCount: 0,
 	}
 }
@@ -193,7 +194,7 @@ func (a *softAuthenticator) makeAssertion(t *testing.T, challengeB64, origin str
 	}
 }
 
-func newPasskeyTestEnv(t *testing.T) *testEnv {
+func newPasskeyTestEnv(t *testing.T, opts ...func(*Config)) *testEnv {
 	t.Helper()
 	st := storetest.Open(t)
 
@@ -219,7 +220,7 @@ func newPasskeyTestEnv(t *testing.T) *testEnv {
 		Now:               nowFn,
 	})
 	require.NoError(t, err)
-	srv, err := New(Config{
+	cfg := Config{
 		Store:         st,
 		Auth:          authMgr,
 		Cipher:        box,
@@ -231,7 +232,11 @@ func newPasskeyTestEnv(t *testing.T) *testEnv {
 			Now:        nowFn,
 		}),
 		Now: nowFn,
-	})
+	}
+	for _, opt := range opts {
+		opt(&cfg)
+	}
+	srv, err := New(cfg)
 	require.NoError(t, err)
 	env.srv = srv
 	return env
@@ -318,7 +323,7 @@ func TestPasskeysFullLifecycleSecurityAndPATDenial(t *testing.T) {
 	require.NoError(t, err)
 
 	// Wrong-origin registration is rejected AND consumes challenge (replay impossible).
-	authDev := newSoftAuthenticator(t, testPasskeyRPID)
+	authDev := newSoftAuthenticator(t)
 	badCred := authDev.makeCredential(t, regBegin.Options.PublicKey.Challenge, "https://other.example.com", userHandle)
 	badRegRec := env.doReq(http.MethodPost, "/api/v1/auth/passkeys/register/finish", map[string]any{
 		"challenge_token": regBegin.ChallengeToken,
@@ -586,7 +591,7 @@ func TestPasskeysRateLimitAndStepUpBackoff(t *testing.T) {
 	require.NoError(t, json.Unmarshal(regBeginRec.Body.Bytes(), &regBegin))
 	userHandle, err := base64.RawURLEncoding.DecodeString(regBegin.Options.PublicKey.User.ID)
 	require.NoError(t, err)
-	authDev := newSoftAuthenticator(t, testPasskeyRPID)
+	authDev := newSoftAuthenticator(t)
 	cred := authDev.makeCredential(t, regBegin.Options.PublicKey.Challenge, testPasskeyOrigin, userHandle)
 	require.Equal(t, http.StatusCreated, env.doReq(http.MethodPost, "/api/v1/auth/passkeys/register/finish", map[string]any{
 		"challenge_token": regBegin.ChallengeToken,
@@ -746,7 +751,7 @@ func TestPasskeysHTTPBoundaries(t *testing.T) {
 
 	userHandle, err := base64.RawURLEncoding.DecodeString(regBegin.Options.PublicKey.User.ID)
 	require.NoError(t, err)
-	extraDev := newSoftAuthenticator(t, testPasskeyRPID)
+	extraDev := newSoftAuthenticator(t)
 	extraCred := extraDev.makeCredential(t, regBegin.Options.PublicKey.Challenge, testPasskeyOrigin, userHandle)
 	limitRec := env.doReq(http.MethodPost, "/api/v1/auth/passkeys/register/finish", map[string]any{
 		"challenge_token": regBegin.ChallengeToken,
@@ -755,4 +760,185 @@ func TestPasskeysHTTPBoundaries(t *testing.T) {
 	}, ownerSess)
 	assert.Equal(t, http.StatusConflict, limitRec.Code)
 	assert.Contains(t, limitRec.Body.String(), "passkey_limit_reached")
+}
+
+func registerTestPasskey(t *testing.T, env *testEnv, sess *clientSession, pwd, label string) *softAuthenticator {
+	t.Helper()
+	require.Equal(t, http.StatusOK, env.doReq(http.MethodPost, "/api/v1/auth/step-up", map[string]any{"password": pwd}, sess).Code)
+	regBeginRec := env.doReq(http.MethodPost, "/api/v1/auth/passkeys/register/begin", map[string]any{}, sess)
+	require.Equal(t, http.StatusOK, regBeginRec.Code)
+	var regBegin struct {
+		ChallengeToken string `json:"challenge_token"`
+		Options        struct {
+			PublicKey struct {
+				Challenge string `json:"challenge"`
+				User      struct {
+					ID string `json:"id"`
+				} `json:"user"`
+			} `json:"publicKey"`
+		} `json:"options"`
+	}
+	require.NoError(t, json.Unmarshal(regBeginRec.Body.Bytes(), &regBegin))
+	userHandle, err := base64.RawURLEncoding.DecodeString(regBegin.Options.PublicKey.User.ID)
+	require.NoError(t, err)
+	authDev := newSoftAuthenticator(t)
+	cred := authDev.makeCredential(t, regBegin.Options.PublicKey.Challenge, testPasskeyOrigin, userHandle)
+	require.Equal(t, http.StatusCreated, env.doReq(http.MethodPost, "/api/v1/auth/passkeys/register/finish", map[string]any{
+		"challenge_token": regBegin.ChallengeToken,
+		"label":           label,
+		"credential":      cred,
+	}, sess).Code)
+	return authDev
+}
+
+func TestPasskeysLoginCloneAndPostResolutionBackoff(t *testing.T) {
+	env := newPasskeyTestEnv(t, func(cfg *Config) {
+		cfg.LoginBackoff = auth.NewAccountBackoff(auth.AccountBackoffConfig{
+			Threshold: 2,
+			BaseDelay: 10 * time.Second,
+			Now:       cfg.Now,
+		})
+	})
+	pwd := "StrongPass#123456"
+	owner, ownerSess := createAdminSessionWithRole(t, env, "pk-login-bo", pwd, auth.RoleOwner)
+	authDev := registerTestPasskey(t, env, ownerSess, pwd, "Backoff Login Key")
+
+	beginLogin := func() (string, string) {
+		rec := doPasskeyPublicReq(env, "/api/v1/auth/passkeys/login/begin", map[string]any{})
+		require.Equal(t, http.StatusOK, rec.Code)
+		var out struct {
+			ChallengeToken string `json:"challenge_token"`
+			Options        struct {
+				PublicKey struct {
+					Challenge string `json:"challenge"`
+				} `json:"publicKey"`
+			} `json:"options"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &out))
+		return out.ChallengeToken, out.Options.PublicKey.Challenge
+	}
+
+	// Establish stored sign_count = 5 via valid passkey login.
+	tok, chal := beginLogin()
+	okRec := doPasskeyPublicReq(env, "/api/v1/auth/passkeys/login/finish", map[string]any{
+		"challenge_token": tok,
+		"credential":      authDev.makeAssertion(t, chal, testPasskeyOrigin, 5),
+	})
+	require.Equal(t, http.StatusOK, okRec.Code)
+
+	// Failure 1: clone-detected sign_count regression records auth.login.failed + login backoff.
+	tok, chal = beginLogin()
+	cloneRec := doPasskeyPublicReq(env, "/api/v1/auth/passkeys/login/finish", map[string]any{
+		"challenge_token": tok,
+		"credential":      authDev.makeAssertion(t, chal, testPasskeyOrigin, 3),
+	})
+	require.Equal(t, http.StatusUnauthorized, cloneRec.Code)
+	assert.Contains(t, cloneRec.Body.String(), "passkey_clone_detected")
+
+	// Failure 2: post-resolution wrong-origin assertion reaches login backoff threshold=2.
+	tok, chal = beginLogin()
+	badOriginRec := doPasskeyPublicReq(env, "/api/v1/auth/passkeys/login/finish", map[string]any{
+		"challenge_token": tok,
+		"credential":      authDev.makeAssertion(t, chal, "https://phishing.example.com", 6),
+	})
+	require.Equal(t, http.StatusUnauthorized, badOriginRec.Code)
+	assert.Contains(t, badOriginRec.Body.String(), "passkey_failed")
+
+	// Password login from the same IP is now blocked by loginBackoff (429).
+	pwBody, _ := json.Marshal(map[string]string{"username": owner.Username, "password": pwd})
+	pwReq := httptest.NewRequest(http.MethodPost, testPasskeyOrigin+"/api/v1/auth/login", bytes.NewReader(pwBody))
+	pwReq.RemoteAddr = "198.51.100.42:54321"
+	pwReq.Header.Set("Content-Type", "application/json")
+	pwReq.Header.Set("Origin", testPasskeyOrigin)
+	pwRec := httptest.NewRecorder()
+	env.srv.ServeHTTP(pwRec, pwReq)
+	require.Equal(t, http.StatusTooManyRequests, pwRec.Code)
+	assert.NotEmpty(t, pwRec.Header().Get("Retry-After"))
+
+	// A valid discoverable passkey login remains usable despite the password-login backoff.
+	tok, chal = beginLogin()
+	validAfterLockout := doPasskeyPublicReq(env, "/api/v1/auth/passkeys/login/finish", map[string]any{
+		"challenge_token": tok,
+		"credential":      authDev.makeAssertion(t, chal, testPasskeyOrigin, 7),
+	})
+	require.Equal(t, http.StatusOK, validAfterLockout.Code)
+
+	logs, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Limit: 100})
+	require.NoError(t, err)
+	var sawCloneLoginFailed, sawVerifyLoginFailed bool
+	for _, l := range logs {
+		if l.Action == "auth.login.failed" && l.Actor == owner.Username {
+			if strings.Contains(l.MetaJSON, `"reason":"passkey_clone_detected"`) {
+				sawCloneLoginFailed = true
+			}
+			if strings.Contains(l.MetaJSON, `"reason":"passkey_verification_failed"`) {
+				sawVerifyLoginFailed = true
+			}
+		}
+	}
+	assert.True(t, sawCloneLoginFailed, "clone-detected passkey login must emit auth.login.failed with passkey_clone_detected")
+	assert.True(t, sawVerifyLoginFailed, "post-resolution verification failure must emit auth.login.failed for the resolved admin")
+}
+
+func TestPasskeysStepUpChallengeAndMalformedBackoff(t *testing.T) {
+	env := newPasskeyTestEnv(t)
+	pwd := "StrongPass#123456"
+
+	// Part 1: repeated invalid/replayed step-up challenges trigger stepUpBackoff (429).
+	chalOwner, chalSess := createAdminSessionWithRole(t, env, "pk-su-chal", pwd, auth.RoleOwner)
+	chalDev := registerTestPasskey(t, env, chalSess, pwd, "Challenge Backoff Key")
+	var sawChal429 bool
+	for attempt := 0; attempt < 4; attempt++ {
+		rec := env.doReq(http.MethodPost, "/api/v1/auth/passkeys/step-up/finish", map[string]any{
+			"challenge_token": "invalid-or-replayed-token",
+			"credential":      chalDev.makeAssertion(t, "dGVzdC1jaGFsbGVuZ2U", testPasskeyOrigin, uint32(attempt+1)),
+		}, chalSess)
+		if rec.Code == http.StatusTooManyRequests {
+			sawChal429 = true
+			assert.NotEmpty(t, rec.Header().Get("Retry-After"))
+			break
+		}
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Contains(t, rec.Body.String(), "invalid_challenge")
+	}
+	assert.True(t, sawChal429, "repeated invalid/replayed passkey step-up challenges must trigger 429 backoff")
+
+	logs, err := env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Limit: 100})
+	require.NoError(t, err)
+	var sawInvalidChallenge bool
+	for _, l := range logs {
+		if l.Action == "auth.step_up.failed" && l.Actor == chalOwner.Username && strings.Contains(l.MetaJSON, `"reason":"invalid_challenge"`) {
+			sawInvalidChallenge = true
+		}
+	}
+	assert.True(t, sawInvalidChallenge)
+
+	// Part 2: repeated malformed assertion payloads route through handlePasskeyStepUpFailure (429 backoff + audit).
+	malOwner, malSess := createAdminSessionWithRole(t, env, "pk-su-mal", pwd, auth.RoleOwner)
+	_ = registerTestPasskey(t, env, malSess, pwd, "Malformed Backoff Key")
+	var sawMalformed429 bool
+	for attempt := 0; attempt < 4; attempt++ {
+		rec := env.doReq(http.MethodPost, "/api/v1/auth/passkeys/step-up/finish", map[string]any{
+			"challenge_token": "any-token",
+			"credential":      map[string]any{"type": "public-key", "response": "not-an-object"},
+		}, malSess)
+		if rec.Code == http.StatusTooManyRequests {
+			sawMalformed429 = true
+			assert.NotEmpty(t, rec.Header().Get("Retry-After"))
+			break
+		}
+		require.Equal(t, http.StatusBadRequest, rec.Code)
+		assert.Contains(t, rec.Body.String(), "passkey_failed")
+	}
+	assert.True(t, sawMalformed429, "repeated malformed passkey step-up assertions must trigger 429 backoff")
+
+	logs, err = env.st.ListAuditLogs(context.Background(), store.AuditLogFilter{Limit: 100})
+	require.NoError(t, err)
+	var sawMalformedAudit bool
+	for _, l := range logs {
+		if l.Action == "auth.step_up.failed" && l.Actor == malOwner.Username && strings.Contains(l.MetaJSON, `"reason":"malformed_assertion"`) {
+			sawMalformedAudit = true
+		}
+	}
+	assert.True(t, sawMalformedAudit)
 }

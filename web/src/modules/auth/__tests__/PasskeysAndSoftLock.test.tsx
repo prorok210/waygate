@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createUser } from '@/test/testUtils';
 import {
@@ -218,11 +218,6 @@ describe('SoftLockDialog and StepUpDialog passkey flows', () => {
       expect(await screen.findByText(/Passkey request was cancelled or timed out/i)).toBeInTheDocument();
       expect(onUnlock).not.toHaveBeenCalled();
 
-      mode = 'rate_limit';
-      await user.click(screen.getByRole('button', { name: /Verify with Passkey/i }));
-      expect(await screen.findByText(/Too many authentication attempts/i)).toBeInTheDocument();
-      expect(onUnlock).not.toHaveBeenCalled();
-
       mode = 'ok';
       const rawBytes = new Uint8Array([5, 6, 7, 8]).buffer;
       const mockCredential = Object.assign(new MockPKC(), {
@@ -245,9 +240,88 @@ describe('SoftLockDialog and StepUpDialog passkey flows', () => {
           'pk-fresh-csrf',
         );
       });
+
+      mode = 'rate_limit';
+      await user.click(screen.getByRole('button', { name: /Verify with Passkey/i }));
+      expect(await screen.findByText(/Too many authentication attempts/i)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Try again in 30s/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: /Verify with Passkey/i })).toBeDisabled();
+      expect(onUnlock).toHaveBeenCalledTimes(1);
     } finally {
       Object.defineProperty(window, 'PublicKeyCredential', { value: origPKC, configurable: true });
       Object.defineProperty(navigator, 'credentials', { value: origCreds, configurable: true });
+    }
+  });
+
+  it('SoftLockDialog disables submit while 429 Retry-After countdown ticks down and re-enables at zero', async () => {
+    vi.useFakeTimers();
+    const onUnlock = vi.fn();
+    let shouldLimit = true;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      if (String(input) === '/api/v1/auth/login') {
+        if (shouldLimit) {
+          return new Response(JSON.stringify({ code: 'rate_limited', error: 'Too many attempts' }), {
+            status: 429,
+            headers: { 'Content-Type': 'application/json', 'Retry-After': '3' },
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            authenticated: true,
+            totp_required: false,
+            admin: { id: 1, username: 'admin-ops', role: 'owner', totp_enabled: false },
+            csrf_token: 'post-cooldown-csrf',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      return new Response('{}', { status: 404 });
+    });
+
+    try {
+      render(
+        <QueryClientProvider client={createTestClient()}>
+          <I18nProvider>
+            <SoftLockDialog
+              open
+              username="admin-ops"
+              passkeysEnabled={false}
+              onUnlock={onUnlock}
+              onSignOut={vi.fn()}
+            />
+          </I18nProvider>
+        </QueryClientProvider>,
+      );
+
+      fireEvent.change(screen.getByLabelText(/Password/i), { target: { value: 'StrongPass!1234' } });
+      await act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Unlock Session' }));
+      });
+
+      expect(screen.getByRole('button', { name: 'Try again in 3s' })).toBeDisabled();
+      expect(onUnlock).not.toHaveBeenCalled();
+
+      await act(async () => {
+        vi.advanceTimersByTime(1000);
+      });
+      expect(screen.getByRole('button', { name: 'Try again in 2s' })).toBeDisabled();
+
+      await act(async () => {
+        vi.advanceTimersByTime(2000);
+      });
+      const submitBtn = screen.getByRole('button', { name: 'Unlock Session' });
+      expect(submitBtn).toBeEnabled();
+
+      shouldLimit = false;
+      await act(async () => {
+        fireEvent.click(submitBtn);
+      });
+      expect(onUnlock).toHaveBeenCalledWith(
+        { id: 1, username: 'admin-ops', role: 'owner', totp_enabled: false },
+        'post-cooldown-csrf',
+      );
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

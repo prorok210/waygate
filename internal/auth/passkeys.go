@@ -50,6 +50,23 @@ var (
 	ErrNoPasskeysRegistered = errors.New("auth: no passkeys registered")
 )
 
+// PasskeyLoginFailureError wraps a passkey login verification or clone failure
+// after the target admin account has been resolved from the assertion userHandle,
+// allowing the HTTP layer to record per-account login backoff without blocking
+// valid discoverable passkey sign-ins during unrelated password-spray lockouts.
+type PasskeyLoginFailureError struct {
+	Username string
+	Err      error
+}
+
+func (e *PasskeyLoginFailureError) Error() string {
+	return e.Err.Error()
+}
+
+func (e *PasskeyLoginFailureError) Unwrap() error {
+	return e.Err
+}
+
 type webAuthnStore interface {
 	CreateWebAuthnCredentialWithLimit(ctx context.Context, cred *store.WebAuthnCredential, maxPerAdmin int) error
 	ListWebAuthnCredentialsByAdminID(ctx context.Context, adminID int64) ([]store.WebAuthnCredential, error)
@@ -515,11 +532,10 @@ func (m *Manager) FinishPasskeyLogin(
 	}
 	_, cred, err := wa.ValidatePasskeyLogin(handler, sess, parsed)
 	if err != nil || matchedRow == nil || matchedAdmin == nil {
-		m.recordLoginFailure(ctx, "anonymous", "auth", "", "passkey_verification_failed", clientIP)
-		return nil, ErrPasskeyVerificationFailed
+		return nil, m.handlePasskeyLoginFailure(ctx, matchedAdmin, clientIP, ErrPasskeyVerificationFailed)
 	}
 	if err := m.recordPasskeyAssertionUse(ctx, ps, matchedAdmin, matchedRow, cred, "login", clientIP); err != nil {
-		return nil, err
+		return nil, m.handlePasskeyLoginFailure(ctx, matchedAdmin, clientIP, err)
 	}
 
 	_, _ = m.store.DeleteExpiredSessions(ctx, m.Now())
@@ -593,11 +609,7 @@ func (m *Manager) FinishPasskeyStepUp(
 	}
 	sess, err := m.consumePasskeyChallenge(ctx, ps, challengeToken, store.WebAuthnPurposeStepUp, &adminID, &sessionID)
 	if err != nil {
-		_ = m.audit.Record(ctx, actor, "auth.step_up.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
-			"reason": "invalid_challenge",
-			"action": "session.step_up",
-		})
-		return time.Time{}, err
+		return time.Time{}, m.handleInvalidPasskeyStepUpChallenge(ctx, admin, actor, clientIP, err)
 	}
 	user, rows, err := m.loadWebAuthnUser(ctx, ps, adminID)
 	if err != nil {
@@ -635,6 +647,55 @@ func (m *Manager) FinishPasskeyStepUp(
 		"action":     "session.step_up",
 	})
 	return expiresAt, nil
+}
+
+// RecordPasskeyStepUpFailure checks step-up backoff and records a failed passkey
+// step-up attempt (such as a malformed assertion payload rejected before
+// FinishPasskeyStepUp) against both per-account backoff and session revocation.
+func (m *Manager) RecordPasskeyStepUpFailure(ctx context.Context, adminID, sessionID int64, clientIP, reason string) error {
+	if _, _, err := m.requirePasskeys(); err != nil {
+		return err
+	}
+	admin, err := m.store.GetAdminByID(ctx, adminID)
+	if err != nil {
+		return err
+	}
+	if backoffErr := m.checkStepUpBackoff(ctx, admin, clientIP); backoffErr != nil {
+		return backoffErr
+	}
+	return m.handlePasskeyStepUpFailure(ctx, sessionID, admin, reason, clientIP, ErrPasskeyVerificationFailed)
+}
+
+func (m *Manager) handlePasskeyLoginFailure(ctx context.Context, matchedAdmin *store.Admin, clientIP string, err error) error {
+	if matchedAdmin == nil {
+		m.recordLoginFailure(ctx, "anonymous", "auth", "", "passkey_verification_failed", clientIP)
+		return err
+	}
+	var reason string
+	switch {
+	case errors.Is(err, ErrPasskeyCloneDetected):
+		reason = "passkey_clone_detected"
+	case errors.Is(err, ErrPasskeyVerificationFailed):
+		reason = "passkey_verification_failed"
+	default:
+		return err
+	}
+	m.recordLoginFailure(ctx, matchedAdmin.Username, "admin", strconv.FormatInt(matchedAdmin.ID, 10), reason, clientIP)
+	return &PasskeyLoginFailureError{Username: matchedAdmin.Username, Err: err}
+}
+
+func (m *Manager) handleInvalidPasskeyStepUpChallenge(ctx context.Context, admin *store.Admin, actor, clientIP string, err error) error {
+	if errors.Is(err, ErrInvalidPasskeyChallenge) {
+		alertAdmin, alertDelay := m.recordStepUpBackoffFailure(ctx, admin, clientIP)
+		if alertAdmin != nil && alertDelay > 0 {
+			m.notifyTOTPBackoff(ctx, alertAdmin, clientIP, alertDelay)
+		}
+	}
+	_ = m.audit.Record(ctx, actor, "auth.step_up.failed", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
+		"reason": "invalid_challenge",
+		"action": "session.step_up",
+	})
+	return err
 }
 
 func (m *Manager) handlePasskeyStepUpFailure(
