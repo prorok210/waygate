@@ -223,7 +223,7 @@ export function LiveFleetList({
                               disabled={isBusy}
                               aria-label={t('overview.liveFleetSyncAria', { name: node.name })}
                               title={t('overview.liveFleetSync')}
-                              className="size-7 px-0"
+                              className="size-9 px-0 md:size-7"
                               onClick={(event) => {
                                 event.stopPropagation();
                                 onSyncNode(node.id);
@@ -239,7 +239,7 @@ export function LiveFleetList({
                               disabled={isBusy}
                               aria-label={t('overview.liveFleetRestartAria', { name: node.name })}
                               title={t('overview.liveFleetRestart')}
-                              className="size-7 px-0"
+                              className="size-9 px-0 md:size-7"
                               onClick={(event) => {
                                 event.stopPropagation();
                                 onRequestRestart(node);

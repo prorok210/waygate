@@ -127,7 +127,7 @@ export function SecretInput({
           disabled={disabled}
           aria-label={isRevealed ? hideLabel : revealLabel}
           aria-pressed={isRevealed}
-          className="waygate-touch-target grid size-7 place-items-center rounded-sm text-fg-secondary hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-40"
+          className="waygate-touch-target grid size-9 place-items-center rounded-sm text-fg-secondary hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-40 md:size-7"
         >
           {isRevealed ? <EyeOff size={15} /> : <EyeOpen size={15} />}
         </BaseButton>
@@ -138,7 +138,7 @@ export function SecretInput({
             onClick={() => void handleCopy()}
             disabled={disabled || !value || isRedactedLocked}
             aria-label={copied ? copiedLabel : copyLabel}
-            className="waygate-touch-target grid size-7 place-items-center rounded-sm text-fg-secondary hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-40"
+            className="waygate-touch-target grid size-9 place-items-center rounded-sm text-fg-secondary hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-focus-ring disabled:cursor-not-allowed disabled:opacity-40 md:size-7"
           >
             {copied ? <StatusOk size={15} className="text-ok" /> : <Copy size={15} />}
           </BaseButton>

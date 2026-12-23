@@ -122,6 +122,8 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
               <SecretInput
                 id="telegram-bot-token"
                 name="bot_token"
+                revealLabel={t('common.revealSecret')}
+                hideLabel={t('common.hideSecret')}
                 value={state.botToken}
                 disabled={!canMutate}
                 readOnly={state.clearToken}

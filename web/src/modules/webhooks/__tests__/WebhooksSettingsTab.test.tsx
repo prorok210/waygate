@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { HttpResponse, http } from 'msw';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { server } from '@/app/mocks/node';
@@ -41,6 +41,9 @@ describe('WebhooksSettingsTab', () => {
 
     expect(await screen.findByText('ops-pager')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Add Webhook' }));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByText('node.online')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/webhooks\.events\./)).not.toBeInTheDocument();
 
     await user.type(screen.getByLabelText(/Name/i), 'unit-hook');
     await user.type(screen.getByLabelText(/Endpoint URL/i), 'https://hooks.example.com/unit');

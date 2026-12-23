@@ -134,6 +134,8 @@ export function StepUpResetPasswordDialog({ target, onOpenChange }: StepUpResetP
                   <SecretInput
                     id="reset-new-password"
                     name="new_password"
+                    revealLabel={t('common.revealSecret')}
+                    hideLabel={t('common.hideSecret')}
                     value={field.state.value}
                     onChange={(event) => {
                       field.handleChange(event.target.value);
@@ -168,6 +170,8 @@ export function StepUpResetPasswordDialog({ target, onOpenChange }: StepUpResetP
                   <SecretInput
                     id="reset-confirm-password"
                     name="confirm_password"
+                    revealLabel={t('common.revealSecret')}
+                    hideLabel={t('common.hideSecret')}
                     value={field.state.value}
                     onChange={(event) => {
                       field.handleChange(event.target.value);
@@ -202,6 +206,8 @@ export function StepUpResetPasswordDialog({ target, onOpenChange }: StepUpResetP
                   <SecretInput
                     id="reset-current-password"
                     name="current_password"
+                    revealLabel={t('common.revealSecret')}
+                    hideLabel={t('common.hideSecret')}
                     value={field.state.value}
                     onChange={(event) => {
                       field.handleChange(event.target.value);

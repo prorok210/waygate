@@ -172,6 +172,8 @@ export function SoftLockDialog({
               <SecretInput
                 id="soft-lock-password"
                 name="password"
+                revealLabel={t('common.revealSecret')}
+                hideLabel={t('common.hideSecret')}
                 value={state.password}
                 onChange={(event) => state.setPassword(event.target.value)}
                 autoComplete="current-password"

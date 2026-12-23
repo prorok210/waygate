@@ -182,7 +182,7 @@ export function WebhookFormDialog({ open, editing, onOpenChange, onCreated }: We
                         className="size-4 shrink-0 accent-accent"
                       />
                       <code translate="no" className="type-mono-sm text-fg">
-                        {t(`webhooks.events.${eventType}`)}
+                        {eventType}
                       </code>
                     </label>
                   );

@@ -152,6 +152,8 @@ export function StepUpDialog({
           <SecretInput
             id="step-up-password"
             name="password"
+            revealLabel={t('common.revealSecret')}
+            hideLabel={t('common.hideSecret')}
             value={password}
             onChange={(event) => handlePasswordChange(event.target.value)}
             autoComplete="current-password"

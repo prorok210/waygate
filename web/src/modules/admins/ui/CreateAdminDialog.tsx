@@ -192,6 +192,8 @@ export function CreateAdminDialog({ open, onOpenChange }: CreateAdminDialogProps
                   <SecretInput
                     id="create-admin-password"
                     name="password"
+                    revealLabel={t('common.revealSecret')}
+                    hideLabel={t('common.hideSecret')}
                     value={field.state.value}
                     onChange={(event) => {
                       field.handleChange(event.target.value);
@@ -226,6 +228,8 @@ export function CreateAdminDialog({ open, onOpenChange }: CreateAdminDialogProps
                   <SecretInput
                     id="create-admin-confirm-password"
                     name="confirm_password"
+                    revealLabel={t('common.revealSecret')}
+                    hideLabel={t('common.hideSecret')}
                     value={field.state.value}
                     onChange={(event) => {
                       field.handleChange(event.target.value);

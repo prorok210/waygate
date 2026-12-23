@@ -157,7 +157,7 @@ export function SingboxInboundsSection({
           <div
             aria-hidden="true"
             className={cn(
-              'hidden items-center gap-x-4 border-b border-line-divider bg-elevated/35 px-4 py-2 text-[0.6875rem] font-semibold tracking-[0.05em] text-fg-muted uppercase lg:grid',
+              'hidden items-center gap-x-3 border-b border-line-divider bg-elevated/35 px-4 py-2 text-[0.6875rem] font-semibold tracking-[0.05em] text-fg-muted uppercase lg:grid',
               SINGBOX_INBOUNDS_GRID_COLS_CLASS,
             )}
           >

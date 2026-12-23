@@ -326,7 +326,7 @@ export function DataTable<T>({
                         <button
                           type="button"
                           onClick={() => handleToggleSort(col.key)}
-                          className="waygate-touch-target group/sort inline-flex items-center gap-1 hover:text-fg"
+                          className="waygate-touch-target group/sort inline-flex items-center gap-1 uppercase hover:text-fg"
                         >
                           <span>{col.header}</span>
                           {sortDir ? (

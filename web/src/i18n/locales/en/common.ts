@@ -109,6 +109,8 @@ export const commonEn = {
     sortAscending: 'Sort ascending',
     sortDescending: 'Sort descending',
   },
+  revealSecret: 'Reveal secret',
+  hideSecret: 'Hide secret',
   chart: {
     peak: 'Peak',
     avgShort: 'Avg',

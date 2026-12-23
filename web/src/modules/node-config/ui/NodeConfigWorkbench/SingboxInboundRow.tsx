@@ -6,7 +6,7 @@ import { isSingboxInboundUDP } from '../../model/singboxModel';
 import { getProtocolToneClass } from '@/modules/nodes';
 
 export const SINGBOX_INBOUNDS_GRID_COLS_CLASS =
-  'lg:grid-cols-[minmax(130px,1.15fr)_104px_106px_minmax(155px,1.45fr)_minmax(135px,1.15fr)_minmax(115px,0.9fr)_76px]';
+  'lg:grid-cols-[minmax(108px,1.1fr)_88px_90px_minmax(120px,1.35fr)_minmax(106px,1.1fr)_minmax(90px,0.85fr)_68px]';
 
 export interface SingboxInboundRowProps {
   inbound: Schemas['SingboxInboundConfig'];
@@ -74,7 +74,7 @@ export function SingboxInboundRow({
         onEdit();
       }}
       className={cn(
-        'group grid cursor-pointer grid-cols-1 items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-elevated-hover/35 lg:grid',
+        'group grid cursor-pointer grid-cols-1 items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-elevated-hover/35 lg:grid',
         SINGBOX_INBOUNDS_GRID_COLS_CLASS,
       )}
     >
@@ -171,7 +171,7 @@ export function SingboxInboundRow({
         <Button
           variant="icon-only"
           size="sm"
-          className="size-8 p-0"
+          className="size-9 p-0 md:size-8"
           data-testid={`singbox-inbound-edit-${inbound.tag}`}
           aria-label={t('cores.xrayForm.inboundsEditRowAria', { tag: inbound.tag })}
           title={t('cores.xrayForm.inboundsEditRowAria', { tag: inbound.tag })}
@@ -195,7 +195,7 @@ export function SingboxInboundRow({
                   data-testid={`singbox-inbound-delete-${inbound.tag}`}
                   aria-label={`${t('cores.xrayForm.inboundsDeleteAction')} ${inbound.tag}`}
                   title={deleteTooltip}
-                  className="waygate-touch-target inline-flex size-8 shrink-0 cursor-not-allowed items-center justify-center rounded-md border border-transparent bg-transparent text-fg-secondary opacity-55 focus-visible:outline-2 focus-visible:outline-focus-ring"
+                  className="waygate-touch-target inline-flex size-9 shrink-0 cursor-not-allowed items-center justify-center rounded-md border border-transparent bg-transparent text-fg-secondary opacity-55 focus-visible:outline-2 focus-visible:outline-focus-ring md:size-8"
                 >
                   <Trash size={14} />
                 </button>
@@ -213,7 +213,7 @@ export function SingboxInboundRow({
           <Button
             variant="danger-ghost"
             size="sm"
-            className="size-8 p-0 text-fg-secondary hover:text-crit"
+            className="size-9 p-0 text-fg-secondary hover:text-crit md:size-8"
             data-testid={`singbox-inbound-delete-${inbound.tag}`}
             aria-label={`${t('cores.xrayForm.inboundsDeleteAction')} ${inbound.tag}`}
             title={deleteTooltip}

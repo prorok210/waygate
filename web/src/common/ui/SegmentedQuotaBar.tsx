@@ -79,7 +79,7 @@ export function SegmentedQuotaBar({
         ))}
       </div>
       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-[0.75rem]">
-        <span className="type-mono-sm whitespace-nowrap text-fg-secondary">
+        <span className="type-mono-sm text-fg-secondary xl:whitespace-nowrap">
           {isUnlimited
             ? `${usedFormatted} · ${unlimitedLabel}`
             : `${usedFormatted} / ${limitFormatted} (${pct}%)`}
