@@ -62,7 +62,7 @@ func TestMigration0019NodeCertsAndIndexHygiene(t *testing.T) {
 	require.NoError(t, st.Migrate(ctx))
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 21, ver)
+	assert.Equal(t, 22, ver)
 
 	// 1. Verify node_certificates backfill (normalized serials, revoked_at preserved, empty skipped).
 	activeCert, err := st.GetNodeCertificate(ctx, "aa11bb")

@@ -22,6 +22,7 @@ import { settingsRu } from './settings';
 import { subscriptionsRu } from './subscriptions';
 import { transitInboundsRu } from './transitInbounds';
 import { usersRu } from './users';
+import { webhooksRu } from './webhooks';
 
 export const ru = {
   common: commonRu,
@@ -46,5 +47,6 @@ export const ru = {
   mirrors: mirrorsRu,
   admins: adminsRu,
   apiTokens: apiTokensRu,
+  webhooks: webhooksRu,
   account: accountRu,
 } as const satisfies I18nMessages;

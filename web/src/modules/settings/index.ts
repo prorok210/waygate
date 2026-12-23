@@ -1,5 +1,7 @@
 export { settingsMutations } from './api/settings.mutations';
 export { settingsApi, settingsKeys, settingsQueries, systemApi } from './api/settings.queries';
+export { resolveIntegrationsSection } from './model/settingsTabs';
+export type { IntegrationsSettingsSectionId } from './model/settingsTabs';
 export {
   FINGERPRINT_SUGGESTIONS,
   MAX_JSON_BODY_BYTES,

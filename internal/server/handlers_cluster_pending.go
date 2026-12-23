@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/webhooks"
 )
 
 func normalizeClusterPending(pending *clustersync.ClusterPendingChanges) *clustersync.ClusterPendingChanges {
@@ -88,6 +89,7 @@ func (s *Server) routeClusterApply(w http.ResponseWriter, r *http.Request) {
 			})
 			cancelAudit()
 		}
+		s.emitClusterApplyFailed(ac.Admin.Username, err, res)
 		s.publishClusterPendingUpdated()
 		s.writeClusterApplyReconcileError(w, r, err, res)
 		return
@@ -119,4 +121,30 @@ func nonNilInt64Slice(in []int64) []int64 {
 		return []int64{}
 	}
 	return in
+}
+
+func (s *Server) emitClusterApplyFailed(actor string, err error, res *clustersync.ClusterApplyResult) {
+	failData := map[string]any{"actor": actor}
+	if res != nil {
+		failData["applied_count"] = res.AppliedCount
+		failData["applied_nodes"] = nonNilInt64Slice(res.AppliedNodes)
+		failData["failed_nodes"] = nonNilInt64Slice(res.FailedNodes)
+		failData["skipped_nodes"] = nonNilInt64Slice(res.SkippedNodes)
+		failData["rolled_back_nodes"] = nonNilInt64Slice(res.RolledBackNodes)
+		failData["rollback_failed_nodes"] = nonNilInt64Slice(res.RollbackFailedNodes)
+	}
+	diag := extractReconcileDiagnostics(err, false)
+	if diag.NodeID > 0 {
+		failData["node_id"] = diag.NodeID
+	}
+	if diag.NodeName != "" {
+		failData["node_name"] = diag.NodeName
+	}
+	if diag.Stage != "" {
+		failData["stage"] = diag.Stage
+	}
+	if diag.Reason != "" {
+		failData["reason"] = diag.Reason
+	}
+	s.emitWebhookEvent(webhooks.EventClusterApplyFailed, failData)
 }

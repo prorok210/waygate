@@ -8,6 +8,7 @@ import { ApiTokensSettingsTab } from '@/modules/apiTokens';
 import { useOptionalAuth } from '@/modules/auth';
 import { useDirtyGuard } from '@/modules/live';
 import { RoutingProfilesTab } from '@/modules/routing-profiles';
+import { WebhooksSettingsTab } from '@/modules/webhooks';
 import {
   CoreSettingsTab,
   DnsSettingsTab,
@@ -18,6 +19,7 @@ import {
   resolveAccessSection,
   resolveClientsSection,
   resolveInfrastructureSection,
+  resolveIntegrationsSection,
   resolveLegacySettingsRedirect,
   resolveSettingsTab,
 } from '@/modules/settings';
@@ -25,6 +27,7 @@ import type {
   AccessSettingsSectionId,
   ClientsSettingsSectionId,
   InfrastructureSettingsSectionId,
+  IntegrationsSettingsSectionId,
   SettingsTabId,
 } from '@/modules/settings';
 
@@ -45,6 +48,7 @@ export function SettingsPage() {
   const activeTab = resolveSettingsTab(rawTab);
   const clientsSection = resolveClientsSection(rawSection);
   const infraSection = resolveInfrastructureSection(rawSection);
+  const integrationsSection = resolveIntegrationsSection(rawSection);
   const accessSection = resolveAccessSection(rawSection, isOwner);
 
   const [tabDirty, setTabDirty] = useState(false);
@@ -55,7 +59,10 @@ export function SettingsPage() {
     setTabDirty(dirty);
   }, []);
 
-  const tabTracksDirty = activeTab === 'general' || activeTab === 'clients' || activeTab === 'integrations';
+  const tabTracksDirty =
+    activeTab === 'general' ||
+    activeTab === 'clients' ||
+    (activeTab === 'integrations' && integrationsSection === 'telegram');
   const isDirty = !legacyRedirect && tabTracksDirty && tabDirty;
 
   useDirtyGuard({
@@ -83,6 +90,7 @@ export function SettingsPage() {
   const resolveCurrentSection = (tab: SettingsTabId): string | null => {
     if (tab === 'clients') return clientsSection;
     if (tab === 'infrastructure') return infraSection;
+    if (tab === 'integrations') return integrationsSection;
     if (tab === 'access') return accessSection;
     return null;
   };
@@ -90,6 +98,7 @@ export function SettingsPage() {
   const resolveTargetSection = (target: PendingNav): string | null => {
     if (target.tab === 'clients') return resolveClientsSection(target.section);
     if (target.tab === 'infrastructure') return resolveInfrastructureSection(target.section);
+    if (target.tab === 'integrations') return resolveIntegrationsSection(target.section);
     if (target.tab === 'access') return resolveAccessSection(target.section, isOwner);
     return null;
   };
@@ -177,7 +186,28 @@ export function SettingsPage() {
       id: 'settings-tab-integrations',
       value: 'integrations' as const,
       label: t('settings.tabs.integrations'),
-      content: <TelegramSettingsTab onDirtyChange={handleDirtyChange} />,
+      content: (
+        <div className="flex flex-col gap-4">
+          {isOwner || integrationsSection === 'webhooks' ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <SegmentedControl<IntegrationsSettingsSectionId>
+                aria-label={t('settings.sections.integrationsAria')}
+                value={integrationsSection}
+                onValueChange={(next) => requestNav({ tab: 'integrations', section: next })}
+                options={[
+                  { value: 'telegram', label: t('settings.tabs.telegram') },
+                  { value: 'webhooks', label: t('settings.tabs.webhooks') },
+                ]}
+              />
+            </div>
+          ) : null}
+          {integrationsSection === 'webhooks' ? (
+            <WebhooksSettingsTab />
+          ) : (
+            <TelegramSettingsTab onDirtyChange={handleDirtyChange} />
+          )}
+        </div>
+      ),
     },
     {
       id: 'settings-tab-access',

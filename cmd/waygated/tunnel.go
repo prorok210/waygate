@@ -24,6 +24,7 @@ import (
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/tunnel"
+	"github.com/prorok210/waygate/internal/webhooks"
 )
 
 type tunnelStatusAdapter struct {
@@ -647,6 +648,16 @@ func (a *App) handleTunnelCertRenew(ctx context.Context, nodeID int64, agentIden
 		"previous_cert_serial": normSerial,
 		"not_after":            notAfter.Format(time.RFC3339),
 	})
+	if a.webhookDisp != nil {
+		a.webhookDisp.Emit(webhooks.EventNodeCertRotated, map[string]any{
+			"node_id":              node.ID,
+			"node_name":            node.Name,
+			"agent_id":             agentIdentity,
+			"cert_serial":          serialHex,
+			"previous_cert_serial": normSerial,
+			"not_after":            notAfter.Format(time.RFC3339),
+		})
+	}
 	return &tunnel.CertRenewResponse{
 		NodeCertPEM: string(certPEM),
 		SerialHex:   serialHex,

@@ -24,6 +24,7 @@ import (
 	"github.com/prorok210/waygate/internal/ratelimit"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/webhooks"
 	"github.com/prorok210/waygate/web"
 )
 
@@ -59,6 +60,9 @@ type Server struct {
 	ip                   IPService
 	notify               NotifyTester
 	alertNotifier        AlertNotifier
+	eventEmitter         EventEmitter
+	webhookTester        WebhookTester
+	webhookTestLimiter   *auth.RateLimiter
 	securityWebhook      config.SecurityWebhookConfig
 	webhookLimiter       *auth.RateLimiter
 	subPreviewer         SubPreviewer
@@ -142,6 +146,8 @@ func New(cfg Config) (*Server, error) {
 		ip:                        cfg.IP,
 		notify:                    cfg.Notify,
 		alertNotifier:             cfg.AlertNotifier,
+		eventEmitter:              cfg.EventEmitter,
+		webhookTester:             cfg.WebhookTester,
 		securityWebhook:           cfg.SecurityWebhook,
 		subPreviewer:              subPrev,
 		settings:                  settingsSvc,
@@ -185,6 +191,7 @@ func (s *Server) initLimiters(cfg Config, nowFn func() time.Time) {
 	s.mirrorOpLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 20, Window: time.Minute, Now: nowFn})
 	s.gatewayProbeLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 15, Window: time.Minute, Now: nowFn})
 	s.providerZonesLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 15, Window: time.Minute, Now: nowFn})
+	s.webhookTestLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 10, Window: time.Minute, Now: nowFn})
 	s.webhookLimiter = newSecurityWebhookLimiter(cfg.SecurityWebhook, nowFn)
 }
 
@@ -437,6 +444,12 @@ func (s *Server) Auth() *auth.Manager {
 	return s.auth
 }
 
+func (s *Server) emitWebhookEvent(eventType string, data map[string]any) {
+	if s != nil && s.eventEmitter != nil && webhooks.IsValidEventType(eventType) {
+		s.eventEmitter.Emit(eventType, data)
+	}
+}
+
 // SSEHub returns the Server-Sent Events broadcaster used by /api/v1/events/stream.
 func (s *Server) SSEHub() *SSEHub {
 	return s.sseHub
@@ -602,6 +615,11 @@ func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	s.handleRoute(m, "/api/v1/admins/{id}/reset-password", ownerPost, s.routeAdminResetPassword)
 	s.handleRoute(m, "/api/v1/api-tokens", routePolicy{http.MethodGet: auth.RoleOwner, http.MethodPost: auth.RoleOwner}, s.routeAPITokens)
 	s.handleRoute(m, "/api/v1/api-tokens/{id}", routePolicy{http.MethodDelete: auth.RoleOwner}, s.routeAPITokenByID)
+	s.handleRoute(m, "/api/v1/webhooks", routePolicy{http.MethodGet: auth.RoleOwner, http.MethodPost: auth.RoleOwner}, s.routeWebhooks)
+	s.handleRoute(m, "/api/v1/webhooks/{id}", routePolicy{http.MethodGet: auth.RoleOwner, http.MethodPatch: auth.RoleOwner, http.MethodDelete: auth.RoleOwner}, s.routeWebhookByID)
+	s.handleRoute(m, "/api/v1/webhooks/{id}/rotate-secret", ownerPost, s.routeWebhookRotateSecret)
+	s.handleRoute(m, "/api/v1/webhooks/{id}/test", ownerPost, s.routeWebhookTest)
+	s.handleRoute(m, "/api/v1/webhooks/{id}/deliveries", routePolicy{http.MethodGet: auth.RoleOwner}, s.routeWebhookDeliveries)
 	s.handleRoute(m, "/api/v1/settings", readOwnerWrite, s.routeSettingsCore)
 	s.handleRoute(m, "/api/v1/settings/general", readOwnerWrite, s.routeSettingsGeneral)
 	s.handleRoute(m, "/api/v1/settings/mirrors", readOwnerWrite, s.routeSettingsMirrors)

@@ -2522,6 +2522,121 @@ export type paths = {
         patch: operations["updateUser"];
         trace?: never;
     };
+    "/api/v1/webhooks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List outbound event webhooks
+         * @description Lists secret-free metadata for configured outbound event webhooks. Requires `owner` role. Denied for API tokens.
+         */
+        get: operations["listEventWebhooks"];
+        put?: never;
+        /**
+         * Create an outbound event webhook
+         * @description Creates an HTTPS outbound event webhook subscribed to one or more domain events.
+         *     Generates a cryptographically random signing secret encrypted at rest with v2 AES-256-GCM
+         *     (row-bound AAD) and returned once with `Cache-Control: no-store`. Requires `owner` role and
+         *     active step-up verification. Denied for API tokens.
+         */
+        post: operations["createEventWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an outbound event webhook
+         * @description Returns secret-free metadata for a single outbound event webhook. Requires `owner` role. Denied for API tokens.
+         */
+        get: operations["getEventWebhook"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete an outbound event webhook
+         * @description Deletes an outbound event webhook and cascades its delivery history. Requires `owner` role and active step-up verification. Denied for API tokens.
+         */
+        delete: operations["deleteEventWebhook"];
+        options?: never;
+        head?: never;
+        /**
+         * Update an outbound event webhook
+         * @description Updates name, HTTPS URL, subscribed events, enabled state, or timeout. Requires `owner` role and active step-up verification. Denied for API tokens.
+         */
+        patch: operations["updateEventWebhook"];
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List webhook delivery history
+         * @description Returns paginated delivery attempt records for an outbound event webhook ordered newest-first. Requires `owner` role. Denied for API tokens.
+         */
+        get: operations["listEventWebhookDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/rotate-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate webhook signing secret
+         * @description Replaces the webhook signing secret with a new random value encrypted at rest and returned once with `Cache-Control: no-store`. Requires `owner` role and active step-up verification. Denied for API tokens.
+         */
+        post: operations["rotateEventWebhookSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a test webhook delivery
+         * @description Executes an immediate one-shot signed `webhook.test` POST delivery, records the outcome in delivery history (marking failures as `dead` so test pings do not retry), and returns the delivery record. Rate-limited per admin (`10 req/min`). Requires `owner` role. Denied for API tokens.
+         */
+        post: operations["testEventWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 };
 export type webhooks = Record<string, never>;
 export type components = {
@@ -3500,6 +3615,25 @@ export type components = {
             label?: string;
             name: string;
         };
+        CreateEventWebhookRequest: {
+            /** @default true */
+            enabled: boolean;
+            events: components["schemas"]["EventWebhookEventType"][];
+            /** @example ops-pager */
+            name: string;
+            /** @default 10 */
+            timeout_seconds: number;
+            /**
+             * Format: uri
+             * @example https://hooks.example.com/waygate
+             */
+            url: string;
+        };
+        CreateEventWebhookResponse: {
+            /** @description One-time plaintext HMAC signing secret (returned only on create/rotate). */
+            secret: string;
+            webhook: components["schemas"]["EventWebhookDTO"];
+        };
         CreateGatewayRequest: {
             /** @description Optional display name (derived from URI fragment or protocol/host when omitted). */
             name?: string;
@@ -3859,6 +3993,78 @@ export type components = {
              */
             skipped_nodes?: number[];
             stage?: components["schemas"]["ReconcileStage"];
+        };
+        EventWebhookDeliveryDTO: {
+            /** @example 1 */
+            attempts: number;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            delivered_at?: string | null;
+            /** @example  */
+            error_message?: string;
+            /** @example 11111111-1111-4111-8111-111111111111 */
+            event_id: string;
+            /** @example node.offline */
+            event_type: string;
+            /** @example 200 */
+            http_status?: number | null;
+            /**
+             * Format: int64
+             * @example 10
+             */
+            id: number;
+            /** Format: date-time */
+            next_attempt_at: string;
+            /** @example {"id":"11111111-1111-4111-8111-111111111111","type":"node.offline"} */
+            payload_json: string;
+            status: components["schemas"]["EventWebhookDeliveryStatus"];
+            /**
+             * Format: int64
+             * @example 1
+             */
+            webhook_id: number;
+        };
+        EventWebhookDeliveryListResponse: {
+            items: components["schemas"]["EventWebhookDeliveryDTO"][];
+            /** @example 1 */
+            total: number;
+        };
+        /** @enum {string} */
+        EventWebhookDeliveryStatus: "pending" | "delivered" | "failed" | "dead";
+        EventWebhookDTO: {
+            /** Format: date-time */
+            created_at: string;
+            /** @example true */
+            enabled: boolean;
+            events: components["schemas"]["EventWebhookEventType"][];
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /** Format: date-time */
+            last_delivery_at?: string | null;
+            /** @example  */
+            last_error?: string;
+            /** @example 200 */
+            last_status_code?: number | null;
+            /** @example ops-pager */
+            name: string;
+            /** @example 10 */
+            timeout_seconds: number;
+            /** Format: date-time */
+            updated_at: string;
+            /**
+             * Format: uri
+             * @example https://hooks.example.com/waygate
+             */
+            url: string;
+        };
+        /** @enum {string} */
+        EventWebhookEventType: "node.online" | "node.offline" | "alert.fired" | "alert.resolved" | "user.created" | "user.deleted" | "subscription.created" | "subscription.deleted" | "node.cert_rotated" | "node.cert_revoked" | "cluster.apply_failed";
+        EventWebhookListResponse: {
+            items: components["schemas"]["EventWebhookDTO"][];
         };
         GatewayDTO: {
             /**
@@ -5226,6 +5432,14 @@ export type components = {
             label?: string;
             name?: string;
         };
+        PatchEventWebhookRequest: {
+            enabled?: boolean;
+            events?: components["schemas"]["EventWebhookEventType"][];
+            name?: string;
+            timeout_seconds?: number;
+            /** Format: uri */
+            url?: string;
+        };
         PatchGatewayRequest: {
             name?: string;
             raw_config?: string;
@@ -5617,6 +5831,11 @@ export type components = {
              * @example 2
              */
             revoked: number;
+        };
+        RotateEventWebhookSecretResponse: {
+            /** @description New one-time plaintext HMAC signing secret (returned only on create/rotate). */
+            secret: string;
+            webhook: components["schemas"]["EventWebhookDTO"];
         };
         RotateSubscriptionTokenRequest: {
             /**
@@ -11561,6 +11780,237 @@ export interface operations {
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    listEventWebhooks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Outbound event webhooks list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventWebhookListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createEventWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateEventWebhookRequest"];
+            };
+        };
+        responses: {
+            /** @description Webhook created (signing secret returned once). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateEventWebhookResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    getEventWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event webhook metadata. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventWebhookDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteEventWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Event webhook deleted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    updateEventWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchEventWebhookRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated event webhook metadata. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventWebhookDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            415: components["responses"]["UnsupportedMediaType"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listEventWebhookDeliveries: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+                status?: components["schemas"]["EventWebhookDeliveryStatus"];
+            };
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated webhook delivery history. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventWebhookDeliveryListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    rotateEventWebhookSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Signing secret rotated (returned once). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RotateEventWebhookSecretResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    testEventWebhook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Test delivery attempt recorded. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventWebhookDeliveryDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
 }

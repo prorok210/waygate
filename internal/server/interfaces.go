@@ -111,6 +111,16 @@ type AlertNotifier interface {
 	SendAlert(ctx context.Context, event metrics.AlertEvent) error
 }
 
+// EventEmitter asynchronously enqueues outbound domain webhook events without blocking request handlers.
+type EventEmitter interface {
+	Emit(eventType string, data any)
+}
+
+// WebhookTester executes an immediate one-shot signed test delivery for an outbound event webhook.
+type WebhookTester interface {
+	DeliverTest(ctx context.Context, webhookID int64) (*store.EventWebhookDelivery, error)
+}
+
 // SubMirrorLink pairs a configured mirror origin with its canonical subscription link.
 type SubMirrorLink = subpreview.MirrorLink
 
@@ -238,6 +248,8 @@ type Config struct {
 	IP               IPService
 	Notify           NotifyTester
 	AlertNotifier    AlertNotifier
+	EventEmitter     EventEmitter
+	WebhookTester    WebhookTester
 	SecurityWebhook  config.SecurityWebhookConfig
 	SubPreviewer     SubPreviewer
 	Settings         SettingsService
