@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatBytes, formatBytesParts } from '@/common/format';
-import { formatByteBudget } from '@/modules/node-config/model/configSyntax';
-import { formatBytesCompact } from '@/modules/subscriptions/model/formatters';
+import { formatByteBudget } from '@/modules/node-config';
+import { formatBytesCompact } from '@/modules/subscriptions';
 
 describe('binary byte unit localization (EN/RU)', () => {
   it('formats EN binary IEC units consistently across formatters', () => {

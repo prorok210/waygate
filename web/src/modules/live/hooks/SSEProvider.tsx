@@ -63,7 +63,7 @@ function createInvalidationCoalescer(
     }
   };
 
-  return { schedule, clear };
+  return { schedule, flush, clear };
 }
 
 export interface SSEProviderProps {
@@ -200,7 +200,7 @@ export function SSEProvider({
         queryClient.setQueryData(alertsKeys.events({ state: 'firing', limit: 50 }), firing);
       },
       onResume: () => {
-        coalescer.clear();
+        coalescer.flush();
         void queryClient.invalidateQueries({ queryKey: metricsKeys.summary(), exact: true });
         void queryClient.invalidateQueries({ queryKey: nodesKeys.lists() });
         void queryClient.invalidateQueries({ queryKey: alertsKeys.eventsAll() });

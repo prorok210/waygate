@@ -37,6 +37,11 @@ describe('PR-4 audit regressions', () => {
         <CommandPalette open onOpenChange={vi.fn()} adminRole={role} entities={[]} />,
       );
       expect(screen.queryByRole('option', { name: /Admin Accounts/i })).not.toBeInTheDocument();
+      if (role === 'operator') {
+        expect(screen.getByRole('option', { name: /Add Node/i })).toBeInTheDocument();
+      } else {
+        expect(screen.queryByRole('option', { name: /Add Node/i })).not.toBeInTheDocument();
+      }
       view.unmount();
     }
     const ownerView = renderWithProviders(

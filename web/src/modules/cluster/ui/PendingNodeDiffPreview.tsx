@@ -1,12 +1,10 @@
 import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { nodesKeys } from '@/api/queryKeys';
 import { cn } from '@/common/cn';
 import { computeLineDiff, extractCompactDiffLines } from '@/common/lineDiff';
 import { InlineAlertBanner, Skeleton } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { clusterApi } from '../api/cluster.api';
+import { usePendingNodeConfigDiff } from '../hooks/usePendingNodeConfigDiff';
 
 export interface PendingNodeDiffPreviewProps {
   nodeId: number;
@@ -15,12 +13,7 @@ export interface PendingNodeDiffPreviewProps {
 
 export function PendingNodeDiffPreview({ nodeId, onNavigate }: PendingNodeDiffPreviewProps) {
   const { t } = useI18n();
-  const configQuery = useQuery({
-    queryKey: nodesKeys.config(nodeId, false),
-    queryFn: ({ signal }) => clusterApi.getNodeConfig(nodeId, { signal }),
-    staleTime: 10_000,
-    retry: false,
-  });
+  const configQuery = usePendingNodeConfigDiff(nodeId);
 
   const compact = useMemo(() => {
     if (!configQuery.data) return { lines: [], truncated: false };

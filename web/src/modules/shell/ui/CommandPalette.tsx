@@ -68,13 +68,12 @@ function CommandPaletteBody({
 
   const { entries, truncatedEntityCount } = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    const isViewer = adminRole === 'viewer';
+    const canMutate = adminRole === 'owner' || adminRole === 'operator';
 
     const defaultActions: CommandPaletteAction[] =
       quickActions ??
-      (isViewer
-        ? []
-        : [
+      (canMutate
+        ? [
             ...(pendingChangesCount > 0 && onApplyPendingChanges
               ? [
                   {
@@ -128,7 +127,8 @@ function CommandPaletteBody({
               subtitle: t('nav.commandActionAddProviderSub'),
               onSelect: () => void navigate({ to: '/settings', search: { tab: 'dns', action: 'new' } }),
             },
-          ]);
+          ]
+        : []);
 
     const navGroup = t('nav.commandGroupNavigation');
     const quickGroup = t('nav.commandGroupQuickActions');
