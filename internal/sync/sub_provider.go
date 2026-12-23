@@ -379,6 +379,13 @@ func (p *SubProvider) GetProfileByToken(ctx context.Context, subToken string) (*
 		status = sub.StatusDisabled
 	}
 
+	activeDevices := 0
+	if s.MaxDevices > 0 && s.HWIDMode != "" && s.HWIDMode != store.HWIDModeOff {
+		if counts, cerr := p.store.CountSubscriptionDevicesBySubIDs(ctx, []int64{s.ID}); cerr == nil {
+			activeDevices = counts[s.ID]
+		}
+	}
+
 	profile := &sub.Profile{
 		Username:            s.Username,
 		OwnerDisplayName:    s.UserDisplayName,
@@ -395,6 +402,9 @@ func (p *SubProvider) GetProfileByToken(ctx context.Context, subToken string) (*
 		UpdateIntervalHours: gs.ProfileUpdateHours,
 		SubscriptionURL:     buildSubscriptionURL(gs.SubBaseURL, gs.SubPrefix, s.SubToken),
 		MirrorURLs:          buildSubscriptionMirrorURLs(gs.SubMirrorURLs, gs.SubPrefix, s.SubToken),
+		MaxDevices:          s.MaxDevices,
+		ActiveDevices:       activeDevices,
+		HWIDMode:            s.HWIDMode,
 	}
 
 	effective := sub.EffectiveStatus(profile, p.now().UTC())

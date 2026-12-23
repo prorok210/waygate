@@ -180,6 +180,9 @@ const htmlPageTemplate = `<!DOCTYPE html>
           {{- if .SubscriptionName}}
           <span class="pill"><span data-en="Device:" data-ru="Устройство:">{{if eq .Lang "ru"}}Устройство:{{else}}Device:{{end}}</span> <strong>{{.SubscriptionName}}</strong></span>
           {{- end}}
+          {{- if .HasDeviceLimit}}
+          <span class="pill" data-device-limit="true"><span data-en="Devices:" data-ru="Устройства:">{{if eq .Lang "ru"}}Устройства:{{else}}Devices:{{end}}</span> <strong>{{.ActiveDevices}} / {{.MaxDevices}}</strong></span>
+          {{- end}}
         </div>
         {{- end}}
       </div>
@@ -500,6 +503,9 @@ type defaultHTMLViewData struct {
 	ExpiryCountdown   string
 	ExpiryCountdownEN string
 	ExpiryCountdownRU string
+	HasDeviceLimit    bool
+	ActiveDevices     int
+	MaxDevices        int
 	InactiveNoticeEN  string
 	InactiveNoticeRU  string
 	SourceOptions     []htmlSourceOption
@@ -553,7 +559,7 @@ func RenderHTMLWithCSP(p *Profile, now time.Time, acceptLanguage string) (string
 		return renderCustomHTML(pageCfg.CustomTemplateHTML, data)
 	}
 
-	view := buildDefaultHTMLViewData(data, pageCfg, p.ExpireAt, p.ActiveSubscriptionURL, now)
+	view := buildDefaultHTMLViewData(data, pageCfg, p, p.ExpireAt, p.ActiveSubscriptionURL, now)
 	var buf bytes.Buffer
 	if err := htmlTemplate.Execute(&buf, view); err != nil {
 		return "", "", err
@@ -599,7 +605,7 @@ func buildHTMLTemplateData(p *Profile, pageCfg PageConfig, lang string, now time
 	return data, nil
 }
 
-func buildDefaultHTMLViewData(data HTMLTemplateData, pageCfg PageConfig, expireAt *time.Time, activeSubURL string, now time.Time) defaultHTMLViewData {
+func buildDefaultHTMLViewData(data HTMLTemplateData, pageCfg PageConfig, p *Profile, expireAt *time.Time, activeSubURL string, now time.Time) defaultHTMLViewData {
 	trafficEN, _, _ := summarizeTrafficForLang(data.TrafficUsedBytes, data.TrafficLimitBytes, LangEN)
 	trafficRU, _, _ := summarizeTrafficForLang(data.TrafficUsedBytes, data.TrafficLimitBytes, LangRU)
 	trafficDetailEN, trafficLevel := summarizeTrafficDetail(data.TrafficUsedBytes, data.TrafficLimitBytes, LangEN)
@@ -645,6 +651,9 @@ func buildDefaultHTMLViewData(data HTMLTemplateData, pageCfg PageConfig, expireA
 		ExpiryCountdown:   expiryCountdown,
 		ExpiryCountdownEN: expiryCountdownEN,
 		ExpiryCountdownRU: expiryCountdownRU,
+		HasDeviceLimit:    p != nil && p.MaxDevices > 0 && p.HWIDMode != "" && p.HWIDMode != "off",
+		ActiveDevices:     max(0, profileActiveDevices(p)),
+		MaxDevices:        max(0, profileMaxDevices(p)),
 		InactiveNoticeEN:  inactiveStatusNotice(UserStatus(data.Status), LangEN),
 		InactiveNoticeRU:  inactiveStatusNotice(UserStatus(data.Status), LangRU),
 		SourceOptions:     sourceOptions,
@@ -658,6 +667,20 @@ func buildDefaultHTMLViewData(data HTMLTemplateData, pageCfg PageConfig, expireA
 		//nolint:gosec // G203: compile-time constant JS verified by CSP SHA-256 hash.
 		JS: template.JS(htmlPageJS),
 	}
+}
+
+func profileActiveDevices(p *Profile) int {
+	if p == nil {
+		return 0
+	}
+	return p.ActiveDevices
+}
+
+func profileMaxDevices(p *Profile) int {
+	if p == nil {
+		return 0
+	}
+	return p.MaxDevices
 }
 
 func buildHTMLSourceOptions(data HTMLTemplateData, activeSubURL string) ([]htmlSourceOption, int, string) {

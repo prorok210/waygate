@@ -4,6 +4,8 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"strings"
@@ -668,5 +670,40 @@ func TestRenderHTML_EdgeCasesPromotedMirrorAndEmptyOSTab(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, htmlOut, `>No client apps enabled for this platform.</p>`)
 		assert.NotContains(t, htmlOut, "Copy the subscription link below.")
+	})
+
+	t.Run("renders active device limit pill when HWID mode is enabled", func(t *testing.T) {
+		p := sampleActiveProfile(now)
+		p.MaxDevices = 3
+		p.ActiveDevices = 2
+		p.HWIDMode = "enforce"
+		htmlEN, cspEN, err := RenderHTMLWithCSP(p, now, "en")
+		require.NoError(t, err)
+		assertCSPHashesMatch(t, htmlEN, cspEN)
+		assert.Contains(t, htmlEN, `data-device-limit="true"`)
+		assert.Contains(t, htmlEN, `Devices:</span> <strong>2 / 3</strong>`)
+
+		htmlRU, _, err := RenderHTMLWithCSP(p, now, "ru")
+		require.NoError(t, err)
+		assert.Contains(t, htmlRU, `Устройства:</span> <strong>2 / 3</strong>`)
+
+		p.HWIDMode = "off"
+		htmlOff, _, err := RenderHTMLWithCSP(p, now, "en")
+		require.NoError(t, err)
+		assert.NotContains(t, htmlOff, `data-device-limit="true"`)
+	})
+
+	t.Run("query param ?lang= overrides Accept-Language", func(t *testing.T) {
+		reqRU := httptest.NewRequest(http.MethodGet, "/s/tok?format=html&lang=ru", nil)
+		reqRU.Header.Set("Accept-Language", "en-US,en;q=0.9")
+		assert.Equal(t, LangRU, resolveHTMLRequestLang(reqRU))
+
+		reqEN := httptest.NewRequest(http.MethodGet, "/s/tok?format=html&lang=en", nil)
+		reqEN.Header.Set("Accept-Language", "ru-RU,ru;q=0.9")
+		assert.Equal(t, LangEN, resolveHTMLRequestLang(reqEN))
+
+		reqFallback := httptest.NewRequest(http.MethodGet, "/s/tok?format=html&lang=de", nil)
+		reqFallback.Header.Set("Accept-Language", "ru-RU,ru;q=0.9")
+		assert.Equal(t, "ru-RU,ru;q=0.9", resolveHTMLRequestLang(reqFallback))
 	})
 }
