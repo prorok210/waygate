@@ -1758,7 +1758,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ChainCanvas</h2>
       <div class="badges">
-        <label for="c-4-chains-chaincanvastransitinbound-props" class="badge ok as-toggle">24 prop types</label>
+        <label for="c-4-chains-chaincanvastransitinbound-props" class="badge ok as-toggle">25 prop types</label>
         <label for="c-4-chains-chaincanvastransitinbound-info" class="badge info as-toggle">1 info</label>
         <label for="c-4-chains-chaincanvastransitinbound-stories" class="badge ok as-toggle">12 stories</label>
         
@@ -1794,11 +1794,13 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">24 prop types</span>
+              <span class="badge ok">25 prop types</span>
             </div>
             <pre><code>Component: src/modules/chains/ui/ChainCanvas.tsx::ChainCanvas</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>analysis: GraphAnalysis
+
+canMutate?: boolean = true
 
 chain?: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; } | null | undefined = null
 
@@ -2020,7 +2022,7 @@ import { DndContext } from '@dnd-kit/core';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ChainCanvas</h2>
       <div class="badges">
-        <label for="c-5-chains-chaincanvas-props" class="badge ok as-toggle">24 prop types</label>
+        <label for="c-5-chains-chaincanvas-props" class="badge ok as-toggle">25 prop types</label>
         <label for="c-5-chains-chaincanvas-info" class="badge info as-toggle">1 info</label>
         <label for="c-5-chains-chaincanvas-stories" class="badge ok as-toggle">5 stories</label>
         
@@ -2056,11 +2058,13 @@ import { DndContext } from '@dnd-kit/core';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">24 prop types</span>
+              <span class="badge ok">25 prop types</span>
             </div>
             <pre><code>Component: src/modules/chains/ui/ChainCanvas.tsx::ChainCanvas</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>analysis: GraphAnalysis
+
+canMutate?: boolean = true
 
 chain?: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; } | null | undefined = null
 
@@ -7422,7 +7426,7 @@ tone?: &quot;ok&quot; | &quot;info&quot; | &quot;purple&quot; | &quot;warn&quot;
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> LiveFleetList</h2>
       <div class="badges">
-        <label for="c-32-overview-livefleetlist-props" class="badge ok as-toggle">14 prop types</label>
+        <label for="c-32-overview-livefleetlist-props" class="badge ok as-toggle">15 prop types</label>
         <label for="c-32-overview-livefleetlist-info" class="badge info as-toggle">1 info</label>
         <label for="c-32-overview-livefleetlist-stories" class="badge ok as-toggle">3 stories · 2 incomplete</label>
         
@@ -7458,11 +7462,13 @@ tone?: &quot;ok&quot; | &quot;info&quot; | &quot;purple&quot; | &quot;warn&quot;
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">14 prop types</span>
+              <span class="badge ok">15 prop types</span>
             </div>
             <pre><code>Component: src/modules/overview/ui/LiveFleetList.tsx::LiveFleetList</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>busyActions: Readonly&lt;Record&lt;number, &quot;sync&quot; | &quot;restart&quot;&gt;&gt;
+
+canMutate?: boolean = true
 
 className?: string
 
@@ -10036,7 +10042,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeDetailHeader</h2>
       <div class="badges">
-        <label for="c-41-nodes-nodedetailheader-props" class="badge ok as-toggle">10 prop types</label>
+        <label for="c-41-nodes-nodedetailheader-props" class="badge ok as-toggle">8 prop types</label>
         <label for="c-41-nodes-nodedetailheader-info" class="badge info as-toggle">1 info</label>
         <label for="c-41-nodes-nodedetailheader-stories" class="badge ok as-toggle">8 stories · 8 incomplete</label>
         
@@ -10072,13 +10078,11 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">10 prop types</span>
+              <span class="badge ok">8 prop types</span>
             </div>
             <pre><code>Component: src/modules/nodes/ui/NodeDetailHeader.tsx::NodeDetailHeader</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>canRevokeCert?: boolean
-
-detail: { chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 5 more ...; xray_status: { ...; }; }
+            <pre><code>detail: { chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 5 more ...; xray_status: { ...; }; }
 
 hostInfo?: { arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; detected_ipv4?: string | undefined; detected_ipv6?: string | undefined; ... 11 more ...; uptime_sec: number; }
 
@@ -10092,9 +10096,7 @@ onOpenCoreTab?: () =&gt; void
 
 onOpenProvidersTab?: () =&gt; void
 
-onRetryHostInfo?: () =&gt; void
-
-onRevokeCert?: () =&gt; void</code></pre>
+onRetryHostInfo?: () =&gt; void</code></pre>
           </div>
         </div>
     

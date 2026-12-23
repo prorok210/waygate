@@ -231,6 +231,27 @@
               }
             ]
           },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "LiveFleetListProps",
+              "fileName": "src/modules/overview/ui/LiveFleetList.tsx"
+            },
+            "declarations": [
+              {
+                "name": "LiveFleetListProps",
+                "fileName": "src/modules/overview/ui/LiveFleetList.tsx"
+              }
+            ]
+          },
           "error": {
             "name": "error",
             "required": false,
@@ -447,6 +468,22 @@
           "table": {
             "type": {
               "summary": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }) => void"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
             }
           }
         },

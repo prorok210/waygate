@@ -485,6 +485,27 @@
                 "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
               }
             ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "ChainCanvasProps",
+              "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainCanvasProps",
+                "fileName": "src/modules/chains/ui/ChainCanvas.tsx"
+              }
+            ]
           }
         }
       },
@@ -836,6 +857,22 @@
           "table": {
             "type": {
               "summary": "(chainId: number) => void"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
             }
           }
         }
