@@ -1,4 +1,4 @@
-import { expect, fn, screen, within } from 'storybook/test';
+import { expect, fn, screen, waitFor, within } from 'storybook/test';
 import { MOCK_NODES, MOCK_PROVIDERS, MOCK_PROVIDER_CATALOG } from '@/app/mocks/fixtures';
 import { handlers, resetMockState } from '@/app/mocks/handlers';
 import preview from '../../../../.storybook/preview';
@@ -85,5 +85,14 @@ export const CloudflareAdvancedExpanded = meta.story({
     const baseUrlInput = within(dialog).getByLabelText(/API Base URL/i);
     await expect(baseUrlInput).toHaveValue('https://proxy.example.com/client/v4');
     await expect(baseUrlInput).toHaveAttribute('readonly');
+    await waitFor(
+      () => {
+        expect(getComputedStyle(dialog).opacity).toBe('1');
+        for (const btn of dialog.querySelectorAll('button:not([disabled])')) {
+          expect(getComputedStyle(btn).opacity).toBe('1');
+        }
+      },
+      { timeout: 5_000 },
+    );
   },
 });

@@ -93,7 +93,7 @@ function ToastInner({
       <BaseToast.Viewport
         aria-live="polite"
         aria-relevant="additions"
-        className="pointer-events-none fixed top-3 right-3 left-3 z-80 flex flex-col items-center gap-2 md:top-auto md:right-6 md:bottom-6 md:left-auto md:items-end"
+        className="pointer-events-none fixed top-3 right-3 left-3 z-80 flex flex-col items-center gap-2 md:top-auto md:right-auto md:bottom-6 md:left-1/2 md:-translate-x-1/2 md:items-center"
       >
         {manager.toasts.map((item) => {
           const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
