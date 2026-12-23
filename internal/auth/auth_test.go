@@ -1038,6 +1038,31 @@ func TestArgon2ConcurrencySemaphoreAndErrAuthBusy(t *testing.T) {
 	_, err = VerifyPasswordContext(canceledCtx, pwd, validHash)
 	require.ErrorIs(t, err, ErrAuthBusy)
 
+	// Verify independent managers created without an active override receive distinct
+	// per-manager semaphores (not the shared package-level defaultArgon2Sem).
+	t.Run("independent_default_semaphores", func(t *testing.T) {
+		stIso := openTestStore(t)
+		mgrA, err := NewManager(ManagerConfig{
+			Store:         stIso,
+			Cipher:        newTestBox(t),
+			SessionTTL:    time.Hour,
+			SessionMaxTTL: 6 * time.Hour,
+		})
+		require.NoError(t, err)
+		mgrB, err := NewManager(ManagerConfig{
+			Store:         stIso,
+			Cipher:        newTestBox(t),
+			SessionTTL:    time.Hour,
+			SessionMaxTTL: 6 * time.Hour,
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 6*time.Hour, mgrA.SessionMaxTTL())
+		assert.Equal(t, DefaultArgon2MaxConcurrency, cap(mgrA.hashSem))
+		assert.Equal(t, DefaultArgon2MaxConcurrency, cap(mgrB.hashSem))
+		assert.NotEqual(t, mgrA.hashSem, mgrB.hashSem)
+		assert.NotEqual(t, mgrA.hashSem, getDefaultArgon2Sem())
+	})
+
 	// Deterministic saturation test via SetArgon2MaxConcurrency(1).
 	restore := SetArgon2MaxConcurrency(1)
 	defer restore()

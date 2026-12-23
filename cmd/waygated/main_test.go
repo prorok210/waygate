@@ -479,9 +479,17 @@ func TestSecureCookiesAndAdapters(t *testing.T) {
 				cfg.PKIDir = filepath.Join(dataDir, "pki")
 				cfg.SecureCookies = tc.policy
 
-				app, err := NewApp(&cfg)
+				adminLn, err := net.Listen("tcp", "127.0.0.1:0")
+				require.NoError(t, err)
+				subLn, err := net.Listen("tcp", "127.0.0.1:0")
+				if err != nil {
+					_ = adminLn.Close()
+					require.NoError(t, err)
+				}
+				app, err := NewApp(&cfg, WithListeners(adminLn, subLn))
 				require.NoError(t, err, "NewApp(%s)", tc.policy)
 				t.Cleanup(func() { _ = app.Close(context.Background()) })
+				require.NoError(t, app.Start(context.Background()))
 
 				seedCachedTestAdmin(t, app.store, time.Now().UTC())
 
@@ -620,7 +628,7 @@ func TestMigrateCLI(t *testing.T) {
 	errBuf.Reset()
 	code := run([]string{"migrate", "--config", cfgPath}, nil, &out, &errBuf, noEnv)
 	require.Equal(t, 0, code, "migrate stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=22")
+	assert.Contains(t, out.String(), "schema_version=23")
 	assert.NotContains(t, out.String(), dsn, "migrate stdout must not leak DSN")
 	assert.NotContains(t, out.String(), "waygate:waygate", "migrate stdout must not leak credentials")
 
@@ -628,7 +636,7 @@ func TestMigrateCLI(t *testing.T) {
 	out.Reset()
 	errBuf.Reset()
 	require.Equal(t, 0, run([]string{"migrate", "--config", cfgPath}, nil, &out, &errBuf, noEnv), "idempotent migrate stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=22")
+	assert.Contains(t, out.String(), "schema_version=23")
 
 	ctx := context.Background()
 	st, err := store.Open(ctx, store.OpenOptions{DSN: dsn, MaxConns: 4, MinConns: 0, AutoMigrate: false})
@@ -643,7 +651,7 @@ func TestMigrateCLI(t *testing.T) {
 	out.Reset()
 	errBuf.Reset()
 	require.Equal(t, 0, run([]string{"migrate"}, nil, &out, &errBuf, envLookup), "migrate via env stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=22")
+	assert.Contains(t, out.String(), "schema_version=23")
 	assert.NotContains(t, out.String(), envDSN)
 
 	// 5. `waygated migrate` via database.url_file honors 0600 and rejects 0644/symlink fail-closed.
@@ -661,7 +669,7 @@ func TestMigrateCLI(t *testing.T) {
 	out.Reset()
 	errBuf.Reset()
 	require.Equal(t, 0, run([]string{"migrate", "--config", fileCfgPath}, nil, &out, &errBuf, noEnv), "migrate via url_file stderr=%s", errBuf.String())
-	assert.Contains(t, out.String(), "schema_version=22")
+	assert.Contains(t, out.String(), "schema_version=23")
 
 	require.NoError(t, os.Chmod(urlFile, 0o644))
 	out.Reset()

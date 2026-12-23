@@ -101,6 +101,9 @@ func ValidateOpenedRegularFile(f *os.File, clean string, maxPerm os.FileMode) er
 		if perm&worldPermMask != 0 || perm&^maxPerm != 0 {
 			return fmt.Errorf("%w: mode %04o exceeds %04o", ErrInsecurePermissions, perm, maxPerm)
 		}
+		if err := CheckFileOwner(fi); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -452,6 +455,9 @@ func VerifyPrivateLeafDir(target string, maxDirPerm os.FileMode) error {
 	perm := info.Mode().Perm()
 	if perm&worldPermMask != 0 || perm&^maxDirPerm != 0 {
 		return fmt.Errorf("%w: directory mode %04o exceeds %04o", ErrInsecurePermissions, perm, maxDirPerm)
+	}
+	if err := CheckDirOwner(info); err != nil {
+		return err
 	}
 	return nil
 }

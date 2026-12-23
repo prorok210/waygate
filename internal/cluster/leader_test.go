@@ -133,3 +133,48 @@ func TestLeaderElectorValidation(t *testing.T) {
 		assert.Contains(t, err.Error(), "max_conns")
 	}
 }
+
+func TestLeaderElectorWaitInitialElection(t *testing.T) {
+	pool := openLeaderTestPool(t)
+	lockKey := DefaultLeaderLockKey + 100000 + time.Now().UnixNano()%100000
+
+	e1, err := NewLeaderElector(LeaderConfig{
+		Pool:              pool,
+		LockKey:           lockKey,
+		HeartbeatInterval: 40 * time.Millisecond,
+		RetryInterval:     30 * time.Millisecond,
+	})
+	require.NoError(t, err)
+
+	e2, err := NewLeaderElector(LeaderConfig{
+		Pool:              pool,
+		LockKey:           lockKey,
+		HeartbeatInterval: 40 * time.Millisecond,
+		RetryInterval:     30 * time.Millisecond,
+	})
+	require.NoError(t, err)
+
+	ctx1, cancel1 := context.WithCancel(context.Background())
+	defer cancel1()
+	ctx2, cancel2 := context.WithCancel(context.Background())
+	defer cancel2()
+
+	go func() { _ = e1.Run(ctx1) }()
+	waitCtx, waitCancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer waitCancel()
+	require.NoError(t, e1.WaitInitialElection(waitCtx))
+	assert.True(t, e1.IsLeader(), "first elector must already hold leadership when WaitInitialElection returns")
+
+	go func() { _ = e2.Run(ctx2) }()
+	waitCtx2, waitCancel2 := context.WithTimeout(context.Background(), 2*time.Second)
+	defer waitCancel2()
+	require.NoError(t, e2.WaitInitialElection(waitCtx2))
+	assert.False(t, e2.IsLeader(), "standby elector must return cleanly with IsLeader == false")
+
+	// WaitInitialElection respects canceled caller context when elector has not started yet.
+	e3, err := NewLeaderElector(LeaderConfig{Pool: pool, LockKey: lockKey})
+	require.NoError(t, err)
+	canceledCtx, cancelFn := context.WithCancel(context.Background())
+	cancelFn()
+	require.ErrorIs(t, e3.WaitInitialElection(canceledCtx), context.Canceled)
+}

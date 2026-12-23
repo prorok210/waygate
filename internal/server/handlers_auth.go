@@ -898,6 +898,9 @@ func (s *Server) handleTOTPBackoffAlert(ctx context.Context, admin auth.AdminIde
 		)
 	}
 	now := s.now().UTC()
+	if !s.shouldNotifyTOTPBackoff(admin.ID, now) {
+		return
+	}
 	metaBytes, err := json.Marshal(map[string]any{
 		"admin_id":        admin.ID,
 		"username":        admin.Username,
@@ -926,7 +929,7 @@ func (s *Server) handleTOTPBackoffAlert(ctx context.Context, admin auth.AdminIde
 		_ = s.store.CreateAlertEvent(alertCtx, ev)
 		s.publishWebhookAlertTransition(alertCtx, ev, nil, "", now)
 	}
-	if s.alertNotifier != nil && s.shouldNotifyTOTPBackoff(admin.ID, now) {
+	if s.alertNotifier != nil {
 		if notifyErr := s.alertNotifier.SendAlert(alertCtx, metrics.AlertEvent{
 			ID:         ev.ID,
 			RuleID:     0,

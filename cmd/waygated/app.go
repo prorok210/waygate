@@ -53,6 +53,7 @@ const (
 	defaultMinDriftReconcileInterval = 60 * time.Second
 	defaultDNSResolveTimeout         = 5 * time.Second
 	defaultShutdownTimeout           = 10 * time.Second
+	defaultInitialElectionWait       = 2 * time.Second
 )
 
 type appOptions struct {
@@ -926,10 +927,15 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 		a.settingsMgr.SetProviderCatalog(a.providerRegistry)
 	}
 	reconcileMu := a.sharedReconcileMu()
+	var isLeaderFn func() bool
+	if a.leaderElector != nil {
+		isLeaderFn = a.leaderElector.IsLeader
+	}
 	return server.Config{
 		Store:                   a.store,
 		Auth:                    a.authMgr,
 		Cipher:                  a.box,
+		IsLeader:                isLeaderFn,
 		TrustProxyClient:        a.cfg.TrustProxyClient,
 		TrustedProxies:          trustedProxies,
 		SecureCookies:           a.cfg.SecureCookies,
@@ -1118,6 +1124,11 @@ func (a *App) Start(ctx context.Context) error {
 		a.revocationWatcher.Seed(runCtx)
 	}
 	a.launchBackgroundLoops(runCtx, adminLn, subLn, tunnelLn)
+	if a.leaderElector != nil && a.shouldRunLeaderGatedLoops() {
+		waitCtx, waitCancel := context.WithTimeout(ctx, defaultInitialElectionWait)
+		_ = a.leaderElector.WaitInitialElection(waitCtx)
+		waitCancel()
+	}
 
 	a.logger.Info("waygated started",
 		"admin_addr", a.adminAddr,

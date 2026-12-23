@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -42,6 +43,8 @@ type LeaderElector struct {
 	retryInterval     time.Duration
 	logger            *slog.Logger
 	isLeader          atomic.Bool
+	firstAttemptOnce  sync.Once
+	firstAttemptCh    chan struct{}
 }
 
 // NewLeaderElector constructs a LeaderElector from cfg.
@@ -78,6 +81,7 @@ func NewLeaderElector(cfg LeaderConfig) (*LeaderElector, error) {
 		heartbeatInterval: hb,
 		retryInterval:     retry,
 		logger:            logger,
+		firstAttemptCh:    make(chan struct{}),
 	}, nil
 }
 
@@ -87,6 +91,31 @@ func (e *LeaderElector) IsLeader() bool {
 		return false
 	}
 	return e.isLeader.Load()
+}
+
+// WaitInitialElection blocks until the first pg_try_advisory_lock attempt completes
+// (setting IsLeader to true if acquired) or ctx is canceled.
+func (e *LeaderElector) WaitInitialElection(ctx context.Context) error {
+	if e == nil || e.firstAttemptCh == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	select {
+	case <-e.firstAttemptCh:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func (e *LeaderElector) markFirstAttemptDone() {
+	e.firstAttemptOnce.Do(func() {
+		if e.firstAttemptCh != nil {
+			close(e.firstAttemptCh)
+		}
+	})
 }
 
 // Run blocks until ctx is canceled, continuously competing for the advisory lease.
@@ -129,10 +158,12 @@ func (e *LeaderElector) RunWhenLeader(ctx context.Context, fn func(leaderCtx con
 func (e *LeaderElector) tryLeadOnce(ctx context.Context, fn func(leaderCtx context.Context)) (bool, error) {
 	conn, err := e.pool.Acquire(ctx)
 	if err != nil {
+		e.markFirstAttemptDone()
 		return false, err
 	}
 	acquired, err := e.tryAdvisoryLock(ctx, conn)
 	if err != nil || !acquired {
+		e.markFirstAttemptDone()
 		if err != nil {
 			closeConnDetached(ctx, conn)
 		}
@@ -141,6 +172,7 @@ func (e *LeaderElector) tryLeadOnce(ctx context.Context, fn func(leaderCtx conte
 	}
 
 	e.isLeader.Store(true)
+	e.markFirstAttemptDone()
 	leaderCtx, cancelLeader := context.WithCancel(ctx)
 	var done chan struct{}
 	if fn != nil {

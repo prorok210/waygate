@@ -63,7 +63,10 @@ var (
 	ErrAuthBusy = errors.New("auth: authentication busy, retry later")
 )
 
-var defaultArgon2Sem atomic.Pointer[chan struct{}]
+var (
+	defaultArgon2Sem      atomic.Pointer[chan struct{}]
+	defaultArgon2Override atomic.Bool
+)
 
 func init() {
 	sem := make(chan struct{}, DefaultArgon2MaxConcurrency)
@@ -83,8 +86,10 @@ func SetArgon2MaxConcurrency(limit int) func() {
 	}
 	sem := make(chan struct{}, limit)
 	prev := defaultArgon2Sem.Swap(&sem)
+	prevOverride := defaultArgon2Override.Swap(true)
 	return func() {
 		defaultArgon2Sem.Store(prev)
+		defaultArgon2Override.Store(prevOverride)
 	}
 }
 
