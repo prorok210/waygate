@@ -319,6 +319,8 @@ export const nodesRu = {
     cpuLabel: 'CPU',
     memoryTitle: 'Использование памяти',
     memoryLabel: 'RAM',
+    swapLabel: 'SWAP',
+    diskLabel: 'ДИСК',
     networkTitle: 'Сетевой трафик',
     networkRxLabel: 'RX',
     networkTxLabel: 'TX (пунктир)',

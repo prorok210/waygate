@@ -384,3 +384,112 @@ func TestTunnelEnrollRealHTTPServerConnectionCloseAndLimit(t *testing.T) {
 	assert.True(t, resp2.Close)
 	assert.NotEmpty(t, resp2.Header.Get("Retry-After"))
 }
+
+func TestTunnelOuterTLSHandshakeTrustedProxyExemption(t *testing.T) {
+	t.Parallel()
+
+	ca, err := pki.InitCA()
+	require.NoError(t, err)
+	srvCert, err := pki.IssueTunnelServerCert(ca, []netip.Addr{netip.MustParseAddr("127.0.0.1")}, []string{"localhost"})
+	require.NoError(t, err)
+	agentCK, err := pki.IssueNodeClientCert(ca, "agent-proxy-hs")
+	require.NoError(t, err)
+
+	newServer := func(trustProxy bool, trusted []netip.Prefix, maxGlobal, maxPerIP int) (*Server, string, func()) {
+		t.Helper()
+		srv, sErr := NewServer(ServerConfig{
+			CACertPEM:            ca.CertPEM,
+			ServerCertPEM:        srvCert.CertPEM,
+			ServerKeyPEM:         srvCert.KeyPEM,
+			Registry:             NewRegistry(nil, nil),
+			ResolveNode:          func(context.Context, string) (int64, error) { return 1, nil },
+			TrustProxyClient:     trustProxy,
+			TrustedProxies:       trusted,
+			MaxPendingHandshakes: maxGlobal,
+			MaxPendingPerIP:      maxPerIP,
+			HandshakeTimeout:     3 * time.Second,
+		})
+		require.NoError(t, sErr)
+		ln, lErr := net.Listen("tcp", "127.0.0.1:0")
+		require.NoError(t, lErr)
+		ctx, cancel := context.WithCancel(context.Background())
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_ = srv.Serve(ctx, ln)
+		}()
+		return srv, ln.Addr().String(), func() {
+			cancel()
+			<-done
+		}
+	}
+
+	// 1. Trusted proxy (127.0.0.1) bypasses maxPendingPerIP=4 while keeping global cap=8.
+	srvTrusted, trustedAddr, stopTrusted := newServer(true, []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}, 8, 4)
+	defer stopTrusted()
+
+	// Pre-hold 6 concurrent slots via direct acquirePendingHandshake and verify the 7th & 8th succeed,
+	// while the 9th hits the global cap (8).
+	releases := make([]func(), 0, 8)
+	for i := range 8 {
+		rel, ok := srvTrusted.acquirePendingHandshake(srvTrusted.directHandshakeSem, "127.0.0.1", true)
+		require.Truef(t, ok, "trusted proxy slot %d should succeed past per-IP cap 4", i+1)
+		releases = append(releases, rel)
+	}
+	_, okOverGlobal := srvTrusted.acquirePendingHandshake(srvTrusted.directHandshakeSem, "127.0.0.1", true)
+	assert.False(t, okOverGlobal, "global directHandshakeSem cap (8) must still apply to trusted proxies")
+	for _, rel := range releases {
+		rel()
+	}
+
+	// Also exercise real handleRawConn with 6 simultaneous stalled raw connections (proving no drop at 4)
+	// followed by a 7th real mTLS probe handshake succeeding while the 6 are in flight.
+	rawStalls := make([]net.Conn, 0, 6)
+	for range 6 {
+		c, derr := net.DialTimeout("tcp", trustedAddr, 2*time.Second)
+		require.NoError(t, derr)
+		rawStalls = append(rawStalls, c)
+	}
+	defer func() {
+		for _, c := range rawStalls {
+			_ = c.Close()
+		}
+	}()
+	require.Eventually(t, func() bool {
+		return len(srvTrusted.directHandshakeSem) == 6
+	}, 2*time.Second, 10*time.Millisecond)
+
+	cliTLS, err := pki.ClientTLSConfig(ca.CertPEM, agentCK.CertPEM, agentCK.KeyPEM, "127.0.0.1")
+	require.NoError(t, err)
+	cliTLS.NextProtos = []string{ALPNTunnelProbe}
+	probeConn, err := tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", trustedAddr, cliTLS)
+	require.NoError(t, err, "7th handshake from trusted proxy must succeed while 6 handshakes are pending")
+	var ack [1]byte
+	require.NoError(t, probeConn.SetReadDeadline(time.Now().Add(2*time.Second)))
+	_, err = io.ReadFull(probeConn, ack[:])
+	require.NoError(t, err)
+	assert.Equal(t, byte(1), ack[0])
+	_ = probeConn.Close()
+
+	// 2. Untrusted peer IP is still capped at maxPendingPerIP=4.
+	srvUntrusted, untrustedAddr, stopUntrusted := newServer(true, []netip.Prefix{netip.MustParsePrefix("10.250.0.0/24")}, 8, 4)
+	defer stopUntrusted()
+
+	untrustedStalls := make([]net.Conn, 0, 4)
+	for range 4 {
+		c, derr := net.DialTimeout("tcp", untrustedAddr, 2*time.Second)
+		require.NoError(t, derr)
+		untrustedStalls = append(untrustedStalls, c)
+	}
+	defer func() {
+		for _, c := range untrustedStalls {
+			_ = c.Close()
+		}
+	}()
+	require.Eventually(t, func() bool {
+		return len(srvUntrusted.directHandshakeSem) == 4
+	}, 2*time.Second, 10*time.Millisecond)
+
+	_, err = tls.DialWithDialer(&net.Dialer{Timeout: 2 * time.Second}, "tcp", untrustedAddr, cliTLS)
+	require.Error(t, err, "5th concurrent handshake from untrusted peer must be rejected at maxPendingPerIP=4")
+}

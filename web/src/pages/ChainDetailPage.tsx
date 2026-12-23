@@ -2,7 +2,6 @@ import { useMemo, useRef, useState } from 'react';
 import { DndContext } from '@dnd-kit/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker, useNavigate, useParams } from '@tanstack/react-router';
-import { cn } from '@/common/cn';
 import { formatUtcTimestamp } from '@/common/format';
 import { readProbePreferences } from '@/common/probePreferences';
 import { InlineAlertBanner, SubHeaderStrip, useToast } from '@/common/ui';
@@ -204,53 +203,47 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
   const canSave = isCreate ? !builder.analysis.hasErrors : builder.isDirty && !builder.analysis.hasErrors;
   const pageTitle = isCreate ? t('chains.create') : (chain?.name ?? '');
 
+  const showDirtySaveBar = canMutate && builder.isDirty;
+  const headerActions = (
+    <ChainDetailHeaderActions
+      enabled={builder.draft.enabled}
+      isCreate={isCreate}
+      isDirty={builder.isDirty}
+      canMutate={canMutate}
+      hasChain={Boolean(chain)}
+      canSave={canSave}
+      isSaving={builder.isSaving}
+      savingApplyMode={builder.savingApplyMode}
+      isProbing={isProbing}
+      onRequestBack={handleRequestBack}
+      onProbe={() => {
+        if (!chain) return;
+        void probes.runProbe({
+          chainId: chain.id,
+          probeUrl: probeUrl.trim() || undefined,
+          payloadProbe,
+        });
+      }}
+      onSubmitAndApply={builder.submitAndApply}
+      onSubmit={builder.submit}
+      onRequestDelete={() => {
+        setDeleteError(null);
+        setDeleteOpen(true);
+      }}
+    />
+  );
+
   return (
     <div className="flex flex-col gap-5">
-      <div
-        data-testid={canMutate && builder.isDirty ? 'sticky-save-bar' : undefined}
-        className={cn(
-          canMutate &&
-            builder.isDirty &&
-            'sticky top-14 z-20 -mx-4 border-b border-warn/40 bg-elevated/95 px-4 py-3 shadow-overlay backdrop-blur-md sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8',
-        )}
-      >
-        <SubHeaderStrip
-          breadcrumbs={[
-            { label: t('chains.title'), to: '/chains' },
-            { label: isCreate ? t('chains.newChainBreadcrumb') : (chain?.name ?? '') },
-          ]}
-          title={pageTitle}
-          freshness={freshness}
-          actions={
-            <ChainDetailHeaderActions
-              enabled={builder.draft.enabled}
-              isCreate={isCreate}
-              isDirty={builder.isDirty}
-              canMutate={canMutate}
-              hasChain={Boolean(chain)}
-              canSave={canSave}
-              isSaving={builder.isSaving}
-              savingApplyMode={builder.savingApplyMode}
-              isProbing={isProbing}
-              onRequestBack={handleRequestBack}
-              onProbe={() => {
-                if (!chain) return;
-                void probes.runProbe({
-                  chainId: chain.id,
-                  probeUrl: probeUrl.trim() || undefined,
-                  payloadProbe,
-                });
-              }}
-              onSubmitAndApply={builder.submitAndApply}
-              onSubmit={builder.submit}
-              onRequestDelete={() => {
-                setDeleteError(null);
-                setDeleteOpen(true);
-              }}
-            />
-          }
-        />
-      </div>
+      <SubHeaderStrip
+        breadcrumbs={[
+          { label: t('chains.title'), to: '/chains' },
+          { label: isCreate ? t('chains.newChainBreadcrumb') : (chain?.name ?? '') },
+        ]}
+        title={pageTitle}
+        freshness={freshness}
+        actions={showDirtySaveBar ? undefined : headerActions}
+      />
 
       {deleteError ? (
         <InlineAlertBanner
@@ -380,6 +373,15 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
           payloadProbe={payloadProbe}
           onPayloadProbeChange={setPayloadProbe}
         />
+      ) : null}
+
+      {showDirtySaveBar ? (
+        <div
+          data-testid="sticky-save-bar"
+          className="sticky bottom-[calc(3.9375rem+max(6px,env(safe-area-inset-bottom)))] z-20 -mx-4 flex flex-wrap items-center justify-end gap-3 border-t border-warn/40 bg-elevated/95 px-4 py-3 shadow-overlay backdrop-blur-md sm:-mx-6 sm:px-6 lg:bottom-0 lg:-mx-8 lg:px-8"
+        >
+          {headerActions}
+        </div>
       ) : null}
 
       <ChainDetailDialogs

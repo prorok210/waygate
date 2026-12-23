@@ -1,4 +1,4 @@
-package xray_test
+package topology_test
 
 import (
 	"encoding/json"
@@ -213,7 +213,7 @@ func TestFlexibleTransitTransportsAndSecurityModes(t *testing.T) {
 			assert.Equal(t, tc.wantFlow, trClients[0].Flow)
 
 			// Verify client inbound & subscriptions remain completely decoupled from transit settings.
-			subEps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
+			subEps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings)
 			require.NotEmpty(t, subEps)
 			assert.Equal(t, topology.ClientTransportXHTTP, subEps[0].Transport)
 			assert.Equal(t, topology.SecurityModeReality, subEps[0].Security)

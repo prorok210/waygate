@@ -25,6 +25,9 @@ export function useDisableTotp(onOpenChange: (open: boolean) => void) {
   };
 
   const handleOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && disableMutation.isPending) {
+      return;
+    }
     if (!nextOpen) {
       resetForm();
     }

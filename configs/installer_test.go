@@ -56,8 +56,8 @@ func TestInstallAgentScriptContract(t *testing.T) {
 	assert.Contains(t, script, `if [ ! -L "$d" ]; then`)
 	expectedDirs := []string{
 		`ensure_dir "$config_dir" "${AGENT_USER}:${AGENT_GROUP}" 0700`,
-		`ensure_dir "${config_dir}/pki" "${AGENT_USER}:${AGENT_GROUP}" 0700`,
 		`ensure_dir "$data_dir" "${AGENT_USER}:${AGENT_GROUP}" 0700`,
+		`ensure_dir "${data_dir}/pki" "${AGENT_USER}:${AGENT_GROUP}" 0700`,
 		`ensure_dir "${data_dir}/cores" "${AGENT_USER}:${AGENT_GROUP}" 0700`,
 		`ensure_dir "${data_dir}/runtime" "${AGENT_USER}:${AGENT_GROUP}" 0700`,
 		`ensure_dir "${data_dir}/runtime/xray" "${AGENT_USER}:${AGENT_GROUP}" 0700`,
@@ -70,6 +70,10 @@ func TestInstallAgentScriptContract(t *testing.T) {
 	for _, dirLine := range expectedDirs {
 		assert.Contains(t, script, dirLine)
 	}
+	assert.NotContains(t, script, `${config_dir}/pki`)
+	assert.Contains(t, script, `--pki-dir "${data_dir}/pki"`)
+	assert.Contains(t, script, `ReadWritePaths=${data_dir}`)
+	assert.Contains(t, script, `ReadOnlyPaths=${config_dir}`)
 
 	// Non-root enrollment and fail-closed systemd activation.
 	assert.Contains(t, script, `runuser -u "$AGENT_USER" -- "$@"`)

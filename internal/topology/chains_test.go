@@ -1,4 +1,4 @@
-package xray_test
+package topology_test
 
 import (
 	"encoding/json"
@@ -7,52 +7,13 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/prorok210/waygate/internal/xray"
-
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
+	"github.com/prorok210/waygate/internal/xray"
 )
-
-func makeUniversalNode(t *testing.T, id int64, name, v4, v6 string) topology.NodeConfig {
-	t.Helper()
-	return topology.NodeConfig{
-		ID:                id,
-		Name:              name,
-		PublicIPv4:        v4,
-		PublicIPv6:        v6,
-		RealityMode:       topology.RealityModeSelfSteal,
-		RealitySNI:        name + ".example.com",
-		CoverTLSPort:      9443,
-		DirectPort:        8443,
-		TransitPort:       8444,
-		RealityPrivateKey: genRealityKey(t),
-		RealityPublicKey:  genRealityKey(t),
-		RealityShortID:    "01020304",
-		Enabled:           true,
-	}
-}
-
-func inboundMap(cfg *xray.Config) map[string]xray.InboundConfig {
-	out := make(map[string]xray.InboundConfig, len(cfg.Inbounds))
-	for _, inb := range cfg.Inbounds {
-		out[inb.Tag] = inb
-	}
-	return out
-}
-
-func outboundJSONMap(t *testing.T, cfg *xray.Config) map[string]map[string]any {
-	t.Helper()
-	out := make(map[string]map[string]any, len(cfg.Outbounds))
-	for _, raw := range cfg.Outbounds {
-		var m map[string]any
-		require.NoError(t, json.Unmarshal(raw, &m))
-		out[requireString(t, m["tag"])] = m
-	}
-	return out
-}
 
 func TestValidateWGIP(t *testing.T) {
 	require.NoError(t, topology.ValidateWGIP(""))
@@ -821,7 +782,7 @@ func TestBuildSubscriptionEndpointsFromChains(t *testing.T) {
 		{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusDisabled},
 	}
 
-	eps := buildSubscriptionEndpointsFromChains([]topology.NodeConfig{n1, n2, n3, n4, n5Disabled}, chains, bindings, topology.SubscriptionOptions{})
+	eps := buildSubscriptionEndpointsFromChains([]topology.NodeConfig{n1, n2, n3, n4, n5Disabled}, chains, bindings)
 	// Expect:
 	// - Chain 1 (publish_ipv6=false on dual-stack): IPv4 only, Port 443 (even with ExitSNIMux=true)
 	// - Chain 2 (publish_ipv6=true on dual-stack): IPv4 ("c2-pubv6") + IPv6 ("c2-pubv6 (IPv6)"), Port 4443
@@ -941,7 +902,7 @@ func TestGraphDisabledStagingNodeAndWG0OnlyDownstreamHop(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, iuExit)
 
-	eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
+	eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings)
 	require.Len(t, eps, 1)
 	assert.Equal(t, "192.0.2.10", eps[0].Host)
 	assert.Equal(t, clientUUID, eps[0].ClientUUID)
@@ -961,7 +922,7 @@ func TestGraphDisabledStagingNodeAndWG0OnlyDownstreamHop(t *testing.T) {
 	require.Error(t, err)
 	assert.Empty(t, buildSubscriptionEndpointsFromChains(badEntryState.Nodes, badEntryState.Chains, []topology.SubscriptionBinding{
 		{XrayEmail: "alice", ChainID: 2, ClientUUID: clientUUID, Status: topology.UserStatusActive},
-	}, topology.SubscriptionOptions{}))
+	}))
 }
 
 func TestGraphRejectsReservedBindingEmailPrefixes(t *testing.T) {
@@ -1707,7 +1668,7 @@ func TestPolymorphicGatewayRoutingSigAndSubscriptions(t *testing.T) {
 		{XrayEmail: "bob", ChainID: 3, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 		{XrayEmail: "bob", ChainID: 4, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 	}
-	eps := buildSubscriptionEndpointsFromChains(base.Nodes, subChains, subBindings, topology.SubscriptionOptions{})
+	eps := buildSubscriptionEndpointsFromChains(base.Nodes, subChains, subBindings)
 	require.Len(t, eps, 1)
 	assert.Equal(t, int64(2), eps[0].ChainID)
 	assert.Equal(t, "192.0.2.1", eps[0].Host)
@@ -2419,7 +2380,7 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 		assert.NotContains(t, requireMap(t, requireSlice(t, requireMap(t, requireSlice(t, requireMap(t, exitOut["settings"])["vnext"])[0])["users"])[0]), "flow")
 
 		// Subscriptions follow ClientTransport only, unaffected by TransitTransport.
-		eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
+		eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings)
 		require.Len(t, eps, 2)
 		assert.Equal(t, "tcp", eps[0].Transport)
 		assert.Equal(t, topology.VLESSFlowVision, eps[0].Flow)
@@ -2466,7 +2427,7 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 			require.Errorf(t, err, "BuildNodeConfig(entry, %q)", bad)
 			_, err = BuildInboundUsers(state, "entry")
 			require.Errorf(t, err, "BuildInboundUsers(entry, %q)", bad)
-			eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
+			eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings)
 			assert.Empty(t, eps, "chain targeting node with invalid transit_transport (%q) must not publish endpoints", bad)
 		}
 	})
@@ -2527,7 +2488,7 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 		assert.Equal(t, "client-v4", iu[0].Tag)
 		assert.Equal(t, "client-v6", iu[1].Tag)
 
-		eps := buildSubscriptionEndpointsFromChains(state443.Nodes, state443.Chains, state443.Bindings, topology.SubscriptionOptions{})
+		eps := buildSubscriptionEndpointsFromChains(state443.Nodes, state443.Chains, state443.Bindings)
 		require.Len(t, eps, 1)
 		assert.Equal(t, "192.0.2.10", eps[0].Host)
 		assert.Equal(t, 443, eps[0].Port, "subscription must advertise public port 443, never direct_port")
@@ -2604,7 +2565,7 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 		assert.Contains(t, sig, topology.FormatChainUserEmail("bob", 2))
 
 		// Subscription endpoints advertise public port 443 for both entry_port 0 and 443, and 4443 for dedicated port.
-		eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
+		eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings)
 		require.Len(t, eps, 3)
 		assert.Equal(t, 443, eps[0].Port)
 		assert.Equal(t, 443, eps[1].Port)
@@ -2638,7 +2599,7 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 		assert.Contains(t, err.Error(), "collides with direct_port (8443)")
 		_, err = BuildInboundUsers(stateDefault, "mux-default")
 		require.Error(t, err)
-		assert.Empty(t, buildSubscriptionEndpointsFromChains(stateDefault.Nodes, stateDefault.Chains, stateDefault.Bindings, topology.SubscriptionOptions{}))
+		assert.Empty(t, buildSubscriptionEndpointsFromChains(stateDefault.Nodes, stateDefault.Chains, stateDefault.Bindings))
 
 		nCustomDirect := makeUniversalNode(t, 2, "mux-custom", "192.0.2.31", "")
 		nCustomDirect.ExitSNIMux = true
@@ -2829,7 +2790,7 @@ func TestRegularNodeEntryPort0And443Normalization(t *testing.T) {
 				sig := computeNodeChainRoutingSig(state, nEntry.Name)
 				assert.Contains(t, sig, topology.FormatChainUserEmail("bob", 2))
 
-				eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
+				eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings)
 				require.Len(t, eps, 2)
 				assert.Equal(t, 443, eps[0].Port)
 				assert.Equal(t, 443, eps[1].Port)
@@ -2871,7 +2832,7 @@ func TestRegularNodeEntryPort0And443Normalization(t *testing.T) {
 			},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
-				ha := makeHAProxyTestNode(1, "ha-front", "192.0.2.10", "2001:db8::10", "10.250.0.1", `{"send_proxy_v2":true}`)
+				ha := makeHAProxyTestNode("ha-front", "2001:db8::10", "10.250.0.1", `{"send_proxy_v2":true}`)
 				xr := makeUniversalNode(t, 2, "xr-term", "198.51.100.20", "2001:db8::20")
 				xr.ExitSNIMux = false
 				xr.WGIP = tc.wgIP
@@ -2936,7 +2897,7 @@ func TestRegularNodeEntryPort0And443Normalization(t *testing.T) {
 	})
 
 	t.Run("listener bind collision reports listener port instead of misleading transit port", func(t *testing.T) {
-		ha := makeHAProxyTestNode(1, "ha-front", "192.0.2.10", "", "", `{"send_proxy_v2":true}`)
+		ha := makeHAProxyTestNode("ha-front", "", "", `{"send_proxy_v2":true}`)
 		xr := makeUniversalNode(t, 2, "relay-1", "198.51.100.20", "2001:db8::20")
 		xr.ExitSNIMux = false
 

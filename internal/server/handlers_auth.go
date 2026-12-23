@@ -366,6 +366,22 @@ func (s *Server) routeTOTPRecoveryCodesRegenerate(w http.ResponseWriter, r *http
 	})
 }
 
+func formatStepUpFailureMsg(base string, err error) string {
+	var sfErr *auth.StepUpFailureError
+	if !errors.As(err, &sfErr) || sfErr.AttemptsRemaining <= 0 {
+		return base
+	}
+	noun := "attempts"
+	if sfErr.AttemptsRemaining == 1 {
+		noun = "attempt"
+	}
+	if sfErr.RetryAfter > 0 {
+		waitSec := int(math.Ceil(sfErr.RetryAfter.Seconds()))
+		return fmt.Sprintf("%s (%d %s remaining before session sign-out; wait %ds before retrying)", base, sfErr.AttemptsRemaining, noun, waitSec)
+	}
+	return fmt.Sprintf("%s (%d %s remaining before session sign-out)", base, sfErr.AttemptsRemaining, noun)
+}
+
 func (s *Server) handleStepUpError(w http.ResponseWriter, r *http.Request, sessionID int64, err error, fallbackMsg string) {
 	var backoffErr *auth.TOTPBackoffError
 	switch {
@@ -387,11 +403,11 @@ func (s *Server) handleStepUpError(w http.ResponseWriter, r *http.Request, sessi
 		writeError(w, http.StatusConflict, "conflict", "TOTP is not enabled")
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		// Return 400 (not 401) so an authenticated UI session does not get logged out on a typo.
-		writeError(w, http.StatusBadRequest, "invalid_credentials", "invalid current password")
+		writeError(w, http.StatusBadRequest, "invalid_credentials", formatStepUpFailureMsg("invalid current password", err))
 	case errors.Is(err, auth.ErrTOTPReplay):
-		writeError(w, http.StatusBadRequest, "totp_replayed", "verification code has already been used")
+		writeError(w, http.StatusBadRequest, "totp_replayed", formatStepUpFailureMsg("verification code has already been used", err))
 	case errors.Is(err, auth.ErrInvalidTOTPCode):
-		writeError(w, http.StatusBadRequest, "invalid_totp", "invalid verification code")
+		writeError(w, http.StatusBadRequest, "invalid_totp", formatStepUpFailureMsg("invalid verification code", err))
 	case errors.Is(err, auth.ErrEncryptionRequired):
 		writeServiceUnavailable(w, "TOTP encryption key is not configured")
 	default:

@@ -253,6 +253,9 @@ func (s *Store) ConsumeNodeJoinTokenAndCreateNode(
 		return nil, err
 	}
 	node.ID = nodeID
+	if err := recordInitialNodeCertTx(ctx, tx, nodeID, node); err != nil {
+		return nil, err
+	}
 
 	if _, err := tx.Exec(ctx, `UPDATE node_join_tokens SET used_node_id = $1 WHERE id = $2`, nodeID, tok.ID); err != nil {
 		return nil, mapDBError("store: link join token to node", err)

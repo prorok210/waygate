@@ -913,30 +913,86 @@ func sanitizeClientUserAgent(raw string) string {
 	return out
 }
 
-func (h *subHandler) checkDeviceAccess(w http.ResponseWriter, r *http.Request, token string, now time.Time) (string, bool) {
-	if h.deviceTracker == nil || r == nil {
+// HWIDModeProvider optionally reports a subscription's configured hwid_mode
+// ("off", "warn", or "enforce") so checkDeviceAccess can reject missing X-HWID
+// headers on non-HTML proxy config formats when hwid_mode is "enforce".
+type HWIDModeProvider interface {
+	GetHWIDMode(ctx context.Context, subToken string) (string, error)
+}
+
+func (h *subHandler) hwidModeProvider() HWIDModeProvider {
+	if mp, ok := h.deviceTracker.(HWIDModeProvider); ok {
+		return mp
+	}
+	if mp, ok := h.provider.(HWIDModeProvider); ok {
+		return mp
+	}
+	return nil
+}
+
+func addVaryHeader(h http.Header, token string) {
+	for _, raw := range h.Values("Vary") {
+		for _, existing := range strings.Split(raw, ",") {
+			if strings.EqualFold(strings.TrimSpace(existing), token) {
+				return
+			}
+		}
+	}
+	h.Add("Vary", token)
+}
+
+func (h *subHandler) checkMissingHWIDAccess(w http.ResponseWriter, r *http.Request, token string, format Format) bool {
+	if format == FormatHTML {
+		return true
+	}
+	mp := h.hwidModeProvider()
+	if mp == nil {
+		return true
+	}
+	mode, err := mp.GetHWIDMode(r.Context(), token)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			writePlainError(w, r, http.StatusNotFound, "not found\n")
+			return false
+		}
+		h.logEvent(r.Context(), slog.LevelError, "subscription_device_check_failed")
+		writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(mode), "enforce") {
+		setBaseSecurityHeaders(w.Header())
+		addVaryHeader(w.Header(), HeaderHWID)
+		writeBytesResponse(w, r, http.StatusForbidden, "text/plain; charset=utf-8", []byte("X-HWID header required\n"))
+		return false
+	}
+	return true
+}
+
+func (h *subHandler) checkDeviceAccess(w http.ResponseWriter, r *http.Request, token string, format Format, now time.Time) (string, bool) {
+	if r == nil {
 		return "", true
 	}
-	// Duplicate X-HWID headers are ambiguous and rejected fail-closed.
 	rawValues := r.Header.Values(HeaderHWID)
+	// Duplicate X-HWID headers are ambiguous and rejected fail-closed regardless of deviceTracker wiring.
 	if len(rawValues) > 1 {
 		writePlainError(w, r, http.StatusBadRequest, "duplicate X-HWID header\n")
 		return "", false
 	}
-	// Missing X-HWID is allowed even in "enforce" mode so browser portal HTML views
-	// and subscription clients that do not emit X-HWID remain accessible.
-	if len(rawValues) == 0 {
+	// When hwid_mode is "enforce", missing X-HWID is rejected on non-HTML proxy config
+	// formats while browser HTML portal views remain accessible.
+	if len(rawValues) == 0 || strings.TrimSpace(rawValues[0]) == "" {
+		return "", h.checkMissingHWIDAccess(w, r, token, format)
+	}
+	if h.deviceTracker == nil {
 		return "", true
 	}
 	rawHWID := strings.TrimSpace(rawValues[0])
-	if rawHWID == "" {
-		return "", true
-	}
 	hwidHash, hwidPrefix, ok := sanitizeHWIDHeader(rawHWID)
 	if !ok {
 		writePlainError(w, r, http.StatusBadRequest, "invalid X-HWID header\n")
 		return "", false
 	}
+	addVaryHeader(w.Header(), HeaderHWID)
 	// HEAD requests must remain side-effect free and must not bind slots or bump last_seen_at.
 	if r.Method == http.MethodHead {
 		return "", true
@@ -962,7 +1018,7 @@ func (h *subHandler) checkDeviceAccess(w http.ResponseWriter, r *http.Request, t
 }
 
 func (h *subHandler) serveActiveProfile(w http.ResponseWriter, r *http.Request, token string, profile *Profile, format Format, compat string, now time.Time) {
-	deviceWarning, allowed := h.checkDeviceAccess(w, r, token, now)
+	deviceWarning, allowed := h.checkDeviceAccess(w, r, token, format, now)
 	if !allowed {
 		return
 	}

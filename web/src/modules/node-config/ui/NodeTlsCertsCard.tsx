@@ -167,7 +167,7 @@ export function NodeTlsCertsCard({ node, coreConfig }: NodeTlsCertsCardProps) {
                     {cert.last_error ? (
                       <p
                         className={cn(
-                          'rounded border border-crit-line bg-crit-tint/40 px-2.5 py-1.5 text-[0.75rem] break-words text-crit',
+                          'rounded border border-crit/35 bg-crit-tint/40 px-2.5 py-1.5 text-[0.75rem] break-words text-crit',
                         )}
                         data-testid={`node-tls-cert-error-${cert.id}`}
                       >

@@ -13,7 +13,8 @@
 #
 # What this template does:
 #   - Creates a single unprivileged system user/group: waygate-agent.
-#   - Enforces /etc/waygate-agent (0700) and /var/lib/waygate-agent (0700) owned by waygate-agent:waygate-agent.
+#   - Enforces /etc/waygate-agent (0700), /var/lib/waygate-agent (0700), and
+#     /var/lib/waygate-agent/pki (0700) owned by waygate-agent:waygate-agent.
 #   - Downloads the pinned GoReleaser waygate-agent_<version>_linux_{amd64,arm64}.tar.gz archive
 #     over HTTPS, verifies SHA256SUMS, and installs /usr/local/bin/waygate-agent.
 #   - Runs `waygate-agent join` as non-root user `waygate-agent` passing WAYGATE_JOIN_TOKEN via env
@@ -89,7 +90,7 @@ runcmd:
       getent group waygate-agent >/dev/null || groupadd --system waygate-agent
       id -u waygate-agent >/dev/null 2>&1 || useradd --system --gid waygate-agent --no-create-home --shell "$NOLOGIN" waygate-agent
 
-      install -d -m 0700 -o waygate-agent -g waygate-agent /etc/waygate-agent /var/lib/waygate-agent
+      install -d -m 0700 -o waygate-agent -g waygate-agent /etc/waygate-agent /var/lib/waygate-agent /var/lib/waygate-agent/pki
 
       ARCH="$(uname -m)"
       case "$ARCH" in
@@ -121,7 +122,8 @@ runcmd:
         --ca-sha256 'REPLACE_WITH_64_HEX_CA_SHA256' \
         --name 'edge-eu-01' \
         --config-dir /etc/waygate-agent \
-        --data-dir /var/lib/waygate-agent
+        --data-dir /var/lib/waygate-agent \
+        --pki-dir /var/lib/waygate-agent/pki
 
       systemctl daemon-reload
       systemctl enable --now waygate-agent

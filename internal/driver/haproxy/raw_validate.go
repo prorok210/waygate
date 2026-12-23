@@ -121,7 +121,49 @@ func validateRawHAProxyTextPrechecks(text string) error {
 	if strings.ContainsAny(text, "`\\") || strings.Contains(text, "$(") || strings.Contains(text, "${") {
 		return fmt.Errorf("%w: haproxy config contains forbidden escape or substitution tokens", core.ErrInvalidRawConfig)
 	}
+	if hasDoubleQuotedDollarExpansion(text) {
+		return fmt.Errorf("%w: haproxy config contains forbidden environment expansion inside double quotes", core.ErrInvalidRawConfig)
+	}
 	return nil
+}
+
+func hasDoubleQuotedDollarExpansion(text string) bool {
+	for _, line := range strings.Split(text, "\n") {
+		if lineHasDoubleQuotedDollar(line) {
+			return true
+		}
+	}
+	return false
+}
+
+func isHAProxyCommentStart(line string, idx int) bool {
+	return line[idx] == '#' && (idx == 0 || line[idx-1] == ' ' || line[idx-1] == '\t')
+}
+
+func togglesHAProxySingleQuote(line string, idx int, inSingle bool) bool {
+	return line[idx] == '\'' && (inSingle || strings.IndexByte(line[idx+1:], '\'') >= 0)
+}
+
+func lineHasDoubleQuotedDollar(line string) bool {
+	inDouble := false
+	inSingle := false
+	for i := 0; i < len(line); i++ {
+		if !inDouble && !inSingle && isHAProxyCommentStart(line, i) {
+			return false
+		}
+		if !inDouble && togglesHAProxySingleQuote(line, i, inSingle) {
+			inSingle = !inSingle
+			continue
+		}
+		if !inSingle && line[i] == '"' {
+			inDouble = !inDouble
+			continue
+		}
+		if inDouble && line[i] == '$' {
+			return true
+		}
+	}
+	return false
 }
 
 func tokenizeHAProxyLine(rawLine string, lineNum int) ([]string, error) {
