@@ -1,0 +1,52 @@
+{
+  "components": {
+    "settings-coresettingstab": {
+      "id": "settings-coresettingstab",
+      "path": "./src/modules/settings/ui/CoreSettingsTab.stories.tsx",
+      "name": "CoreSettingsTab",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "CoreSettingsTab",
+        "exportName": "CoreSettingsTab",
+        "filePath": "src/modules/settings/ui/CoreSettingsTab.tsx",
+        "props": {
+          "onDirtyChange": {
+            "name": "onDirtyChange",
+            "required": true,
+            "type": {
+              "name": "(dirty: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "CoreSettingsTabProps",
+              "fileName": "src/modules/settings/ui/CoreSettingsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "CoreSettingsTabProps",
+                "fileName": "src/modules/settings/ui/CoreSettingsTab.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "onDirtyChange": {
+          "name": "onDirtyChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(dirty: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(dirty: boolean) => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}
