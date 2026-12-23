@@ -15,6 +15,7 @@ import {
   ChainDragOverlay,
   ChainMetadataForm,
   ChainProbeSection,
+  ChainQuickPresetsBar,
   ResourceCatalogPanel,
   chainsQueries,
   formatChainEntryPortSummary,
@@ -136,6 +137,10 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
 
   const handleRequestBack = () => {
     if (canMutate && builder.isDirty) {
+      if (!isCreate) {
+        builder.resetDraft();
+        return;
+      }
       setLeaveConfirmOpen(true);
       return;
     }
@@ -269,6 +274,10 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
             />
           ) : null}
         </div>
+      ) : null}
+
+      {isCreate && canMutate ? (
+        <ChainQuickPresetsBar disabled={builder.isSaving} onSelectPreset={builder.applyPreset} />
       ) : null}
 
       <ChainMetadataForm

@@ -14,6 +14,7 @@ import {
   useClusterPending,
 } from '@/modules/cluster';
 import { SSEConnectionStateContext, SSEControlsContext } from '@/modules/live';
+import { useShellAlertsSummarySync } from '../hooks/useShellAlertsSummarySync';
 import { useCommandPaletteShortcut } from '../hooks/useCommandPaletteShortcut';
 import { useShellLiveData } from '../hooks/useShellLiveData';
 import { useSidebarExpanded } from '../hooks/useSidebarExpanded';
@@ -255,6 +256,11 @@ function AppShellView(props: AppShellProps) {
   );
 }
 
+function ShellAlertsSummarySync({ enabled, firingCount }: { enabled: boolean; firingCount: number | null }) {
+  useShellAlertsSummarySync(enabled, firingCount);
+  return null;
+}
+
 function LiveAppShell(props: AppShellProps) {
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
@@ -292,29 +298,35 @@ function LiveAppShell(props: AppShellProps) {
   const resolvedOnMute1h = props.onMuteAlert1h ?? live.muteAlert1h;
 
   return (
-    <AppShellLayout
-      {...props}
-      firingAlerts={resolvedFiringAlerts}
-      activeMutes={resolvedActiveMutes}
-      onMuteAlert1h={resolvedOnMute1h}
-      commandEntities={props.commandEntities}
-      commandLoading={props.commandEntities === undefined ? undefined : false}
-      mutingAlertIds={props.onMuteAlert1h ? undefined : live.mutingAlertIds}
-      mutedAlertIds={props.onMuteAlert1h ? undefined : live.mutedAlertIds}
-      muteError={props.onMuteAlert1h ? undefined : live.muteError}
-      onDismissMuteError={props.onMuteAlert1h ? undefined : live.dismissMuteError}
-      notificationsOpen={notificationsOpen}
-      onNotificationsOpenChange={setNotificationsOpen}
-      commandOpen={commandOpen}
-      onCommandOpenChange={setCommandOpen}
-      pendingChanges={props.pendingChanges !== undefined ? props.pendingChanges : pendingState.pending}
-      applyModalOpen={applyModalOpen}
-      onApplyModalOpenChange={handleApplyModalOpenChange}
-      loadingPending={props.pendingChanges === undefined && pendingState.isFetching}
-      applyingPending={pendingState.isApplying}
-      applyPendingError={pendingState.applyError}
-      onConfirmApplyPending={pendingState.applyChanges}
-    />
+    <>
+      <ShellAlertsSummarySync
+        enabled={props.firingAlerts === undefined}
+        firingCount={live.firingAlertsLoaded ? resolvedFiringAlerts.length : null}
+      />
+      <AppShellLayout
+        {...props}
+        firingAlerts={resolvedFiringAlerts}
+        activeMutes={resolvedActiveMutes}
+        onMuteAlert1h={resolvedOnMute1h}
+        commandEntities={props.commandEntities}
+        commandLoading={props.commandEntities === undefined ? undefined : false}
+        mutingAlertIds={props.onMuteAlert1h ? undefined : live.mutingAlertIds}
+        mutedAlertIds={props.onMuteAlert1h ? undefined : live.mutedAlertIds}
+        muteError={props.onMuteAlert1h ? undefined : live.muteError}
+        onDismissMuteError={props.onMuteAlert1h ? undefined : live.dismissMuteError}
+        notificationsOpen={notificationsOpen}
+        onNotificationsOpenChange={setNotificationsOpen}
+        commandOpen={commandOpen}
+        onCommandOpenChange={setCommandOpen}
+        pendingChanges={props.pendingChanges !== undefined ? props.pendingChanges : pendingState.pending}
+        applyModalOpen={applyModalOpen}
+        onApplyModalOpenChange={handleApplyModalOpenChange}
+        loadingPending={props.pendingChanges === undefined && pendingState.isFetching}
+        applyingPending={pendingState.isApplying}
+        applyPendingError={pendingState.applyError}
+        onConfirmApplyPending={pendingState.applyChanges}
+      />
+    </>
   );
 }
 

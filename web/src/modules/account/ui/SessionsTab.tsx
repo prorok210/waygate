@@ -16,17 +16,27 @@ export function SessionsTab() {
       key: 'client',
       header: t('account.sessions.columns.client'),
       renderCell: (row) => (
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2">
           <span
-            className="type-table max-w-[320px] truncate text-fg"
+            className="type-table min-w-0 max-w-[300px] flex-1 truncate text-fg"
             title={row.user_agent || t('account.sessions.unknownClient')}
           >
             {row.user_agent || t('account.sessions.unknownClient')}
           </span>
           {row.current ? (
-            <StatusBadge variant="active" size="sm" label={t('account.sessions.currentSessionBadge')} />
+            <StatusBadge
+              variant="active"
+              size="sm"
+              className="shrink-0 whitespace-nowrap"
+              label={t('account.sessions.currentSessionBadge')}
+            />
           ) : (
-            <StatusBadge variant="info" size="sm" label={t('account.sessions.activeBadge')} />
+            <StatusBadge
+              variant="info"
+              size="sm"
+              className="shrink-0 whitespace-nowrap"
+              label={t('account.sessions.activeBadge')}
+            />
           )}
         </div>
       ),
@@ -62,6 +72,8 @@ export function SessionsTab() {
       key: 'actions',
       header: t('account.sessions.columns.actions'),
       align: 'right',
+      stickyLast: true,
+      className: 'w-[1%] whitespace-nowrap pl-2 last:pr-3',
       renderCell: (row) =>
         row.current ? (
           <Button
@@ -96,9 +108,19 @@ export function SessionsTab() {
           {row.user_agent || t('account.sessions.unknownClient')}
         </span>
         {row.current ? (
-          <StatusBadge variant="active" size="sm" label={t('account.sessions.currentSessionBadge')} />
+          <StatusBadge
+            variant="active"
+            size="sm"
+            className="shrink-0 whitespace-nowrap"
+            label={t('account.sessions.currentSessionBadge')}
+          />
         ) : (
-          <StatusBadge variant="info" size="sm" label={t('account.sessions.activeBadge')} />
+          <StatusBadge
+            variant="info"
+            size="sm"
+            className="shrink-0 whitespace-nowrap"
+            label={t('account.sessions.activeBadge')}
+          />
         )}
       </div>
 

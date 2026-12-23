@@ -13,6 +13,11 @@ import {
   parseCoreConfigJsonText,
   resolveRenderedFilename,
 } from '../model/nodeCoreModel';
+import {
+  type CoreQuickPresetId,
+  buildCoreQuickPresetConfig,
+  resolveMatchingCoreQuickPreset,
+} from '../model/coreQuickPresets';
 import { withStarterSingboxInbound } from '../model/singboxModel';
 import {
   buildWorkbenchDiffState,
@@ -37,6 +42,7 @@ export interface UseNodeConfigWorkbenchOptions {
   dnsProvider?: Pick<Schemas['ProviderDTO'], 'id' | 'name' | 'kind'>;
   initialDriver?: 'xray' | 'haproxy' | 'singbox';
   initialMode?: 'managed' | 'raw';
+  initialPreset?: CoreQuickPresetId;
   onDirtyChange?: (dirty: boolean) => void;
   onSaveSuccess?: (applied: boolean) => void;
 }
@@ -47,6 +53,7 @@ export function useNodeConfigWorkbench({
   dnsProvider,
   initialDriver,
   initialMode,
+  initialPreset,
   onDirtyChange,
   onSaveSuccess,
 }: UseNodeConfigWorkbenchOptions) {
@@ -93,12 +100,15 @@ export function useNodeConfigWorkbench({
       overrideCoreType: activeOverrides?.coreType,
     });
   const initialDriverConfig = useMemo(() => {
-    if (draftCoreType === savedCoreType) {
-      return snapshot?.core_config ?? {};
-    }
-    const baseDefault = cloneConfigObject(cores.find((c) => c.type === draftCoreType)?.default_config);
+    const matchedPreset = resolveMatchingCoreQuickPreset(initialPreset, draftCoreType);
+    if (draftCoreType === savedCoreType && !matchedPreset) return snapshot?.core_config ?? {};
+    const baseDefault =
+      draftCoreType === savedCoreType
+        ? cloneConfigObject(snapshot?.core_config)
+        : cloneConfigObject(cores.find((c) => c.type === draftCoreType)?.default_config);
+    if (matchedPreset) return buildCoreQuickPresetConfig(matchedPreset, baseDefault);
     return draftCoreType === 'singbox' ? withStarterSingboxInbound(baseDefault) : baseDefault;
-  }, [cores, draftCoreType, savedCoreType, snapshot?.core_config]);
+  }, [cores, draftCoreType, initialPreset, savedCoreType, snapshot?.core_config]);
   const draftCoreConfig: Record<string, unknown> = useMemo(
     () => activeOverrides?.coreConfig ?? initialDriverConfig,
     [activeOverrides?.coreConfig, initialDriverConfig],

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { ApiError } from '@/api/client';
@@ -48,6 +48,13 @@ export function useSubscriptionsPage() {
   const [mirrorDefaultsDirty, setMirrorDefaultsDirty] = useState(false);
   const [pendingMirrorLeave, setPendingMirrorLeave] = useState<PendingMirrorLeave | null>(null);
   const allowLeaveRef = useRef(false);
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    },
+    [],
+  );
 
   const isMirrorDefaultsDirty =
     canMutate && activeTab === 'mirrors' && activeMirrorSection === 'defaults' && mirrorDefaultsDirty;
@@ -83,6 +90,12 @@ export function useSubscriptionsPage() {
     setPrevUrlSearch(urlSearch);
     setSearchText(urlSearch);
   }
+  useEffect(() => {
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
+  }, [urlSearch]);
   const pageSize = parseListPageSize(searchParams.get('limit'));
   const offset = parseListOffset(searchParams.get('offset'));
   const page = Math.floor(offset / pageSize);
@@ -179,7 +192,15 @@ export function useSubscriptionsPage() {
       : t('subscriptions.loadError')
     : null;
 
+  const clearPendingSearchDebounce = () => {
+    if (searchDebounceRef.current) {
+      clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
+    }
+  };
+
   const commitTab = (next: SubscriptionsTab) => {
+    clearPendingSearchDebounce();
     setMirrorDefaultsDirty(false);
     updateSearchParams(
       next === 'mirrors'
@@ -191,6 +212,7 @@ export function useSubscriptionsPage() {
   };
 
   const commitMirrorSection = (next: MirrorsSectionView) => {
+    clearPendingSearchDebounce();
     setMirrorDefaultsDirty(false);
     updateSearchParams({
       tab: 'mirrors',
@@ -301,7 +323,16 @@ export function useSubscriptionsPage() {
     },
     setSearch: (val: string) => {
       setSearchText(val);
-      updateSearchParams({ q: val.trim() || null, search: null, offset: null });
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+      const trimmed = val.trim() || null;
+      if (!trimmed) {
+        updateSearchParams({ q: null, search: null, offset: null });
+        return;
+      }
+      searchDebounceRef.current = setTimeout(() => {
+        searchDebounceRef.current = null;
+        updateSearchParams({ q: trimmed, search: null, offset: null });
+      }, 250);
     },
     setUserFilter: (val: string) => updateSearchParams({ user_id: val || null, offset: null }),
     setStatusFilter: (val: SubscriptionStatusFilter) =>
@@ -318,6 +349,8 @@ export function useSubscriptionsPage() {
     openDelivery: (subId: number) => updateSearchParams({ sub: String(subId) }),
     closeDelivery: () => updateSearchParams({ sub: null }),
     resetAllFilters: () => {
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
       setSearchText('');
       updateSearchParams({ status: null, user_id: null, q: null, search: null, offset: null });
     },

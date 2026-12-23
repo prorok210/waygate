@@ -391,7 +391,7 @@ export function DataTable<T>({
                               e.stopPropagation();
                               expandable.onToggle(key, row);
                             }}
-                            className="waygate-touch-target grid size-7 place-items-center rounded-sm text-fg-secondary hover:bg-elevated hover:text-fg"
+                            className="waygate-touch-target grid size-9 place-items-center rounded-sm text-fg-secondary hover:bg-elevated hover:text-fg md:size-7"
                           >
                             <Chevron size={14} direction={isExpanded ? 'down' : 'right'} />
                           </button>

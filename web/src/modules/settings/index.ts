@@ -10,12 +10,24 @@ export {
   getUtf8ByteLength,
   hasAsciiControlChars,
   parseManualMirrorUrlLines,
+  resolveAccessSection,
+  resolveClientsSection,
+  resolveInfrastructureSection,
+  resolveLegacySettingsRedirect,
   resolveSettingsTab,
   validateCoreForm,
   validateGeneralForm,
   validateSingleManualMirrorUrl,
 } from './model/settingsUtils';
-export type { CoreFormState, GeneralFormState, SettingsTabId } from './model/settingsUtils';
+export type {
+  AccessSettingsSectionId,
+  ClientsSettingsSectionId,
+  CoreFormState,
+  GeneralFormState,
+  InfrastructureSettingsSectionId,
+  LegacySettingsTabId,
+  SettingsTabId,
+} from './model/settingsUtils';
 export {
   SUB_PAGE_APPS,
   parseChatIdInput,

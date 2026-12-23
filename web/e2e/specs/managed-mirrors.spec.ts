@@ -536,7 +536,7 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
         isolated.adminCredentials.password,
       );
       await page.goto(`${isolated.baseURL}/providers`);
-      await expect(page).toHaveURL(/\/settings\?tab=dns$/);
+      await expect(page).toHaveURL(/\/settings\?tab=infrastructure&section=dns$/);
       await expect(page.getByRole('table').getByText('cf-dns-e2e')).toBeVisible({ timeout: 10_000 });
 
       // Legacy /settings?tab=mirrors bookmark redirects cleanly to Subscriptions -> Mirrors -> Defaults & Zones

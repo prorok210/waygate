@@ -92,7 +92,7 @@ export function KPICard({
           <span
             title={title}
             className={cn(
-              'truncate text-[0.8125rem] font-medium',
+              'line-clamp-2 leading-snug text-[0.8125rem] font-medium',
               inChart ? 'text-fg-on-kpi' : 'text-fg-secondary',
             )}
           >

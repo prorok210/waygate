@@ -37,7 +37,7 @@ export function getButtonClassName(
   const isIconOnly = variant === 'icon-only';
   return cn(
     'waygate-touch-target inline-flex shrink-0 items-center justify-center rounded-md whitespace-nowrap select-none',
-    'transition-[transform,opacity,background-color,border-color,color,box-shadow] duration-150 ease-out',
+    'transition-[transform,background-color,border-color,color,box-shadow] duration-150 ease-out',
     'active:scale-[0.98] active:brightness-95 disabled:cursor-not-allowed disabled:opacity-45 disabled:active:scale-100 disabled:active:brightness-100',
     VARIANT_CLASSES[variant],
     isIconOnly ? ICON_ONLY_SIZE_CLASSES[size] : SIZE_CLASSES[size],

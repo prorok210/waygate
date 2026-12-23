@@ -136,7 +136,7 @@ export function ChainsTable({
       renderCell: (chain) => {
         const pathSummary = formatChainPathSummary(chain, nodesById, gatewaysById);
         return (
-          <div className="flex max-w-[240px] flex-col gap-0.5 xl:max-w-[320px]">
+          <div className="flex max-w-[190px] flex-col gap-0.5 xl:max-w-[240px]">
             <TwoLineEntityCell
               title={chain.name}
               subtitle={chain.label || t('chains.noDisplayLabel')}
@@ -166,7 +166,7 @@ export function ChainsTable({
       key: 'hops',
       header: t('chains.colHops'),
       renderCell: (chain) => (
-        <span className="type-table min-w-[76px] whitespace-nowrap tabular-nums text-fg-secondary inline-block">
+        <span className="type-table whitespace-nowrap tabular-nums text-fg-secondary inline-block">
           {formatHops(chain.hops.length)}
         </span>
       ),
@@ -182,10 +182,7 @@ export function ChainsTable({
       renderCell: (chain) => {
         const label = formatLocalizedEgressLabel(chain, gatewaysById, t);
         return (
-          <span
-            title={label}
-            className="type-table block max-w-[140px] truncate text-fg xl:max-w-none xl:whitespace-nowrap"
-          >
+          <span title={label} className="type-table block max-w-[120px] truncate text-fg xl:max-w-[145px]">
             {label}
           </span>
         );
@@ -219,6 +216,8 @@ export function ChainsTable({
             key: 'actions',
             header: t('chains.colActions'),
             align: 'right' as const,
+            stickyLast: true,
+            className: 'w-[1%] whitespace-nowrap pl-2 last:pr-3',
             renderCell: (chain: Schemas['ChainDTO']) => {
               const isProbing = probingChainIds.has(chain.id);
               return (
@@ -240,7 +239,7 @@ export function ChainsTable({
                   <Button
                     variant="danger-ghost"
                     size="sm"
-                    className="size-8 p-0"
+                    className="size-9 p-0 md:size-8"
                     aria-label={t('common.delete')}
                     title={t('common.delete')}
                     onClick={() => onDeleteChain(chain)}
@@ -362,7 +361,7 @@ export function ChainsTable({
               aria-pressed={active}
               onClick={() => onStatusFilterChange(pill.key)}
               className={cn(
-                'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-sm border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150 ease-out',
+                'waygate-touch-target waygate-pill inline-flex h-9 items-center justify-center rounded-sm border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150 ease-out md:h-7',
                 active
                   ? 'waygate-pill-active border-accent-signal/35 text-fg'
                   : 'border-transparent text-fg-secondary hover:text-fg',

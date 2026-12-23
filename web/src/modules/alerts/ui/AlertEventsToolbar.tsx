@@ -79,13 +79,13 @@ export function AlertEventsToolbar({
   }));
 
   return (
-    <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+    <div className="grid w-full grid-cols-2 items-center gap-2 sm:flex sm:w-auto sm:flex-wrap">
       <TextInput
         aria-label={t('alerts.events.searchLabel')}
         placeholder={t('alerts.events.searchPlaceholder')}
         value={search}
         onChange={(e) => onSearchChange(e.target.value)}
-        className="h-9 w-full text-[0.8125rem] md:h-9 md:text-[0.8125rem] sm:w-48"
+        className="col-span-2 h-9 w-full text-[0.8125rem] md:h-9 md:text-[0.8125rem] sm:w-44"
       />
 
       <Select
@@ -95,7 +95,7 @@ export function AlertEventsToolbar({
         value={stateFilter}
         options={stateOptions}
         onValueChange={(next) => onStateFilterChange(next as 'all' | Schemas['AlertEventState'])}
-        className="w-full sm:w-auto sm:min-w-[125px]"
+        className="w-full sm:w-auto sm:min-w-[104px]"
       />
 
       <Select
@@ -105,7 +105,7 @@ export function AlertEventsToolbar({
         value={severityFilter}
         options={severityOptions}
         onValueChange={(next) => onSeverityFilterChange(next as 'all' | Schemas['AlertSeverity'])}
-        className="w-full sm:w-auto sm:min-w-[130px]"
+        className="w-full sm:w-auto sm:min-w-[108px]"
       />
 
       <Select
@@ -115,7 +115,7 @@ export function AlertEventsToolbar({
         value={sourceFilter}
         options={sourceOptions}
         onValueChange={(next) => onSourceFilterChange(next as 'all' | Schemas['AlertEventSource'])}
-        className="w-full sm:w-auto sm:min-w-[125px]"
+        className="w-full sm:w-auto sm:min-w-[104px]"
       />
 
       <Select
@@ -125,7 +125,7 @@ export function AlertEventsToolbar({
         value={nodeFilter}
         options={nodeOptions}
         onValueChange={onNodeFilterChange}
-        className="w-full sm:w-auto sm:min-w-[135px]"
+        className="w-full sm:w-auto sm:min-w-[112px]"
       />
 
       <Select
@@ -135,7 +135,7 @@ export function AlertEventsToolbar({
         value={ruleFilter}
         options={ruleOptions}
         onValueChange={onRuleFilterChange}
-        className="w-full sm:w-auto sm:min-w-[140px]"
+        className="w-full sm:w-auto sm:min-w-[116px]"
       />
 
       <Select
@@ -145,7 +145,7 @@ export function AlertEventsToolbar({
         value={String(eventLimit)}
         options={limitOptions}
         onValueChange={(next) => onLimitChange(Number.parseInt(next, 10) as AlertEventLimit)}
-        className="w-full sm:w-auto sm:min-w-[120px]"
+        className="w-full sm:w-auto sm:min-w-[104px]"
       />
     </div>
   );

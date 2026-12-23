@@ -15,6 +15,7 @@ import {
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { resolveInstalledCoreInfo, resolveSingboxTelemetrySupport } from '@/modules/nodes';
+import { CORE_QUICK_PRESETS } from '../model/coreQuickPresets';
 
 export interface NodeCoreSetupViewProps {
   node: Schemas['NodeDTO'];
@@ -107,6 +108,34 @@ export function NodeCoreSetupView({
         </h2>
         <p className="type-meta max-w-2xl text-fg-secondary">{t('nodes.coreSetup.subtitle')}</p>
       </div>
+
+      {canMutate ? (
+        <section
+          aria-label={t('nodes.coreSetup.presets.title')}
+          data-testid="core-quick-presets"
+          className="waygate-card flex flex-col gap-2.5 rounded-lg border border-line-hairline bg-surface px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between"
+        >
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="type-table font-semibold text-fg">{t('nodes.coreSetup.presets.title')}</span>
+            <span className="type-meta text-fg-secondary">{t('nodes.coreSetup.presets.subtitle')}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {CORE_QUICK_PRESETS.map((preset) => (
+              <Link
+                key={preset.id}
+                to="/nodes/$id/core/edit"
+                params={{ id: String(node.id) }}
+                search={{ driver: preset.driver, preset: preset.id }}
+                title={t(preset.descriptionId)}
+                data-testid={`core-preset-${preset.id}`}
+                className={getButtonClassName('secondary', 'sm')}
+              >
+                {t(preset.labelId)}
+              </Link>
+            ))}
+          </div>
+        </section>
+      ) : null}
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         {cards.map((card) => {

@@ -5,8 +5,8 @@ export const nodesWorkbenchRu = {
   coreFieldsShow: 'Поля ядра ({{count}})',
   coreFieldsHide: 'Скрыть поля ядра',
   hashParity: 'Хеши:',
-  agentDryRunChecked: 'Dry-Run агента: ОК',
-  agentDryRunFailed: 'Dry-Run агента: ошибка',
+  agentDryRunChecked: 'Пробный запуск агента: ОК',
+  agentDryRunFailed: 'Пробный запуск агента: ошибка',
   controlPlaneChecked: 'Проверено сервером',
   controlPlaneFailed: 'Ошибка проверки',
   revealSecrets: 'Показать секреты',
@@ -64,10 +64,10 @@ export const nodesWorkbenchRu = {
   validateDryRun: 'Проверить',
   validateDryRunTooltip:
     'Проверить конфиг на сервере и выполнить dry-run (xray -test / sing-box check / haproxy -c) на живом агенте без применения',
-  saveOnly: 'Сохранить в план',
+  saveOnly: 'Сохранить черновик',
   saveOnlyTooltip:
-    'Сохранить конфигурацию в план применения без перезапуска ядра. Активные сессии не затронуты до применения.',
-  saveAndApply: 'Сохранить и применить',
+    'Сохранить черновик в план применения без перезапуска ядра. Активные сессии не затронуты до применения.',
+  saveAndApply: 'Применить сейчас',
   saveAndApplyTooltip: 'Сохранить, отправить конфиг на агент узла и перезагрузить ядро прокси',
   resetDialogTitle: 'Сбросить конфигурацию в Конструктор?',
   resetDialogDescription:
@@ -113,7 +113,7 @@ export const nodesWorkbenchRu = {
   rawBufferLabel: 'Редактор конфигурации ядра',
   templateBudgetLabel: 'Шаблон: {{budget}}',
   narrowViewportCaution:
-    'Внимание: правки шаблона и кода конфига на узком экране рекомендуется проверять через Dry-Run.',
+    'Внимание: правки шаблона и кода конфига на узком экране рекомендуется проверять пробным запуском (Проверить).',
   templatePlaceholder: 'Введите Go-шаблон или JSON-переопределения…',
   rawPlaceholder: 'Вставьте JSON Xray / sing-box или конфигурацию HAProxy…',
   loadFromRendered: 'Загрузить из рендера',

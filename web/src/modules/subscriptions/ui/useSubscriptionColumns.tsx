@@ -34,7 +34,7 @@ export function useSubscriptionColumns(
   if (opts.canMutate) {
     cols.push({
       key: 'select',
-      className: 'w-10',
+      className: 'w-9 px-1.5 xl:px-2',
       header: (
         <label
           onClick={(e) => e.stopPropagation()}
@@ -70,8 +70,9 @@ export function useSubscriptionColumns(
     {
       key: 'name',
       header: t('subscriptions.columns.nameUser'),
+      className: 'px-1.5 xl:px-2',
       renderCell: (sub) => (
-        <div className="flex max-w-[165px] min-w-0 flex-col gap-0.5 xl:max-w-none">
+        <div className="flex max-w-[145px] min-w-0 flex-col gap-0.5 xl:max-w-[168px]">
           <span
             translate="no"
             className="type-table truncate text-fg transition-colors duration-150 group-hover:text-accent-signal"
@@ -98,6 +99,7 @@ export function useSubscriptionColumns(
     {
       key: 'status',
       header: t('subscriptions.columns.status'),
+      className: 'px-1.5 xl:px-2',
       renderCell: (sub) => (
         <StatusBadge variant={sub.status} label={t(`subscriptions.statuses.${sub.status}`)} />
       ),
@@ -105,8 +107,9 @@ export function useSubscriptionColumns(
     {
       key: 'usage',
       header: t('subscriptions.columns.usage'),
+      className: 'px-1.5 xl:px-2',
       renderCell: (sub) => (
-        <div className="min-w-[115px] xl:min-w-[148px]">
+        <div className="min-w-[100px] xl:min-w-[116px]">
           <QuotaDisplay
             usedBytes={sub.traffic_used_bytes}
             limitBytes={sub.traffic_limit_bytes}
@@ -119,6 +122,7 @@ export function useSubscriptionColumns(
     {
       key: 'expiry',
       header: t('subscriptions.columns.expiry'),
+      className: 'px-1.5 xl:px-2',
       renderCell: (sub) => (
         <span className="type-mono-sm whitespace-nowrap text-fg-secondary">
           {formatDateShortUTC(sub.expire_at, t('common.never'))}
@@ -128,6 +132,7 @@ export function useSubscriptionColumns(
     {
       key: 'chains',
       header: t('subscriptions.columns.chains'),
+      className: 'px-1.5 xl:px-2',
       renderCell: (sub) => {
         const inherited = Math.max(0, (sub.effective_chain_ids?.length ?? 0) - sub.chain_ids.length);
         return (
@@ -145,12 +150,15 @@ export function useSubscriptionColumns(
     {
       key: 'online_ips',
       header: t('subscriptions.columns.onlineIps'),
+      className: 'px-1.5 xl:px-2',
       renderCell: (sub) => <OnlineIpsList ips={extractSubscriptionOnlineIps(sub)} />,
     },
     {
       key: 'actions',
       header: t('subscriptions.columns.actions'),
       align: 'right',
+      stickyLast: true,
+      className: 'w-[1%] whitespace-nowrap pl-1.5 xl:pl-2 last:pr-3',
       renderCell: (sub) => (
         <div
           className="flex flex-nowrap items-center justify-end gap-1.5"

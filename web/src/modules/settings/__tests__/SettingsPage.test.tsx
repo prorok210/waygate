@@ -162,10 +162,10 @@ describe('SettingsPage (S17)', () => {
     const tablist = screen.getByRole('tablist', { name: 'System settings sections' });
     expect(tablist).toBeInTheDocument();
 
-    const generalTab = screen.getByRole('tab', { name: 'General & Routing' });
-    const coreTab = screen.getByRole('tab', { name: 'Core & Templates' });
-    const dnsTab = screen.getByRole('tab', { name: 'DNS' });
-    const systemTab = screen.getByRole('tab', { name: 'System' });
+    const generalTab = screen.getByRole('tab', { name: 'General' });
+    const coreTab = screen.getByRole('tab', { name: 'Client Experience' });
+    const dnsTab = screen.getByRole('tab', { name: 'Infrastructure' });
+    const systemTab = screen.getByRole('tab', { name: 'Access & System' });
     expect(dnsTab).toBeInTheDocument();
 
     expect(generalTab).toHaveAttribute('aria-selected', 'true');
@@ -229,10 +229,10 @@ describe('SettingsPage (S17)', () => {
     await user.type(titleInput, 'Waygate Edge');
 
     // Dirty guard triggers when switching tabs
-    await user.click(screen.getByRole('tab', { name: 'Core & Templates' }));
+    await user.click(screen.getByRole('tab', { name: 'Client Experience' }));
     expect(screen.getByText('Unsaved Settings')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Keep Editing' }));
-    expect(screen.getByRole('tab', { name: 'General & Routing' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: 'General' })).toHaveAttribute('aria-selected', 'true');
 
     await user.clear(screen.getByLabelText(/Profile Update Interval/i));
     await user.type(screen.getByLabelText(/Profile Update Interval/i), '24');
@@ -359,7 +359,7 @@ describe('SettingsPage (S17)', () => {
     const oversized = 'x'.repeat(256 * 1024 + 50);
     fireEvent.change(xrayInput, { target: { value: oversized } });
 
-    await user.click(screen.getByRole('button', { name: 'Save Core Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Save Export Settings' }));
 
     expect((await screen.findAllByText(/Xray JSON template exceeds maximum size/i)).length).toBeGreaterThan(
       0,
@@ -367,7 +367,7 @@ describe('SettingsPage (S17)', () => {
     expect(fetchSpy).not.toHaveBeenCalledWith('/api/v1/settings', expect.objectContaining({ method: 'PUT' }));
 
     fireEvent.change(xrayInput, { target: { value: '{"outbounds":[]}' } });
-    await user.click(screen.getByRole('button', { name: 'Save Core Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Save Export Settings' }));
 
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith('/api/v1/settings', expect.objectContaining({ method: 'PUT' }));
@@ -407,7 +407,7 @@ describe('SettingsPage (S17)', () => {
     expect(screen.queryByTestId('core-expert-override-panel')).not.toBeInTheDocument();
 
     // Clicking Save with an invalid template while collapsed auto-expands the Expert Override panel
-    await user.click(screen.getByRole('button', { name: 'Save Core Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Save Export Settings' }));
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     expect(await screen.findByText(/cannot contain NUL bytes/i)).toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalledWith('/api/v1/settings', expect.objectContaining({ method: 'PUT' }));
@@ -417,7 +417,7 @@ describe('SettingsPage (S17)', () => {
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByTestId('core-expert-override-panel')).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Save Core Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Save Export Settings' }));
     expect(toggle).toHaveAttribute('aria-expanded', 'true');
     const clashInput = await screen.findByLabelText(/Clash YAML Template Source/i);
 
@@ -430,7 +430,7 @@ describe('SettingsPage (S17)', () => {
     expect(clashInput).toHaveFocus();
     expect(clashInput).toHaveValue('port: 7890');
 
-    await user.click(screen.getByRole('button', { name: 'Save Core Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Save Export Settings' }));
     await waitFor(() => {
       expect(fetchSpy).toHaveBeenCalledWith('/api/v1/settings', expect.objectContaining({ method: 'PUT' }));
     });
@@ -822,7 +822,7 @@ describe('SettingsPage (S17)', () => {
     expect(await screen.findByText(/Probe URL must use http:\/\/ or https:\/\//i)).toBeInTheDocument();
 
     // Editing probe settings without saving triggers dirty guard on tab switch
-    await user.click(screen.getByRole('tab', { name: 'Core & Templates' }));
+    await user.click(screen.getByRole('tab', { name: 'Client Experience' }));
     expect(screen.getByText('Unsaved Settings')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Keep Editing' }));
 
@@ -1010,5 +1010,52 @@ describe('SettingsPage (S17)', () => {
         }),
       ),
     );
+  });
+
+  it('guards dirty edits when switching Client Experience sub-sections', async () => {
+    const user = userEvent.setup({ delay: null });
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/v1/settings/subscription-page')) {
+        return jsonResponse({
+          title: 'Waygate Access',
+          subtitle: 'Fast connect',
+          support_url: 'https://support.example.com',
+          announcement: '',
+          default_lang: 'en',
+          default_theme: 'system',
+          enabled_apps: ['happ', 'v2rayng'],
+          custom_template_enabled: false,
+          custom_template_html: '',
+          using_template_file: false,
+        });
+      }
+      if (url.endsWith('/api/v1/settings/subscription-page/preview')) {
+        return jsonResponse({ html: '<html></html>', csp: "default-src 'none'" });
+      }
+      if (url.endsWith('/api/v1/settings/core')) {
+        return jsonResponse({
+          xhttp_path: '/ws',
+          default_fingerprint: 'chrome',
+          default_cover_tls_port: 9443,
+          default_direct_port: 8443,
+          default_transit_port: 8444,
+          xray_config_template: '',
+          haproxy_config_template: '',
+          singbox_config_template: '',
+        });
+      }
+      return jsonResponse({});
+    });
+
+    renderSettingsPage('/settings?tab=clients');
+
+    const titleInput = await screen.findByLabelText(/Page Title/i);
+    await user.type(titleInput, ' Updated');
+
+    await user.click(screen.getByRole('radio', { name: /Export Templates/i }));
+    expect(await screen.findByText('Unsaved Settings')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Keep Editing' }));
+    expect(screen.getByRole('radio', { name: /Subscription Page/i })).toBeChecked();
   });
 });

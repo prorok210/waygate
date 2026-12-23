@@ -36,7 +36,7 @@ test.describe('PR-7 Security-vs-UX Balance Flows', () => {
     await expect(page.getByTestId('elevated-session-pill')).toHaveCount(0);
 
     // 3. Navigate to API Tokens tab -> create triggers step-up dialog -> reveals token once -> revoke.
-    await page.getByRole('tab', { name: 'API Tokens' }).click();
+    await page.getByRole('radio', { name: 'API Tokens' }).click();
     await expect(page.getByRole('heading', { name: 'API Tokens', exact: true })).toBeVisible();
 
     await page.getByRole('button', { name: 'Create Token' }).first().click();
@@ -88,7 +88,7 @@ test.describe('PR-7 Security-vs-UX Balance Flows', () => {
     await expect(page.getByRole('heading', { name: 'PostgreSQL Database' })).toBeVisible();
     await expect(page.getByRole('heading', { name: 'Proxy & TLS Self-Check' })).toHaveCount(0);
     await expect(page.getByRole('heading', { name: 'Encryption Health' })).toHaveCount(0);
-    await expect(page.getByRole('tab', { name: 'API Tokens' })).toHaveCount(0);
+    await expect(page.getByRole('radio', { name: 'API Tokens' })).toHaveCount(0);
 
     // Sanity check /api/v1/auth/me exposes new fields.
     const me = await ownerApi.get<Schemas['MeResponse']>('/api/v1/auth/me');

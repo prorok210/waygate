@@ -155,7 +155,7 @@ export function MirrorFormACMESection({
                 <InlineAlertBanner severity="warning" message={t('mirrors.form.noDnsProvidersHint')} />
                 <Link
                   to="/settings"
-                  search={{ tab: 'dns' }}
+                  search={{ tab: 'infrastructure', section: 'dns' }}
                   className="type-meta w-fit text-accent-signal hover:underline"
                 >
                   {t('mirrors.form.manageProvidersLink')}

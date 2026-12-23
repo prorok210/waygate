@@ -81,7 +81,7 @@ export function SubscriptionsToolbar({
       <div
         role="group"
         aria-label={t('subscriptions.statusFilterLabel')}
-        className="inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1"
+        className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1"
       >
         {statusFilters.map((f) => {
           const active = validStatus === f.value;
@@ -92,7 +92,7 @@ export function SubscriptionsToolbar({
               aria-pressed={active}
               onClick={() => onStatusFilterChange(f.value)}
               className={cn(
-                'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-sm border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
+                'waygate-touch-target waygate-pill inline-flex h-9 items-center justify-center rounded-sm border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out md:h-7',
                 active
                   ? 'waygate-pill-active border-accent-signal/35 text-fg'
                   : 'border-transparent text-fg-secondary hover:text-fg',

@@ -122,7 +122,7 @@ export function useNodeDetail(rawId: string | undefined) {
       if (err instanceof ApiError && err.status === 409) {
         const blockingItems: BlockingItemLink[] = (detailQuery.data?.chains ?? []).map((c) => ({
           label: `${c.name} (${c.enabled ? t('common.enabled') : t('common.disabled')})`,
-          to: `/chains?chain=${c.id}`,
+          to: `/chains/${c.id}`,
         }));
         setConflictDialog({
           title: t('nodes.dialogs.cannotDeleteTitle'),
@@ -214,7 +214,7 @@ export function useNodeDetail(rawId: string | undefined) {
         }
         const blockingItems: BlockingItemLink[] = (detailQuery.data?.chains ?? []).map((c) => ({
           label: `${c.name} (${c.enabled ? t('common.enabled') : t('common.disabled')})`,
-          to: `/chains?chain=${c.id}`,
+          to: `/chains/${c.id}`,
         }));
         if (coreType === 'none') {
           setConflictDialog({

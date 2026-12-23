@@ -2,6 +2,7 @@ import { createContext, forwardRef, useCallback, useContext, useState } from 're
 import type { ComponentPropsWithoutRef, ReactNode } from 'react';
 import { Tabs as BaseTabs } from '@base-ui/react/tabs';
 import { cn } from '@/common/cn';
+import { Chevron } from './icons';
 import { Pill, PillLabel } from './Pill';
 
 export type TabsVariant = 'pill' | 'underline';
@@ -157,15 +158,19 @@ export const TabsList = forwardRef<HTMLDivElement, TabsListProps>(
           <div
             aria-hidden="true"
             data-testid="tabs-scroll-fade-left"
-            className="pointer-events-none absolute inset-y-0 left-0 w-7 bg-gradient-to-r from-canvas to-transparent md:hidden"
-          />
+            className="pointer-events-none absolute inset-y-0 left-0 flex w-9 items-center justify-start bg-gradient-to-r from-canvas via-canvas/90 to-transparent pl-0.5 text-fg-muted md:hidden"
+          >
+            <Chevron direction="left" size={14} />
+          </div>
         ) : null}
         {scrollEdges.right ? (
           <div
             aria-hidden="true"
             data-testid="tabs-scroll-fade-right"
-            className="pointer-events-none absolute inset-y-0 right-0 w-7 bg-gradient-to-l from-canvas to-transparent md:hidden"
-          />
+            className="pointer-events-none absolute inset-y-0 right-0 flex w-9 items-center justify-end bg-gradient-to-l from-canvas via-canvas/90 to-transparent pr-0.5 text-fg-muted md:hidden"
+          >
+            <Chevron direction="right" size={14} />
+          </div>
         ) : null}
       </div>
     );

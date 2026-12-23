@@ -48,6 +48,13 @@ export {
 } from './model/singboxModel';
 export type { SingboxProtocol, SingboxResolvedGlobal } from './model/singboxModel';
 
+export {
+  CORE_QUICK_PRESETS,
+  buildCoreQuickPresetConfig,
+  resolveCoreQuickPreset,
+} from './model/coreQuickPresets';
+export type { CoreQuickPresetId, CoreQuickPresetSpec } from './model/coreQuickPresets';
+
 export { buildQuickCompatibleTransitInbound } from './model/quickTransitInbound';
 export type {
   QuickCompatibleTransitResult,

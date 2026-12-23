@@ -79,7 +79,7 @@ export function ChainMetadataForm({
       aria-label={t('chains.metadataSectionTitle')}
       className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-4"
     >
-      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,0.9fr)_minmax(0,0.75fr)]">
         <FormField id="chain-name-input" label={t('chains.fieldChainName')} required error={nameError}>
           <TextInput
             id="chain-name-input"
@@ -164,7 +164,9 @@ export function ChainMetadataForm({
       <div
         className={cn(
           'grid grid-cols-1 gap-4',
-          draft.egressMode === 'gateway' && showInboundControl ? 'md:grid-cols-3' : 'md:grid-cols-2',
+          draft.egressMode === 'gateway' && showInboundControl
+            ? 'md:grid-cols-2 xl:grid-cols-[minmax(0,0.95fr)_minmax(0,1.35fr)_minmax(0,1.1fr)]'
+            : 'md:grid-cols-2',
         )}
       >
         <div className="flex flex-col gap-1.5">

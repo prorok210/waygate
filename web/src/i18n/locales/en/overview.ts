@@ -32,6 +32,7 @@ export const overviewEn = {
     stepUserTitle: '4. Add a user & subscription',
     stepUserDesc: 'Issue client credentials and share subscription links or QR codes.',
     stepUserCta: 'Add User',
+    dismiss: 'Dismiss',
   },
   kpiActiveNodes: 'Active Nodes',
   kpiThroughput: 'Cluster Throughput',
@@ -143,7 +144,7 @@ export const overviewEn = {
   toastMuteFailedDesc: 'Mute request failed.',
   recentAlerts: {
     title: 'Recent Alert Transitions',
-    viewAll: 'Open Alerts',
+    viewAll: 'View alerts →',
     emptyAllClear: 'All clear · No alerts firing',
     emptyAllClearSub: '0 firing across {{count}} {{unit}}',
     emptyAllClearSubOne: '0 firing across {{count}} node',

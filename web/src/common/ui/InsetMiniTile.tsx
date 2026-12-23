@@ -49,11 +49,11 @@ export function InsetMiniTile({
         {dot ? <LiveDot tone={dot.tone} live={dot.live} size="sm" /> : null}
         <span className="type-meta truncate text-fg-secondary">{label}</span>
       </span>
-      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-        <span className={cn('type-heading-display num truncate', VALUE_TONE_CLASSES[tone])}>{value}</span>
-        {secondary ? (
-          <span className="type-mono-sm max-w-full truncate text-fg-muted">{secondary}</span>
-        ) : null}
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <span className={cn('type-heading-display num min-w-0 truncate', VALUE_TONE_CLASSES[tone])}>
+          {value}
+        </span>
+        {secondary ? <span className="type-mono-sm min-w-0 truncate text-fg-muted">{secondary}</span> : null}
       </div>
       {meter ? (
         <LiveMeterBar

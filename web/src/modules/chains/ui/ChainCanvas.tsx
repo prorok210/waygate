@@ -380,7 +380,7 @@ export function ChainCanvas({
           {uuidsExpanded ? (
             <div className="mt-2.5 flex flex-col gap-2 border-t border-line-divider pt-2.5">
               <p className="type-meta text-fg-muted">{t('chains.advancedUuidsHint')}</p>
-              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2.5 xl:grid-cols-2">
                 {transitUuidHops.map(({ hop, idx }) => {
                   const hopLabel = t('chains.hopBadge', { index: idx });
                   const targetName =

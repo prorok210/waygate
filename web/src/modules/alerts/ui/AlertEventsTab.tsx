@@ -139,7 +139,7 @@ export function AlertEventsTab({
             subtitle={ev.node_name ? `${ev.node_name} · ${ev.message}` : ev.message}
             subtitleMono={false}
             to={ev.node_id ? `/nodes/${ev.node_id}` : undefined}
-            className="max-w-[230px] xl:max-w-[280px]"
+            className="max-w-[200px] xl:max-w-[240px]"
           />
         </div>
       ),
@@ -183,6 +183,8 @@ export function AlertEventsTab({
       key: 'actions',
       header: t('alerts.events.colActions'),
       align: 'right',
+      stickyLast: true,
+      className: 'w-[1%] whitespace-nowrap pl-2 last:pr-3',
       renderCell: (ev) => {
         const mutedLabel = getMutedLabel(ev);
         return (
@@ -218,7 +220,7 @@ export function AlertEventsTab({
                 params={{ id: String(ev.node_id) }}
                 aria-label={t('alerts.events.actionInspectNode')}
                 title={t('alerts.events.actionInspectNode')}
-                className="waygate-touch-target grid size-8 shrink-0 place-items-center rounded-md text-fg-secondary transition-[background-color,color] duration-150 ease-out hover:bg-elevated-hover hover:text-fg"
+                className="waygate-touch-target grid size-9 shrink-0 place-items-center rounded-md text-fg-secondary transition-[background-color,color] duration-150 ease-out hover:bg-elevated-hover hover:text-fg md:size-8"
               >
                 <ArrowUpRight size={14} aria-hidden="true" />
               </Link>

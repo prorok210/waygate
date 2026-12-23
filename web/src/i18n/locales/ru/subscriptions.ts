@@ -26,7 +26,7 @@ export const subscriptionsRu = {
   resetFilters: 'Сбросить фильтры',
   offline: 'Офлайн',
   searchLabel: 'Поиск подписок',
-  searchPlaceholder: 'Имя, пользователь, email…',
+  searchPlaceholder: 'Имя, пользователь, токен…',
   userFilterLabel: 'Фильтр по пользователю',
   allUsers: 'Все пользователи',
   statusFilterLabel: 'Фильтр подписок по статусу',

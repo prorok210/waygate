@@ -686,7 +686,7 @@ describe('AlertsPage (S11)', () => {
     const createBtns = await screen.findAllByRole('button', { name: 'Заглушить' });
     await user.click(createBtns[0]!);
     const dialog = await screen.findByRole('dialog');
-    for (const label of ['15 мин', '1 ч', '8 ч', '24 ч', 'До решения', 'Вручную']) {
+    for (const label of ['15 мин', '1ч', '8ч', '24ч', 'До решения', 'Вручную']) {
       expect(within(dialog).getByRole('radio', { name: label })).toBeInTheDocument();
     }
   });

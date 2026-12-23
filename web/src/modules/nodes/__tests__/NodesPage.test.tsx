@@ -208,7 +208,7 @@ describe('NodesPage (S04)', () => {
     expect(await screen.findByText('Cannot Delete Node')).toBeInTheDocument();
     const chainLink = screen.getByRole('link', { name: /eu-transit-01/i });
     expect(chainLink).toBeInTheDocument();
-    expect(chainLink).toHaveAttribute('href', '/chains?chain=10');
+    expect(chainLink).toHaveAttribute('href', '/chains/10');
   });
 
   it('validates agent_addr, probes agent with non-destructive IP auto-fill, binds DNS provider, and creates core_type="none" node', async () => {

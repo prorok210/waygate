@@ -94,7 +94,7 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
     await user.click(within(drawer).getByRole('switch', { name: /Reject Unknown SNI/i }));
 
     await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
 
     const payload = updateSpy.mock.calls[0]![1];
@@ -153,7 +153,7 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
       target: { value: 'cf-edge.example.com' },
     });
     await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
 
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
     expect(updateSpy.mock.calls[0]![1].core_config).toMatchObject({
@@ -221,7 +221,7 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
 
     await selectRadixOption(user, within(drawer).getByLabelText(/Download Node/i), '2');
     await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
 
     expect(updateSpy.mock.calls[0]![1].core_config).toMatchObject({
@@ -277,7 +277,7 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
     expect(within(drawer).queryByRole('switch', { name: /Enable XHTTP Split/i })).not.toBeInTheDocument();
     await user.click(screen.getByTestId('xray-inbound-drawer-apply-btn'));
 
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
     expect(updateSpy.mock.calls[0]![1].core_config).not.toHaveProperty('xhttp_download');
     expect(updateSpy.mock.calls[0]![1].core_config).toMatchObject({ client_transport: 'ws' });

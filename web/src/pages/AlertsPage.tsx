@@ -16,7 +16,7 @@ import {
   TabsRoot,
   TabsTrigger,
 } from '@/common/ui';
-import { useI18n, useSseStateLabel } from '@/i18n';
+import { useI18n, usePlural, useSseStateLabel } from '@/i18n';
 import { useOptionalAuth } from '@/modules/auth';
 import {
   AlertEventInspectorDrawer,
@@ -45,6 +45,7 @@ import { nodesQueries } from '@/modules/nodes';
 
 export function AlertsPage() {
   const { t } = useI18n();
+  const plural = usePlural();
   const { canMutate } = useOptionalAuth();
   const sseStateLabel = useSseStateLabel();
   const [searchParams, updateParams] = useSyncedSearchParams();
@@ -166,7 +167,12 @@ export function AlertsPage() {
         freshness={t('alerts.freshness', {
           sse: sseStateLabel(sse.state),
           firing: unmutedFiringCount,
-          mutes: activeMutes.length,
+          mutes: plural(activeMutes.length, {
+            one: t('alerts.freshnessMutesOne'),
+            few: t('alerts.freshnessMutesFew'),
+            many: t('alerts.freshnessMutesMany'),
+            other: t('alerts.freshnessMutesMany'),
+          }),
         })}
         actions={
           canMutate ? (

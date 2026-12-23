@@ -105,7 +105,7 @@ export function useCommandPaletteEntities({
           group: 'Chains',
           title: chain.label ? `${chain.name} (${chain.label})` : chain.name,
           subtitle: `${portText} · ${hopLabel}`,
-          to: `/chains?chain=${chain.id}`,
+          to: `/chains/${chain.id}`,
         });
       }
 

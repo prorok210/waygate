@@ -2,7 +2,7 @@ import type { DeepStringify } from '../../types';
 import type { usersEn } from '../en/users';
 
 export const usersRu = {
-  title: 'Пользователи и подписки',
+  title: 'Пользователи',
   subtitle: 'Управление учётными записями пользователей VPN, квотами трафика и подписками устройств',
   newUser: 'Новый пользователь',
   addSubscription: 'Добавить подписку',

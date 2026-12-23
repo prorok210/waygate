@@ -74,8 +74,12 @@ function CommandPaletteBody({
         onNavigateMirrorNew: () =>
           void navigate({ to: '/subscriptions', search: { tab: 'mirrors', action: 'new' } }),
         onNavigateProviderNew: () =>
-          void navigate({ to: '/settings', search: { tab: 'dns', action: 'new' } }),
-        onNavigateAdmins: () => void navigate({ to: '/settings', search: { tab: 'admins' } }),
+          void navigate({
+            to: '/settings',
+            search: { tab: 'infrastructure', section: 'dns', action: 'new' },
+          }),
+        onNavigateAdmins: () =>
+          void navigate({ to: '/settings', search: { tab: 'access', section: 'admins' } }),
         onNavigateAccount: () => void navigate({ to: '/account' }),
         t,
       }),

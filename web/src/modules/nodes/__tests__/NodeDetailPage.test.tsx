@@ -171,7 +171,7 @@ describe('NodeDetailPage (S05)', () => {
     const relations = screen.getByTestId('node-header-routing');
     expect(within(relations).getByRole('link', { name: 'eu-transit-01' })).toHaveAttribute(
       'href',
-      '/chains?chain=10',
+      '/chains/10',
     );
 
     // SubHeaderStrip keeps host actions only (Refresh, Edit, Delete; no Sync/Restart on Overview)
@@ -377,7 +377,7 @@ describe('NodeDetailPage (S05)', () => {
     expect(await screen.findByRole('dialog', { name: 'Edit edge-eu-01' })).toBeInTheDocument();
   });
 
-  it('uses /chains?chain= deep links in Associations card and 409 delete conflict dialog', async () => {
+  it('uses /chains/:id direct links in Associations card and 409 delete conflict dialog', async () => {
     const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
     vi.spyOn(nodesApi, 'remove').mockRejectedValue(
@@ -392,7 +392,7 @@ describe('NodeDetailPage (S05)', () => {
 
     const relations = await screen.findByTestId('node-header-routing');
     const chainLink = within(relations).getByRole('link', { name: 'eu-transit-01' });
-    expect(chainLink).toHaveAttribute('href', '/chains?chain=10');
+    expect(chainLink).toHaveAttribute('href', '/chains/10');
 
     await user.click(screen.getByRole('button', { name: 'Delete' }));
     const dialog = await screen.findByRole('alertdialog');
@@ -400,7 +400,7 @@ describe('NodeDetailPage (S05)', () => {
 
     const conflictDialog = await screen.findByRole('alertdialog');
     const conflictLink = within(conflictDialog).getByRole('link', { name: /eu-transit-01/i });
-    expect(conflictLink).toHaveAttribute('href', '/chains?chain=10');
+    expect(conflictLink).toHaveAttribute('href', '/chains/10');
   });
 
   it('hosts Sync, Restart (behind ConfirmDialog), Preview drawer, and Edit Configuration link inside Core tab', async () => {
@@ -646,7 +646,7 @@ describe('NodeDetailPage (S05)', () => {
       within(conflictDialog).getByText('Активные цепочки, блокирующие деактивацию ядра:'),
     ).toBeInTheDocument();
     const chainLink = within(conflictDialog).getByRole('link', { name: /eu-transit-01 \(Включено\)/i });
-    expect(chainLink).toHaveAttribute('href', '/chains?chain=10');
+    expect(chainLink).toHaveAttribute('href', '/chains/10');
     await user.click(within(conflictDialog).getByRole('button', { name: 'Закрыть' }));
 
     await user.click(deactivateBtn);
@@ -711,11 +711,11 @@ describe('NodeDetailPage (S05)', () => {
     expect(within(conflictDialog).getByRole('button', { name: 'Закрыть диалог' })).toBeInTheDocument();
     expect(within(conflictDialog).getByRole('link', { name: 'eu-transit-01 (Включено)' })).toHaveAttribute(
       'href',
-      '/chains?chain=10',
+      '/chains/10',
     );
     expect(within(conflictDialog).getByRole('link', { name: 'eu-backup-02 (Отключено)' })).toHaveAttribute(
       'href',
-      '/chains?chain=11',
+      '/chains/11',
     );
   });
 

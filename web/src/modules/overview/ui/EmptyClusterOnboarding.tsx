@@ -6,18 +6,24 @@ import { useI18n } from '@/i18n';
 export interface EmptyClusterOnboardingProps {
   hasNodes: boolean;
   hasConfiguredCore: boolean;
-  hasUsersOrSubs: boolean;
+  hasChains: boolean;
+  hasSubscriptions: boolean;
+  firstUnconfiguredNodeId?: number | null;
   canMutate: boolean;
   onAddNode: () => void;
+  onDismiss?: () => void;
   className?: string;
 }
 
 export function EmptyClusterOnboarding({
   hasNodes,
   hasConfiguredCore,
-  hasUsersOrSubs,
+  hasChains,
+  hasSubscriptions,
+  firstUnconfiguredNodeId = null,
   canMutate,
   onAddNode,
+  onDismiss,
   className,
 }: EmptyClusterOnboardingProps) {
   const navigate = useNavigate();
@@ -31,7 +37,7 @@ export function EmptyClusterOnboarding({
       description: t('overview.onboarding.stepNodeDesc'),
       actionLabel: t('overview.onboarding.stepNodeCta'),
       onAction: onAddNode,
-      primary: true,
+      primary: !hasNodes,
     },
     {
       id: 'core',
@@ -39,26 +45,33 @@ export function EmptyClusterOnboarding({
       title: t('overview.onboarding.stepCoreTitle'),
       description: t('overview.onboarding.stepCoreDesc'),
       actionLabel: t('overview.onboarding.stepCoreCta'),
-      onAction: () => void navigate({ to: '/nodes' }),
-      primary: false,
+      onAction: () =>
+        firstUnconfiguredNodeId !== null
+          ? void navigate({
+              to: '/nodes/$id',
+              params: { id: String(firstUnconfiguredNodeId) },
+              search: { tab: 'core' },
+            })
+          : void navigate({ to: '/nodes' }),
+      primary: hasNodes && !hasConfiguredCore,
     },
     {
       id: 'chain',
-      done: false,
+      done: hasChains,
       title: t('overview.onboarding.stepChainTitle'),
       description: t('overview.onboarding.stepChainDesc'),
       actionLabel: t('overview.onboarding.stepChainCta'),
       onAction: () => void navigate({ to: '/chains/new' }),
-      primary: false,
+      primary: hasNodes && hasConfiguredCore && !hasChains,
     },
     {
       id: 'user',
-      done: hasUsersOrSubs,
+      done: hasSubscriptions,
       title: t('overview.onboarding.stepUserTitle'),
       description: t('overview.onboarding.stepUserDesc'),
       actionLabel: t('overview.onboarding.stepUserCta'),
       onAction: () => void navigate({ to: '/users', search: { action: 'new' } }),
-      primary: false,
+      primary: hasNodes && hasConfiguredCore && hasChains && !hasSubscriptions,
     },
   ];
 
@@ -92,10 +105,17 @@ export function EmptyClusterOnboarding({
           <Button
             variant="secondary"
             size="sm"
-            onClick={() => void navigate({ to: '/settings', search: { tab: 'dns' } })}
+            onClick={() =>
+              void navigate({ to: '/settings', search: { tab: 'infrastructure', section: 'dns' } })
+            }
           >
             {t('overview.configureProviders')}
           </Button>
+          {onDismiss ? (
+            <Button variant="ghost" size="sm" data-testid="onboarding-dismiss-btn" onClick={onDismiss}>
+              {t('overview.onboarding.dismiss')}
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -104,6 +124,7 @@ export function EmptyClusterOnboarding({
           <li
             key={step.id}
             data-testid={`onboarding-step-${step.id}`}
+            data-done={step.done ? 'true' : 'false'}
             className={cn(
               'flex h-full flex-col justify-between gap-3 rounded-md border p-3.5',
               step.done ? 'border-ok/35 bg-ok-tint/20' : 'border-line-hairline bg-elevated/45',

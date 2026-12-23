@@ -68,23 +68,23 @@ export function ChainDetailHeaderActions({
           <Button
             variant="secondary"
             size="md"
-            data-testid="chain-save-apply-btn"
-            loading={isSaving && savingApplyMode === true}
-            disabled={!canSave || isSaving}
-            onClick={onSubmitAndApply}
-          >
-            {isSaving && savingApplyMode === true ? t('chains.savingBtn') : t('chains.saveAndApply')}
-          </Button>
-
-          <Button
-            variant="primary"
-            size="md"
             data-testid="chain-save-plan-btn"
             loading={isSaving && savingApplyMode === false}
             disabled={!canSave || isSaving}
             onClick={onSubmit}
           >
             {isSaving && savingApplyMode === false ? t('chains.savingBtn') : t('chains.saveToPlan')}
+          </Button>
+
+          <Button
+            variant="primary"
+            size="md"
+            data-testid="chain-save-apply-btn"
+            loading={isSaving && savingApplyMode === true}
+            disabled={!canSave || isSaving}
+            onClick={onSubmitAndApply}
+          >
+            {isSaving && savingApplyMode === true ? t('chains.savingBtn') : t('chains.saveAndApply')}
           </Button>
         </>
       ) : null}

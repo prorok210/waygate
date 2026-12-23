@@ -245,7 +245,7 @@ export function NodeCoreTab({
                 to="/nodes/$id/core/edit"
                 params={{ id: String(node.id) }}
                 data-testid="core-edit-config-btn"
-                className="inline-flex h-8 items-center gap-1.5 rounded-md bg-accent-action px-3 text-[0.75rem] font-medium text-btn-primary-text transition-colors hover:bg-accent-action-hover focus-visible:outline-2 focus-visible:outline-focus-ring"
+                className="waygate-touch-target inline-flex h-9 items-center gap-1.5 rounded-md bg-accent-action px-3 text-[0.75rem] font-medium text-btn-primary-text whitespace-nowrap transition-colors hover:bg-accent-action-hover focus-visible:outline-2 focus-visible:outline-focus-ring md:h-8"
               >
                 <EditIcon size={14} aria-hidden="true" />
                 <span>{t('nodes.coreTab.editConfiguration')}</span>
@@ -310,19 +310,15 @@ export function NodeCoreTab({
           </Button>
 
           {canMutate ? (
-            <>
-              <span aria-hidden="true" className="mx-0.5 hidden h-5 w-px bg-line-divider sm:inline-block" />
-
-              <Button
-                variant="danger-outline"
-                size="sm"
-                data-testid="deactivate-core-btn"
-                disabled={coreInstallActive || coreSwitchPending}
-                onClick={onDeactivateCore}
-              >
-                {t('nodes.coreTab.deactivateShort')}
-              </Button>
-            </>
+            <Button
+              variant="danger-outline"
+              size="sm"
+              data-testid="deactivate-core-btn"
+              disabled={coreInstallActive || coreSwitchPending}
+              onClick={onDeactivateCore}
+            >
+              {t('nodes.coreTab.deactivateShort')}
+            </Button>
           ) : null}
         </div>
       </section>

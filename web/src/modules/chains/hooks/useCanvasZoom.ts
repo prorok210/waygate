@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { RefObject } from 'react';
 import {
   CANVAS_DEFAULT_HEIGHT,
+  CANVAS_DEFAULT_READABLE_MIN_SCALE,
   CANVAS_MAX_SCALE,
   CANVAS_MIN_SCALE,
   computeAutoFitScale,
@@ -43,7 +44,7 @@ export function useCanvasZoom({
 }: UseCanvasZoomParams): UseCanvasZoomResult {
   const [containerWidth, setContainerWidth] = useState<number>(defaultContainerWidth);
   const [contentHeight, setContentHeight] = useState<number>(defaultContentHeight);
-  const [autoFit, setAutoFit] = useState<boolean>(true);
+  const [zoomMode, setZoomMode] = useState<'readable' | 'fit' | 'manual'>('readable');
   const [manualScale, setManualScale] = useState<number>(1);
 
   useEffect(() => {
@@ -98,25 +99,27 @@ export function useCanvasZoom({
     return undefined;
   }, [contentRef, naturalWidth]);
 
+  const readableScale = computeAutoFitScale(containerWidth, naturalWidth, CANVAS_DEFAULT_READABLE_MIN_SCALE);
   const autoScale = computeAutoFitScale(containerWidth, naturalWidth, minAutoFitScale);
-  const scale = autoFit ? autoScale : manualScale;
+  const autoFit = zoomMode === 'fit';
+  const scale = zoomMode === 'readable' ? readableScale : zoomMode === 'fit' ? autoScale : manualScale;
 
   useEffect(() => {
     onScaleChange?.(scale);
   }, [onScaleChange, scale]);
 
   const zoomOut = useCallback(() => {
-    setAutoFit(false);
+    setZoomMode('manual');
     setManualScale(stepZoomScale(scale, 'out'));
   }, [scale]);
 
   const zoomIn = useCallback(() => {
-    setAutoFit(false);
+    setZoomMode('manual');
     setManualScale(stepZoomScale(scale, 'in'));
   }, [scale]);
 
   const resetAutoFit = useCallback(() => {
-    setAutoFit(true);
+    setZoomMode((prev) => (prev === 'fit' ? 'readable' : 'fit'));
   }, []);
 
   return {

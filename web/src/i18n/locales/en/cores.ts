@@ -196,14 +196,14 @@ export const coresEn = {
     inboundsPrimaryDirectPortHint: 'Direct/fallback listen port on this node (default 8443).',
     inboundsPrimarySniSharedHint: 'Shared with node REALITY defaults.',
     inboundsDrawerPrimaryTitle: 'Edit Primary Inbound · default',
-    inboundsDrawerPrimarySubtitle: 'Node default inbound. Staged until Save & Apply.',
+    inboundsDrawerPrimarySubtitle: 'Node default inbound. Saved in local draft until applied.',
     inboundsEmptyTitle: 'No additional client inbounds configured',
     inboundsEmptyHint:
       'All chains currently use the node primary inbound. Add an inbound to serve a second transport (for example Vision or WebSocket/CDN) on another port.',
     inboundsNoneEnabledHint:
       'No client inbounds are configured. This node operates as a transit/exit relay unless you add an inbound or restore the default inbound.',
     inboundsStagedBanner:
-      'Client inbound changes are staged in your local draft. Click Save & Apply below to deploy them to the node.',
+      'Client inbound changes are staged in your local draft. Click Apply Now below to deploy them to the node.',
     inboundsDraftBadge: 'Draft',
     inboundsDisabledBadge: 'Disabled',
     inboundsBoundCount: '{{count}} chain(s)',
@@ -215,7 +215,7 @@ export const coresEn = {
       'Referenced by chains: {{chains}}. Reassign or delete those chains before removing this inbound.',
     inboundsDrawerCreateTitle: 'Add Client Inbound',
     inboundsDrawerEditTitle: 'Edit Client Inbound · {{tag}}',
-    inboundsDrawerSubtitle: 'Staged in draft until you Save & Apply.',
+    inboundsDrawerSubtitle: 'Saved in local draft until applied.',
     inboundsDrawerAddCta: 'Add to draft',
     inboundsDrawerApplyCta: 'Apply to draft',
     inboundsDrawerDiscardMessage: 'Discard unsaved edits to this client inbound?',

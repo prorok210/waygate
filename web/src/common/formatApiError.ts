@@ -167,7 +167,7 @@ function humanizeSingleMessage(raw: string, lang: ApiErrorLang): string {
   }
   if (lower.startsWith('agent dry-run:')) {
     const rest = text.slice('agent dry-run:'.length).trim();
-    return lang === 'ru' ? `Dry-Run агента: ${rest}` : `Agent dry-run: ${rest}`;
+    return lang === 'ru' ? `Пробный запуск агента: ${rest}` : `Agent dry-run: ${rest}`;
   }
   return text.charAt(0).toUpperCase() + text.slice(1);
 }

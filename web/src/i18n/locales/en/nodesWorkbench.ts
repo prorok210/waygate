@@ -63,10 +63,10 @@ export const nodesWorkbenchEn = {
   validateDryRun: 'Validate',
   validateDryRunTooltip:
     'Check schema on the control plane and run xray -test / sing-box check / haproxy -c on the live agent without applying',
-  saveOnly: 'Save to plan',
+  saveOnly: 'Save Draft',
   saveOnlyTooltip:
-    'Save configuration to Pending Changes without restarting the proxy core. Active sessions stay untouched until applied.',
-  saveAndApply: 'Save & Apply',
+    'Save configuration draft to Pending Changes without restarting the proxy core. Active sessions stay untouched until applied.',
+  saveAndApply: 'Apply Now',
   saveAndApplyTooltip: 'Save draft, deploy rendered config to the agent, and reload the proxy core',
   resetDialogTitle: 'Reset to Builder Configuration?',
   resetDialogDescription:
@@ -112,8 +112,8 @@ export const nodesWorkbenchEn = {
   templateBudgetLabel: 'Template: {{budget}}',
   narrowViewportCaution:
     'Caution: Raw and template editing on narrow viewports should be verified with Validate (Dry-Run) before applying.',
-  templatePlaceholder: 'Enter Go template overrides or full config template...',
-  rawPlaceholder: 'Paste raw Xray / sing-box JSON or HAProxy config...',
+  templatePlaceholder: 'Enter Go template overrides or full config template…',
+  rawPlaceholder: 'Paste raw Xray / sing-box JSON or HAProxy config…',
   loadFromRendered: 'Load Rendered',
   formatJson: 'Format JSON',
   formatShort: 'Format',

@@ -176,6 +176,7 @@ export function RecentAlertsCard({
                           <Button
                             variant="ghost"
                             size="sm"
+                            className="whitespace-nowrap"
                             loading={mutingAlertId === ev.id}
                             disabled={!canMute || mutingAlertId === ev.id}
                             title={
@@ -196,7 +197,7 @@ export function RecentAlertsCard({
                           to="/alerts"
                           search={{ tab: 'events', event: String(ev.id) }}
                           onClick={(event) => event.stopPropagation()}
-                          className="waygate-touch-target inline-flex h-7 items-center rounded-sm px-2.5 text-[0.75rem] leading-none font-medium text-fg-secondary transition-colors duration-150 ease-out hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                          className="waygate-touch-target inline-flex h-9 items-center rounded-sm px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-secondary transition-colors duration-150 ease-out hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring md:h-7"
                         >
                           {t('overview.recentAlerts.inspect')}
                         </Link>
@@ -222,12 +223,22 @@ export function RecentAlertsCard({
         )}
       </div>
 
-      <p className="type-meta border-t border-line-divider bg-capsule/40 px-4 py-2.5 text-fg-muted tabular-nums">
-        {t('overview.recentAlerts.footerSummary', {
-          firing: unmutedFiringCount,
-          resolved: resolvedEvents.length,
-        })}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-divider bg-capsule/40 px-4 py-2.5">
+        <span className="type-meta text-fg-muted tabular-nums">
+          {t('overview.recentAlerts.footerSummary', {
+            firing: unmutedFiringCount,
+            resolved: resolvedEvents.length,
+          })}
+        </span>
+        <Link
+          to="/alerts"
+          search={{ tab: 'events' }}
+          onClick={(event) => event.stopPropagation()}
+          className="waygate-touch-target inline-flex min-h-9 shrink-0 items-center text-[0.75rem] font-medium whitespace-nowrap text-accent-signal hover:underline md:min-h-0"
+        >
+          {t('overview.recentAlerts.viewAll')}
+        </Link>
+      </div>
     </section>
   );
 }

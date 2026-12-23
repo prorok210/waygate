@@ -271,7 +271,7 @@ export function findBlockingChainsForNode(
     if (usesNode) {
       matches.push({
         label: `${chain.name} (${chain.enabled ? labels.enabled : labels.disabled})`,
-        to: `/chains?chain=${chain.id}`,
+        to: `/chains/${chain.id}`,
       });
     }
   }
@@ -321,7 +321,14 @@ export function formatInstalledCoresSummary(node: Schemas['NodeDTO']): string {
   return (node.installed_cores ?? [])
     .filter((core) => core.available)
     .map((core) => {
-      const name = core.type === 'xray' ? 'Xray' : core.type === 'haproxy' ? 'HAProxy' : core.type;
+      const name =
+        core.type === 'xray'
+          ? 'Xray'
+          : core.type === 'haproxy'
+            ? 'HAProxy'
+            : core.type === 'singbox'
+              ? 'sing-box'
+              : core.type;
       const ver = core.version ? ` v${core.version.replace(/^v/i, '')}` : '';
       return `${name}${ver}`;
     })

@@ -137,7 +137,7 @@ export function NodesTable({
                 params={{ id: String(node.id) }}
                 translate="no"
                 title={node.name}
-                className="type-table max-w-[165px] truncate font-medium text-fg hover:text-accent-signal hover:underline xl:max-w-[180px]"
+                className="type-table max-w-[145px] truncate font-medium text-fg hover:text-accent-signal hover:underline xl:max-w-[165px]"
               >
                 {node.name}
               </Link>
@@ -213,7 +213,7 @@ export function NodesTable({
             header: t('nodes.colActions'),
             align: 'right' as const,
             stickyLast: true,
-            className: 'pl-1.5 xl:pl-1.5 last:pr-3',
+            className: 'w-[1%] whitespace-nowrap pl-1.5 xl:pl-1.5 last:pr-3',
             renderCell: (node: Schemas['NodeDTO']) => {
               const isBusy = pendingActionNodeId === node.id;
               const coreConfigured = isNodeCoreConfigured(node);
@@ -325,7 +325,7 @@ export function NodesTable({
       title={t('nodes.tableTitle')}
       columns={columns}
       rows={nodes}
-      tableClassName="min-w-[860px]"
+      tableClassName="min-w-[740px]"
       mobileSkeletonHeight={200}
       mobileSkeletonCount={4}
       getRowKey={(n) => n.id}
@@ -364,7 +364,7 @@ export function NodesTable({
           <div
             role="group"
             aria-label={t('nodes.filterStatusGroup')}
-            className="inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1"
+            className="inline-flex max-w-full flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1"
           >
             {statusPills.map((pill) => (
               <button
@@ -373,7 +373,7 @@ export function NodesTable({
                 aria-pressed={filter === pill.id}
                 onClick={() => onFilterChange(pill.id)}
                 className={cn(
-                  'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-sm border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150',
+                  'waygate-touch-target waygate-pill inline-flex h-9 items-center justify-center rounded-sm border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150 md:h-7',
                   filter === pill.id
                     ? 'waygate-pill-active border-accent-signal/35 text-fg'
                     : pill.id === 'attention' && counts.attention > 0

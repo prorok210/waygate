@@ -202,17 +202,17 @@ export function NodeSingboxSpecView({ node, snapshot, chains = [], nodes = [] }:
                     {t('nodes.coreTab.singboxStatsUnavailable')}
                   </span>
                 ) : null}
-                {statsNote ? (
-                  <span
-                    data-testid="singbox-spec-telemetry-note"
-                    className="type-meta max-w-xs text-fg-muted"
-                  >
-                    {statsNote}
-                  </span>
-                ) : null}
               </div>
             </SpecRow>
           </dl>
+          {statsNote ? (
+            <p
+              data-testid="singbox-spec-telemetry-note"
+              className="type-meta mt-3 border-t border-line-divider pt-3 text-left text-fg-muted"
+            >
+              {statsNote}
+            </p>
+          ) : null}
         </SpecCard>
       </div>
     </div>

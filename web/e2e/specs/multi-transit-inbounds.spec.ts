@@ -89,7 +89,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
     await selectRadixOption(page, page.getByRole('combobox', { name: /^Protocol$/i }), 'tuic');
     await page.getByTestId('singbox-inbound-drawer-apply-btn').click();
     await expect(page.getByTestId('singbox-inbound-row-tuic-9443')).toBeVisible();
-    await page.getByRole('button', { name: /Activate & Apply|Save & Apply/i }).click();
+    await page.getByRole('button', { name: /Activate & Apply|Apply Now/i }).click();
     await expect(page.getByTestId('node-singbox-spec-view')).toBeVisible();
 
     // 1. Before adding a named transit inbound, Chain Builder must reject sing-box -> Xray (primary xhttp).
@@ -116,7 +116,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
     await expect(row).toContainText(':8445');
     await expect(row).toContainText('vision');
 
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await page.getByRole('button', { name: 'Apply Now' }).click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${xrayExit.id}\\?tab=core`));
     const specCard = page.getByTestId('xray-transit-inbounds-spec-list');
     await expect(specCard).toBeVisible();
@@ -165,7 +165,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
     await selectRadixOption(page, transitSelect, 'sb-vision');
     await selectRadixOption(page, page.locator('#chain-client-inbound-select'), 'tuic-9443');
     await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
-    await page.getByRole('button', { name: 'Save to plan' }).click();
+    await page.getByRole('button', { name: 'Save Draft' }).click();
     await expect(page).toHaveURL(/\/chains\/\d+/);
     await page.reload();
     await expect(page.locator('#hop-transit-inbound-1')).toContainText('sb-vision');
@@ -229,7 +229,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
     await page.goto(`${harness.baseURL}/nodes/${sbEntry.id}?tab=core`);
     await page.getByTestId('activate-core-singbox').click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${sbEntry.id}/core/edit\\?driver=singbox`));
-    await page.getByRole('button', { name: /Activate & Apply|Save & Apply/i }).click();
+    await page.getByRole('button', { name: /Activate & Apply|Apply Now/i }).click();
     await expect(page.getByTestId('node-singbox-spec-view')).toBeVisible();
 
     // Open Chain Builder for sing-box -> Xray (only primary xhttp exists).
@@ -253,7 +253,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
     await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
 
     // Save in Auto mode (transit_inbound_tag === ""), reload, and confirm both UI and rendered configs match.
-    await page.getByRole('button', { name: 'Save to plan' }).click();
+    await page.getByRole('button', { name: 'Save Draft' }).click();
     await expect(page).toHaveURL(/\/chains\/\d+/);
     const chainId = page.url().match(/\/chains\/(\d+)/)?.[1];
     expect(chainId).toBeTruthy();
@@ -355,7 +355,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
       await expect(backupSelect).toContainText('ws-cdn');
       await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
 
-      await page.getByRole('button', { name: 'Save to plan' }).click();
+      await page.getByRole('button', { name: 'Save Draft' }).click();
       await expect(page).toHaveURL(/\/chains\/\d+/);
       const chainId = page.url().match(/\/chains\/(\d+)/)?.[1];
       expect(chainId).toBeTruthy();
@@ -525,7 +525,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
     await page.getByTestId('transit-inbound-drawer-apply-btn').click();
 
     await expect(page.getByTestId('singbox-transit-inbound-row-anytls-8445')).toContainText(/anytls/i);
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await page.getByRole('button', { name: 'Apply Now' }).click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${sbExit.id}\\?tab=core`));
     await expect(page.getByTestId('singbox-transit-inbounds-spec-list')).toContainText('anytls-8445');
 
@@ -537,7 +537,7 @@ test.describe('Multiple Transit Inbounds & Per-Hop Selection (#296)', () => {
     await selectRadixOption(page, page.locator('#hop-target-1'), String(sbExit.id));
     await selectRadixOption(page, page.locator('#hop-transit-inbound-1'), 'anytls-8445');
     await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
-    await page.getByRole('button', { name: 'Save to plan' }).click();
+    await page.getByRole('button', { name: 'Save Draft' }).click();
     await expect(page).toHaveURL(/\/chains\/\d+/);
     const chainId = page.url().match(/\/chains\/(\d+)/)?.[1];
     expect(chainId).toBeTruthy();

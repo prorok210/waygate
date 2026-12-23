@@ -466,15 +466,14 @@ describe('OverviewPage (S03)', () => {
     expect(within(onboarding).getByText('0 of 4 completed')).toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: /Filters/i })).not.toBeInTheDocument();
-    expect(screen.getByText('No telemetry points recorded for this window')).toBeInTheDocument();
-    expect(screen.getByText('All clear · No alerts firing')).toBeInTheDocument();
+    expect(screen.queryByText('No telemetry points recorded for this window')).not.toBeInTheDocument();
+    expect(screen.queryByText('All clear · No alerts firing')).not.toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: /\+ Add Node/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Run IP Checks/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Fleet Distribution' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'IP Health & Active Rotations' })).not.toBeInTheDocument();
-    const activeNodesEmpty = screen.getByText('Active Nodes').closest('a') as HTMLElement;
-    expect(within(activeNodesEmpty).queryByRole('img')).not.toBeInTheDocument();
+    expect(screen.queryByText('Active Nodes')).not.toBeInTheDocument();
     const onboardingAddBtn = within(onboarding).getByRole('button', { name: 'Add Node' });
     expect(onboardingAddBtn.querySelector('svg')).not.toBeNull();
     await user.click(onboardingAddBtn);
@@ -1500,5 +1499,33 @@ describe('OverviewPage (S03)', () => {
     failRequests = false;
     await user.click(within(alerts[0]!).getByRole('button', { name: 'Retry' }));
     expect(await screen.findByTestId('fleet-node-row-3')).toBeInTheDocument();
+  });
+
+  it('tracks partial 4-step onboarding and persists dismiss state in localStorage', async () => {
+    const user = userEvent.setup({ delay: null });
+    window.localStorage.removeItem('waygate.onboarding.dismissed');
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url === '/api/v1/nodes') return jsonResponse({ items: [makeNode({ id: 1, core_type: 'none' })] });
+      if (url === '/api/v1/metrics/summary') return jsonResponse(SAMPLE_SUMMARY);
+      if (url === '/api/v1/chains') return jsonResponse({ items: [] });
+      if (url.startsWith('/api/v1/alerts/events')) return jsonResponse({ items: [] });
+      if (url === '/api/v1/alerts/mutes') return jsonResponse({ items: [] });
+      if (url === '/api/v1/subscriptions') return jsonResponse({ items: [], total: 0 });
+      if (url.startsWith('/api/v1/audit')) return jsonResponse({ items: [] });
+      if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
+      return jsonResponse({ items: [] });
+    });
+
+    renderOverview();
+
+    const dismissBtn = await screen.findByTestId('onboarding-dismiss-btn');
+    expect(screen.getByTestId('onboarding-step-node')).toHaveAttribute('data-done', 'true');
+    expect(screen.getByTestId('onboarding-step-core')).toHaveAttribute('data-done', 'false');
+    await user.click(dismissBtn);
+    await waitFor(() => {
+      expect(screen.queryByTestId('onboarding-dismiss-btn')).not.toBeInTheDocument();
+    });
+    expect(window.localStorage.getItem('waygate.onboarding.dismissed')).toBe('1');
   });
 });

@@ -200,6 +200,16 @@ export const nodesCoreRu = {
     copyCommandAria: 'Скопировать команду установки',
     commandCopied: 'Команда скопирована',
     agentUnknownHint: 'Ожидание данных агента об установленных бинарниках.',
+    presets: {
+      title: 'Быстрые пресеты',
+      subtitle: 'Заполните готовый профиль ядра в один клик',
+      xrayRealityLabel: '1-Hop Xray REALITY',
+      xrayRealityDesc: 'Клиентский вход VLESS + REALITY на :443',
+      haproxyRelayLabel: 'Релей HAProxy L4',
+      haproxyRelayDesc: 'TCP/TLS SNI passthrough релей на :443',
+      singboxHy2AnytlsLabel: 'sing-box Hysteria2 + AnyTLS',
+      singboxHy2AnytlsDesc: 'Клиентские входы Hysteria2 (:443) и AnyTLS (:8443)',
+    },
   },
   coreEditGuard: {
     title: '{{core}} не установлен на {{name}}',
