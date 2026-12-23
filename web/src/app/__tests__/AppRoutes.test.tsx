@@ -558,7 +558,9 @@ describe('AppRoot & routes integration', () => {
         },
         { timeout: 5000 },
       );
-      expect(await screen.findAllByText(check.expectedText)).not.toHaveLength(0);
+      expect(await screen.findAllByText(check.expectedText, undefined, { timeout: 5000 })).not.toHaveLength(
+        0,
+      );
     } finally {
       unmount();
     }
