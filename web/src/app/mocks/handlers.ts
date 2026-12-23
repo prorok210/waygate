@@ -31,7 +31,7 @@ import {
   resetMockGeneralSettings,
 } from './handlersOps';
 import { resetMockSecurityStore, securityHandlers } from './handlersSecurity';
-import { pr11Handlers, resetMockPR11Store } from './handlersPR11';
+import { mockSubFormats, pr11Handlers, resetMockPR11Store } from './handlersPR11';
 import { listMockMirrors, resetMockMirrorStore } from './mirrorStore';
 import { resetMockIpStore } from './ipStore';
 import { resetMockNodeStore } from './nodeStore';
@@ -414,12 +414,7 @@ const coreHandlers = [
     if (!sub) return notFound('subscription');
     const mirrors = buildMockEffectiveMirrorOrigins().map((origin) => {
       const mSubUrl = buildMockSubMirrorPath(origin, sub.sub_token);
-      return {
-        base_url: origin,
-        sub_url: mSubUrl,
-        formats: mockSubFormats(mSubUrl),
-        qr_svg: MOCK_QR_SVG,
-      };
+      return { base_url: origin, sub_url: mSubUrl, formats: mockSubFormats(mSubUrl), qr_svg: MOCK_QR_SVG };
     });
     return HttpResponse.json({
       sub_url: sub.sub_url,
@@ -429,16 +424,6 @@ const coreHandlers = [
     });
   }),
 ];
-
-function mockSubFormats(url: string) {
-  return {
-    html: `${url}?format=html`,
-    vless: `${url}?format=vless`,
-    clash: `${url}?format=clash`,
-    singbox: `${url}?format=singbox`,
-    json: `${url}?format=json`,
-  };
-}
 
 export const handlers = [
   ...pr11Handlers,
