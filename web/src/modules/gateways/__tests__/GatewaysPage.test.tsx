@@ -198,7 +198,7 @@ describe('GatewaysPage (S07)', () => {
     expect(await screen.findByText('Cannot Delete Gateway')).toBeInTheDocument();
     const chainLink = screen.getByRole('link', { name: /relay-gw-chain/i });
     expect(chainLink).toBeInTheDocument();
-    expect(chainLink).toHaveAttribute('href', '/chains?chain=7');
+    expect(chainLink).toHaveAttribute('href', '/chains/7');
   });
 
   it('runs one-click probe using Settings probe preferences without opening a modal for both ok:true and ok:false', async () => {

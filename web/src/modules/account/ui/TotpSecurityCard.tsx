@@ -142,7 +142,7 @@ export function TotpSecurityCard() {
                     type="button"
                     aria-label={t('account.totp.copySecretAria')}
                     onClick={() => void totp.handleCopy('secret', totp.setupData!.secret)}
-                    className="waygate-touch-target inline-flex items-center gap-1 rounded-sm px-2 py-1 text-[0.75rem] font-medium text-fg-secondary hover:bg-white/6 hover:text-fg"
+                    className="waygate-touch-target inline-flex items-center gap-1 rounded-sm px-2 py-1 text-[0.75rem] font-medium text-fg-secondary hover:bg-elevated-hover hover:text-fg"
                   >
                     {totp.copiedField === 'secret' ? (
                       <>
@@ -171,7 +171,7 @@ export function TotpSecurityCard() {
                     type="button"
                     aria-label={t('account.totp.copyUriAria')}
                     onClick={() => void totp.handleCopy('uri', totp.setupData!.otpauth_uri)}
-                    className="waygate-touch-target inline-flex items-center gap-1 rounded-sm px-2 py-1 text-[0.75rem] font-medium text-fg-secondary hover:bg-white/6 hover:text-fg"
+                    className="waygate-touch-target inline-flex items-center gap-1 rounded-sm px-2 py-1 text-[0.75rem] font-medium text-fg-secondary hover:bg-elevated-hover hover:text-fg"
                   >
                     {totp.copiedField === 'uri' ? (
                       <>

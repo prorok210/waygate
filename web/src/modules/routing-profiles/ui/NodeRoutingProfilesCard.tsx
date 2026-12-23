@@ -30,7 +30,7 @@ export function NodeRoutingProfilesCard({ nodeId, coreType }: NodeRoutingProfile
 
   if (!supported) {
     return (
-      <div className="rounded-md border border-line-divider bg-surface-raised p-4">
+      <div className="rounded-md border border-line-divider bg-surface p-4">
         <h3 className="type-meta font-semibold text-fg">{t('routingProfiles.nodeCardTitle')}</h3>
         <p className="type-meta mt-1 text-fg-secondary">{t('routingProfiles.nodeCardUnsupported')}</p>
       </div>
@@ -71,7 +71,7 @@ export function NodeRoutingProfilesCard({ nodeId, coreType }: NodeRoutingProfile
   };
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-line-divider bg-surface-raised p-4">
+    <div className="flex flex-col gap-3 rounded-md border border-line-divider bg-surface p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="type-meta font-semibold text-fg">{t('routingProfiles.nodeCardTitle')}</h3>

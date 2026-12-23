@@ -1998,7 +1998,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await selectRadixOption(page, page.locator('#hop-target-1'), String(exit.id));
       await selectRadixOption(page, page.locator('#hop-transit-1'), 'wg0');
 
-      await page.getByRole('group', { name: 'Egress Mode' }).getByRole('button', { name: 'Gateway' }).click();
+      await page
+        .getByRole('radiogroup', { name: 'Egress Mode' })
+        .getByRole('radio', { name: 'Gateway' })
+        .click();
       await selectRadixOption(page, page.locator('#chain-egress-gateway-select'), String(gw.id));
       await page.getByRole('button', { name: 'Save to plan' }).click();
 
@@ -2100,8 +2103,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.locator('#chain-name-input').fill(chainName);
       await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
       await page
-        .getByRole('group', { name: 'Egress Mode' })
-        .getByRole('button', { name: 'Blackhole' })
+        .getByRole('radiogroup', { name: 'Egress Mode' })
+        .getByRole('radio', { name: 'Blackhole' })
         .click();
       await expect(page.locator('#chain-egress-gateway-select')).toHaveCount(0);
 

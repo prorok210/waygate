@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { translate, type TranslateFn } from '@/i18n';
 import {
+  computeWorkbenchDirty,
   findWorkbenchValidationIssue,
   replaceShortIdInConfig,
   supportsRealityIdentityCore,
@@ -66,5 +67,96 @@ describe('workbenchValidation', () => {
       t,
     );
     expect(issue).toBeNull();
+  });
+
+  it('keeps workbench clean when inspecting Raw tab from managed mode without editing', () => {
+    const snapshot = {
+      node_id: 1,
+      core_type: 'xray',
+      config_mode: 'managed' as const,
+      config_template: '',
+      core_config: { client_transport: 'xhttp' },
+      rendered_config: '{\n  "inbounds": []\n}',
+      rendered_hash: 'abc',
+      deployed_config: '{\n  "inbounds": []\n}',
+      deployed_hash: 'abc',
+      in_sync: true,
+      secrets_masked: false,
+    };
+
+    // Pure tab switch to Raw without editing buffer is clean.
+    expect(
+      computeWorkbenchDirty({
+        snapshot,
+        isInitialSetup: false,
+        draftMode: 'raw',
+        draftCoreType: 'xray',
+        draftTemplate: '{\n  "inbounds": []\n}',
+        hasTemplateOverride: false,
+        rawFallbackText: '{\n  "inbounds": []\n}',
+        managedJsonError: null,
+        draftCoreConfig: { client_transport: 'xhttp' },
+      }),
+    ).toBe(false);
+
+    // Editing the Raw buffer marks the draft dirty.
+    expect(
+      computeWorkbenchDirty({
+        snapshot,
+        isInitialSetup: false,
+        draftMode: 'raw',
+        draftCoreType: 'xray',
+        draftTemplate: '{\n  "inbounds": [{}]\n}',
+        hasTemplateOverride: true,
+        rawFallbackText: '{\n  "inbounds": []\n}',
+        managedJsonError: null,
+        draftCoreConfig: { client_transport: 'xhttp' },
+      }),
+    ).toBe(true);
+
+    // Returning to managed mode ignores stale template overrides when core_config is clean.
+    expect(
+      computeWorkbenchDirty({
+        snapshot,
+        isInitialSetup: false,
+        draftMode: 'managed',
+        draftCoreType: 'xray',
+        draftTemplate: '{\n  "inbounds": [{}]\n}',
+        hasTemplateOverride: true,
+        rawFallbackText: '{\n  "inbounds": []\n}',
+        managedJsonError: null,
+        draftCoreConfig: { client_transport: 'xhttp' },
+      }),
+    ).toBe(false);
+
+    // Switching from saved template mode to raw marks dirty because config_mode changes.
+    expect(
+      computeWorkbenchDirty({
+        snapshot: { ...snapshot, config_mode: 'template', config_template: '{}' },
+        isInitialSetup: false,
+        draftMode: 'raw',
+        draftCoreType: 'xray',
+        draftTemplate: '{}',
+        hasTemplateOverride: false,
+        rawFallbackText: '{}',
+        managedJsonError: null,
+        draftCoreConfig: { client_transport: 'xhttp' },
+      }),
+    ).toBe(true);
+
+    // Whitespace-only config_template still falls back to rawFallbackText baseline.
+    expect(
+      computeWorkbenchDirty({
+        snapshot: { ...snapshot, config_template: '   ' },
+        isInitialSetup: false,
+        draftMode: 'raw',
+        draftCoreType: 'xray',
+        draftTemplate: '{\n  "inbounds": []\n}',
+        hasTemplateOverride: true,
+        rawFallbackText: '{\n  "inbounds": []\n}',
+        managedJsonError: null,
+        draftCoreConfig: { client_transport: 'xhttp' },
+      }),
+    ).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
 import {
   Button,
@@ -11,6 +12,8 @@ import {
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useOptionalAuth } from '@/modules/auth';
+import { gatewaysQueries } from '@/modules/gateways';
+import { nodesQueries } from '@/modules/nodes';
 import {
   useCreateRoutingProfileMutation,
   useDeleteRoutingProfileMutation,
@@ -28,13 +31,14 @@ export function RoutingProfilesTab() {
   const createMut = useCreateRoutingProfileMutation();
   const updateMut = useUpdateRoutingProfileMutation();
   const deleteMut = useDeleteRoutingProfileMutation();
-
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<RoutingProfileDTO | null>(null);
   const [deleting, setDeleting] = useState<RoutingProfileDTO | null>(null);
   const [drawerError, setDrawerError] = useState<string | null>(null);
   const [drawerKey, setDrawerKey] = useState(0);
 
+  const gatewaysQuery = useQuery({ ...gatewaysQueries.list(), enabled: canMutate && drawerOpen });
+  const nodesQuery = useQuery({ ...nodesQueries.list(), enabled: canMutate && drawerOpen });
   const items = query.data?.items ?? [];
 
   const openCreate = () => {
@@ -122,7 +126,7 @@ export function RoutingProfilesTab() {
             <div
               key={p.id}
               data-testid={`routing-profile-row-${p.name}`}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line-divider bg-surface-raised px-4 py-3"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line-divider bg-surface px-4 py-3"
             >
               <div className="flex min-w-0 flex-col gap-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -176,7 +180,16 @@ export function RoutingProfilesTab() {
         editing={editing}
         saving={createMut.isPending || updateMut.isPending}
         errorMessage={drawerError}
-        onOpenChange={setDrawerOpen}
+        gateways={gatewaysQuery.data?.items ?? []}
+        nodes={nodesQuery.data?.items ?? []}
+        gatewaysLoading={gatewaysQuery.isLoading}
+        gatewaysError={gatewaysQuery.isError}
+        nodesLoading={nodesQuery.isLoading}
+        nodesError={nodesQuery.isError}
+        onOpenChange={(nextOpen) => {
+          setDrawerOpen(nextOpen);
+          if (!nextOpen) setDrawerError(null);
+        }}
         onSubmit={(payload) => void handleSubmit(payload)}
       />
 

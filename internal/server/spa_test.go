@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -171,5 +172,26 @@ func TestSPAHandler_CompressionNegotiationAndCaching(t *testing.T) {
 		assert.Equal(t, "text/plain; charset=utf-8", fallbackAssetContentType(".txt"))
 		assert.Equal(t, "image/x-icon", fallbackAssetContentType(".ico"))
 		assert.Equal(t, "text/plain; charset=utf-8", resolveAssetContentType("custom.unknownext", []byte("plain text body")))
+	})
+
+	t.Run("serves pre-paint theme-init.js cleanly under strict CSP", func(t *testing.T) {
+		scriptBytes, err := os.ReadFile("../../web/public/theme-init.js")
+		require.NoError(t, err)
+		themeFS := fstest.MapFS{
+			"index.html":    {Data: []byte("<!doctype html><html><head><script src=\"/theme-init.js\"></script></head><body></body></html>")},
+			"theme-init.js": {Data: scriptBytes},
+		}
+		themeHandler := newSPAHandler(themeFS)
+
+		req := httptest.NewRequest(http.MethodGet, "/theme-init.js", nil)
+		rec := httptest.NewRecorder()
+		themeHandler.ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code)
+		assert.True(t, strings.HasPrefix(rec.Header().Get("Content-Type"), "text/javascript"), "got %q", rec.Header().Get("Content-Type"))
+		assert.Equal(t, "no-cache", rec.Header().Get("Cache-Control"))
+		assert.Equal(t, spaContentSecurityPolicy, rec.Header().Get("Content-Security-Policy"))
+		assert.Contains(t, spaContentSecurityPolicy, "script-src 'self';")
+		assert.Equal(t, string(scriptBytes), rec.Body.String())
 	})
 }

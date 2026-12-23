@@ -66,7 +66,10 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.locator('#chain-name-input').fill(chainName);
       await page.locator('#chain-label-input').fill('Gateway Egress Pair');
       await page.locator('#chain-entry-port-input').fill('10443');
-      await page.getByRole('group', { name: 'Egress Mode' }).getByRole('button', { name: 'Gateway' }).click();
+      await page
+        .getByRole('radiogroup', { name: 'Egress Mode' })
+        .getByRole('radio', { name: 'Gateway' })
+        .click();
       await selectRadixOption(page, page.locator('#chain-egress-gateway-select'), String(gateway.id));
       await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
 

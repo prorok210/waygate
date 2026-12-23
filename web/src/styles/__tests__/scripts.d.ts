@@ -3,12 +3,23 @@ declare module '*/scripts/token-lint.mjs' {
     file: string;
     line: number;
     col: number;
-    rule: 'no-raw-color' | 'no-arbitrary-radius' | 'no-arbitrary-shadow';
+    rule:
+      | 'no-raw-color'
+      | 'no-arbitrary-radius'
+      | 'no-arbitrary-shadow'
+      | 'no-named-tailwind-color'
+      | 'no-unknown-color-token';
     snippet: string;
   }
 
   export function maskNonCode(content: string, ext: string): string;
-  export function lintSource(content: string, filePath: string): TokenLintViolation[];
+  export function extractThemeColorTokens(tokensCss: string): Set<string>;
+  export function loadThemeColorTokens(rootDir?: string): Promise<Set<string>>;
+  export function lintSource(
+    content: string,
+    filePath: string,
+    options?: { colorTokens?: Set<string> },
+  ): TokenLintViolation[];
   export function runTokenLint(options?: {
     rootDir?: string;
     scopes?: string[];

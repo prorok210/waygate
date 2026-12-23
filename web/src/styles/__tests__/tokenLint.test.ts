@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { findCycles } from '../../../scripts/arch-check.mjs';
 import { renderTokensCss } from '../../../scripts/build-tokens.mjs';
-import { lintSource } from '../../../scripts/token-lint.mjs';
+import { extractThemeColorTokens, lintSource } from '../../../scripts/token-lint.mjs';
 import tokens from '../tokens.json';
 
 describe('token-lint.mjs', () => {
@@ -84,6 +84,37 @@ describe('token-lint.mjs', () => {
     `;
     expect(lintSource(clean, 'src/common/ui/Clean.tsx')).toEqual([]);
   });
+
+  it('flags raw Tailwind named colors and undefined custom color tokens while allowing QR bg-white', () => {
+    const css = renderTokensCss(tokens);
+    const colorTokens = extractThemeColorTokens(css);
+
+    const namedViolations = lintSource(
+      `export const C = () => <div className="border-white/15 hover:bg-black/40 text-slate-500 bg-white" />;`,
+      'src/common/ui/Named.tsx',
+      { colorTokens },
+    );
+    expect(namedViolations).toEqual([
+      expect.objectContaining({ rule: 'no-named-tailwind-color', snippet: 'border-white/15' }),
+      expect.objectContaining({ rule: 'no-named-tailwind-color', snippet: 'bg-black/40' }),
+      expect.objectContaining({ rule: 'no-named-tailwind-color', snippet: 'text-slate-500' }),
+    ]);
+
+    const unknownViolations = lintSource(
+      `export const C = () => <div className="bg-surface-raised text-fg-code border-crit-line ring-crit-line !bg-surface-raised shadow-black/50 bg-white/[0.15] bg-surface border-line-hairline text-fg border-spacing-y-2" />;`,
+      'src/common/ui/Unknown.tsx',
+      { colorTokens: extractThemeColorTokens(css.replaceAll('\n', '\r\n')) },
+    );
+    expect(unknownViolations).toEqual([
+      expect.objectContaining({ rule: 'no-unknown-color-token', snippet: 'bg-surface-raised' }),
+      expect.objectContaining({ rule: 'no-unknown-color-token', snippet: 'text-fg-code' }),
+      expect.objectContaining({ rule: 'no-unknown-color-token', snippet: 'border-crit-line' }),
+      expect.objectContaining({ rule: 'no-unknown-color-token', snippet: 'ring-crit-line' }),
+      expect.objectContaining({ rule: 'no-unknown-color-token', snippet: 'bg-surface-raised' }),
+      expect.objectContaining({ rule: 'no-named-tailwind-color', snippet: 'shadow-black/50' }),
+      expect.objectContaining({ rule: 'no-named-tailwind-color', snippet: 'bg-white/[0.15]' }),
+    ]);
+  });
 });
 
 describe('build-tokens.mjs', () => {
@@ -113,9 +144,11 @@ describe('build-tokens.mjs', () => {
     expect(css).toContain('--radius-full: 9999px;');
     expect(css).toContain("[data-theme='light'] {");
     expect(css).toContain('color-scheme: light;');
-    expect(css).toContain('--color-canvas: #f4f6fa;');
+    expect(css).toContain('--color-canvas: #f4f7fb;');
+    expect(css).toContain('--color-elevated: #ffffff;');
     expect(css).toContain('--color-fg: #0f172a;');
-    expect(css).toContain('--bg-canvas: #f4f6fa;');
+    expect(css).toContain('--bg-canvas: #f4f7fb;');
+    expect(css).toContain('--bg-elevated: #ffffff;');
     expect(css).toContain('--text-primary: #0f172a;');
   });
 });

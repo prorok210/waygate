@@ -987,4 +987,110 @@ describe('NodeConfigWorkbench', () => {
     expect(await screen.findByRole('button', { name: 'Activate & Apply' })).toBeInTheDocument();
     expect(screen.queryByTestId('workbench-save-btn')).not.toBeInTheDocument();
   });
+
+  it('does not mark workbench dirty or show sticky save bar when switching from Builder to Raw without editing', async () => {
+    const user = userEvent.setup({ delay: null });
+    const onDirtyChange = vi.fn();
+    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
+      makeSnapshot({
+        core_type: 'xray',
+        config_mode: 'managed',
+        config_template: '',
+        core_config: { client_transport: 'xhttp' },
+        rendered_config: '{\n  "inbounds": []\n}',
+        secrets_masked: false,
+      }),
+    );
+    vi.spyOn(nodesApi, 'previewConfig').mockResolvedValue({
+      node_id: 1,
+      core_type: 'xray',
+      config_mode: 'managed',
+      core_config: { client_transport: 'xhttp' },
+      rendered_config: '{\n  "inbounds": []\n}',
+      rendered_hash: '11223344',
+      structural_hash: '11223344',
+      config_format: 'json',
+      secrets_masked: false,
+    });
+
+    const { wrapper } = renderWithProviders(
+      <NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" onDirtyChange={onDirtyChange} />,
+    );
+    render(wrapper);
+
+    await screen.findByRole('radio', { name: 'Builder' });
+    await user.click(screen.getByRole('radio', { name: 'Raw' }));
+    const editor = await screen.findByLabelText('Raw');
+
+    expect(screen.queryByTestId('sticky-save-bar')).not.toBeInTheDocument();
+    expect(onDirtyChange).not.toHaveBeenCalledWith(true);
+
+    // Editing the buffer DOES mark dirty and reveals the sticky save bar.
+    fireEvent.change(editor, { target: { value: '{\n  "log": {}\n}' } });
+    expect(await screen.findByTestId('sticky-save-bar')).toBeInTheDocument();
+    expect(onDirtyChange).toHaveBeenLastCalledWith(true);
+
+    // Switching back to Builder clears the unused Raw override so Builder is clean.
+    await user.click(screen.getByRole('radio', { name: 'Builder' }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('sticky-save-bar')).not.toBeInTheDocument();
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    });
+  });
+
+  it('ignores stale silent preview responses and preserves captured Raw baseline on undo', async () => {
+    const user = userEvent.setup({ delay: null });
+    const onDirtyChange = vi.fn();
+    let resolvePreview!: (res: Awaited<ReturnType<typeof nodesApi.previewConfig>>) => void;
+    vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
+      makeSnapshot({
+        core_type: 'xray',
+        config_mode: 'managed',
+        config_template: '',
+        core_config: { client_transport: 'xhttp' },
+        rendered_config: '{\n  "inbounds": []\n}',
+        secrets_masked: false,
+      }),
+    );
+    vi.spyOn(nodesApi, 'previewConfig').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolvePreview = resolve;
+        }),
+    );
+
+    const { wrapper } = renderWithProviders(
+      <NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" onDirtyChange={onDirtyChange} />,
+    );
+    render(wrapper);
+
+    await screen.findByRole('radio', { name: 'Builder' });
+    await user.click(screen.getByRole('radio', { name: 'Raw' }));
+    const editor = await screen.findByLabelText('Raw');
+
+    // Type before silent preview resolves, then resolve the stale preview response.
+    fireEvent.change(editor, { target: { value: '{\n  "edited": true\n}' } });
+    expect(await screen.findByTestId('sticky-save-bar')).toBeInTheDocument();
+    resolvePreview({
+      node_id: 1,
+      core_type: 'xray',
+      config_mode: 'managed',
+      core_config: { client_transport: 'xhttp' },
+      rendered_config: '{\n  "stale": true\n}',
+      rendered_hash: 'deadbeef',
+      structural_hash: 'deadbeef',
+      config_format: 'json',
+      secrets_masked: false,
+    });
+    await waitFor(() => {
+      expect(editor).toHaveValue('{\n  "edited": true\n}');
+    });
+
+    // Reverting back to the captured baseline returns to clean state.
+    fireEvent.change(editor, { target: { value: '{\n  "inbounds": []\n}' } });
+    await waitFor(() => {
+      expect(screen.queryByTestId('sticky-save-bar')).not.toBeInTheDocument();
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false);
+    });
+  });
 });
