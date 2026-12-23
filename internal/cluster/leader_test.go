@@ -3,6 +3,7 @@ package cluster
 import (
 	"context"
 	"os"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -177,4 +178,71 @@ func TestLeaderElectorWaitInitialElection(t *testing.T) {
 	canceledCtx, cancelFn := context.WithCancel(context.Background())
 	cancelFn()
 	require.ErrorIs(t, e3.WaitInitialElection(canceledCtx), context.Canceled)
+}
+
+func TestLeaderElectorSchemaScopedDefaultLock(t *testing.T) {
+	baseDSN := os.Getenv("WAYGATE_TEST_DATABASE_URL")
+	if baseDSN == "" {
+		t.Skip("WAYGATE_TEST_DATABASE_URL not set")
+	}
+	ctx := context.Background()
+	adminPool, err := pgxpool.New(ctx, baseDSN)
+	require.NoError(t, err)
+	defer adminPool.Close()
+
+	suffix := time.Now().UnixNano()
+	schemaA := "leader_a_" + strconv.FormatInt(suffix, 10)
+	schemaB := "leader_b_" + strconv.FormatInt(suffix, 10)
+	_, err = adminPool.Exec(ctx, `CREATE SCHEMA `+schemaA)
+	require.NoError(t, err)
+	defer func() { _, _ = adminPool.Exec(context.Background(), `DROP SCHEMA IF EXISTS `+schemaA+` CASCADE`) }()
+	_, err = adminPool.Exec(ctx, `CREATE SCHEMA `+schemaB)
+	require.NoError(t, err)
+	defer func() { _, _ = adminPool.Exec(context.Background(), `DROP SCHEMA IF EXISTS `+schemaB+` CASCADE`) }()
+
+	openSchemaPool := func(schema string) *pgxpool.Pool {
+		cfg, pErr := pgxpool.ParseConfig(baseDSN)
+		require.NoError(t, pErr)
+		cfg.MaxConns = 2
+		cfg.ConnConfig.RuntimeParams["search_path"] = schema
+		p, nErr := pgxpool.NewWithConfig(ctx, cfg)
+		require.NoError(t, nErr)
+		return p
+	}
+	poolA := openSchemaPool(schemaA)
+	defer poolA.Close()
+	poolB := openSchemaPool(schemaB)
+	defer poolB.Close()
+
+	eA, err := NewLeaderElector(LeaderConfig{Pool: poolA, HeartbeatInterval: 40 * time.Millisecond, RetryInterval: 30 * time.Millisecond})
+	require.NoError(t, err)
+	eA2, err := NewLeaderElector(LeaderConfig{Pool: poolA, HeartbeatInterval: 40 * time.Millisecond, RetryInterval: 30 * time.Millisecond})
+	require.NoError(t, err)
+	eB, err := NewLeaderElector(LeaderConfig{Pool: poolB, HeartbeatInterval: 40 * time.Millisecond, RetryInterval: 30 * time.Millisecond})
+	require.NoError(t, err)
+
+	ctxA, cancelA := context.WithCancel(ctx)
+	defer cancelA()
+	ctxA2, cancelA2 := context.WithCancel(ctx)
+	defer cancelA2()
+	ctxB, cancelB := context.WithCancel(ctx)
+	defer cancelB()
+
+	go func() { _ = eA.Run(ctxA) }()
+	wCtx, wCancel := context.WithTimeout(ctx, 2*time.Second)
+	defer wCancel()
+	require.NoError(t, eA.WaitInitialElection(wCtx))
+	assert.True(t, eA.IsLeader(), "schema A first elector must become leader")
+
+	go func() { _ = eA2.Run(ctxA2) }()
+	wCtx2, wCancel2 := context.WithTimeout(ctx, 2*time.Second)
+	defer wCancel2()
+	require.NoError(t, eA2.WaitInitialElection(wCtx2))
+	assert.False(t, eA2.IsLeader(), "schema A second elector must remain standby")
+
+	go func() { _ = eB.Run(ctxB) }()
+	wCtx3, wCancel3 := context.WithTimeout(ctx, 2*time.Second)
+	defer wCancel3()
+	require.NoError(t, eB.WaitInitialElection(wCtx3))
+	assert.True(t, eB.IsLeader(), "schema B elector must become leader independently of schema A")
 }

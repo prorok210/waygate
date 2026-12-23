@@ -1123,12 +1123,15 @@ func (a *App) Start(ctx context.Context) error {
 	if a.revocationWatcher != nil {
 		a.revocationWatcher.Seed(runCtx)
 	}
-	a.launchBackgroundLoops(runCtx, adminLn, subLn, tunnelLn)
-	if a.leaderElector != nil && a.shouldRunLeaderGatedLoops() {
-		waitCtx, waitCancel := context.WithTimeout(ctx, defaultInitialElectionWait)
-		_ = a.leaderElector.WaitInitialElection(waitCtx)
-		waitCancel()
+	if a.shouldRunLeaderGatedLoops() {
+		a.spawnLoop(func() { a.runLeaderGatedLoops(runCtx) })
+		if a.leaderElector != nil {
+			waitCtx, waitCancel := context.WithTimeout(ctx, defaultInitialElectionWait)
+			_ = a.leaderElector.WaitInitialElection(waitCtx)
+			waitCancel()
+		}
 	}
+	a.launchBackgroundLoops(runCtx, adminLn, subLn, tunnelLn)
 
 	a.logger.Info("waygated started",
 		"admin_addr", a.adminAddr,
@@ -1244,9 +1247,6 @@ func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn, tunn
 	}
 	if a.webhookDisp != nil {
 		a.webhookDisp.Start(runCtx)
-	}
-	if a.shouldRunLeaderGatedLoops() {
-		a.spawnLoop(func() { a.runLeaderGatedLoops(runCtx) })
 	}
 }
 
