@@ -14,7 +14,7 @@ Layered modular layout under `web/src/`:
 - `src/common/` — domain-agnostic utilities, formatters, and shared hooks (`hooks/`).
 - `src/common/ui/` — design-system UI primitives (including custom SVG `TelemetryChart` and `DataTable`). The sole layer permitted to import restricted UI vendor packages (`@base-ui/react`, `lucide-react`).
 - `src/i18n/` — EN / RU localization (`locales/en/`, `locales/ru/`) and language switcher (`LangSwitcher.tsx`).
-- `src/modules/<name>/` — domain feature modules (DNS provider management lives under **Settings -> DNS**), each structured as:
+- `src/modules/<name>/` — domain feature modules (DNS provider management lives under **Settings -> Infrastructure -> DNS Providers**), each structured as:
   - `model/` — pure domain logic, Zod validation schemas, and types (no React/TanStack/UI).
   - `api/` — API request functions using `openapiClient` + `unwrapOpenApi` (no React/UI).
   - `hooks/` — React Query/Form hooks and side effects.

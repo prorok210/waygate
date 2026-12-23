@@ -315,12 +315,12 @@ func TestSystemdUnitTemplates(t *testing.T) {
 				path.Dir(agentCfg.HAProxyConfigPath),
 				path.Dir(agentCfg.StatePath),
 				agentCfg.CoresDir,
-			},
-			mustContainRO: []string{
-				"/etc/waygate-agent/agent.json",
 				agentCfg.CACertPath,
 				agentCfg.ServerCertPath,
 				agentCfg.ServerKeyPath,
+			},
+			mustContainRO: []string{
+				"/etc/waygate-agent/agent.json",
 			},
 		},
 	}
