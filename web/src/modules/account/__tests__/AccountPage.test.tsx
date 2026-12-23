@@ -317,11 +317,9 @@ describe('AccountPage (S15)', () => {
       await user.keyboard('{Escape}');
       expect(screen.getByRole('alertdialog')).toBeInTheDocument();
 
-      await user.click(within(dialog).getByRole('button', { name: 'Close dialog' }));
-      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
-
-      await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-      expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+      // Recovery-codes modal hides Close X and Cancel until the acknowledgement checkbox is checked
+      expect(within(dialog).queryByRole('button', { name: 'Close dialog' })).not.toBeInTheDocument();
+      expect(within(dialog).queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
 
       await user.click(within(dialog).getByRole('button', { name: 'Copy All' }));
       expect(writeTextSpy).toHaveBeenCalledWith(recoveryCodes.join('\n'));

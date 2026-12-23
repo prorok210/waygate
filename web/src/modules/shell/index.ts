@@ -8,6 +8,7 @@ export {
   MOBILE_QUICK_IDS,
   NAV_ITEMS,
   isNavItemActive,
+  isNavItemVisible,
   normalizePath,
   resolveActiveSectionKey,
   resolveActiveSectionLabel,

@@ -191,12 +191,14 @@ export function NodeRelationsCard({
   coreConfigured = true,
   mirrorsSlot,
   onOpenProvidersTab,
+  canMutate = true,
 }: {
   chains: readonly Schemas['ChainDTO'][];
   boundProviders: readonly Schemas['NodeBoundProviderDTO'][];
   coreConfigured?: boolean;
   mirrorsSlot?: ReactNode;
   onOpenProvidersTab?: () => void;
+  canMutate?: boolean;
 }) {
   const { t } = useI18n();
   const navigate = useNavigate();
@@ -272,7 +274,7 @@ export function NodeRelationsCard({
                     </DropdownMenuContent>
                   </DropdownMenuRoot>
                 ) : null}
-                {coreConfigured ? (
+                {coreConfigured && canMutate ? (
                   <Link
                     to="/chains/new"
                     data-testid="node-create-chain-button"
@@ -284,7 +286,7 @@ export function NodeRelationsCard({
                   </Link>
                 ) : null}
               </>
-            ) : coreConfigured ? (
+            ) : coreConfigured && canMutate ? (
               <Link
                 to="/chains/new"
                 data-testid="node-create-chain-button"
@@ -327,7 +329,7 @@ export function NodeRelationsCard({
                     </span>
                   </button>
                 ))}
-                {onOpenProvidersTab ? (
+                {onOpenProvidersTab && canMutate ? (
                   <button
                     type="button"
                     data-testid="node-bind-provider-button"
@@ -340,7 +342,7 @@ export function NodeRelationsCard({
                   </button>
                 ) : null}
               </>
-            ) : onOpenProvidersTab ? (
+            ) : onOpenProvidersTab && canMutate ? (
               <button
                 type="button"
                 data-testid="node-bind-provider-button"

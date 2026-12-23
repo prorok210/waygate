@@ -50,7 +50,7 @@ export const nodesWorkbenchRu = {
   previewTabConfig: 'config.json',
   previewTabVless: 'VLESS',
   previewTabClash: 'Clash',
-  previewTabSingbox: 'Sing-box',
+  previewTabSingbox: 'sing-box',
   previewTabXray: 'Xray JSON',
   previewSyntheticBadge: 'Пример цепочки',
   previewSyntheticInboundsBanner: 'Включены тестовые эндпоинты для непривязанных входов: {{list}}',

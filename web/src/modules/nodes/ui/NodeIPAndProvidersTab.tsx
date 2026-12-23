@@ -10,9 +10,10 @@ import { NodeProvidersCard } from './NodeProvidersCard';
 export interface NodeIPAndProvidersTabProps {
   detail: Schemas['NodeDetailDTO'];
   onEditNode?: () => void;
+  canMutate?: boolean;
 }
 
-export function NodeIPAndProvidersTab({ detail, onEditNode }: NodeIPAndProvidersTabProps) {
+export function NodeIPAndProvidersTab({ detail, onEditNode, canMutate = true }: NodeIPAndProvidersTabProps) {
   const { t, lang } = useI18n();
   const tableLabels = useDataTableLabels();
   const { node, dns_provider } = detail;
@@ -105,8 +106,11 @@ export function NodeIPAndProvidersTab({ detail, onEditNode }: NodeIPAndProviders
         syncDnsReadyAfterApply={state.postApplyDnsReady}
         syncDnsDisabledReason={state.postApplyDnsDisabledReason}
         onRunCheck={() => state.runCheckMutation.mutate()}
-        onEditIp={onEditNode}
-        onApplyDetectedIp={(syncDnsAfter) => state.applyDetectedIpMutation.mutate(syncDnsAfter)}
+        onEditIp={canMutate ? onEditNode : undefined}
+        onApplyDetectedIp={
+          canMutate ? (syncDnsAfter) => state.applyDetectedIpMutation.mutate(syncDnsAfter) : undefined
+        }
+        canMutate={canMutate}
       />
 
       {/* 2. DNS Provider binding & sync */}
@@ -128,6 +132,7 @@ export function NodeIPAndProvidersTab({ detail, onEditNode }: NodeIPAndProviders
         onDnsProviderChange={state.setDnsProviderId}
         onDnsMetaChange={state.setDnsMeta}
         dnsSync={state.dnsSync}
+        canMutate={canMutate}
       />
 
       {/* 3. Latest IP Health Checks */}

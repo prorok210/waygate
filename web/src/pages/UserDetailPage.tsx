@@ -16,6 +16,7 @@ import {
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { chainsQueries } from '@/modules/chains';
 import { nodesQueries } from '@/modules/nodes';
 import {
@@ -24,6 +25,7 @@ import {
   SubscriptionChainsBadge,
   SubscriptionDeliveryDrawer,
   SubscriptionFormDrawer,
+  SubscriptionMobileCard,
   extractSubscriptionOnlineIps,
   formatDateShortUTC,
 } from '@/modules/subscriptions';
@@ -31,6 +33,7 @@ import { UserDetailDialogs, UserFormDrawer, UserOverviewCard, useUserDetail } fr
 
 export function UserDetailPage() {
   const { t } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const statusLabel = useStatusLabel();
   const tableLabels = useDataTableLabels();
   const detail = useUserDetail();
@@ -170,42 +173,44 @@ export function UserDetailPage() {
           >
             {t('subscriptions.delivery')}
           </Button>
-          <DropdownMenu
-            trigger={
-              <Button
-                variant="icon-only"
-                size="sm"
-                aria-label={t('subscriptions.rowMoreActionsAria', { name: sub.name })}
-              >
-                <MoreVertical size={14} />
-              </Button>
-            }
-            items={[
-              {
-                id: `user-sub-edit-${sub.id}`,
-                label: t('common.edit'),
-                onSelect: () => detail.setSubFormState({ open: true, mode: 'edit', subscription: sub }),
-              },
-              {
-                id: `user-sub-rotate-${sub.id}`,
-                label: t('subscriptions.rotateToken'),
-                onSelect: () => detail.setRotateSubTarget(sub),
-              },
-              {
-                id: `user-sub-reset-${sub.id}`,
-                label: t('subscriptions.resetTraffic'),
-                disabled: detail.resettingSubId === sub.id && detail.resettingTraffic,
-                onSelect: () => detail.resetSubTraffic(sub),
-              },
-              {
-                id: `user-sub-delete-${sub.id}`,
-                label: t('common.delete'),
-                tone: 'danger',
-                separatorBefore: true,
-                onSelect: () => detail.setDeleteSubTarget(sub),
-              },
-            ]}
-          />
+          {canMutate ? (
+            <DropdownMenu
+              trigger={
+                <Button
+                  variant="icon-only"
+                  size="sm"
+                  aria-label={t('subscriptions.rowMoreActionsAria', { name: sub.name })}
+                >
+                  <MoreVertical size={14} />
+                </Button>
+              }
+              items={[
+                {
+                  id: `user-sub-edit-${sub.id}`,
+                  label: t('common.edit'),
+                  onSelect: () => detail.setSubFormState({ open: true, mode: 'edit', subscription: sub }),
+                },
+                {
+                  id: `user-sub-rotate-${sub.id}`,
+                  label: t('subscriptions.rotateToken'),
+                  onSelect: () => detail.setRotateSubTarget(sub),
+                },
+                {
+                  id: `user-sub-reset-${sub.id}`,
+                  label: t('subscriptions.resetTraffic'),
+                  disabled: detail.resettingSubId === sub.id && detail.resettingTraffic,
+                  onSelect: () => detail.resetSubTraffic(sub),
+                },
+                {
+                  id: `user-sub-delete-${sub.id}`,
+                  label: t('common.delete'),
+                  tone: 'danger',
+                  separatorBefore: true,
+                  onSelect: () => detail.setDeleteSubTarget(sub),
+                },
+              ]}
+            />
+          ) : null}
         </div>
       ),
     },
@@ -220,21 +225,34 @@ export function UserDetailPage() {
         actions={
           <div className="flex flex-wrap items-center gap-2">
             <StatusBadge variant={user.status} label={statusLabel(user.status)} />
-            <Button variant="secondary" size="sm" onClick={() => detail.setEditProfileOpen(true)}>
-              {t('users.detail.editProfile')}
-            </Button>
-            {user.status === 'active' ? (
-              <Button variant="secondary" size="sm" onClick={() => detail.setDisableConfirmOpen(true)}>
-                {t('users.detail.disableUser')}
-              </Button>
-            ) : (
-              <Button variant="primary" size="sm" loading={detail.togglingStatus} onClick={detail.enableUser}>
-                {t('users.detail.enableUser')}
-              </Button>
-            )}
-            <Button variant="danger-ghost" size="sm" onClick={() => detail.setDeleteUserConfirmOpen(true)}>
-              {t('users.detail.deleteUser')}
-            </Button>
+            {canMutate ? (
+              <>
+                <Button variant="secondary" size="sm" onClick={() => detail.setEditProfileOpen(true)}>
+                  {t('users.detail.editProfile')}
+                </Button>
+                {user.status === 'active' ? (
+                  <Button variant="secondary" size="sm" onClick={() => detail.setDisableConfirmOpen(true)}>
+                    {t('users.detail.disableUser')}
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    loading={detail.togglingStatus}
+                    onClick={detail.enableUser}
+                  >
+                    {t('users.detail.enableUser')}
+                  </Button>
+                )}
+                <Button
+                  variant="danger-ghost"
+                  size="sm"
+                  onClick={() => detail.setDeleteUserConfirmOpen(true)}
+                >
+                  {t('users.detail.deleteUser')}
+                </Button>
+              </>
+            ) : null}
           </div>
         }
       />
@@ -243,11 +261,15 @@ export function UserDetailPage() {
         <InlineAlertBanner
           severity="warning"
           message={t('users.detail.disabledBanner')}
-          action={{
-            label: t('users.detail.enableUser'),
-            loading: detail.togglingStatus,
-            onClick: detail.enableUser,
-          }}
+          action={
+            canMutate
+              ? {
+                  label: t('users.detail.enableUser'),
+                  loading: detail.togglingStatus,
+                  onClick: detail.enableUser,
+                }
+              : undefined
+          }
         />
       ) : null}
 
@@ -263,100 +285,44 @@ export function UserDetailPage() {
         selectedRowKey={detail.deliverySub?.id ?? null}
         labels={tableLabels}
         renderMobileCard={(sub) => (
-          <div className="flex flex-col gap-2.5">
-            <div className="flex items-start justify-between gap-2">
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <span translate="no" className="type-table truncate text-fg">
-                  {sub.name}
-                </span>
-                <span translate="no" className="type-mono-sm truncate text-fg-secondary">
-                  {formatDateShortUTC(sub.expire_at, t('common.never'))}
-                </span>
-              </div>
-              <StatusBadge variant={sub.status} label={t(`subscriptions.statuses.${sub.status}`)} size="sm" />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="type-meta text-fg-muted">{t('subscriptions.columns.chains')}</span>
-              <SubscriptionChainsBadge chains={sub.chains} />
-            </div>
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="type-meta text-fg-muted">{t('subscriptions.columns.onlineIps')}</span>
-              <OnlineIpsList ips={extractSubscriptionOnlineIps(sub)} />
-            </div>
-
-            <QuotaDisplay
-              usedBytes={sub.traffic_used_bytes}
-              limitBytes={sub.traffic_limit_bytes}
-              status={sub.status}
-            />
-
-            <div className="flex flex-wrap items-center gap-2 pt-1">
-              <Button
-                variant="primary"
-                size="sm"
-                className="min-h-11 flex-1"
-                onClick={() => detail.setDeliverySub(sub)}
-              >
-                {t('subscriptions.delivery')}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="min-h-11"
-                onClick={() => detail.setSubFormState({ open: true, mode: 'edit', subscription: sub })}
-              >
-                {t('common.edit')}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="min-h-11"
-                onClick={() => detail.setRotateSubTarget(sub)}
-              >
-                {t('subscriptions.rotateToken')}
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="min-h-11"
-                loading={detail.resettingSubId === sub.id && detail.resettingTraffic}
-                onClick={() => detail.resetSubTraffic(sub)}
-              >
-                {t('subscriptions.resetTraffic')}
-              </Button>
-              <Button
-                variant="danger-ghost"
-                size="sm"
-                className="min-h-11"
-                onClick={() => detail.setDeleteSubTarget(sub)}
-              >
-                {t('common.delete')}
-              </Button>
-            </div>
-          </div>
+          <SubscriptionMobileCard
+            sub={sub}
+            isSelected={detail.deliverySub?.id === sub.id}
+            resetting={detail.resettingSubId === sub.id && detail.resettingTraffic}
+            onOpenDelivery={() => detail.setDeliverySub(sub)}
+            onResetTraffic={detail.resetSubTraffic}
+            onEdit={(target) => detail.setSubFormState({ open: true, mode: 'edit', subscription: target })}
+            onRotateToken={detail.setRotateSubTarget}
+            onDelete={detail.setDeleteSubTarget}
+            canMutate={canMutate}
+          />
         )}
         toolbar={
-          <Button
-            variant="primary"
-            size="sm"
-            leftIcon={<Plus size={14} />}
-            onClick={() => detail.setSubFormState({ open: true, mode: 'create', subscription: null })}
-          >
-            {t('users.addSubscription')}
-          </Button>
+          canMutate ? (
+            <Button
+              variant="primary"
+              size="sm"
+              leftIcon={<Plus size={14} />}
+              onClick={() => detail.setSubFormState({ open: true, mode: 'create', subscription: null })}
+            >
+              {t('users.addSubscription')}
+            </Button>
+          ) : undefined
         }
         emptyState={
           <EmptyState
             icon={<NavSubs size={20} />}
             title={t('users.detail.noOwnedSubsTitle')}
             description={t('users.detail.noOwnedSubsDesc', { username: user.username })}
-            primaryAction={{
-              label: t('users.addSubscription'),
-              leftIcon: <Plus size={14} />,
-              onClick: () => detail.setSubFormState({ open: true, mode: 'create', subscription: null }),
-            }}
+            primaryAction={
+              canMutate
+                ? {
+                    label: t('users.addSubscription'),
+                    leftIcon: <Plus size={14} />,
+                    onClick: () => detail.setSubFormState({ open: true, mode: 'create', subscription: null }),
+                  }
+                : undefined
+            }
           />
         }
       />
@@ -391,7 +357,10 @@ export function UserDetailPage() {
         initialSubscription={detail.deliverySub}
         chains={chainsQuery.data?.items}
         nodes={nodesQuery.data?.items}
-        onEditSubscription={(sub) => detail.setSubFormState({ open: true, mode: 'edit', subscription: sub })}
+        onEditSubscription={(sub) => {
+          detail.setDeliverySub(null);
+          detail.setSubFormState({ open: true, mode: 'edit', subscription: sub });
+        }}
       />
 
       <UserDetailDialogs

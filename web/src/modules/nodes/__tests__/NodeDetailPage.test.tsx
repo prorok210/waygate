@@ -641,9 +641,7 @@ describe('NodeDetailPage (S05)', () => {
     await user.click(within(confirmDialog).getByRole('button', { name: 'Деактивировать ядро' }));
 
     const conflictDialog = await screen.findByRole('alertdialog');
-    expect(
-      within(conflictDialog).getByText('Невозможно деактивировать ядро · Конфликт 409'),
-    ).toBeInTheDocument();
+    expect(within(conflictDialog).getByText('Невозможно деактивировать ядро')).toBeInTheDocument();
     expect(
       within(conflictDialog).getByText('Активные цепочки, блокирующие деактивацию ядра:'),
     ).toBeInTheDocument();
@@ -707,7 +705,9 @@ describe('NodeDetailPage (S05)', () => {
     await user.click(within(confirmDialog).getByRole('button', { name: 'Удалить узел' }));
 
     const conflictDialog = await screen.findByRole('alertdialog');
-    expect(within(conflictDialog).getByText('Активные ссылки, блокирующие удаление:')).toBeInTheDocument();
+    expect(
+      within(conflictDialog).getByText('Активные связанные объекты, блокирующие удаление:'),
+    ).toBeInTheDocument();
     expect(within(conflictDialog).getByRole('button', { name: 'Закрыть диалог' })).toBeInTheDocument();
     expect(within(conflictDialog).getByRole('link', { name: 'eu-transit-01 (Включено)' })).toHaveAttribute(
       'href',

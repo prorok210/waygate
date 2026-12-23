@@ -137,10 +137,6 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
 
   const values = useStore(form.store, (s) => s.values);
   const fieldMeta = useStore(form.store, (s) => s.fieldMeta);
-  const formValidationError = useStore(form.store, (s) => {
-    const first = s.errors[0];
-    return typeof first === 'string' && first.length > 0 ? first : null;
-  });
 
   const bindings = useNodeProviderBindings({
     enabled: open,
@@ -311,7 +307,7 @@ export function useAddNodeForm({ open, onOpenChange, onCreated }: UseAddNodeForm
       setDnsProviderMeta: handleDnsMetaChange,
     },
     errors: {
-      submitError: apiError ?? formValidationError,
+      submitError: apiError,
       nameError: firstMetaError(fieldMeta.name),
       agentAddrError: firstMetaError(fieldMeta.agentAddr),
     },

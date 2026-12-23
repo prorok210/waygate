@@ -76,9 +76,9 @@ export const usersRu = {
     aggregateHeading: 'Трафик и подписки',
     totalTrafficUsed: 'Использовано трафика',
     ipActivityAria: 'Активные IP-адреса по подпискам',
-    ipActivityCount: '{{count}} активных',
-    ipActivityCountOne: '{{count}} активный',
-    ipActivityCountFew: '{{count}} активных',
+    ipActivityCount: '{{count}} активных IP',
+    ipActivityCountOne: '{{count}} активный IP',
+    ipActivityCountFew: '{{count}} активных IP',
     ipActivityEmpty: 'Активных IP-подключений сейчас нет.',
     ipActivityUnattributed: 'Без привязки к подписке',
     ownedSubscriptions: 'Подписки пользователя',
@@ -88,6 +88,10 @@ export const usersRu = {
     disableDialogDesc:
       'Отключение немедленно удалит все подписки пользователя из Xray / sing-box и закроет доступ на публичном сервере подписок до повторного включения.',
     deleteDialogTitle: 'Удалить пользователя {{username}}?',
+    deleteDialogDescOne:
+      'Учётная запись {{username}} и {{count}} принадлежащая ей подписка будут удалены безвозвратно. Активный доступ в Xray / sing-box будет прекращён немедленно.',
+    deleteDialogDescFew:
+      'Учётная запись {{username}} и все принадлежащие ей подписки ({{count}}) будут удалены безвозвратно. Активный доступ в Xray / sing-box будет прекращён немедленно.',
     deleteDialogDesc:
       'Учётная запись {{username}} и все принадлежащие ей подписки ({{count}}) будут удалены безвозвратно. Активный доступ в Xray / sing-box будет прекращён немедленно.',
     deleteSubTitle: 'Удалить подписку {{name}}?',

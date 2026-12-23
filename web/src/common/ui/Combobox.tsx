@@ -150,10 +150,10 @@ export function Combobox({
 
       {open ? (
         <BaseCombobox.Portal>
-          <BaseCombobox.Positioner sideOffset={6} className="z-[60]">
+          <BaseCombobox.Positioner sideOffset={6} className="z-70">
             <BaseCombobox.Popup
               className={cn(
-                'z-[60] m-0 max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto p-1.5',
+                'z-70 m-0 max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] overflow-y-auto p-1.5',
                 'rounded-md border border-line-rim bg-elevated shadow-overlay',
                 'focus-visible:outline-none focus-visible:shadow-overlay',
                 contentClassName,

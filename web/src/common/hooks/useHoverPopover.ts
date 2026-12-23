@@ -53,12 +53,19 @@ export function useHoverPopover({
   );
 
   const handleOpenChange = useCallback(
-    (next: boolean) => {
+    (next: boolean, reason?: string) => {
       clearTimers();
+      if (!next && openedByHoverRef.current && reason === 'trigger-press') {
+        openedByHoverRef.current = false;
+        pinnedByClickRef.current = true;
+        setOpen(true);
+        return;
+      }
       if (next) {
         openedByHoverRef.current = false;
         pinnedByClickRef.current = true;
       } else {
+        openedByHoverRef.current = false;
         pinnedByClickRef.current = false;
       }
       setOpen(next);

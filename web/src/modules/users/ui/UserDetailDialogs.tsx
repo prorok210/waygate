@@ -1,6 +1,6 @@
 import type { Schemas } from '@/api/types';
 import { ConfirmDialog } from '@/common/ui';
-import { useI18n } from '@/i18n';
+import { useI18n, usePlural } from '@/i18n';
 
 export interface UserDetailDialogsProps {
   user: Schemas['UserDetailDTO'];
@@ -42,6 +42,7 @@ export function UserDetailDialogs({
   onConfirmDeleteSub,
 }: UserDetailDialogsProps) {
   const { t } = useI18n();
+  const plural = usePlural();
 
   return (
     <>
@@ -62,9 +63,11 @@ export function UserDetailDialogs({
         onOpenChange={onDeleteUserConfirmOpenChange}
         variant="destructive"
         title={t('users.detail.deleteDialogTitle', { username: user.username })}
-        description={t('users.detail.deleteDialogDesc', {
-          username: user.username,
-          count: user.subscriptions_count,
+        description={plural(user.subscriptions_count, {
+          one: t('users.detail.deleteDialogDescOne', { username: user.username }),
+          few: t('users.detail.deleteDialogDescFew', { username: user.username }),
+          many: t('users.detail.deleteDialogDesc', { username: user.username }),
+          other: t('users.detail.deleteDialogDesc', { username: user.username }),
         })}
         confirmLabel={t('users.detail.deleteUser')}
         cancelLabel={t('common.cancel')}

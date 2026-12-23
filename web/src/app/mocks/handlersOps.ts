@@ -133,7 +133,20 @@ export const opsHandlers = [
       node_id: body.node_id ?? null,
       node_name: body.node_id ? (getMockNode(body.node_id)?.name ?? '') : '',
       mode: body.preset === 'until_resolved' ? 'until_resolved' : 'duration',
-      muted_until: body.preset === 'until_resolved' ? null : '2026-12-02T16:00:00Z',
+      muted_until:
+        body.preset === 'until_resolved'
+          ? null
+          : new Date(
+              Date.now() +
+                (body.preset === '24h'
+                  ? 24 * 60
+                  : body.preset === '8h'
+                    ? 8 * 60
+                    : body.preset === '15m'
+                      ? 15
+                      : 60) *
+                  60_000,
+            ).toISOString(),
       reason: body.reason || '',
       created_by: 'admin-ops',
       created_at: STORY_NOW,
@@ -161,7 +174,23 @@ export const opsHandlers = [
   }),
 
   // Audit, Admins & Settings
-  http.get('/api/v1/audit', () => HttpResponse.json({ items: MOCK_AUDIT_LOGS })),
+  http.get('/api/v1/audit', ({ request }) => {
+    const url = new URL(request.url);
+    const actor = (url.searchParams.get('actor') ?? '').trim().toLowerCase();
+    const action = (url.searchParams.get('action') ?? '').trim().toLowerCase();
+    const targetKind = (url.searchParams.get('target_kind') ?? '').trim().toLowerCase();
+    const targetId = (url.searchParams.get('target_id') ?? '').trim().toLowerCase();
+    const limitRaw = url.searchParams.get('limit');
+    const offsetRaw = url.searchParams.get('offset');
+    let items = MOCK_AUDIT_LOGS;
+    if (actor) items = items.filter((row) => row.actor.toLowerCase().includes(actor));
+    if (action) items = items.filter((row) => row.action.toLowerCase().includes(action));
+    if (targetKind) items = items.filter((row) => row.target_kind.toLowerCase() === targetKind);
+    if (targetId) items = items.filter((row) => row.target_id.toLowerCase() === targetId);
+    const offset = offsetRaw ? Math.max(0, Number.parseInt(offsetRaw, 10) || 0) : 0;
+    const limit = limitRaw ? Math.max(1, Number.parseInt(limitRaw, 10) || items.length) : items.length;
+    return HttpResponse.json({ items: items.slice(offset, offset + limit) });
+  }),
   http.get('/api/v1/admins', () => HttpResponse.json({ items: MOCK_ADMINS })),
   http.post('/api/v1/admins', async ({ request }) => {
     const body = (await request.json().catch(() => ({}))) as {

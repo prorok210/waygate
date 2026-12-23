@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { registerDirtyGuard, type DirtyGuardScope } from '@/api/sseClient';
+import { I18nContext } from '@/i18n';
 
 export interface UseDirtyGuardOptions {
   isDirty: boolean;
@@ -8,12 +9,10 @@ export interface UseDirtyGuardOptions {
   message?: string;
 }
 
-export function useDirtyGuard({
-  isDirty,
-  scope,
-  nodeId,
-  message = 'You have unsaved changes. Leave without saving?',
-}: UseDirtyGuardOptions) {
+export function useDirtyGuard({ isDirty, scope, nodeId, message }: UseDirtyGuardOptions) {
+  const i18n = useContext(I18nContext);
+  const effectiveMessage =
+    message ?? i18n?.t('common.unsavedLeave') ?? 'You have unsaved changes. Leave without saving?';
   const [hasRemoteUpdate, setHasRemoteUpdate] = useState(false);
   const [remoteUpdatedAt, setRemoteUpdatedAt] = useState<number | null>(null);
 
@@ -34,12 +33,12 @@ export function useDirtyGuard({
 
     const handleBeforeUnload = (event: BeforeUnloadEvent) => {
       event.preventDefault();
-      event.returnValue = message;
+      event.returnValue = effectiveMessage;
     };
 
     window.addEventListener('beforeunload', handleBeforeUnload);
     return () => window.removeEventListener('beforeunload', handleBeforeUnload);
-  }, [isDirty, message]);
+  }, [isDirty, effectiveMessage]);
 
   useEffect(() => {
     const resolvedScope: DirtyGuardScope = scope ?? (nodeId !== undefined ? 'node' : 'form');

@@ -17,6 +17,7 @@ import {
   TabsTrigger,
 } from '@/common/ui';
 import { useI18n, useSseStateLabel } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import {
   AlertEventInspectorDrawer,
   AlertEventsTab,
@@ -44,6 +45,7 @@ import { nodesQueries } from '@/modules/nodes';
 
 export function AlertsPage() {
   const { t } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const sseStateLabel = useSseStateLabel();
   const [searchParams, updateParams] = useSyncedSearchParams();
   const sse = useSSE();
@@ -167,22 +169,24 @@ export function AlertsPage() {
           mutes: activeMutes.length,
         })}
         actions={
-          <>
-            <Button
-              variant="secondary"
-              leftIcon={<StatusMuted size={14} />}
-              onClick={() => setMuteDrawerState({ open: true, ruleId: null, nodeId: null })}
-            >
-              {t('alerts.newMute')}
-            </Button>
-            <Button
-              variant="primary"
-              leftIcon={<Plus size={14} />}
-              onClick={() => setRuleDrawerState({ open: true, rule: null })}
-            >
-              {t('alerts.newRule')}
-            </Button>
-          </>
+          canMutate ? (
+            <>
+              <Button
+                variant="secondary"
+                leftIcon={<StatusMuted size={14} />}
+                onClick={() => setMuteDrawerState({ open: true, ruleId: null, nodeId: null })}
+              >
+                {t('alerts.newMute')}
+              </Button>
+              <Button
+                variant="primary"
+                leftIcon={<Plus size={14} />}
+                onClick={() => setRuleDrawerState({ open: true, rule: null })}
+              >
+                {t('alerts.newRule')}
+              </Button>
+            </>
+          ) : undefined
         }
       />
 
@@ -277,6 +281,7 @@ export function AlertsPage() {
               updateSearchParam({ event: String(ev.id) });
             }}
             onMuteEvent={(ev) => setMuteDrawerState({ open: true, ruleId: ev.rule_id, nodeId: ev.node_id })}
+            canMutate={canMutate}
           />
         </TabsContent>
 
@@ -299,17 +304,19 @@ export function AlertsPage() {
               clearRuleMuteMutation.mutate({ id: rule.id, patch: { muted_until: null } })
             }
             onDeleteRule={setDeleteRuleTarget}
+            canMutate={canMutate}
           />
         </TabsContent>
 
         <TabsContent value="mutes" id="alerts-panel-mutes" aria-labelledby="alerts-tab-mutes">
           <AlertMutesTab
-            mutes={allMutes}
+            mutes={activeMutes}
             loading={mutesQuery.isLoading}
             error={mutesQuery.isError ? extractAlertApiError(mutesQuery.error).message : null}
             onRetry={() => void mutesQuery.refetch()}
             onCreateMute={() => setMuteDrawerState({ open: true, ruleId: null, nodeId: null })}
             onRequestUnmute={setUnmuteTarget}
+            canMutate={canMutate}
           />
         </TabsContent>
 
@@ -330,7 +337,11 @@ export function AlertsPage() {
           setInspectedEventOverride(null);
           if (focusedEventParam) updateSearchParam({ event: null });
         }}
-        onRequestMute={(ev) => setMuteDrawerState({ open: true, ruleId: ev.rule_id, nodeId: ev.node_id })}
+        onRequestMute={
+          canMutate
+            ? (ev) => setMuteDrawerState({ open: true, ruleId: ev.rule_id, nodeId: ev.node_id })
+            : undefined
+        }
       />
 
       <MuteDrawer

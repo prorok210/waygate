@@ -80,7 +80,7 @@ export function HoverPopover({
   );
 
   return (
-    <BasePopover.Root open={isOpen} onOpenChange={(next) => handleOpenChange(next)}>
+    <BasePopover.Root open={isOpen} onOpenChange={(next, details) => handleOpenChange(next, details?.reason)}>
       {triggerElement ? (
         <BasePopover.Trigger
           id={triggerId}
@@ -105,7 +105,7 @@ export function HoverPopover({
             align={align}
             sideOffset={sideOffset}
             collisionPadding={collisionPadding}
-            className="z-[60]"
+            className="z-70"
           >
             <BasePopover.Popup
               ref={setPopupNode}
@@ -119,7 +119,7 @@ export function HoverPopover({
               onPointerEnter={handlePointerEnter}
               onPointerLeave={handlePointerLeave}
               className={cn(
-                'z-[60] m-0 min-w-[220px] max-w-[320px] rounded-lg border border-line-rim bg-elevated p-2.5 shadow-overlay focus-visible:outline-none focus-visible:shadow-overlay',
+                'z-70 m-0 min-w-[220px] max-w-[320px] rounded-lg border border-line-rim bg-elevated p-2.5 shadow-overlay focus-visible:outline-none focus-visible:shadow-overlay',
                 contentClassName,
               )}
             >

@@ -54,7 +54,7 @@ export const auditRu = {
     tileAction: 'Действие',
     tileTarget: 'Объект',
     tileTimestamp: 'Время',
-    metaPayloadHeading: 'Полезная нагрузка метаданных (JSON)',
+    metaPayloadHeading: 'Метаданные (JSON)',
     toastCopiedTitle: 'JSON метаданных скопирован',
     toastClipboardTitle: 'Буфер обмена недоступен',
     toastClipboardDesc: 'Скопируйте JSON напрямую из блока просмотра ниже.',

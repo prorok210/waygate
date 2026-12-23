@@ -207,7 +207,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     // LangSwitcher toggles EN -> RU live and keeps single-item headers omitted in RU
     const ruRadio = screen.getByRole('radio', { name: 'Русский' });
     await user.click(ruRadio);
-    expect(screen.getByRole('button', { name: 'Уведомления: 1 активный' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Уведомления: 1 активный алерт' })).toBeInTheDocument();
     expect(screen.queryByText('Обзор · Состояние кластера')).not.toBeInTheDocument();
     const groupHeadersRu = Array.from(railNav.querySelectorAll('.type-header')).map((el) =>
       el.textContent?.trim(),
@@ -283,8 +283,8 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     }
 
     // Keyboard navigation across Radix Tabs (ArrowRight / Home / End)
-    const allTab = within(dialog).getByRole('tab', { name: 'All' });
-    const firingTab = within(dialog).getByRole('tab', { name: 'Firing' });
+    const allTab = within(dialog).getByRole('tab', { name: 'All firing' });
+    const firingTab = within(dialog).getByRole('tab', { name: 'Unmuted' });
 
     allTab.focus();
     await user.keyboard('{ArrowRight}');

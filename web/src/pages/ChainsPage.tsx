@@ -5,6 +5,7 @@ import type { Schemas } from '@/api/types';
 import { formatUtcTime } from '@/common/format';
 import { Button, ConfirmDialog, InlineAlertBanner, Plus, Probe, SubHeaderStrip, useToast } from '@/common/ui';
 import { useI18n, usePlural } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import {
   type ChainDeleteError,
   type ChainStatusFilter,
@@ -21,6 +22,7 @@ import { subscriptionsKeys, subscriptionsQueries } from '@/modules/subscriptions
 
 export function ChainsPage() {
   const { t } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const plural = usePlural();
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -123,27 +125,29 @@ export function ChainsPage() {
         title={t('chains.title')}
         freshness={freshnessLabel}
         actions={
-          <>
-            <Button
-              variant="secondary"
-              size="md"
-              leftIcon={<Probe size={15} />}
-              loading={probeAllRunning}
-              disabled={enabledChainIds.length === 0}
-              title={enabledChainIds.length === 0 ? t('chains.probeAllNoneEnabled') : undefined}
-              onClick={() => void probes.runProbeAll(enabledChainIds)}
-            >
-              {probeAllLabel}
-            </Button>
-            <Button
-              variant="primary"
-              size="md"
-              leftIcon={<Plus size={16} />}
-              onClick={() => void navigate({ to: '/chains/new' })}
-            >
-              {t('chains.create')}
-            </Button>
-          </>
+          canMutate ? (
+            <>
+              <Button
+                variant="secondary"
+                size="md"
+                leftIcon={<Probe size={15} />}
+                loading={probeAllRunning}
+                disabled={enabledChainIds.length === 0}
+                title={enabledChainIds.length === 0 ? t('chains.probeAllNoneEnabled') : undefined}
+                onClick={() => void probes.runProbeAll(enabledChainIds)}
+              >
+                {probeAllLabel}
+              </Button>
+              <Button
+                variant="primary"
+                size="md"
+                leftIcon={<Plus size={16} />}
+                onClick={() => void navigate({ to: '/chains/new' })}
+              >
+                {t('chains.create')}
+              </Button>
+            </>
+          ) : undefined
         }
       />
 
@@ -186,6 +190,7 @@ export function ChainsPage() {
           setDeleteError(null);
           setDeleteTarget(chain);
         }}
+        canMutate={canMutate}
       />
 
       <ConfirmDialog

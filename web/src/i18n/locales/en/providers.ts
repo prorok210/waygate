@@ -98,7 +98,7 @@ export const providersEn = {
     'Deleting this provider will unbind {{count}} node(s) (clearing their provider binding): {{nodes}}. Consider editing this provider instead for zero-downtime updates.',
   deleteUnboundDescription: 'Permanently removes this provider and its encrypted credentials.',
   deleteConfirm: 'Delete Provider',
-  conflictTitle: 'Cannot Delete Provider · 409 Conflict',
+  conflictTitle: 'Cannot Delete Provider',
   conflictFallbackTitle: 'Conflict',
   cardCapabilitiesLabel: 'Capabilities',
   configDialogCreateTitle: 'Configure {{provider}}',

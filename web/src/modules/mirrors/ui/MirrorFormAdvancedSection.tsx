@@ -93,7 +93,7 @@ export function MirrorFormAdvancedSection({
                 : t('mirrors.form.listenPortHelper')
           }
           error={fieldErrors.listen_port}
-          required
+          required={!shared443}
         >
           <TextInput
             id="mirror-listen-port"

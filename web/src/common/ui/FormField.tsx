@@ -36,8 +36,8 @@ export function FormField({
 
   return (
     <Field.Root invalid={error ? true : undefined} className={cn('flex flex-col gap-1.5', className)}>
-      <div className="flex items-center justify-between gap-2">
-        <Field.Label render={<label htmlFor={id} />} className="type-table text-fg">
+      <div className="flex min-h-[1.25rem] items-baseline justify-between gap-2">
+        <Field.Label render={<label htmlFor={id} />} className="type-table min-w-0 leading-tight text-fg">
           {label}
           {required ? (
             <span className="ml-1 text-crit" aria-hidden="true">
@@ -46,7 +46,7 @@ export function FormField({
           ) : null}
         </Field.Label>
         {!required && optional ? (
-          <span className="type-meta text-fg-muted">{resolvedOptionalLabel}</span>
+          <span className="type-meta shrink-0 whitespace-nowrap text-fg-muted">{resolvedOptionalLabel}</span>
         ) : null}
       </div>
 

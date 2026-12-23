@@ -238,7 +238,7 @@ describe('i18n', () => {
 
     const { unmount } = renderWithProviders(<OverlayProbe />, { lang: 'ru' });
     expect(screen.getByText('Необязательно')).toBeInTheDocument();
-    expect(screen.getByText('Активные ссылки, блокирующие удаление:')).toBeInTheDocument();
+    expect(screen.getByText('Активные связанные объекты, блокирующие удаление:')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Закрыть' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Закрыть диалог' })).toBeInTheDocument();
     unmount();

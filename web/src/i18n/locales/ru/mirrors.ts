@@ -11,7 +11,7 @@ export const mirrorsRu = {
   loadError: 'Не удалось загрузить список зеркал подписок.',
   emptyTitle: 'Управляемых зеркал пока нет',
   emptyDescription:
-    'Разверните HTTPS-зеркало на reverse-узле, чтобы клиенты получали подписки без прямого доступа к панели управления.',
+    'Разверните HTTPS-зеркало на узле с обратным туннелем, чтобы клиенты получали подписки без прямого доступа к панели управления.',
   searchPlaceholder: 'Фильтр по домену или узлу…',
   tableAria: 'Таблица зеркал подписок',
   sectionSwitch: {
@@ -44,7 +44,7 @@ export const mirrorsRu = {
     addZoneConfirm: 'Привязать',
     emptyZonesTitle: 'DNS-зоны ещё не привязаны',
     emptyZonesDescription:
-      'Привяжите хотя бы одну DNS-зону, чтобы разворачивать зеркала в пару кликов с автоподдоменами и Auto-DNS.',
+      'Привяжите хотя бы одну DNS-зону, чтобы разворачивать зеркала в пару кликов с автоподдоменами и авто-DNS.',
     defaultZoneBadge: 'По умолчанию',
     providerMissingBadge: 'Провайдер удалён',
     makeDefaultZone: 'Сделать основной',
@@ -129,8 +129,8 @@ export const mirrorsRu = {
     expiringSoon: 'Скоро истекает ({{days}} д.)',
     expired: 'Сертификат истёк',
     lastRenewedAt: 'Обновлён {{date}}',
-    autoDnsProxied: 'Auto-DNS · Proxy',
-    autoDnsDirect: 'Auto-DNS',
+    autoDnsProxied: 'Авто-DNS · Proxy',
+    autoDnsDirect: 'Авто-DNS',
     acmeErrorPrefix: 'ACME: {{error}}',
   },
   check: {
@@ -163,7 +163,7 @@ export const mirrorsRu = {
   },
   dialogs: {
     deleteTitle: 'Удалить зеркало «{{domain}}»?',
-    deleteDescription: 'Удалит зеркало из базы данных и немедленно остановит его HTTPS-слушатель на агенте.',
+    deleteDescription: 'Удалит зеркало из базы данных и немедленно остановит его HTTPS-сервер на агенте.',
     cleanupDnsLabel: 'Также удалить автоматически созданные DNS-записи A/AAAA для этого зеркала',
     cleanupDnsHelper: 'Использует привязанный DNS-провайдер для удаления записей A/AAAA.',
     deleteConfirm: 'Удалить зеркало',
@@ -193,9 +193,9 @@ export const mirrorsRu = {
     listenModeLabel: 'Режим прослушивания',
     listenPortLabel: 'HTTPS-порт',
     listenPortHelper:
-      'Стандартный HTTPS-порт — 443 на узлах без прокси-ядра. Рядом с прокси-ядром используйте свободный порт 1024–65535.',
+      'Стандартный HTTPS-порт — 443 на узлах без прокси-ядра. Рядом с Xray или sing-box используйте свободный порт 1024–65535.',
     listenPortXrayHelper:
-      'Порт 443 занят Xray или внешним SNI-прокси. Укажите свободный порт (например, 8443 или 2096), не пересекающийся с Xray и цепочками.',
+      'Порт 443 может быть занят Xray, sing-box или внешним SNI-прокси. Укажите свободный порт (например, 8443 или 2096), не пересекающийся с активными портами прослушивания и цепочками.',
     listenPortShared443Helper: 'Режим HAProxy SNI всегда работает на стандартном HTTPS-порту 443.',
     tlsModeLabel: 'Режим TLS',
     acmeProviderLabel: 'ACME-провайдер',
@@ -210,6 +210,7 @@ export const mirrorsRu = {
       'TLS-ALPN-01 требует прямого публичного доступа по TCP :443 к агенту без проксирования Cloudflare.',
     acmeLastErrorBanner: 'Последняя ошибка ACME: {{error}}',
     autoRenewNote: 'Сертификат обновляется автоматически за 30 дней до истечения.',
+    dnsAutomationTitle: 'Автоматизация DNS',
     dnsSectionTitle: 'Автоматизация DNS и ACME DNS-01',
     dnsProviderLabel: 'DNS-провайдер',
     dnsProviderNone: 'Ручной DNS (без провайдера)',
@@ -245,7 +246,7 @@ export const mirrorsRu = {
     preflightHaproxyNoPrivNeeded:
       'Порт :443 слушает HAProxy; агент работает на loopback без CAP_NET_BIND_SERVICE',
     preflightXrayNoPrivNeeded:
-      'Узел с Xray: зеркала работают на свободном непривилегированном порту (CAP_NET_BIND_SERVICE не нужен)',
+      'Узел с прокси-ядром (Xray / sing-box): зеркала работают на свободном непривилегированном порту (CAP_NET_BIND_SERVICE не нужен)',
     preflightNodeCore: 'Ядро: {{core}}',
     preflightCapDropInTitle: 'Выдайте CAP_NET_BIND_SERVICE через systemd drop-in',
     preflightCapDropInBody:
@@ -254,8 +255,8 @@ export const mirrorsRu = {
     preflightSnippetCopied: 'Сниппет скопирован',
     preflightResolved: 'DNS-записи: {{ips}}',
     preflightNoDns: 'DNS пока не резолвится',
-    preflightAutoDns: 'Auto-DNS создаст A/AAAA-записи автоматически',
-    preflightAutoDnsZone: 'Auto-DNS создаст записи в зоне {{zone}}',
+    preflightAutoDns: 'Авто-DNS создаст A/AAAA-записи автоматически',
+    preflightAutoDnsZone: 'Авто-DNS создаст записи в зоне {{zone}}',
     saveCreate: 'Развернуть зеркало',
     saveEdit: 'Сохранить изменения',
     cancel: 'Отмена',
@@ -270,7 +271,7 @@ export const mirrorsRu = {
       alpnPort443: 'Для ACME TLS-ALPN-01 требуется HTTPS-порт 443.',
       sharedModePort443: 'Для режимов общего :443 требуется HTTPS-порт 443.',
       acmeEmailInvalid: 'Введите корректный email или оставьте поле пустым.',
-      dnsProviderRequired: 'Выберите DNS-провайдера для ACME DNS-01 или Auto-DNS.',
+      dnsProviderRequired: 'Выберите DNS-провайдера для ACME DNS-01 или авто-DNS.',
       dnsProviderTxtUnsupported: 'Выбранный DNS-провайдер не поддерживает TXT-записи для ACME DNS-01.',
       certRequired: 'Укажите сертификат PEM.',
       keyRequired: 'Укажите приватный ключ PEM.',
@@ -282,7 +283,7 @@ export const mirrorsRu = {
     shortHeading: 'Зеркала',
     subtitle: 'Управляемые HTTPS-эндпоинты, развёрнутые на этом узле.',
     empty: 'На этом узле пока не развёрнуты зеркала подписок.',
-    requiresReverse: 'Только для reverse-узлов',
+    requiresReverse: 'Только для узлов с обратным туннелем',
     manageAll: 'Все зеркала',
   },
   external: {
@@ -294,7 +295,7 @@ export const mirrorsRu = {
     addUrlButton: 'Добавить URL',
     removeUrlAria: 'Удалить URL зеркала {{url}}',
     emptyHint: 'Внешние URL зеркал пока не добавлены.',
-    urlsHelper: 'Введите https:// источник (только схема и хост) и нажмите Enter или «Добавить URL».',
+    urlsHelper: 'Введите адрес (https://..., только схема и хост) и нажмите Enter или «Добавить URL».',
     urlsPlaceholder: 'https://cdn-backup.example.com',
     saveButton: 'Сохранить ручные зеркала',
     toastTitle: 'Ручные URL зеркал сохранены',

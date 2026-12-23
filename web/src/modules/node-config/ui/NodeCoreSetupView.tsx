@@ -25,6 +25,7 @@ export interface NodeCoreSetupViewProps {
   onOpenSingboxInstall?: () => void;
   onRefreshNode?: () => void;
   refreshingNode?: boolean;
+  canMutate?: boolean;
 }
 
 export function NodeCoreSetupView({
@@ -35,6 +36,7 @@ export function NodeCoreSetupView({
   onOpenSingboxInstall,
   onRefreshNode,
   refreshingNode = false,
+  canMutate = true,
 }: NodeCoreSetupViewProps) {
   const { t } = useI18n();
   const { toast } = useToast();
@@ -77,7 +79,6 @@ export function NodeCoreSetupView({
       caps: [
         t('nodes.coreSetup.singboxCaps.multiprotocol'),
         t('nodes.coreSetup.singboxCaps.multiHop'),
-        t('nodes.coreSetup.singboxCaps.gracefulReload'),
         ...(singboxStatsCap ? [singboxStatsCap] : []),
       ],
     },
@@ -186,75 +187,77 @@ export function NodeCoreSetupView({
                 ) : null}
               </div>
 
-              <div className="flex min-h-9 flex-wrap items-center gap-2.5 border-t border-line-hairline pt-3.5">
-                {info.state !== 'not_installed' ? (
-                  <>
-                    <Link
-                      to="/nodes/$id/core/edit"
-                      params={{ id: String(node.id) }}
-                      search={{ driver: card.type }}
-                      data-testid={`activate-core-${card.type}`}
-                      className={getButtonClassName('primary', 'md')}
-                    >
-                      <span>{card.configureLabel}</span>
-                      <span aria-hidden="true">→</span>
-                    </Link>
+              {canMutate ? (
+                <div className="flex min-h-9 flex-wrap items-center gap-2.5 border-t border-line-hairline pt-3.5">
+                  {info.state !== 'not_installed' ? (
+                    <>
+                      <Link
+                        to="/nodes/$id/core/edit"
+                        params={{ id: String(node.id) }}
+                        search={{ driver: card.type }}
+                        data-testid={`activate-core-${card.type}`}
+                        className={getButtonClassName('primary', 'md')}
+                      >
+                        <span>{card.configureLabel}</span>
+                        <span aria-hidden="true">→</span>
+                      </Link>
 
-                    {onInstall ? (
+                      {onInstall ? (
+                        <Button
+                          variant="secondary"
+                          size="md"
+                          leftIcon={<Download size={14} />}
+                          data-testid={
+                            card.type === 'singbox' ? 'open-singbox-install-btn' : 'open-xray-install-btn'
+                          }
+                          disabled={anyActivating || installActive || !node.enabled}
+                          onClick={onInstall}
+                        >
+                          {card.type === 'singbox'
+                            ? info.state === 'installed'
+                              ? t('nodes.coreInstall.upgradeReinstallSingbox')
+                              : t('nodes.coreInstall.installSingbox')
+                            : info.state === 'installed'
+                              ? t('nodes.coreInstall.upgradeReinstallXray')
+                              : t('nodes.coreInstall.installXray')}
+                        </Button>
+                      ) : null}
+                    </>
+                  ) : card.type === 'haproxy' ? (
+                    onRefreshNode ? (
                       <Button
                         variant="secondary"
                         size="md"
-                        leftIcon={<Download size={14} />}
-                        data-testid={
-                          card.type === 'singbox' ? 'open-singbox-install-btn' : 'open-xray-install-btn'
-                        }
-                        disabled={anyActivating || installActive || !node.enabled}
-                        onClick={onInstall}
+                        leftIcon={<Refresh size={14} />}
+                        loading={refreshingNode}
+                        disabled={!node.enabled}
+                        onClick={onRefreshNode}
                       >
-                        {card.type === 'singbox'
-                          ? info.state === 'installed'
-                            ? t('nodes.coreInstall.upgradeReinstallSingbox')
-                            : t('nodes.coreInstall.installSingbox')
-                          : info.state === 'installed'
-                            ? t('nodes.coreInstall.upgradeReinstallXray')
+                        {t('nodes.coreSetup.checkAgain')}
+                      </Button>
+                    ) : null
+                  ) : (
+                    <>
+                      {onInstall ? (
+                        <Button
+                          variant="primary"
+                          size="md"
+                          leftIcon={<Download size={14} />}
+                          data-testid={
+                            card.type === 'singbox' ? 'open-singbox-install-btn' : 'open-xray-install-btn'
+                          }
+                          disabled={anyActivating || installActive || !node.enabled}
+                          onClick={onInstall}
+                        >
+                          {card.type === 'singbox'
+                            ? t('nodes.coreInstall.installSingbox')
                             : t('nodes.coreInstall.installXray')}
-                      </Button>
-                    ) : null}
-                  </>
-                ) : card.type === 'haproxy' ? (
-                  onRefreshNode ? (
-                    <Button
-                      variant="secondary"
-                      size="md"
-                      leftIcon={<Refresh size={14} />}
-                      loading={refreshingNode}
-                      disabled={!node.enabled}
-                      onClick={onRefreshNode}
-                    >
-                      {t('nodes.coreSetup.checkAgain')}
-                    </Button>
-                  ) : null
-                ) : (
-                  <>
-                    {onInstall ? (
-                      <Button
-                        variant="primary"
-                        size="md"
-                        leftIcon={<Download size={14} />}
-                        data-testid={
-                          card.type === 'singbox' ? 'open-singbox-install-btn' : 'open-xray-install-btn'
-                        }
-                        disabled={anyActivating || installActive || !node.enabled}
-                        onClick={onInstall}
-                      >
-                        {card.type === 'singbox'
-                          ? t('nodes.coreInstall.installSingbox')
-                          : t('nodes.coreInstall.installXray')}
-                      </Button>
-                    ) : null}
-                  </>
-                )}
-              </div>
+                        </Button>
+                      ) : null}
+                    </>
+                  )}
+                </div>
+              ) : null}
             </div>
           );
         })}

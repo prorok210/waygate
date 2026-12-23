@@ -17,6 +17,7 @@ export interface NodeIPStatusCardProps {
   onRunCheck: () => void;
   onEditIp?: () => void;
   onApplyDetectedIp?: (syncDnsAfter: boolean) => void;
+  canMutate?: boolean;
 }
 
 export function NodeIPStatusCard({
@@ -32,6 +33,7 @@ export function NodeIPStatusCard({
   onRunCheck,
   onEditIp,
   onApplyDetectedIp,
+  canMutate = true,
 }: NodeIPStatusCardProps) {
   const { t } = useI18n();
   const [syncDnsAfterApply, setSyncDnsAfterApply] = useState(true);
@@ -152,28 +154,30 @@ export function NodeIPStatusCard({
           {detectionStatusBadge}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            leftIcon={<Probe size={14} />}
-            loading={runCheckPending}
-            onClick={onRunCheck}
-          >
-            {t('nodes.ipTab.runIpCheck')}
-          </Button>
-          {onEditIp ? (
+        {canMutate ? (
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="secondary"
               size="sm"
-              leftIcon={<EditIcon size={14} />}
-              data-testid="node-edit-ip-btn"
-              onClick={onEditIp}
+              leftIcon={<Probe size={14} />}
+              loading={runCheckPending}
+              onClick={onRunCheck}
             >
-              {t('nodes.ipTab.editIp')}
+              {t('nodes.ipTab.runIpCheck')}
             </Button>
-          ) : null}
-        </div>
+            {onEditIp ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<EditIcon size={14} />}
+                data-testid="node-edit-ip-btn"
+                onClick={onEditIp}
+              >
+                {t('nodes.ipTab.editIp')}
+              </Button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">

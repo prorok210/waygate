@@ -447,7 +447,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await row.getByTestId(`node-actions-menu-${seeded.node.id}`).click();
       await page.getByRole('menuitem', { name: 'Delete', exact: true }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Node' }).click();
-      await expect(page.getByRole('heading', { name: 'Cannot Delete Node · 409 Conflict' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Cannot Delete Node' })).toBeVisible();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Close', exact: true }).click();
 
       await row.getByTestId(`node-actions-menu-${seeded.node.id}`).click();
@@ -777,7 +777,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
         .click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Gateway' }).click();
 
-      await expect(page.getByRole('heading', { name: 'Cannot Delete Gateway · 409 Conflict' })).toBeVisible();
+      await expect(page.getByRole('heading', { name: 'Cannot Delete Gateway' })).toBeVisible();
       await expect(page.getByRole('alertdialog').getByText(chain.name)).toBeVisible();
     });
 
@@ -1316,7 +1316,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
         .getByRole('tab', { name: 'Sing-Box' })
         .click();
       await expect(
-        page.getByText(/Sing-Box format does not natively support Xray XHTTP transport/),
+        page.getByText(/sing-box format does not natively support Xray XHTTP transport/),
       ).toBeVisible();
 
       const res = await page.request.get(
@@ -1377,7 +1377,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/alerts?tab=webhook`);
       await expect(page.getByRole('heading', { name: 'Security Webhook Receiver' })).toBeVisible();
-      await expect(page.getByText(/503 service_unavailable/)).toBeVisible();
+      await expect(page.getByText(/currently disabled on the control plane/i)).toBeVisible();
 
       const adminWebhook = await page.request.post(`${harness.adminApiUrl}/api/v1/alerts/webhook/security`, {
         headers: {

@@ -46,6 +46,7 @@ export function NodeDetailPage() {
   const { t } = useI18n();
   const auth = useOptionalAuth();
   const isOwner = isOwnerRole(auth?.admin?.role);
+  const canMutate = auth.canMutate;
   const state = useNodeDetail(id);
   const [editOpen, setEditOpen] = useState(false);
   const [installCoreTarget, setInstallCoreTarget] = useState<'xray' | 'singbox' | null>(null);
@@ -175,6 +176,7 @@ export function NodeDetailPage() {
         setEditingMirror(mirror);
         setMirrorDrawerOpen(true);
       }}
+      canMutate={canMutate}
     />
   );
 
@@ -198,6 +200,7 @@ export function NodeDetailPage() {
           onRefreshHostInfo={hostInfo.refetch}
           canRevokeCert={isOwner}
           onRevokeCert={pkiRevoke.openDialog}
+          canMutate={canMutate}
         />
       ),
     },
@@ -246,6 +249,7 @@ export function NodeDetailPage() {
           onRefreshNode={() => void state.detailQuery.refetch()}
           refreshingNode={state.detailQuery.isFetching}
           onDirtyChange={state.setConfigDirty}
+          canMutate={canMutate}
         />
       ),
     },
@@ -254,7 +258,14 @@ export function NodeDetailPage() {
       panelId: 'node-tabpanel-ip',
       value: 'ip',
       label: t('nodes.tabs.ipProviders'),
-      content: <NodeIPAndProvidersTab key={node.id} detail={detail} onEditNode={() => setEditOpen(true)} />,
+      content: (
+        <NodeIPAndProvidersTab
+          key={node.id}
+          detail={detail}
+          onEditNode={() => setEditOpen(true)}
+          canMutate={canMutate}
+        />
+      ),
     },
   ];
 
@@ -299,6 +310,7 @@ export function NodeDetailPage() {
             }}
             onEdit={() => setEditOpen(true)}
             onDelete={() => state.setDeleteOpen(true)}
+            canMutate={canMutate}
           />
         }
       />

@@ -284,23 +284,6 @@ export function useGatewayForm({
     clearProbeState();
   };
 
-  const handleGeneratedRaw = (raw: string, protocol: Schemas['UpstreamProtocol']) => {
-    applyParsedFragmentName();
-    form.setFieldValue('rawConfig', raw);
-    setBuilderModifiedSinceSwitch(false);
-    setBuilderError(null);
-    setSyncNotice(null);
-    clearRawSubmitError();
-    setApiError(null);
-    clearProbeState();
-    setMode('uri');
-    toast({
-      severity: 'info',
-      title: t('gateways.toastBuiltConfig', { protocol: protocol.toUpperCase() }),
-      description: t('gateways.toastBuiltConfigDesc'),
-    });
-  };
-
   const isBusy = saveMutation.isPending || rawProbeMutation.isPending || savedProbeMutation.isPending;
 
   const resolveActionTarget = ():
@@ -399,7 +382,6 @@ export function useGatewayForm({
     isProbing: rawProbeMutation.isPending || savedProbeMutation.isPending,
     probeResult,
     probeError,
-    handleGeneratedRaw,
     handleProbe,
     handleSubmit,
   };

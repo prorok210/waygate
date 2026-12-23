@@ -9,7 +9,7 @@ export interface AlertEventInspectorDrawerProps {
   event: Schemas['AlertEventDTO'] | null;
   activeMutes: readonly Schemas['AlertMuteDTO'][];
   onClose: () => void;
-  onRequestMute: (event: Schemas['AlertEventDTO']) => void;
+  onRequestMute?: (event: Schemas['AlertEventDTO']) => void;
 }
 
 function severityVariant(severity: Schemas['AlertEventDTO']['severity']): StatusVariant {
@@ -49,11 +49,11 @@ export function AlertEventInspectorDrawer({
             {event.state === 'firing' ? (
               mutedLabel ? (
                 <StatusBadge variant="muted" size="sm" label={mutedLabel} />
-              ) : (
+              ) : onRequestMute ? (
                 <Button variant="secondary" onClick={() => onRequestMute(event)}>
                   {t('alerts.inspector.muteTarget')}
                 </Button>
-              )
+              ) : null
             ) : null}
             <Button variant="primary" onClick={onClose}>
               {t('alerts.inspector.done')}

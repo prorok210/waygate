@@ -151,7 +151,7 @@ function SubscriptionFormBody({
               <FormField
                 id="sub-name"
                 label={t('subscriptions.form.nameLabel')}
-                required
+                optional
                 helperText={t('subscriptions.form.nameHelper')}
                 error={error}
               >

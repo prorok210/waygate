@@ -1,4 +1,4 @@
-import { expect, fn } from 'storybook/test';
+import { expect } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import { IngressConfigForm } from './IngressConfigForm';
 
@@ -7,7 +7,6 @@ const meta = preview.meta({
   component: IngressConfigForm,
   args: {
     initialProtocol: 'vless',
-    onGenerateRawConfig: fn(),
   },
 });
 
@@ -26,11 +25,10 @@ export const WireGuardPeer = meta.story({
 export const ValidationError = meta.story({
   args: {
     initialProtocol: 'trojan',
+    externalError: 'Trojan password is required.',
+    onValidationError: () => {},
   },
-  play: async ({ canvas, userEvent }) => {
-    await userEvent.type(canvas.getByLabelText(/Host \/ IP/i), '198.51.100.40');
-    await userEvent.type(canvas.getByLabelText(/^Port/i), '443');
-    await userEvent.click(canvas.getByRole('button', { name: 'Apply to Raw Config' }));
+  play: async ({ canvas }) => {
     await expect(await canvas.findByRole('alert')).toHaveTextContent(/Trojan password is required/i);
   },
 });

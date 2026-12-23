@@ -143,17 +143,17 @@ export function SubscriptionDeliveryHero({
                   {t('subscriptions.deliveryDrawer.subUrlLabel')}
                 </span>
                 {onSetDefaultSource && activeSourceId ? (
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    disabled={isCurrentDefault}
-                    aria-pressed={isCurrentDefault}
-                    onClick={() => onSetDefaultSource(activeSourceId)}
-                  >
-                    {isCurrentDefault
-                      ? t('subscriptions.deliveryDrawer.isDefaultMirror')
-                      : t('subscriptions.deliveryDrawer.setDefaultMirror')}
-                  </Button>
+                  isCurrentDefault ? (
+                    <StatusBadge
+                      tone="teal"
+                      size="sm"
+                      label={t('subscriptions.deliveryDrawer.isDefaultMirror')}
+                    />
+                  ) : (
+                    <Button variant="ghost" size="sm" onClick={() => onSetDefaultSource(activeSourceId)}>
+                      {t('subscriptions.deliveryDrawer.setDefaultMirror')}
+                    </Button>
+                  )
                 ) : null}
               </div>
 
@@ -220,7 +220,7 @@ export function SubscriptionDeliveryHero({
           ) : null}
 
           <div className="rounded-md border border-line-hairline bg-input px-3 py-2">
-            <p translate="no" title={subUrl} className="type-mono-sm truncate text-fg">
+            <p translate="no" className="type-mono-sm break-all whitespace-normal text-fg">
               {subUrl || t('subscriptions.deliveryDrawer.urlUnavailable')}
             </p>
           </div>

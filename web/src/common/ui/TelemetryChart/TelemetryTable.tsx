@@ -43,11 +43,11 @@ export function TelemetryTable({
               {timestampLabel}
             </th>
             <th scope="col" className="px-3 py-2 text-right">
-              {primaryLabel}
+              {primaryLabel.replace(/\s*\((?:dashed|пунктир)\)\s*$/i, '')}
             </th>
             {secondaryLabel ? (
               <th scope="col" className="px-3 py-2 text-right">
-                {secondaryLabel}
+                {secondaryLabel.replace(/\s*\((?:dashed|пунктир)\)\s*$/i, '')}
               </th>
             ) : null}
             <th scope="col" className="px-3 py-2 text-right">

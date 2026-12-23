@@ -67,6 +67,7 @@ export interface GatewaysTableProps {
   onProbe: (gw: Schemas['GatewayDTO']) => void;
   onEdit: (gw: Schemas['GatewayDTO']) => void;
   onDelete: (gw: Schemas['GatewayDTO']) => void;
+  canMutate?: boolean;
 }
 
 export function GatewaysTable({
@@ -86,6 +87,7 @@ export function GatewaysTable({
   onProbe,
   onEdit,
   onDelete,
+  canMutate = true,
 }: GatewaysTableProps) {
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
@@ -160,40 +162,44 @@ export function GatewaysTable({
         );
       },
     },
-    {
-      key: 'actions',
-      header: t('gateways.colActions'),
-      align: 'right',
-      stickyLast: true,
-      renderCell: (gw) => (
-        <div
-          className="inline-flex flex-nowrap items-center justify-end gap-1"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <Button
-            variant="ghost"
-            size="sm"
-            className="whitespace-nowrap"
-            leftIcon={<Probe size={13} />}
-            loading={Boolean(probingIds?.has(gw.id))}
-            title={t('gateways.probe')}
-            onClick={() => onProbe(gw)}
-          >
-            {t('gateways.probe')}
-          </Button>
-          <Button
-            variant="danger-ghost"
-            size="sm"
-            className="size-8 p-0"
-            aria-label={t('gateways.delete')}
-            title={t('gateways.delete')}
-            onClick={() => onDelete(gw)}
-          >
-            <DeleteGatewayIcon />
-          </Button>
-        </div>
-      ),
-    },
+    ...(canMutate
+      ? [
+          {
+            key: 'actions',
+            header: t('gateways.colActions'),
+            align: 'right' as const,
+            stickyLast: true,
+            renderCell: (gw: Schemas['GatewayDTO']) => (
+              <div
+                className="inline-flex flex-nowrap items-center justify-end gap-1"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="whitespace-nowrap"
+                  leftIcon={<Probe size={13} />}
+                  loading={Boolean(probingIds?.has(gw.id))}
+                  title={t('gateways.probe')}
+                  onClick={() => onProbe(gw)}
+                >
+                  {t('gateways.probe')}
+                </Button>
+                <Button
+                  variant="danger-ghost"
+                  size="sm"
+                  className="size-8 p-0"
+                  aria-label={t('gateways.delete')}
+                  title={t('gateways.delete')}
+                  onClick={() => onDelete(gw)}
+                >
+                  <DeleteGatewayIcon />
+                </Button>
+              </div>
+            ),
+          },
+        ]
+      : []),
   ];
 
   const renderMobileCard = (gw: Schemas['GatewayDTO']) => {
@@ -234,32 +240,34 @@ export function GatewaysTable({
           </p>
         ) : null}
 
-        <div
-          className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line-divider pt-2"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <Button
-            variant="ghost"
-            size="sm"
-            className="min-h-11 whitespace-nowrap"
-            leftIcon={<Probe size={13} />}
-            loading={Boolean(probingIds?.has(gw.id))}
-            title={t('gateways.probe')}
-            onClick={() => onProbe(gw)}
+        {canMutate ? (
+          <div
+            className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line-divider pt-2"
+            onClick={(e) => e.stopPropagation()}
           >
-            {t('gateways.probe')}
-          </Button>
-          <Button
-            variant="danger-ghost"
-            size="sm"
-            className="min-h-11 min-w-11 p-0"
-            aria-label={t('gateways.delete')}
-            title={t('gateways.delete')}
-            onClick={() => onDelete(gw)}
-          >
-            <DeleteGatewayIcon />
-          </Button>
-        </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="min-h-11 whitespace-nowrap"
+              leftIcon={<Probe size={13} />}
+              loading={Boolean(probingIds?.has(gw.id))}
+              title={t('gateways.probe')}
+              onClick={() => onProbe(gw)}
+            >
+              {t('gateways.probe')}
+            </Button>
+            <Button
+              variant="danger-ghost"
+              size="sm"
+              className="min-h-11 min-w-11 p-0"
+              aria-label={t('gateways.delete')}
+              title={t('gateways.delete')}
+              onClick={() => onDelete(gw)}
+            >
+              <DeleteGatewayIcon />
+            </Button>
+          </div>
+        ) : null}
       </div>
     );
   };
@@ -280,7 +288,7 @@ export function GatewaysTable({
       columns={columns}
       rows={gateways}
       getRowKey={(gw) => gw.id}
-      onRowClick={onEdit}
+      onRowClick={canMutate ? onEdit : undefined}
       labels={tableLabels}
       loading={loading}
       error={error}
@@ -331,11 +339,15 @@ export function GatewaysTable({
           icon={<GatewayHex size={20} />}
           title={t('gateways.emptyTitle')}
           description={t('gateways.emptyDescription')}
-          primaryAction={{
-            label: t('gateways.add'),
-            leftIcon: <Plus size={16} />,
-            onClick: onAdd,
-          }}
+          primaryAction={
+            canMutate
+              ? {
+                  label: t('gateways.add'),
+                  leftIcon: <Plus size={16} />,
+                  onClick: onAdd,
+                }
+              : undefined
+          }
         />
       }
       filteredEmptyState={

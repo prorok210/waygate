@@ -162,37 +162,39 @@ export function SubscriptionsPage() {
           >
             {t('subscriptions.delivery')}
           </Button>
-          <DropdownMenu
-            trigger={
-              <Button
-                variant="icon-only"
-                size="sm"
-                aria-label={t('subscriptions.rowMoreActionsAria', { name: sub.name })}
-              >
-                <MoreVertical size={14} />
-              </Button>
-            }
-            items={[
-              {
-                id: `sub-edit-${sub.id}`,
-                label: t('common.edit'),
-                onSelect: () => page.setFormState({ open: true, mode: 'edit', subscription: sub }),
-              },
-              {
-                id: `sub-reset-${sub.id}`,
-                label: t('subscriptions.resetTraffic'),
-                disabled: page.resettingId === sub.id && page.resettingTraffic,
-                onSelect: () => page.resetTraffic(sub),
-              },
-              {
-                id: `sub-delete-${sub.id}`,
-                label: t('common.delete'),
-                tone: 'danger',
-                separatorBefore: true,
-                onSelect: () => page.setDeleteTarget(sub),
-              },
-            ]}
-          />
+          {page.canMutate ? (
+            <DropdownMenu
+              trigger={
+                <Button
+                  variant="icon-only"
+                  size="sm"
+                  aria-label={t('subscriptions.rowMoreActionsAria', { name: sub.name })}
+                >
+                  <MoreVertical size={14} />
+                </Button>
+              }
+              items={[
+                {
+                  id: `sub-edit-${sub.id}`,
+                  label: t('common.edit'),
+                  onSelect: () => page.setFormState({ open: true, mode: 'edit', subscription: sub }),
+                },
+                {
+                  id: `sub-reset-${sub.id}`,
+                  label: t('subscriptions.resetTraffic'),
+                  disabled: page.resettingId === sub.id && page.resettingTraffic,
+                  onSelect: () => page.resetTraffic(sub),
+                },
+                {
+                  id: `sub-delete-${sub.id}`,
+                  label: t('common.delete'),
+                  tone: 'danger',
+                  separatorBefore: true,
+                  onSelect: () => page.setDeleteTarget(sub),
+                },
+              ]}
+            />
+          ) : null}
         </div>
       ),
     },
@@ -200,10 +202,7 @@ export function SubscriptionsPage() {
 
   const userFilterOptions: SelectOption[] = [
     { value: '', label: t('subscriptions.allUsers') },
-    ...(usersQuery.data?.items ?? []).map((u) => ({
-      value: String(u.id),
-      label: u.username,
-    })),
+    ...(usersQuery.data?.items ?? []).map((u) => ({ value: String(u.id), label: u.username })),
   ];
 
   const toolbar = (
@@ -229,32 +228,30 @@ export function SubscriptionsPage() {
         />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2">
-        <div
-          role="group"
-          aria-label={t('subscriptions.statusFilterLabel')}
-          className="inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1"
-        >
-          {statusFilters.map((f) => {
-            const active = page.validStatus === f.value;
-            return (
-              <button
-                key={f.value || 'all'}
-                type="button"
-                aria-pressed={active}
-                onClick={() => page.setStatusFilter(f.value)}
-                className={cn(
-                  'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-sm border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
-                  active
-                    ? 'waygate-pill-active border-accent-signal/35 text-fg'
-                    : 'border-transparent text-fg-secondary hover:text-fg',
-                )}
-              >
-                <PillLabel>{f.label}</PillLabel>
-              </button>
-            );
-          })}
-        </div>
+      <div
+        role="group"
+        aria-label={t('subscriptions.statusFilterLabel')}
+        className="inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1"
+      >
+        {statusFilters.map((f) => {
+          const active = page.validStatus === f.value;
+          return (
+            <button
+              key={f.value || 'all'}
+              type="button"
+              aria-pressed={active}
+              onClick={() => page.setStatusFilter(f.value)}
+              className={cn(
+                'waygate-touch-target waygate-pill inline-flex h-7 items-center justify-center rounded-sm border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,border-color,color] duration-150 ease-out',
+                active
+                  ? 'waygate-pill-active border-accent-signal/35 text-fg'
+                  : 'border-transparent text-fg-secondary hover:text-fg',
+              )}
+            >
+              <PillLabel>{f.label}</PillLabel>
+            </button>
+          );
+        })}
       </div>
     </div>
   );
@@ -273,7 +270,7 @@ export function SubscriptionsPage() {
         title={t('subscriptions.title')}
         freshness={freshnessText}
         actions={
-          page.activeTab === 'subscriptions' ? (
+          !page.canMutate ? undefined : page.activeTab === 'subscriptions' ? (
             <Button
               variant="primary"
               size="md"
@@ -334,6 +331,7 @@ export function SubscriptionsPage() {
                     onResetTraffic={page.resetTraffic}
                     onEdit={(target) => page.setFormState({ open: true, mode: 'edit', subscription: target })}
                     onDelete={page.setDeleteTarget}
+                    canMutate={page.canMutate}
                   />
                 )}
                 emptyState={
@@ -341,11 +339,16 @@ export function SubscriptionsPage() {
                     icon={<NavSubs size={20} />}
                     title={t('subscriptions.emptyTitle')}
                     description={t('subscriptions.emptyDescription')}
-                    primaryAction={{
-                      label: t('subscriptions.newSubscription'),
-                      leftIcon: <Plus size={16} />,
-                      onClick: () => page.setFormState({ open: true, mode: 'create', subscription: null }),
-                    }}
+                    primaryAction={
+                      page.canMutate
+                        ? {
+                            label: t('subscriptions.newSubscription'),
+                            leftIcon: <Plus size={16} />,
+                            onClick: () =>
+                              page.setFormState({ open: true, mode: 'create', subscription: null }),
+                          }
+                        : undefined
+                    }
                   />
                 }
                 filteredEmptyState={
@@ -376,6 +379,7 @@ export function SubscriptionsPage() {
                 onSectionChange={page.setMirrorSection}
                 onDefaultsDirtyChange={page.onMirrorDefaultsDirtyChange}
                 externalSection={<ExternalMirrorUrlsCard />}
+                canMutate={page.canMutate}
               />
             ),
           },
@@ -389,7 +393,10 @@ export function SubscriptionsPage() {
         initialSubscription={page.activeDeliverySub}
         chains={chainsQuery.data?.items}
         nodes={nodesQuery.data?.items}
-        onEditSubscription={(sub) => page.setFormState({ open: true, mode: 'edit', subscription: sub })}
+        onEditSubscription={(sub) => {
+          page.closeDelivery();
+          page.setFormState({ open: true, mode: 'edit', subscription: sub });
+        }}
       />
 
       <SubscriptionFormDrawer

@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { AuthProvider } from '@/modules/auth';
 import { nodesApi } from '@/modules/nodes';
 import { providersApi } from '@/modules/providers';
 import { SAMPLE_CATALOG, SAMPLE_PROVIDERS, makeNode } from '@/modules/providers/__tests__/fixtures';
@@ -187,6 +188,23 @@ describe('DnsSettingsTab (Settings -> DNS)', () => {
     expect(within(dialog).getByText(/Configure Cloudflare DNS/i)).toBeInTheDocument();
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('does not open create dialog on ?action=new for a viewer', async () => {
+    const catalogSpy = vi.spyOn(providersApi, 'catalog').mockResolvedValue({ items: SAMPLE_CATALOG });
+    renderWithProviders(
+      <AuthProvider
+        skipInitialBoot
+        initialAdmin={{ id: 7, username: 'readonly-viewer', role: 'viewer', totp_enabled: false }}
+      >
+        <DnsSettingsTab />
+      </AuthProvider>,
+      { initialEntries: ['/settings?tab=dns&action=new'] },
+    );
+
+    await screen.findByRole('table');
+    await waitFor(() => expect(catalogSpy).toHaveBeenCalled());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
   it('shows Connected and Failed to connect statuses and disables test for unknown provider kinds', async () => {

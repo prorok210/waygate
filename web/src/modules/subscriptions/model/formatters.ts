@@ -25,10 +25,10 @@ export function gibToBytes(gib: number): number {
 export function formatBytesGiBNumber(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0';
   const gib = bytes / GIB;
-  const maxDigits = gib >= 100 ? 0 : gib >= 10 ? 1 : 2;
+  const digits = gib >= 100 ? 0 : gib >= 10 ? 1 : 2;
   return new Intl.NumberFormat('en-US', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: maxDigits,
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
   }).format(gib);
 }
 

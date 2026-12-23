@@ -196,7 +196,7 @@ export function shouldShowNavGroupHeader(
 
 export function isNavItemVisible(item: NavItemDef, role?: Schemas['AdminRole'] | null): boolean {
   if (!item.requiredRole) return true;
-  if (!role) return true;
+  if (!role) return false;
   return NAV_ROLE_RANK[role] >= NAV_ROLE_RANK[item.requiredRole];
 }
 

@@ -56,12 +56,16 @@ export function validateHAProxySharedPorts(
           issues.push({
             hopIndex: i,
             severity: 'error',
+            code: 'haproxyProxyV2MismatchOn',
+            vars: { hop: i, node: haNode.name, target: nextNode.name },
             message: `Hop ${i} (${haNode.name}): send_proxy_v2=true conflicts with downstream ${nextNode.name} (accept_proxy_protocol=false).`,
           });
         } else if (!haCfg.sendProxyV2 && downstreamAccept) {
           issues.push({
             hopIndex: i,
             severity: 'error',
+            code: 'haproxyProxyV2MismatchOff',
+            vars: { hop: i, node: haNode.name, target: nextNode.name },
             message: `Hop ${i} (${haNode.name}): send_proxy_v2=false conflicts with downstream ${nextNode.name} (requires accept_proxy_protocol=true).`,
           });
         }
@@ -135,6 +139,8 @@ export function validateHAProxySharedPorts(
         issues.push({
           hopIndex: i,
           severity: 'error',
+          code: 'haproxyMixedProxyV2Port',
+          vars: { hop: i, node: haNode.name, port: effectivePort },
           message: `Hop ${i} (${haNode.name}): Port :${effectivePort} mixes upstream send_proxy_v2 and plain TCP chains.`,
         });
       }
@@ -142,6 +148,8 @@ export function validateHAProxySharedPorts(
         issues.push({
           hopIndex: i,
           severity: 'error',
+          code: 'haproxySniRoutingDisabledPort',
+          vars: { hop: i, node: haNode.name, port: effectivePort },
           message: `Hop ${i} (${haNode.name}): Port :${effectivePort} is already used by another chain and sni_routing_mode=off.`,
         });
       }
@@ -150,9 +158,14 @@ export function validateHAProxySharedPorts(
     if (haCfg.sniRoutingMode === 'always' || (haCfg.sniRoutingMode === 'auto' && sharedEdges.length > 1)) {
       const draftSNI = getEffectiveInboundSNI(terminatingNode, draft.clientInboundTag);
       if (!draftSNI) {
+        const targetLabel = draft.clientInboundTag.trim()
+          ? `${terminatingNode.name} (${draft.clientInboundTag.trim()})`
+          : terminatingNode.name;
         issues.push({
           hopIndex: i,
           severity: 'error',
+          code: 'haproxySniRequired',
+          vars: { hop: i, node: haNode.name, port: effectivePort, target: targetLabel },
           message: `Hop ${i} (${haNode.name}): SNI routing on :${effectivePort} requires non-empty SNI on ${terminatingNode.name}${draft.clientInboundTag.trim() ? ` (inbound "${draft.clientInboundTag.trim()}")` : ''}.`,
         });
       } else {
@@ -162,6 +175,14 @@ export function validateHAProxySharedPorts(
           issues.push({
             hopIndex: i,
             severity: 'error',
+            code: 'haproxyDuplicateSni',
+            vars: {
+              hop: i,
+              node: haNode.name,
+              sni: draftSNI,
+              port: effectivePort,
+              chain: duplicate.chainName,
+            },
             message: `Hop ${i} (${haNode.name}): Duplicate SNI "${draftSNI}" on port :${effectivePort} (conflicts with chain "${duplicate.chainName}").`,
           });
         }

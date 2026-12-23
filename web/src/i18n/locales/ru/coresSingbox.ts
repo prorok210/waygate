@@ -11,7 +11,7 @@ export const coresSingboxRu = {
   noInboundsHint: 'Добавьте хотя бы один клиентский вход с помощью кнопки «Добавить вход».',
   drawerCreateTitle: 'Добавить вход sing-box',
   drawerEditTitle: 'Редактировать вход: {{tag}}',
-  drawerSubtitle: 'Настройте слушатель, параметры протокола, TLS/REALITY и опции CDN.',
+  drawerSubtitle: 'Настройте порт прослушивания, параметры протокола, TLS/REALITY и опции CDN.',
   drawerProtocolLockedHint: 'Протокол нельзя изменить после создания входа.',
   protocolSelectAria: 'Выберите протокол входа sing-box',
   protocolHy2Desc: 'QUIC с обфускацией salamander, port hopping и лимитами скорости',
@@ -75,7 +75,7 @@ export const coresSingboxRu = {
   validationDuplicateTag: 'Дублирующийся тег входа «{{tag}}».',
   validationInvalidPort: 'Порт входа «{{tag}}» должен быть от 1 до 65535.',
   validationDuplicatePort: 'Вход «{{tag}}» дублирует порт {{port}} в той же транспортной сети.',
-  validationTransitPortCollision: 'TCP-вход «{{tag}}» на порту {{port}} конфликтует с transit_port.',
+  validationTransitPortCollision: 'TCP-вход «{{tag}}» на порту {{port}} конфликтует с транзитным портом.',
   validationProtocolRequiresTls: 'Вход «{{tag}}» ({{protocol}}) требует режим безопасности «tls».',
   validationTlsCertRequired: 'Для входа «{{tag}}» укажите путь к TLS-сертификату.',
   validationTlsKeyRequired: 'Для входа «{{tag}}» укажите путь к приватному TLS-ключу.',
@@ -97,5 +97,5 @@ export const coresSingboxRu = {
   validationCoverTlsPortRange: 'Порт Cover TLS должен быть от 1 до 65535.',
   validationCoverTlsPortApiCollision: 'Порт Cover TLS {{port}} конфликтует с зарезервированным API-портом.',
   validationCoverTlsPortCollision:
-    'Порт Cover TLS {{port}} конфликтует с transit_port или включённым входом.',
+    'Порт Cover TLS {{port}} конфликтует с транзитным портом или включённым входом.',
 } as const satisfies DeepStringify<typeof coresSingboxEn>;

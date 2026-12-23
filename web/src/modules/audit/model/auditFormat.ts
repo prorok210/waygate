@@ -201,10 +201,24 @@ export function parseInitialAuditPage(offsetRaw: string | null, pageSize = 50): 
 }
 
 export function summarizeAuditMeta(meta: Record<string, unknown> | null | undefined): string {
-  if (!meta) return '{}';
-  const raw = JSON.stringify(meta);
-  if (raw.length <= 72) return raw;
-  return `${raw.slice(0, 69)}…`;
+  if (!meta) return '—';
+  const entries = Object.entries(meta);
+  if (entries.length === 0) return '—';
+  const formatted = entries
+    .map(([key, value]) => {
+      const val =
+        typeof value === 'string'
+          ? value
+          : typeof value === 'number' || typeof value === 'boolean'
+            ? String(value)
+            : value === null
+              ? 'null'
+              : JSON.stringify(value);
+      return `${key}: ${val}`;
+    })
+    .join(' · ');
+  if (formatted.length <= 96) return formatted;
+  return `${formatted.slice(0, 93)}…`;
 }
 
 export function extractAuditApiError(err: unknown, fallback: string): string {

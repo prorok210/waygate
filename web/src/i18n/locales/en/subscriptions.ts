@@ -14,7 +14,7 @@ export const subscriptionsEn = {
   shownCountMany: '{{count}} subscriptions shown',
   emptyTitle: 'No subscriptions configured',
   emptyDescription:
-    'Create a subscription profile for a user to issue VLESS, Clash, and Sing-Box delivery links.',
+    'Create a subscription profile for a user to issue VLESS, Clash, and sing-box delivery links.',
   filteredEmptyTitle: 'No subscriptions match current filters',
   filteredEmptyDescription: 'Clear status, user, or search filters to view all configured subscriptions.',
   resetFilters: 'Reset Filters',
@@ -72,7 +72,9 @@ export const subscriptionsEn = {
     deleteFailedTitle: 'Delete failed',
     deleteFailedDesc: 'Failed to delete subscription.',
     rotatedTitle: 'Subscription token rotated',
-    rotatedDesc: 'Issued a new subscription URL for {{name}}. UUIDs were preserved.',
+    rotatedDesc: 'Issued a new subscription URL for {{name}}. VPN credentials were preserved.',
+    rotatedWithCredsDesc:
+      'Issued a new subscription URL for {{name}} and revoked/reissued active VPN credentials.',
     rotateFailedTitle: 'Token rotation failed',
     rotateFailedDesc: 'Failed to rotate subscription token.',
     updateFailedTitle: 'Update failed',
@@ -139,6 +141,7 @@ export const subscriptionsEn = {
     viewerRestrictedTitle: 'Subscription credentials restricted',
     viewerRestrictedDesc:
       'Live subscription tokens, URLs, QR codes, and client payload links are hidden for Viewer accounts. Sign in as an Operator or Owner to inspect or rotate delivery links.',
+    quotaAriaLabel: 'Subscription traffic quota',
     summaryAria: 'Subscription delivery summary',
     openUserAria: 'Open user {{username}}',
     expLabel: 'Exp {{date}}',
@@ -168,14 +171,13 @@ export const subscriptionsEn = {
     formatLoadError: 'Failed to load client format links.',
     noFormatPayload: 'No format payload returned.',
     singboxXhttpWarning:
-      'Sing-Box format does not natively support Xray XHTTP transport; use VLESS, Clash, or Xray JSON.',
+      'sing-box format does not natively support Xray XHTTP transport; use VLESS, Clash, or Xray JSON.',
     assignedChainsHeading: 'Assigned Routing Chains ({{count}})',
     assignedChainsAria: 'Assigned Routing Chains',
     clientUuidPrefix: 'Client UUID:',
     noAssignedChains: 'No routing chains assigned to this subscription.',
     inspectChainAria: 'Inspect chain {{name}}',
-    sharedUuidHint:
-      'Chains sharing the same (entry_node, entry_port) reuse the same client_uuid automatically.',
+    sharedUuidHint: 'Chains sharing the same entry node and port reuse the same client UUID automatically.',
     rotateDialogTitle: 'Rotate subscription token?',
     rotateDialogDesc:
       'Choose whether to fully revoke active VPN credentials or rotate only the subscription URL.',
@@ -183,10 +185,10 @@ export const subscriptionsEn = {
     rotateModeFullLabel: 'Revoke & reissue credentials + subscription link',
     rotateModeFullBadge: 'Recommended',
     rotateModeFullDesc:
-      'Rotates sub_token, vless_uuid, and all chain client_uuids, syncs active nodes, and invalidates mirror caches. Existing connections using leaked profiles are disconnected.',
+      'Issues a new subscription URL and replaces all VPN client credentials (UUIDs), syncs active nodes, and clears mirror caches. Existing connections using leaked profiles are disconnected.',
     rotateModeLinkOnlyLabel: 'Rotate subscription link only',
     rotateModeLinkOnlyDesc:
-      'Rotates sub_token and invalidates mirror caches only. Existing vless_uuid and chain client_uuid credentials remain active until clients refresh.',
+      'Issues a new subscription URL and clears mirror caches only. Existing VPN client credentials (UUIDs) remain active until clients refresh.',
     rotateConfirmFull: 'Revoke & Reissue',
     rotateConfirmLinkOnly: 'Rotate Link Only',
   },

@@ -17,7 +17,6 @@ import {
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
-  CANVAS_COMPACT_AUTO_FIT_MIN_SCALE,
   CANVAS_EGRESS_WIDTH,
   CANVAS_ENTRY_WIDTH,
   CANVAS_MIN_SCALE,
@@ -64,6 +63,7 @@ export interface ChainCanvasProps {
   onCreateCompatibleTransit?: (nodeId: number) => void;
   onZoomScaleChange?: (scale: number) => void;
   onClearProbe?: (chainId: number) => void;
+  canMutate?: boolean;
 }
 
 export function ChainCanvas({
@@ -91,6 +91,7 @@ export function ChainCanvas({
   onCreateCompatibleTransit,
   onZoomScaleChange,
   onClearProbe,
+  canMutate = true,
 }: ChainCanvasProps) {
   const { t } = useI18n();
   const [uuidsExpanded, setUuidsExpanded] = useState(false);
@@ -120,6 +121,7 @@ export function ChainCanvas({
       skippedFail: t('chains.inlineProbeSkippedFail'),
       failedShort: t('chains.probeFailedShort'),
       directOk: t('chains.edgeDirectOk'),
+      gatewayOk: t('chains.edgeGatewayOk'),
       dropLabel: t('chains.edgeDropLabel'),
       privateOverlay: t('chains.transitPrivateShort'),
       unitMs: t('common.unitMs'),
@@ -182,15 +184,17 @@ export function ChainCanvas({
           </p>
         </div>
 
-        <Button
-          variant="secondary"
-          size="sm"
-          leftIcon={<Plus size={14} />}
-          disabled={draft.hops.length >= MAX_CHAIN_HOPS}
-          onClick={onAddHop}
-        >
-          {t('chains.addHop')}
-        </Button>
+        {canMutate ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Plus size={14} />}
+            disabled={draft.hops.length >= MAX_CHAIN_HOPS}
+            onClick={onAddHop}
+          >
+            {t('chains.addHop')}
+          </Button>
+        ) : null}
       </div>
 
       {/* Responsive Mobile Vertical Hop List (< 768px) or Zoomable Desktop Canvas */}
@@ -210,16 +214,17 @@ export function ChainCanvas({
           egressLabel={egressLabel}
           egressIp={egressIp}
           creatingTransitNodeId={creatingTransitNodeId}
+          canMutate={canMutate}
           onHopChange={onHopChange}
           onMoveLeft={onMoveLeft}
           onMoveRight={onMoveRight}
           onRemoveHop={onRemoveHop}
-          onCreateCompatibleTransit={onCreateCompatibleTransit}
+          onCreateCompatibleTransit={canMutate ? onCreateCompatibleTransit : undefined}
         />
       ) : (
         <ZoomableCanvasViewport
           naturalWidth={naturalWidth}
-          minAutoFitScale={draft.hops.length <= 4 ? CANVAS_COMPACT_AUTO_FIT_MIN_SCALE : CANVAS_MIN_SCALE}
+          minAutoFitScale={CANVAS_MIN_SCALE}
           defaultContainerWidth={defaultContainerWidth}
           enableCanvasDropzone={isPaletteDragging}
           onScaleChange={onZoomScaleChange}
@@ -285,11 +290,12 @@ export function ChainCanvas({
                       isDragging={draggingHopIdx === idx}
                       dropState={cardDropState}
                       creatingTransitNodeId={creatingTransitNodeId}
+                      canMutate={canMutate}
                       onChange={onHopChange}
                       onMoveLeft={onMoveLeft}
                       onMoveRight={onMoveRight}
                       onRemove={onRemoveHop}
-                      onCreateCompatibleTransit={onCreateCompatibleTransit}
+                      onCreateCompatibleTransit={canMutate ? onCreateCompatibleTransit : undefined}
                     />
                   </Fragment>
                 );
@@ -387,6 +393,7 @@ export function ChainCanvas({
                       <TextInput
                         id={`hop-uuid-${idx}`}
                         monospace
+                        disabled={!canMutate}
                         value={hop.transitUuid}
                         placeholder={t('chains.transitUuidAutoPlaceholder')}
                         onChange={(e) =>
@@ -416,7 +423,12 @@ export function ChainCanvas({
       ) : null}
 
       {/* Plain-Language Graph Validation Banner */}
-      {!(suppressInitialErrors && analysis.hasErrors) ? (
+      {!(suppressInitialErrors && analysis.hasErrors) &&
+      !(
+        analysis.hasErrors &&
+        analysis.summaryDescriptor.kind === 'error' &&
+        analysis.summaryDescriptor.issue?.hopIndex !== undefined
+      ) ? (
         <InlineAlertBanner
           severity={analysis.hasErrors ? 'error' : draft.enabled ? 'success' : 'info'}
           message={formatLocalizedGraphSummary(analysis, t)}

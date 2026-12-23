@@ -144,9 +144,7 @@ test.describe('Live Cluster Telemetry, Core Switching, Probes & Localization', (
     await confirmDialog.getByRole('button', { name: 'Deactivate Core' }).click();
 
     const conflictDialog = page.getByRole('alertdialog');
-    await expect(
-      conflictDialog.getByRole('heading', { name: 'Cannot Deactivate Core · 409 Conflict' }),
-    ).toBeVisible();
+    await expect(conflictDialog.getByRole('heading', { name: 'Cannot Deactivate Core' })).toBeVisible();
     const blockingLink = conflictDialog.getByRole('link', { name: new RegExp(blockingChain.name) });
     await blockingLink.click();
     await expect(page).toHaveURL(new RegExp(`/chains/${blockingChain.id}$`));

@@ -64,14 +64,16 @@ export function NodesPage() {
         title={t('nodes.title')}
         freshness={freshness}
         actions={
-          <Button
-            variant="primary"
-            size="md"
-            leftIcon={<Plus size={16} />}
-            onClick={() => inv.setAddOpen(true)}
-          >
-            {t('nodes.addNode')}
-          </Button>
+          inv.canMutate ? (
+            <Button
+              variant="primary"
+              size="md"
+              leftIcon={<Plus size={16} />}
+              onClick={() => inv.setAddOpen(true)}
+            >
+              {t('nodes.addNode')}
+            </Button>
+          ) : undefined
         }
       />
 
@@ -95,7 +97,8 @@ export function NodesPage() {
         onRestart={inv.setRestartTarget}
         onToggleEnabled={inv.toggleEnabled}
         onDelete={inv.setDeleteTarget}
-        onMakeMirror={setMirrorTargetNode}
+        onMakeMirror={inv.canMutate ? setMirrorTargetNode : undefined}
+        canMutate={inv.canMutate}
         renderPendingBadge={(node) =>
           pendingNodeIds.has(node.id) ? (
             <span data-testid={`node-pending-badge-${node.id}`} className="inline-flex">

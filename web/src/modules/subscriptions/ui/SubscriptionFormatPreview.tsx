@@ -14,7 +14,7 @@ import type { DeliveryFormatTab } from '../hooks/useSubscriptionDelivery';
 
 const FORMAT_TABS: ReadonlyArray<{ id: DeliveryFormatTab; label: string }> = [
   { id: 'vless', label: 'VLESS' },
-  { id: 'singbox', label: 'Sing-Box' },
+  { id: 'singbox', label: 'sing-box' },
   { id: 'clash', label: 'Clash' },
   { id: 'html', label: 'HTML' },
   { id: 'json', label: 'JSON' },
@@ -144,8 +144,11 @@ export function SubscriptionFormatPreview({
           <p className="type-meta text-series-teal">{t('subscriptions.deliveryDrawer.directCoreNote')}</p>
           <div className="flex flex-col gap-1.5">
             {xrayUrl ? (
-              <div className="flex items-center justify-between gap-2 rounded-md border border-line-hairline bg-input px-2.5 py-1.5">
-                <span translate="no" className="type-mono-sm min-w-0 flex-1 truncate text-fg-secondary">
+              <div className="flex items-start justify-between gap-2 rounded-md border border-line-hairline bg-input px-2.5 py-2">
+                <span
+                  translate="no"
+                  className="type-mono-sm min-w-0 flex-1 break-all whitespace-normal text-fg-secondary"
+                >
                   {xrayUrl}
                 </span>
                 <Button
@@ -159,8 +162,11 @@ export function SubscriptionFormatPreview({
               </div>
             ) : null}
             {xrayJsonUrl ? (
-              <div className="flex items-center justify-between gap-2 rounded-md border border-line-hairline bg-input px-2.5 py-1.5">
-                <span translate="no" className="type-mono-sm min-w-0 flex-1 truncate text-fg-secondary">
+              <div className="flex items-start justify-between gap-2 rounded-md border border-line-hairline bg-input px-2.5 py-2">
+                <span
+                  translate="no"
+                  className="type-mono-sm min-w-0 flex-1 break-all whitespace-normal text-fg-secondary"
+                >
                   {xrayJsonUrl}
                 </span>
                 <Button
