@@ -141,10 +141,9 @@ export function KPICard({
           )}
         >
           {breakdownRows.map((row) => (
-            <div key={row.label} className="flex items-center justify-between gap-2 text-[0.75rem]">
+            <div key={row.label} className="flex items-baseline justify-between gap-2 text-[0.75rem]">
               <span
-                title={row.label}
-                className={cn('min-w-0 truncate', inChart ? 'text-fg-on-kpi/85' : 'text-fg-secondary')}
+                className={cn('min-w-0 leading-tight', inChart ? 'text-fg-on-kpi/85' : 'text-fg-secondary')}
               >
                 {row.label}
               </span>

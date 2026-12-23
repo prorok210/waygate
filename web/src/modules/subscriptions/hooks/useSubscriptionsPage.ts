@@ -310,6 +310,7 @@ export function useSubscriptionsPage() {
     activeDeliverySub,
     activeFilterCount,
     isFiltered,
+    isPending: subscriptionsQuery.isPending,
     isLoading: subscriptionsQuery.isLoading,
     errorMessage,
     retryList: () => void subscriptionsQuery.refetch(),

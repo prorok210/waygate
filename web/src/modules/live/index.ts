@@ -1,10 +1,13 @@
 export {
+  ALL_DIRTY_GUARD_SCOPES,
+  hasAnyDirtyGuard,
   hasDirtyGuardForNode,
+  hasDirtyGuardForScope,
   registerDirtyGuard,
   type DirtyGuardEntry,
   type DirtyGuardScope,
-  type SSEConnectionState,
-} from '@/api/sseClient';
+} from '@/api/dirtyGuards';
+export type { SSEConnectionState } from '@/api/sseClient';
 export { SSEProvider, type SSEProviderProps } from './hooks/SSEProvider';
 export {
   SSEConnectionStateContext,

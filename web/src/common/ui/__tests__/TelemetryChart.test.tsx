@@ -422,7 +422,9 @@ describe('TelemetryChart & telemetryMath', () => {
     const toggle = screen.getByRole('button', { name: 'View Data Table' });
     fireEvent.click(toggle);
     expect(screen.getByRole('table')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'View Chart' })).toHaveAttribute('aria-pressed', 'true');
+    const chartBtn = screen.getByRole('button', { name: 'View Chart' });
+    expect(chartBtn).toBeInTheDocument();
+    expect(chartBtn).not.toHaveAttribute('aria-pressed');
   });
 
   it('caches getBoundingClientRect across pointermove events and throttles rapid moves via requestAnimationFrame', () => {

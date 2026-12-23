@@ -19,6 +19,7 @@ import {
   type RoutingRuleDraft,
   createEmptyRuleDraft,
   draftFromRoutingProfile,
+  formatRoutingCoreName,
   getAllowedActions,
   isL7RoutingCoreType,
   toRoutingRuleConfig,
@@ -108,7 +109,9 @@ export function RoutingProfileDrawer({
       nodes.map((node) => ({
         value: String(node.id),
         label: node.name,
-        description: [node.core_type, node.public_ipv4 || node.public_domain].filter(Boolean).join(' · '),
+        description: [formatRoutingCoreName(node.core_type), node.public_ipv4 || node.public_domain]
+          .filter(Boolean)
+          .join(' · '),
         keywords: `${node.id} ${node.core_type} ${node.public_ipv4 ?? ''} ${node.public_domain ?? ''}`,
       })),
     [nodes],

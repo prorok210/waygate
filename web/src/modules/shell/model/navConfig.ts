@@ -85,7 +85,7 @@ export const NAV_ITEMS: NavItemDef[] = [
     label: 'Users',
     labelKey: 'nav.usersShort',
     shortLabel: 'Users',
-    shortLabelKey: 'nav.usersShort',
+    shortLabelKey: 'nav.usersMobileShort',
     sectionLabel: 'Users · Users & Subscriptions',
     sectionLabelKey: 'nav.sectionUsers',
     to: '/users',

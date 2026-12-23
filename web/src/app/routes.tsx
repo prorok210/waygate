@@ -230,6 +230,10 @@ export function SubscriptionsRouteView() {
   return <SubscriptionsPage />;
 }
 
+export function MirrorsRedirectRoute() {
+  return <RouterRedirect to="/subscriptions?tab=mirrors" replace />;
+}
+
 export function AlertsRouteView() {
   return <AlertsPage />;
 }

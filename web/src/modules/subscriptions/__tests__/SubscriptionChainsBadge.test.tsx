@@ -174,7 +174,7 @@ describe('SubscriptionChainsBadge', () => {
 
     renderWithProviders(<SubscriptionChainsBadge chains={sampleChains} />, { lang: 'ru' });
     const trigger = screen.getByTestId('subscription-chains-trigger');
-    expect(trigger).toHaveTextContent('+ещё 2');
+    expect(trigger).toHaveTextContent('+ ещё 2');
     await user.hover(trigger);
 
     const popover = await screen.findByTestId('subscription-chains-popover');

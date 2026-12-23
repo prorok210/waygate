@@ -25,7 +25,7 @@ export const usersRu = {
   loadError: 'Не удалось загрузить пользователей.',
   offline: 'Офлайн',
   onlineWithIp: 'Онлайн ({{ip}})',
-  ipActivityMore: '+ещё {{count}}',
+  ipActivityMore: '+ ещё {{count}}',
   ipActivityPopoverHeading: 'Активные IP-адреса',
   activeSubsRatio: '{{active}} / {{total}} активных',
   activeSubsRatioOne: '{{active}} / {{total}} активная',

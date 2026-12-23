@@ -126,7 +126,7 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
                 centerValue={aggregates.totalNodes}
                 centerLabel={t('overview.fleetNodesLabel')}
                 slices={healthSlices}
-                size={56}
+                size={48}
                 strokeWidth={6}
               />
             ) : undefined

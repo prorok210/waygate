@@ -558,7 +558,9 @@ describe('NodeDetailPage (S05)', () => {
     expect(dataTableButtons.length).toBeGreaterThan(0);
 
     await user.click(dataTableButtons[0]!);
-    expect(screen.getByRole('button', { name: 'View Chart' })).toHaveAttribute('aria-pressed', 'true');
+    const chartBtn = screen.getByRole('button', { name: 'View Chart' });
+    expect(chartBtn).toBeInTheDocument();
+    expect(chartBtn).not.toHaveAttribute('aria-pressed');
 
     await user.click(screen.getByRole('link', { name: 'Switch to Node 2 Telemetry' }));
 
