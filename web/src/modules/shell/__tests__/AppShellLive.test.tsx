@@ -179,48 +179,22 @@ describe('AppShell live wiring', () => {
     expect(lastMuteBody).not.toHaveProperty('until');
   });
 
-  it('lazily loads all 6 CommandPalette entity groups on open, shows loading state, caps large lists, and renders mobile alerts dot', async () => {
+  it('queries /api/v1/search on input without eagerly fetching full tables, shows loading state, caps large lists, and renders mobile alerts dot', async () => {
     const user = userEvent.setup({ delay: null });
-    let resolveNodes!: (res: Response) => void;
+    let resolveSearch!: (res: Response) => void;
+    const requestedUrls: string[] = [];
 
     const manyNodes = Array.from({ length: 45 }, (_, idx) => ({
       id: idx + 1,
       name: `edge-node-${String(idx + 1).padStart(2, '0')}`,
-      host_label_base: 'Edge',
+      endpoint: `192.0.2.${idx + 10}`,
       core_type: 'xray',
-      agent_addr: `10.250.0.${idx + 10}:9223`,
-      wg_ip: `10.250.0.${idx + 10}`,
-      public_ipv4: `192.0.2.${idx + 10}`,
-      public_ipv6: '',
-      publish_ipv6: false,
-      public_domain: `edge-${idx + 1}.example.com`,
-      direct_port: 8443,
-      transit_port: 8444,
-      cover_tls_port: 9443,
-      behind_sni_mux: false,
       enabled: true,
-      client_transport: 'xhttp',
-      transit_transport: 'xhttp',
-      reality_mode: 'self_steal',
-      reality_dest: '',
-      reality_sni: 'example.com',
-      reality_short_id: 'a1b2c3d4',
-      reality_public_key: 'pub',
-      config_mode: 'managed',
-      core_config: {},
-      config_template: '',
-      sync_status: 'in_sync',
-      xray_up: true,
-      last_seen_at: null,
-      last_sync_error: '',
-      dns_provider_id: null,
-      dns_provider_meta: {},
-      created_at: new Date().toISOString(),
-      updated_at: new Date().toISOString(),
     }));
 
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      requestedUrls.push(url);
       if (url === '/api/v1/alerts/events?state=firing&limit=50') {
         return jsonResponse({ items: [FIRING_RULE_ALERT] });
       }
@@ -232,84 +206,43 @@ describe('AppShell live wiring', () => {
           collected_at: new Date().toISOString(),
         });
       }
-      if (url === '/api/v1/nodes') {
+      if (url.startsWith('/api/v1/search')) {
+        const parsed = new URL(url, 'http://localhost');
+        const q = parsed.searchParams.get('q') ?? '';
+        if (q === 'gw-tokyo-vless') {
+          return jsonResponse({
+            query: q,
+            nodes: [],
+            chains: [],
+            gateways: [{ id: 7, name: 'gw-tokyo-vless', protocol: 'vless', endpoint: '198.51.100.40' }],
+            users: [],
+            subscriptions: [],
+          });
+        }
+        if (q === 'alice-primary-sub') {
+          return jsonResponse({
+            query: q,
+            nodes: [],
+            chains: [],
+            gateways: [],
+            users: [],
+            subscriptions: [
+              { id: 88, user_id: 3, username: 'alice', name: 'alice-primary-sub', status: 'active' },
+            ],
+          });
+        }
+        if (q === 'edge-node-45') {
+          return jsonResponse({
+            query: q,
+            nodes: [manyNodes[44]],
+            chains: [],
+            gateways: [],
+            users: [],
+            subscriptions: [],
+          });
+        }
         return new Promise<Response>((resolve) => {
-          resolveNodes = resolve;
-        });
-      }
-      if (url === '/api/v1/gateways') {
-        return jsonResponse({
-          items: [
-            {
-              id: 7,
-              name: 'gw-tokyo-vless',
-              protocol: 'vless',
-              summary: { host: '198.51.100.40', port: 443 },
-              last_probe_ok: true,
-              last_probe_egress_ip: '198.51.100.40',
-              last_probe_error: '',
-              last_probe_at: null,
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            },
-          ],
-        });
-      }
-      if (url === '/api/v1/chains') {
-        return jsonResponse({
-          items: [
-            {
-              id: 5,
-              name: 'eu-relay',
-              label: 'EU Relay',
-              entry_port: 8443,
-              enabled: true,
-              hops: [
-                {
-                  hop_index: 0,
-                  kind: 'node',
-                  node_id: 1,
-                  gateway_id: null,
-                  transit_family: 'ipv4',
-                  transit_uuid: '',
-                },
-              ],
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            },
-          ],
-        });
-      }
-      if (url === '/api/v1/users') {
-        return jsonResponse({
-          items: [
-            {
-              id: 3,
-              username: 'alice',
-              display_name: 'Alice Example',
-              status: 'active',
-              subscriptions_count: 1,
-              active_subscriptions_count: 1,
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            },
-          ],
-        });
-      }
-      if (url === '/api/v1/subscriptions') {
-        return jsonResponse({
-          items: [
-            {
-              id: 88,
-              user_id: 3,
-              username: 'alice',
-              name: 'alice-primary-sub',
-              status: 'active',
-              xray_email: 'alice@example.com',
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
-            },
-          ],
+          resolveSearch = resolve;
         });
       }
       return jsonResponse({ items: [] });
@@ -345,33 +278,56 @@ describe('AppShell live wiring', () => {
 
     await user.keyboard('{Control>}k{/Control}');
     const listbox = await screen.findByRole('listbox', { name: 'Command palette results' });
-    expect(listbox).toHaveAttribute('aria-busy', 'true');
-    expect(within(listbox).getByText('Loading cluster entities…')).toBeInTheDocument();
     expect(within(listbox).queryByRole('option', { name: /Cores & Templates/ })).not.toBeInTheDocument();
     expect(within(listbox).getByRole('option', { name: /^Subscriptions\b/ })).toBeInTheDocument();
     expect(
       within(listbox).getByRole('option', { name: /^Create Chain.*Open chain route builder/ }),
     ).toBeInTheDocument();
     expect(within(listbox).queryByRole('option', { name: /\+ Create Chain/ })).not.toBeInTheDocument();
+    expect(requestedUrls.some((u) => u === '/api/v1/nodes')).toBe(false);
+    expect(requestedUrls.some((u) => u === '/api/v1/gateways')).toBe(false);
+    expect(requestedUrls.some((u) => u === '/api/v1/chains')).toBe(false);
+    expect(requestedUrls.some((u) => u === '/api/v1/users')).toBe(false);
+    expect(requestedUrls.some((u) => u === '/api/v1/subscriptions')).toBe(false);
 
-    resolveNodes(jsonResponse({ items: manyNodes }));
+    const combo = screen.getByRole('combobox');
+    await user.type(combo, 'edge');
+    await waitFor(() => {
+      expect(listbox).toHaveAttribute('aria-busy', 'true');
+    });
+    expect(within(listbox).getByText('Loading cluster entities…')).toBeInTheDocument();
+
+    resolveSearch(
+      jsonResponse({
+        query: 'edge',
+        nodes: manyNodes,
+        chains: [
+          { id: 5, name: 'eu-relay', label: 'EU Relay', entry_port: 8443, hop_count: 1, enabled: true },
+        ],
+        gateways: [{ id: 7, name: 'gw-tokyo-vless', protocol: 'vless', endpoint: '198.51.100.40' }],
+        users: [{ id: 3, username: 'alice', display_name: 'Alice Example', status: 'active' }],
+        subscriptions: [
+          { id: 88, user_id: 3, username: 'alice', name: 'alice-primary-sub', status: 'active' },
+        ],
+      }),
+    );
     await waitFor(() => {
       expect(listbox).not.toHaveAttribute('aria-busy', 'true');
     });
 
-    expect(within(listbox).getByText(/\+10 more cluster entities hidden/)).toBeInTheDocument();
+    expect(within(listbox).getByText(/\+9 more cluster entities hidden/)).toBeInTheDocument();
 
-    const combo = screen.getByRole('combobox');
+    await user.clear(combo);
     await user.type(combo, 'gw-tokyo-vless');
-    expect(within(listbox).getByRole('option', { name: /gw-tokyo-vless/ })).toBeInTheDocument();
+    expect(await within(listbox).findByRole('option', { name: /gw-tokyo-vless/ })).toBeInTheDocument();
 
     await user.clear(combo);
     await user.type(combo, 'alice-primary-sub');
-    expect(within(listbox).getByRole('option', { name: /alice-primary-sub/ })).toBeInTheDocument();
+    expect(await within(listbox).findByRole('option', { name: /alice-primary-sub/ })).toBeInTheDocument();
 
     await user.clear(combo);
     await user.type(combo, 'edge-node-45');
-    expect(within(listbox).getByRole('option', { name: /edge-node-45/ })).toBeInTheDocument();
+    expect(await within(listbox).findByRole('option', { name: /edge-node-45/ })).toBeInTheDocument();
   });
 
   it('respects commandEntities override without firing entity queries', async () => {
@@ -503,23 +459,22 @@ describe('AppShell live wiring', () => {
   it('brackets IPv6 gateway host:port subtitles inside CommandPalette results', async () => {
     const user = userEvent.setup({ delay: null });
     vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
-      const url = String(input);
-      if (url === '/api/v1/gateways') {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith('/api/v1/search')) {
         return jsonResponse({
-          items: [
+          query: 'gw-v6-palette',
+          nodes: [],
+          chains: [],
+          gateways: [
             {
               id: 77,
               name: 'gw-v6-palette',
               protocol: 'vless',
-              summary: { host: '2001:db8::55', port: 443 },
-              last_probe_ok: true,
-              last_probe_egress_ip: '2001:db8::55',
-              last_probe_error: '',
-              last_probe_at: null,
-              created_at: new Date().toISOString(),
-              updated_at: new Date().toISOString(),
+              endpoint: '[2001:db8::55]:443',
             },
           ],
+          users: [],
+          subscriptions: [],
         });
       }
       if (url === '/api/v1/metrics/summary') {

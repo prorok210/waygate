@@ -1,35 +1,30 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
-import type { Schemas } from '@/api/types';
 import {
   Button,
   ConfirmDialog,
   DataTable,
-  DropdownMenu,
   EmptyState,
-  MoreVertical,
   NavSubs,
   Plus,
-  StatusBadge,
   SubHeaderStrip,
   Tabs,
 } from '@/common/ui';
-import type { DataTableColumn, SelectOption } from '@/common/ui';
+import type { SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n, usePlural } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
 import { MirrorsSettingsTab, mirrorsQueries } from '@/modules/mirrors';
 import { nodesQueries } from '@/modules/nodes';
 import { ExternalMirrorUrlsCard, settingsQueries } from '@/modules/settings';
 import {
-  OnlineIpsList,
-  QuotaDisplay,
-  SubscriptionChainsBadge,
+  AccessGroupsTab,
   SubscriptionDeliveryDrawer,
   SubscriptionFormDrawer,
   SubscriptionMobileCard,
+  SubscriptionsBulkBar,
   SubscriptionsToolbar,
-  extractSubscriptionOnlineIps,
-  formatDateShortUTC,
+  useAccessGroups,
+  useSubscriptionColumns,
+  useSubscriptionsBulk,
   useSubscriptionsPage,
 } from '@/modules/subscriptions';
 import type { SubscriptionsTab } from '@/modules/subscriptions';
@@ -40,8 +35,12 @@ export function SubscriptionsPage() {
   const plural = usePlural();
   const tableLabels = useDataTableLabels();
   const page = useSubscriptionsPage();
+  const bulk = useSubscriptionsBulk();
 
   const usersQuery = useQuery(usersQueries.list());
+  const accessGroups = useAccessGroups(
+    page.activeTab === 'groups' || page.formState.open || bulk.selectedIds.length > 0,
+  );
   const generalSettingsQuery = useQuery({
     ...settingsQueries.general(),
     enabled: page.activeTab === 'mirrors',
@@ -57,7 +56,11 @@ export function SubscriptionsPage() {
 
   const chainsQuery = useQuery({
     ...chainsQueries.list(),
-    enabled: page.formState.open || page.parsedSubId !== null,
+    enabled:
+      page.formState.open ||
+      page.parsedSubId !== null ||
+      page.activeTab === 'groups' ||
+      bulk.selectedIds.length > 0,
     retry: false,
   });
   const nodesQuery = useQuery({
@@ -66,126 +69,20 @@ export function SubscriptionsPage() {
     retry: false,
   });
 
-  const columns: DataTableColumn<Schemas['SubscriptionDTO']>[] = [
-    {
-      key: 'name',
-      header: t('subscriptions.columns.nameUser'),
-      renderCell: (sub) => (
-        <div className="flex max-w-[165px] min-w-0 flex-col gap-0.5 xl:max-w-none">
-          <span
-            translate="no"
-            className="type-table truncate text-fg transition-colors duration-150 group-hover:text-accent-signal"
-          >
-            {sub.name}
-          </span>
-          <span translate="no" className="type-mono-sm truncate text-fg-secondary">
-            <Link
-              to="/users/$id"
-              params={{ id: String(sub.user_id) }}
-              onClick={(event) => event.stopPropagation()}
-              className="hover:text-accent-signal hover:underline"
-            >
-              {sub.username}
-            </Link>{' '}
-            · {sub.xray_email}
-          </span>
-        </div>
-      ),
-    },
-    {
-      key: 'status',
-      header: t('subscriptions.columns.status'),
-      renderCell: (sub) => (
-        <StatusBadge variant={sub.status} label={t(`subscriptions.statuses.${sub.status}`)} />
-      ),
-    },
-    {
-      key: 'usage',
-      header: t('subscriptions.columns.usage'),
-      renderCell: (sub) => (
-        <div className="min-w-[115px] xl:min-w-[170px]">
-          <QuotaDisplay
-            usedBytes={sub.traffic_used_bytes}
-            limitBytes={sub.traffic_limit_bytes}
-            status={sub.status}
-            resetPeriod={t(`subscriptions.resetStrategies.${sub.traffic_reset_strategy}`)}
-          />
-        </div>
-      ),
-    },
-    {
-      key: 'expiry',
-      header: t('subscriptions.columns.expiry'),
-      renderCell: (sub) => (
-        <span className="type-mono-sm whitespace-nowrap text-fg-secondary">
-          {formatDateShortUTC(sub.expire_at, t('common.never'))}
-        </span>
-      ),
-    },
-    {
-      key: 'chains',
-      header: t('subscriptions.columns.chains'),
-      renderCell: (sub) => <SubscriptionChainsBadge chains={sub.chains} />,
-    },
-    {
-      key: 'online_ips',
-      header: t('subscriptions.columns.onlineIps'),
-      renderCell: (sub) => <OnlineIpsList ips={extractSubscriptionOnlineIps(sub)} />,
-    },
-    {
-      key: 'actions',
-      header: t('subscriptions.columns.actions'),
-      align: 'right',
-      renderCell: (sub) => (
-        <div
-          className="flex flex-nowrap items-center justify-end gap-1.5"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <Button
-            variant={page.parsedSubId === sub.id ? 'primary' : 'secondary'}
-            size="sm"
-            className="whitespace-nowrap"
-            onClick={() => page.openDelivery(sub.id)}
-          >
-            {t('subscriptions.delivery')}
-          </Button>
-          {page.canMutate ? (
-            <DropdownMenu
-              trigger={
-                <Button
-                  variant="icon-only"
-                  size="sm"
-                  aria-label={t('subscriptions.rowMoreActionsAria', { name: sub.name })}
-                >
-                  <MoreVertical size={14} />
-                </Button>
-              }
-              items={[
-                {
-                  id: `sub-edit-${sub.id}`,
-                  label: t('common.edit'),
-                  onSelect: () => page.setFormState({ open: true, mode: 'edit', subscription: sub }),
-                },
-                {
-                  id: `sub-reset-${sub.id}`,
-                  label: t('subscriptions.resetTraffic'),
-                  disabled: page.resettingId === sub.id && page.resettingTraffic,
-                  onSelect: () => page.resetTraffic(sub),
-                },
-                {
-                  id: `sub-delete-${sub.id}`,
-                  label: t('common.delete'),
-                  tone: 'danger',
-                  separatorBefore: true,
-                  onSelect: () => page.setDeleteTarget(sub),
-                },
-              ]}
-            />
-          ) : null}
-        </div>
-      ),
-    },
-  ];
+  const columns = useSubscriptionColumns({
+    rows: page.subscriptions,
+    selectedIds: bulk.selectedIds,
+    activeDeliveryId: page.parsedSubId,
+    canMutate: page.canMutate,
+    resettingId: page.resettingId,
+    resettingTraffic: page.resettingTraffic,
+    onToggleId: bulk.toggleId,
+    onToggleAllVisible: bulk.toggleAllVisible,
+    onOpenDelivery: page.openDelivery,
+    onEdit: (sub) => page.setFormState({ open: true, mode: 'edit', subscription: sub }),
+    onResetTraffic: page.resetTraffic,
+    onDelete: page.setDeleteTarget,
+  });
 
   const userFilterOptions: SelectOption[] = [
     { value: '', label: t('subscriptions.allUsers') },
@@ -207,41 +104,49 @@ export function SubscriptionsPage() {
   );
 
   const isMirrors = page.activeTab === 'mirrors';
-  const freshnessText = plural(isMirrors ? mirrorsCount : page.totalSubs, {
-    one: t(isMirrors ? 'mirrors.shownCountOne' : 'subscriptions.shownCountOne'),
-    few: t(isMirrors ? 'mirrors.shownCountFew' : 'subscriptions.shownCountFew'),
-    many: t(isMirrors ? 'mirrors.shownCountMany' : 'subscriptions.shownCountMany'),
-    other: t(isMirrors ? 'mirrors.shownCountMany' : 'subscriptions.shownCountMany'),
-  });
+  const isGroups = page.activeTab === 'groups';
+  const freshnessText = isGroups
+    ? t('subscriptions.accessGroups.groupsCount', { count: accessGroups.groups.length })
+    : plural(isMirrors ? mirrorsCount : page.totalSubs, {
+        one: t(isMirrors ? 'mirrors.shownCountOne' : 'subscriptions.shownCountOne'),
+        few: t(isMirrors ? 'mirrors.shownCountFew' : 'subscriptions.shownCountFew'),
+        many: t(isMirrors ? 'mirrors.shownCountMany' : 'subscriptions.shownCountMany'),
+        other: t(isMirrors ? 'mirrors.shownCountMany' : 'subscriptions.shownCountMany'),
+      });
+
+  const headerAction = !page.canMutate ? undefined : isGroups ? (
+    <Button
+      variant="primary"
+      size="md"
+      leftIcon={<Plus size={16} />}
+      onClick={() => accessGroups.setFormState({ open: true, mode: 'create', group: null })}
+    >
+      {t('subscriptions.accessGroups.addGroup')}
+    </Button>
+  ) : isMirrors ? (
+    <Button
+      variant="primary"
+      size="md"
+      leftIcon={<Plus size={16} />}
+      onClick={() => page.setMirrorCreateOpen(true)}
+      data-testid="add-mirror-button"
+    >
+      {t('mirrors.addMirror')}
+    </Button>
+  ) : (
+    <Button
+      variant="primary"
+      size="md"
+      leftIcon={<Plus size={16} />}
+      onClick={() => page.setFormState({ open: true, mode: 'create', subscription: null })}
+    >
+      {t('subscriptions.newSubscription')}
+    </Button>
+  );
 
   return (
     <div className="flex flex-col gap-5">
-      <SubHeaderStrip
-        title={t('subscriptions.title')}
-        freshness={freshnessText}
-        actions={
-          !page.canMutate ? undefined : page.activeTab === 'subscriptions' ? (
-            <Button
-              variant="primary"
-              size="md"
-              leftIcon={<Plus size={16} />}
-              onClick={() => page.setFormState({ open: true, mode: 'create', subscription: null })}
-            >
-              {t('subscriptions.newSubscription')}
-            </Button>
-          ) : (
-            <Button
-              variant="primary"
-              size="md"
-              leftIcon={<Plus size={16} />}
-              onClick={() => page.setMirrorCreateOpen(true)}
-              data-testid="add-mirror-button"
-            >
-              {t('mirrors.addMirror')}
-            </Button>
-          )
-        }
-      />
+      <SubHeaderStrip title={t('subscriptions.title')} freshness={freshnessText} actions={headerAction} />
 
       <Tabs<SubscriptionsTab>
         value={page.activeTab}
@@ -257,68 +162,111 @@ export function SubscriptionsPage() {
             value: 'subscriptions',
             label: t('mirrors.subscriptionsTab'),
             content: (
-              <DataTable
-                variant="dense"
-                rows={page.subscriptions}
-                columns={columns}
-                getRowKey={(s) => s.id}
-                onRowClick={(sub) => page.openDelivery(sub.id)}
-                selectedRowKey={page.parsedSubId}
-                labels={tableLabels}
-                loading={page.isLoading}
-                error={page.errorMessage}
-                onRetry={page.retryList}
-                isFiltered={page.isFiltered}
-                toolbar={toolbar}
-                pagination={{
-                  mode: 'client',
-                  page: page.page,
-                  pageSize: page.pageSize,
-                  totalItems: page.totalSubs,
-                  onPageChange: page.setPage,
-                }}
-                mobileSkeletonHeight={280}
-                mobileSkeletonCount={3}
-                renderMobileCard={(sub) => (
-                  <SubscriptionMobileCard
-                    sub={sub}
-                    isSelected={page.parsedSubId === sub.id}
-                    resetting={page.resettingId === sub.id && page.resettingTraffic}
-                    onOpenDelivery={page.openDelivery}
-                    onResetTraffic={page.resetTraffic}
-                    onEdit={(target) => page.setFormState({ open: true, mode: 'edit', subscription: target })}
-                    onDelete={page.setDeleteTarget}
-                    canMutate={page.canMutate}
+              <div className="flex flex-col gap-3">
+                {page.canMutate ? (
+                  <SubscriptionsBulkBar
+                    selectedCount={bulk.selectedIds.length}
+                    accessGroups={accessGroups.groups}
+                    chains={chainsQuery.data?.items ?? []}
+                    isPending={bulk.isPending}
+                    onClear={bulk.clearSelection}
+                    onApply={bulk.applyBulk}
                   />
-                )}
-                emptyState={
-                  <EmptyState
-                    icon={<NavSubs size={20} />}
-                    title={t('subscriptions.emptyTitle')}
-                    description={t('subscriptions.emptyDescription')}
-                    primaryAction={
-                      page.canMutate
-                        ? {
-                            label: t('subscriptions.newSubscription'),
-                            leftIcon: <Plus size={16} />,
-                            onClick: () =>
-                              page.setFormState({ open: true, mode: 'create', subscription: null }),
-                          }
-                        : undefined
-                    }
-                  />
-                }
-                filteredEmptyState={
-                  <EmptyState
-                    icon={<NavSubs size={20} />}
-                    title={t('subscriptions.filteredEmptyTitle')}
-                    description={t('subscriptions.filteredEmptyDescription')}
-                    primaryAction={{
-                      label: t('subscriptions.resetFilters'),
-                      onClick: page.resetAllFilters,
-                    }}
-                  />
-                }
+                ) : null}
+                <DataTable
+                  variant="dense"
+                  rows={page.subscriptions}
+                  columns={columns}
+                  getRowKey={(s) => s.id}
+                  onRowClick={(sub) => page.openDelivery(sub.id)}
+                  selectedRowKey={page.parsedSubId}
+                  labels={tableLabels}
+                  loading={page.isLoading}
+                  error={page.errorMessage}
+                  onRetry={page.retryList}
+                  isFiltered={page.isFiltered}
+                  toolbar={toolbar}
+                  pagination={{
+                    mode: 'client',
+                    page: page.page,
+                    pageSize: page.pageSize,
+                    totalItems: page.totalSubs,
+                    onPageChange: page.setPage,
+                  }}
+                  mobileSkeletonHeight={280}
+                  mobileSkeletonCount={3}
+                  renderMobileCard={(sub) => (
+                    <SubscriptionMobileCard
+                      sub={sub}
+                      isSelected={page.parsedSubId === sub.id}
+                      checked={bulk.selectedIds.includes(sub.id)}
+                      onToggleSelect={bulk.toggleId}
+                      resetting={page.resettingId === sub.id && page.resettingTraffic}
+                      onOpenDelivery={page.openDelivery}
+                      onResetTraffic={page.resetTraffic}
+                      onEdit={(target) =>
+                        page.setFormState({ open: true, mode: 'edit', subscription: target })
+                      }
+                      onDelete={page.setDeleteTarget}
+                      canMutate={page.canMutate}
+                    />
+                  )}
+                  emptyState={
+                    <EmptyState
+                      icon={<NavSubs size={20} />}
+                      title={t('subscriptions.emptyTitle')}
+                      description={t('subscriptions.emptyDescription')}
+                      primaryAction={
+                        page.canMutate
+                          ? {
+                              label: t('subscriptions.newSubscription'),
+                              leftIcon: <Plus size={16} />,
+                              onClick: () =>
+                                page.setFormState({ open: true, mode: 'create', subscription: null }),
+                            }
+                          : undefined
+                      }
+                    />
+                  }
+                  filteredEmptyState={
+                    <EmptyState
+                      icon={<NavSubs size={20} />}
+                      title={t('subscriptions.filteredEmptyTitle')}
+                      description={t('subscriptions.filteredEmptyDescription')}
+                      primaryAction={{
+                        label: t('subscriptions.resetFilters'),
+                        onClick: page.resetAllFilters,
+                      }}
+                    />
+                  }
+                />
+              </div>
+            ),
+          },
+          {
+            id: 'subscriptions-tab-groups',
+            value: 'groups',
+            label: t('subscriptions.accessGroups.tabLabel'),
+            content: (
+              <AccessGroupsTab
+                groups={accessGroups.groups}
+                chains={chainsQuery.data?.items ?? []}
+                isLoading={accessGroups.isLoading}
+                errorMessage={accessGroups.errorMessage}
+                canMutate={page.canMutate}
+                formState={accessGroups.formState}
+                deleteTarget={accessGroups.deleteTarget}
+                saving={accessGroups.saving}
+                deleting={accessGroups.deleting}
+                onRetry={accessGroups.retry}
+                onOpenCreate={() => accessGroups.setFormState({ open: true, mode: 'create', group: null })}
+                onOpenEdit={(group) => accessGroups.setFormState({ open: true, mode: 'edit', group })}
+                onCloseForm={() => accessGroups.setFormState({ open: false, mode: 'create', group: null })}
+                onCreate={accessGroups.createGroup}
+                onUpdate={accessGroups.updateGroup}
+                onRequestDelete={accessGroups.setDeleteTarget}
+                onCancelDelete={() => accessGroups.setDeleteTarget(null)}
+                onConfirmDelete={accessGroups.confirmDelete}
               />
             ),
           },
@@ -365,6 +313,7 @@ export function SubscriptionsPage() {
         users={usersQuery.data?.items}
         chains={chainsQuery.data?.items}
         nodes={nodesQuery.data?.items}
+        accessGroups={accessGroups.groups}
         chainsLoading={chainsQuery.isLoading}
       />
 

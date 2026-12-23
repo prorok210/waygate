@@ -415,8 +415,10 @@ export const MOCK_NODES: Schemas['NodeDTO'][] = [
 ];
 
 export {
+  MOCK_ACCESS_GROUPS,
   MOCK_CHAINS,
   MOCK_GATEWAYS,
+  MOCK_SUBSCRIPTION_DEVICES,
   MOCK_SUBSCRIPTIONS,
   MOCK_USERS,
   type MockSubscriptionDTO,

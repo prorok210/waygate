@@ -1,0 +1,23 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/oapi-codegen/oapi-codegen/HEAD/configuration-schema.json
+package: gen
+output: internal/server/gen/pr11.gen.go
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+output-options:
+  include-operation-ids:
+    - listAccessGroups
+    - createAccessGroup
+    - getAccessGroup
+    - updateAccessGroup
+    - deleteAccessGroup
+    - bulkUpdateSubscriptions
+    - listSubscriptionDevices
+    - deleteSubscriptionDevice
+    - searchEntities
+    - validateChainTopology
+  user-templates:
+    imports.tmpl: internal/server/gen/templates/imports.tmpl
+  skip-fmt: false
+  skip-prune: false

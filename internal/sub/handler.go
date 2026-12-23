@@ -2,6 +2,8 @@ package sub
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/ratelimit"
 	"github.com/prorok210/waygate/internal/subutil"
@@ -63,6 +66,16 @@ type handlerConfig struct {
 	trustedProxies         []netip.Prefix
 	strictSingBoxTransport bool
 	dynamicConfig          func() DynamicHandlerConfig
+	deviceTracker          DeviceTracker
+}
+
+// WithDeviceTracker configures an explicit HWID device tracker. When unset, NewHandler
+// automatically uses provider if it implements DeviceTracker.
+func WithDeviceTracker(dt DeviceTracker) Option {
+	return func(cfg *handlerConfig) error {
+		cfg.deviceTracker = dt
+		return nil
+	}
 }
 
 // WithClock overrides the clock used for expiry checks (defaults to time.Now).
@@ -474,6 +487,7 @@ type subHandler struct {
 	trustedProxies         []netip.Prefix
 	strictSingBoxTransport bool
 	dynamicConfig          func() DynamicHandlerConfig
+	deviceTracker          DeviceTracker
 }
 
 // NewHandler creates a strictly isolated read-only HTTP handler serving ONLY
@@ -502,6 +516,13 @@ func NewHandler(prefix string, provider Provider, opts ...Option) (http.Handler,
 		}
 	}
 
+	dt := cfg.deviceTracker
+	if dt == nil {
+		if impl, ok := provider.(DeviceTracker); ok {
+			dt = impl
+		}
+	}
+
 	return &subHandler{
 		prefix:                 normPrefix,
 		routePrefix:            "/" + normPrefix + "/",
@@ -515,6 +536,7 @@ func NewHandler(prefix string, provider Provider, opts ...Option) (http.Handler,
 		trustedProxies:         cfg.trustedProxies,
 		strictSingBoxTransport: cfg.strictSingBoxTransport,
 		dynamicConfig:          cfg.dynamicConfig,
+		deviceTracker:          dt,
 	}, nil
 }
 
@@ -735,7 +757,7 @@ func (h *subHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	h.serveActiveProfile(w, r, &profileCopy, format, compat, now)
+	h.serveActiveProfile(w, r, token, &profileCopy, format, compat, now)
 }
 
 func serveHealthz(w http.ResponseWriter, r *http.Request) {
@@ -848,12 +870,86 @@ func (h *subHandler) serveInactiveProfile(w http.ResponseWriter, r *http.Request
 	writeBytesResponse(w, r, http.StatusForbidden, "text/plain; charset=utf-8", []byte("subscription unavailable\n"))
 }
 
-func (h *subHandler) serveActiveProfile(w http.ResponseWriter, r *http.Request, profile *Profile, format Format, compat string, now time.Time) {
+func sanitizeHWIDHeader(raw string) (hash, prefix string, ok bool) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || len(trimmed) > 256 {
+		return "", "", false
+	}
+	if err := validateNoControl(trimmed, "x-hwid"); err != nil {
+		return "", "", false
+	}
+	sum := sha256.Sum256([]byte(trimmed))
+	hash = hex.EncodeToString(sum[:])
+	return hash, hash[:8], true
+}
+
+func sanitizeClientUserAgent(raw string) string {
+	var b strings.Builder
+	for _, r := range raw {
+		if r < 0x20 || r == 0x7f {
+			b.WriteByte(' ')
+		} else {
+			b.WriteRune(r)
+		}
+		if b.Len() >= 256 {
+			break
+		}
+	}
+	out := strings.TrimSpace(b.String())
+	for len(out) > 256 {
+		_, size := utf8.DecodeLastRuneInString(out)
+		out = out[:len(out)-size]
+	}
+	return out
+}
+
+func (h *subHandler) checkDeviceAccess(w http.ResponseWriter, r *http.Request, token string, now time.Time) (string, bool) {
+	if h.deviceTracker == nil || r == nil {
+		return "", true
+	}
+	rawHWID := strings.TrimSpace(r.Header.Get(HeaderHWID))
+	if rawHWID == "" {
+		return "", true
+	}
+	hwidHash, hwidPrefix, ok := sanitizeHWIDHeader(rawHWID)
+	if !ok {
+		writePlainError(w, r, http.StatusBadRequest, "invalid X-HWID header\n")
+		return "", false
+	}
+	ua := sanitizeClientUserAgent(r.Header.Get("User-Agent"))
+	res, err := h.deviceTracker.CheckAndRecordDevice(r.Context(), token, hwidHash, hwidPrefix, ua, now)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			writePlainError(w, r, http.StatusNotFound, "not found\n")
+			return "", false
+		}
+		h.logEvent(r.Context(), slog.LevelError, "subscription_device_check_failed")
+		writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
+		return "", false
+	}
+	if !res.Allowed {
+		setBaseSecurityHeaders(w.Header())
+		w.Header().Set(HeaderDeviceWarning, WarningDeviceLimitExceeded)
+		writeBytesResponse(w, r, http.StatusForbidden, "text/plain; charset=utf-8", []byte("device limit exceeded\n"))
+		return "", false
+	}
+	return res.Warning, true
+}
+
+func (h *subHandler) serveActiveProfile(w http.ResponseWriter, r *http.Request, token string, profile *Profile, format Format, compat string, now time.Time) {
+	deviceWarning, allowed := h.checkDeviceAccess(w, r, token, now)
+	if !allowed {
+		return
+	}
 	body, contentType, formatWarning, csp, ok := h.renderActiveFormat(w, r, profile, format, compat, now)
 	if !ok {
 		return
 	}
 	setSubscriptionHeaders(w.Header(), profile)
+	setContentDisposition(w.Header(), profile, format)
+	if deviceWarning != "" {
+		w.Header().Set(HeaderDeviceWarning, deviceWarning)
+	}
 	if formatWarning != "" {
 		w.Header().Set(HeaderFormatWarning, formatWarning)
 	}
@@ -975,6 +1071,7 @@ func isReadMethod(method string) bool {
 
 func setBaseSecurityHeaders(h http.Header) {
 	h.Set("Cache-Control", "no-store")
+	h.Set("X-Robots-Tag", "noindex, nofollow")
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Referrer-Policy", "no-referrer")
 	h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")

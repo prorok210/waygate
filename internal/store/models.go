@@ -194,13 +194,133 @@ type UserFilter struct {
 	Offset int    // optional: >= 0 skips leading rows
 }
 
-// Subscription represents a row in the subscriptions table joined with its parent User.
+// AccessGroup represents a reusable group of chains and default quota settings.
+type AccessGroup struct {
+	ID                       int64
+	Name                     string
+	Description              string
+	DefaultTrafficLimitBytes int64
+	DefaultResetStrategy     string // "none" | "day" | "week" | "month"
+	ChainIDs                 []int64
+	SubscriptionCount        int
+	CreatedAt                time.Time
+	UpdatedAt                time.Time
+}
+
+// AccessGroupChain binds an AccessGroup to a Chain.
+type AccessGroupChain struct {
+	GroupID int64
+	ChainID int64
+}
+
+const (
+	// HWIDModeOff disables HWID limit enforcement (still records devices if X-HWID is provided).
+	HWIDModeOff = "off"
+	// HWIDModeWarn allows access above max_devices while emitting X-Waygate-Device-Warning.
+	HWIDModeWarn = "warn"
+	// HWIDModeEnforce rejects new unbound devices with HTTP 403 once unique devices reach max_devices.
+	HWIDModeEnforce = "enforce"
+)
+
+// ValidHWIDMode reports whether mode is one of off, warn, or enforce.
+func ValidHWIDMode(mode string) bool {
+	switch mode {
+	case HWIDModeOff, HWIDModeWarn, HWIDModeEnforce:
+		return true
+	default:
+		return false
+	}
+}
+
+// SubscriptionDevice represents a hashed HWID binding observed for a subscription.
+// Raw HWIDs are never persisted or logged.
+type SubscriptionDevice struct {
+	ID             int64
+	SubscriptionID int64
+	HWIDHash       string
+	HWIDPrefix     string
+	DeviceLabel    string
+	UserAgent      string
+	FirstSeenAt    time.Time
+	LastSeenAt     time.Time
+}
+
+// SubscriptionDeviceResult reports the outcome of recording a device HWID hash.
+type SubscriptionDeviceResult struct {
+	Allowed      bool
+	Created      bool
+	Exceeded     bool
+	TotalDevices int
+	MaxDevices   int
+	HWIDMode     string
+	Device       *SubscriptionDevice
+}
+
+// SearchNodeItem holds a minimal search projection for a node.
+type SearchNodeItem struct {
+	ID         int64
+	Name       string
+	PublicIPv4 string
+	PublicHost string
+	AgentAddr  string
+	CoreType   string
+	Enabled    bool
+}
+
+// SearchChainItem holds a minimal search projection for a chain.
+type SearchChainItem struct {
+	ID        int64
+	Name      string
+	Label     string
+	EntryPort int
+	HopCount  int
+	Enabled   bool
+}
+
+// SearchGatewayItem holds a minimal search projection for an external gateway.
+type SearchGatewayItem struct {
+	ID              int64
+	Name            string
+	Protocol        string
+	LastProbeEgress string
+}
+
+// SearchUserItem holds a minimal search projection for a user account.
+type SearchUserItem struct {
+	ID          int64
+	Username    string
+	DisplayName string
+	Status      string
+}
+
+// SearchSubscriptionItem holds a secret-free search projection for a subscription.
+type SearchSubscriptionItem struct {
+	ID       int64
+	UserID   int64
+	Username string
+	Name     string
+	Status   string
+}
+
+// SearchResults groups bounded server-side search results across entity types.
+type SearchResults struct {
+	Nodes         []SearchNodeItem
+	Chains        []SearchChainItem
+	Gateways      []SearchGatewayItem
+	Users         []SearchUserItem
+	Subscriptions []SearchSubscriptionItem
+}
+
+// Subscription represents a row in the subscriptions table joined with its parent User
+// and optional AccessGroup.
 type Subscription struct {
 	ID                   int64
 	UserID               int64
 	Username             string
 	UserDisplayName      string
 	UserStatus           string // "active" | "disabled"
+	AccessGroupID        *int64
+	AccessGroupName      string
 	Name                 string
 	XrayEmail            string
 	VLESSUUID            string
@@ -209,6 +329,8 @@ type Subscription struct {
 	TrafficLimitBytes    int64
 	TrafficUsedBytes     int64
 	TrafficResetStrategy string // "none" | "day" | "week" | "month"
+	MaxDevices           int
+	HWIDMode             string // "off" | "warn" | "enforce"
 	LastResetAt          *time.Time
 	ExpireAt             *time.Time
 	Note                 string
