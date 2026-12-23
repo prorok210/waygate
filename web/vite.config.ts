@@ -171,7 +171,8 @@ export default defineConfig({
             },
             {
               name: 'vendor-base-ui-core',
-              test: /[\\/]node_modules[\\/](?:@base-ui[\\/]react[\\/](?:button|input|radio|radio-group|use-render|merge-props|field|fieldset|tooltip[\\/]trigger[\\/]TooltipTriggerDataAttributes|internals[\\/](?!useAnchorPositioning)|utils[\\/](?!popups(?:[\\/]|$)|isKeyboardOpen\.)|utils[\\/]popups[\\/](?:element|constants|popupStateMapping|CommonPopupDataAttributes|CommonTriggerDataAttributes|event)\.)|@base-ui[\\/]utils[\\/]|@floating-ui[\\/]utils[\\/])/,
+              test: /[\\/]node_modules[\\/]@base-ui[\\/]react[\\/](?:button|input|radio|radio-group|use-render)[\\/]/,
+              includeDependenciesRecursively: true,
               priority: 31,
             },
             {
