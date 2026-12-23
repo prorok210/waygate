@@ -66,6 +66,7 @@ const searchScope = createQueryKeys('search');
 const settingsScope = createQueryKeys('settings');
 const subscriptionsScope = createQueryKeys('subscriptions');
 const usersScope = createQueryKeys('users');
+const webhooksScope = createQueryKeys('webhooks');
 
 export const authKeys = {
   health: () => healthScope.all,
@@ -203,6 +204,20 @@ export const usersKeys = {
   detail: (id: number) => usersScope.of(id),
 };
 
+export interface WebhookDeliveriesListParams {
+  status?: Schemas['EventWebhookDeliveryStatus'];
+  limit?: number;
+  offset?: number;
+}
+
+export const webhooksKeys = {
+  all: () => webhooksScope.all,
+  detail: (id: number) => webhooksScope.of('detail', id),
+  deliveriesRoot: (id: number) => webhooksScope.of('deliveries', id),
+  deliveries: (id: number, params?: WebhookDeliveriesListParams) =>
+    webhooksScope.of('deliveries', id, params ?? {}),
+};
+
 export const queryKeys = {
   accessGroups: accessGroupsKeys,
   auth: authKeys,
@@ -224,4 +239,5 @@ export const queryKeys = {
   settings: settingsKeys,
   subscriptions: subscriptionsKeys,
   users: usersKeys,
+  webhooks: webhooksKeys,
 } as const;

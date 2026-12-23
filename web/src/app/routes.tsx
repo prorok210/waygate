@@ -106,7 +106,17 @@ const AccountPage = lazy(
 );
 const SettingsPage = lazy(
   withNamespaces(
-    ['settings', 'admins', 'apiTokens', 'mirrors', 'cores', 'nodes', 'providers', 'routingProfiles'],
+    [
+      'settings',
+      'admins',
+      'apiTokens',
+      'webhooks',
+      'mirrors',
+      'cores',
+      'nodes',
+      'providers',
+      'routingProfiles',
+    ],
     () => import('@/pages/SettingsPage').then((m) => ({ default: m.SettingsPage })),
   ),
 );

@@ -18,7 +18,7 @@ info:
     access tokens (`apiTokenBearer`: `Authorization: Bearer wg_pat_...`), bounded by
     both an RBAC role ceiling (`owner`/`operator`/`viewer`), explicit permission scopes,
     and optional CIDR allowlists (CSRF is not used with Bearer PATs). Privileged auth,
-    admin, token-management, settings, PKI revocation, and raw/template node config
+    admin, token-management, settings, webhooks, PKI revocation, and raw/template node config
     routes strictly deny PATs.
 
 servers:
@@ -61,6 +61,8 @@ tags:
     description: Multi-admin operator accounts and privileged password resets.
   - name: Settings
     description: Live runtime configuration for core defaults, general profile, managed mirrors, Telegram alerts/bot, and subscription page appearance.
+  - name: Webhooks
+    description: Outbound HMAC-SHA256 signed event webhooks, secret rotation, one-shot test deliveries, and delivery history.
   - name: Mirrors
     description: Managed reverse-node subscription mirrors, preflight readiness checks, and failover controls.
   - name: Audit
@@ -4327,6 +4329,311 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/webhooks:
+    get:
+      tags: [Webhooks]
+      operationId: listEventWebhooks
+      summary: List outbound event webhooks
+      description: Lists secret-free metadata for configured outbound event webhooks. Requires `owner` role. Denied for API tokens.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Outbound event webhooks list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventWebhookListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Webhooks]
+      operationId: createEventWebhook
+      summary: Create an outbound event webhook
+      description: |
+        Creates an HTTPS outbound event webhook subscribed to one or more domain events.
+        Generates a cryptographically random signing secret encrypted at rest with v2 AES-256-GCM
+        (row-bound AAD) and returned once with `Cache-Control: no-store`. Requires `owner` role and
+        active step-up verification. Denied for API tokens.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateEventWebhookRequest"
+      responses:
+        "201":
+          description: Webhook created (signing secret returned once).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateEventWebhookResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/webhooks/{id}:
+    get:
+      tags: [Webhooks]
+      operationId: getEventWebhook
+      summary: Get an outbound event webhook
+      description: Returns secret-free metadata for a single outbound event webhook. Requires `owner` role. Denied for API tokens.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: Event webhook metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventWebhookDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    patch:
+      tags: [Webhooks]
+      operationId: updateEventWebhook
+      summary: Update an outbound event webhook
+      description: Updates name, HTTPS URL, subscribed events, enabled state, or timeout. Requires `owner` role and active step-up verification. Denied for API tokens.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PatchEventWebhookRequest"
+      responses:
+        "200":
+          description: Updated event webhook metadata.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventWebhookDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "415":
+          $ref: "#/components/responses/UnsupportedMediaType"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    delete:
+      tags: [Webhooks]
+      operationId: deleteEventWebhook
+      summary: Delete an outbound event webhook
+      description: Deletes an outbound event webhook and cascades its delivery history. Requires `owner` role and active step-up verification. Denied for API tokens.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: Event webhook deleted.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/webhooks/{id}/rotate-secret:
+    post:
+      tags: [Webhooks]
+      operationId: rotateEventWebhookSecret
+      summary: Rotate webhook signing secret
+      description: "Replaces the webhook signing secret with a new random value encrypted at rest and returned once with `Cache-Control: no-store`. Requires `owner` role and active step-up verification. Denied for API tokens."
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: Signing secret rotated (returned once).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RotateEventWebhookSecretResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/webhooks/{id}/test:
+    post:
+      tags: [Webhooks]
+      operationId: testEventWebhook
+      summary: Send a test webhook delivery
+      description: Executes an immediate one-shot signed `webhook.test` POST delivery, records the outcome in delivery history (marking failures as `dead` so test pings do not retry), and returns the delivery record. Rate-limited per admin (`10 req/min`). Requires `owner` role. Denied for API tokens.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: Test delivery attempt recorded.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventWebhookDeliveryDTO"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/webhooks/{id}/deliveries:
+    get:
+      tags: [Webhooks]
+      operationId: listEventWebhookDeliveries
+      summary: List webhook delivery history
+      description: Returns paginated delivery attempt records for an outbound event webhook ordered newest-first. Requires `owner` role. Denied for API tokens.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/EventWebhookDeliveryStatus"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Paginated webhook delivery history.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventWebhookDeliveryListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/api-tokens:
     get:
       tags: [Auth]
@@ -6223,6 +6530,208 @@ components:
         - read:alerts
         - read:audit
         - cluster:apply
+
+    EventWebhookEventType:
+      type: string
+      enum:
+        - node.online
+        - node.offline
+        - alert.fired
+        - alert.resolved
+        - user.created
+        - user.deleted
+        - subscription.created
+        - subscription.deleted
+        - node.cert_rotated
+        - node.cert_revoked
+        - cluster.apply_failed
+
+    EventWebhookDeliveryStatus:
+      type: string
+      enum: [pending, delivered, failed, dead]
+
+    EventWebhookDTO:
+      type: object
+      required: [id, name, url, events, enabled, timeout_seconds, created_at, updated_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: ops-pager
+        url:
+          type: string
+          format: uri
+          example: https://hooks.example.com/waygate
+        events:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventWebhookEventType"
+        enabled:
+          type: boolean
+          example: true
+        timeout_seconds:
+          type: integer
+          minimum: 1
+          maximum: 30
+          example: 10
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        last_delivery_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_status_code:
+          type: integer
+          nullable: true
+          example: 200
+        last_error:
+          type: string
+          example: ""
+
+    EventWebhookListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventWebhookDTO"
+
+    CreateEventWebhookRequest:
+      type: object
+      additionalProperties: false
+      required: [name, url, events]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: ops-pager
+        url:
+          type: string
+          format: uri
+          example: https://hooks.example.com/waygate
+        events:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/EventWebhookEventType"
+        enabled:
+          type: boolean
+          default: true
+        timeout_seconds:
+          type: integer
+          minimum: 1
+          maximum: 30
+          default: 10
+
+    PatchEventWebhookRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 100
+        url:
+          type: string
+          format: uri
+        events:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/EventWebhookEventType"
+        enabled:
+          type: boolean
+        timeout_seconds:
+          type: integer
+          minimum: 1
+          maximum: 30
+
+    CreateEventWebhookResponse:
+      type: object
+      required: [webhook, secret]
+      properties:
+        webhook:
+          $ref: "#/components/schemas/EventWebhookDTO"
+        secret:
+          type: string
+          description: One-time plaintext HMAC signing secret (returned only on create/rotate).
+
+    RotateEventWebhookSecretResponse:
+      type: object
+      required: [webhook, secret]
+      properties:
+        webhook:
+          $ref: "#/components/schemas/EventWebhookDTO"
+        secret:
+          type: string
+          description: New one-time plaintext HMAC signing secret (returned only on create/rotate).
+
+    EventWebhookDeliveryDTO:
+      type: object
+      required: [id, webhook_id, event_id, event_type, payload_json, status, attempts, next_attempt_at, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 10
+        webhook_id:
+          type: integer
+          format: int64
+          example: 1
+        event_id:
+          type: string
+          example: 11111111-1111-4111-8111-111111111111
+        event_type:
+          type: string
+          example: node.offline
+        payload_json:
+          type: string
+          example: '{"id":"11111111-1111-4111-8111-111111111111","type":"node.offline"}'
+        status:
+          $ref: "#/components/schemas/EventWebhookDeliveryStatus"
+        attempts:
+          type: integer
+          minimum: 0
+          example: 1
+        next_attempt_at:
+          type: string
+          format: date-time
+        http_status:
+          type: integer
+          nullable: true
+          example: 200
+        error_message:
+          type: string
+          example: ""
+        delivered_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    EventWebhookDeliveryListResponse:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EventWebhookDeliveryDTO"
+        total:
+          type: integer
+          minimum: 0
+          example: 1
 
     APITokenDTO:
       type: object

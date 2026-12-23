@@ -39,6 +39,7 @@ import (
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/tunnel"
 	"github.com/prorok210/waygate/internal/upstream"
+	"github.com/prorok210/waygate/internal/webhooks"
 	"github.com/prorok210/waygate/web"
 )
 
@@ -234,6 +235,7 @@ type App struct {
 	providerResolver   *ipProviderResolverAdapter
 	providerHTTPClient *http.Client
 	sseHub             *server.SSEHub
+	webhookDisp        *webhooks.Dispatcher
 	connectedIPs       *server.ConnectedIPTracker
 	adminSrv           *server.Server
 	subProvidersMu     sync.Mutex
@@ -304,6 +306,10 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		return nil, err
 	}
 	cleanups = append(cleanups, func() { _ = a.store.Close() })
+	if err := a.initEventWebhooks(); err != nil {
+		return nil, err
+	}
+	cleanups = append(cleanups, func() { _ = a.webhookDisp.Stop(context.Background()) })
 	if err := a.initLeaderElector(); err != nil {
 		return nil, err
 	}
@@ -556,6 +562,20 @@ func (a *App) initCoreStorage() error {
 	a.box = box
 	a.store = st
 	a.authMgr = authMgr
+	return nil
+}
+
+func (a *App) initEventWebhooks() error {
+	disp, err := webhooks.NewDispatcher(webhooks.Config{
+		Store:  a.store,
+		Cipher: a.box,
+		Logger: a.logger,
+		Now:    a.clock,
+	})
+	if err != nil {
+		return fmt.Errorf("waygated: init event webhooks: %w", err)
+	}
+	a.webhookDisp = disp
 	return nil
 }
 
@@ -943,6 +963,8 @@ func (a *App) buildAdminServerConfig(subPrefix string, trustedProxies []netip.Pr
 		},
 		Notify:               a.telegramMgr,
 		AlertNotifier:        a.telegramMgr,
+		EventEmitter:         a.webhookDisp,
+		WebhookTester:        a.webhookDisp,
 		SecurityWebhook:      a.cfg.SecurityWebhook,
 		SubPreviewer:         a.settingsMgr,
 		Settings:             a.settingsMgr,
@@ -1209,13 +1231,16 @@ func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn, tunn
 			})
 		})
 	}
+	if a.webhookDisp != nil {
+		a.webhookDisp.Start(runCtx)
+	}
 	if a.shouldRunLeaderGatedLoops() {
 		a.spawnLoop(func() { a.runLeaderGatedLoops(runCtx) })
 	}
 }
 
 func (a *App) shouldRunLeaderGatedLoops() bool {
-	return !a.disableMetricsCollector || a.ipMonitor != nil || a.mirrorMgr != nil || a.tlsCertMgr != nil || a.telegramMgr != nil || a.store != nil
+	return !a.disableMetricsCollector || a.ipMonitor != nil || a.mirrorMgr != nil || a.tlsCertMgr != nil || a.telegramMgr != nil || a.webhookDisp != nil || a.store != nil
 }
 
 func (a *App) initLeaderElector() error {
@@ -1266,6 +1291,9 @@ func (a *App) runLeaderGatedLoops(runCtx context.Context) {
 				<-leaderCtx.Done()
 				a.telegramMgr.Stop()
 			})
+		}
+		if a.webhookDisp != nil {
+			launch(func() { a.webhookDisp.RunDeliveryLoop(leaderCtx) })
 		}
 		wg.Wait()
 	}
@@ -1366,18 +1394,33 @@ func (a *App) shutdownHTTPServers(ctx context.Context) []error {
 	return errs
 }
 
-func (a *App) closeResources(ctx context.Context) error {
+func (a *App) drainShutdownContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if ctx != nil && ctx.Err() == nil {
+		return ctx, func() {}
+	}
+	return context.WithTimeout(context.Background(), defaultShutdownTimeout)
+}
+
+func (a *App) drainBackgroundWorkers(ctx context.Context) {
+	if a.alertEngine == nil && a.webhookDisp == nil {
+		return
+	}
+	drainCtx, drainCancel := a.drainShutdownContext(ctx)
+	defer drainCancel()
 	if a.alertEngine != nil {
-		drainCtx := ctx
-		var drainCancel context.CancelFunc
-		if drainCtx == nil || drainCtx.Err() != nil {
-			drainCtx, drainCancel = context.WithTimeout(context.Background(), defaultShutdownTimeout)
-			defer drainCancel()
-		}
 		if err := a.alertEngine.Close(drainCtx); err != nil && a.logger != nil {
 			a.logger.Warn("alert engine notification drain interrupted", "error", err.Error())
 		}
 	}
+	if a.webhookDisp != nil {
+		if err := a.webhookDisp.Stop(drainCtx); err != nil && a.logger != nil {
+			a.logger.Warn("webhook enqueue worker drain interrupted", "error", err.Error())
+		}
+	}
+}
+
+func (a *App) closeResources(ctx context.Context) error {
+	a.drainBackgroundWorkers(ctx)
 	if a.mirrorMgr != nil {
 		a.mirrorMgr.Close()
 	}

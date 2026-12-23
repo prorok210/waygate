@@ -165,6 +165,7 @@ func isStrictlyDeniedPATRoute(pattern string) bool {
 		strings.HasPrefix(pattern, "/api/v1/admins") ||
 		strings.HasPrefix(pattern, "/api/v1/api-tokens") ||
 		strings.HasPrefix(pattern, "/api/v1/settings") ||
+		strings.HasPrefix(pattern, "/api/v1/webhooks") ||
 		strings.HasPrefix(pattern, "/api/v1/nodes/{id}/config") ||
 		pattern == "/api/v1/nodes/{id}/pki/revoke"
 }

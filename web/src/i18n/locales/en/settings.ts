@@ -16,6 +16,7 @@ export const settingsEn = {
     dns: 'DNS Providers',
     routing: 'Routing Profiles',
     telegram: 'Telegram Bot',
+    webhooks: 'Event Webhooks',
     admins: 'Admins',
     apiTokens: 'API Tokens',
     system: 'System Diagnostics',
@@ -23,6 +24,7 @@ export const settingsEn = {
   sections: {
     clientsAria: 'Client experience sections',
     infrastructureAria: 'Infrastructure sections',
+    integrationsAria: 'Integrations sections',
     accessAria: 'Access and system sections',
   },
   retry: 'Retry',

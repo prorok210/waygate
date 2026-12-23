@@ -25,6 +25,7 @@ const ALL_LOCALE_NAMESPACES: readonly LocaleNamespace[] = [
   'mirrors',
   'admins',
   'apiTokens',
+  'webhooks',
   'account',
   'routingProfiles',
 ];
@@ -52,6 +53,7 @@ const EN_NAMESPACE_LOADERS: NamespaceLoaderMap = {
   mirrors: () => import('./locales/en/mirrors').then((m) => m.mirrorsEn),
   admins: () => import('./locales/en/admins').then((m) => m.adminsEn),
   apiTokens: () => import('./locales/en/apiTokens').then((m) => m.apiTokensEn),
+  webhooks: () => import('./locales/en/webhooks').then((m) => m.webhooksEn),
   account: () => import('./locales/en/account').then((m) => m.accountEn),
   routingProfiles: () => import('./locales/en/routingProfiles').then((m) => m.routingProfilesEn),
 };
@@ -75,6 +77,7 @@ const RU_NAMESPACE_LOADERS: NamespaceLoaderMap = {
   mirrors: () => import('./locales/ru/mirrors').then((m) => m.mirrorsRu),
   admins: () => import('./locales/ru/admins').then((m) => m.adminsRu),
   apiTokens: () => import('./locales/ru/apiTokens').then((m) => m.apiTokensRu),
+  webhooks: () => import('./locales/ru/webhooks').then((m) => m.webhooksRu),
   account: () => import('./locales/ru/account').then((m) => m.accountRu),
   routingProfiles: () => import('./locales/ru/routingProfiles').then((m) => m.routingProfilesRu),
 };

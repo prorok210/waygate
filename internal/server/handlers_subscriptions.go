@@ -14,6 +14,7 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/topology"
+	"github.com/prorok210/waygate/internal/webhooks"
 )
 
 type createSubscriptionRequest struct {
@@ -197,6 +198,13 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 	if isEffectiveActiveSubscription(created) {
 		s.maybeSyncUsersLive(w, r, "subscription.create", created.ID, auditMeta)
 	}
+	s.emitWebhookEvent(webhooks.EventSubscriptionCreated, map[string]any{
+		"subscription_id": created.ID,
+		"user_id":         created.UserID,
+		"name":            created.Name,
+		"xray_email":      created.XrayEmail,
+		"status":          created.Status,
+	})
 	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "subscription.create", "subscription", strconv.FormatInt(created.ID, 10), auditMeta)
 	writeJSON(w, http.StatusCreated, dto)
 }
@@ -431,6 +439,12 @@ func (s *Server) handleDeleteSubscription(w http.ResponseWriter, r *http.Request
 	if isEffectiveActiveSubscription(existing) {
 		s.maybeSyncUsersLive(w, r, "subscription.delete", id, auditMeta)
 	}
+	s.emitWebhookEvent(webhooks.EventSubscriptionDeleted, map[string]any{
+		"subscription_id": id,
+		"user_id":         existing.UserID,
+		"name":            existing.Name,
+		"xray_email":      existing.XrayEmail,
+	})
 	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "subscription.delete", "subscription", strconv.FormatInt(id, 10), auditMeta)
 	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }

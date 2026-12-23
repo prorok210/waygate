@@ -8,6 +8,7 @@ import (
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
+	"github.com/prorok210/waygate/internal/webhooks"
 )
 
 type trackedNodeStatus struct {
@@ -27,16 +28,21 @@ func (a *App) handleSyncerNodeStatus(_ context.Context, u clustersync.NodeStatus
 	if a.nodeStatusState == nil {
 		a.nodeStatusState = make(map[int64]trackedNodeStatus)
 	}
+	prev, seen := a.nodeStatusState[u.NodeID]
+	reachable := u.XrayUp
+	if seen {
+		reachable = prev.reachable
+	}
 	a.nodeStatusState[u.NodeID] = trackedNodeStatus{
 		enabled:         u.Enabled,
-		reachable:       u.XrayUp,
+		reachable:       reachable,
 		xrayUp:          u.XrayUp,
 		lastXrayVersion: u.LastXrayVersion,
 		lastError:       sanitizedErr,
 	}
 	a.nodeStatusMu.Unlock()
 
-	if a.sseHub.ClientCount() == 0 {
+	if a.sseHub == nil || a.sseHub.ClientCount() == 0 {
 		return
 	}
 	a.sseHub.PublishNodeStatus(server.SSENodeStatusEvent{
@@ -59,7 +65,7 @@ func (a *App) handleCollectorCycle(ctx context.Context, ts int64, snapshots []me
 	if a.connectedIPs != nil {
 		a.connectedIPs.UpdateFromSnapshots(snapshots, ts)
 	}
-	if a.sseHub == nil || a.store == nil {
+	if a.store == nil {
 		return
 	}
 	nodes, err := a.store.ListNodes(ctx, store.NodeFilter{})
@@ -73,7 +79,8 @@ func (a *App) handleCollectorCycle(ctx context.Context, ts int64, snapshots []me
 	}
 
 	statusEvents := a.collectNodeStatusTransitions(ts, nodes, snapByID)
-	if a.sseHub.ClientCount() == 0 {
+	a.emitAlertTransitionWebhooks(alertTransitions)
+	if a.sseHub == nil || a.sseHub.ClientCount() == 0 {
 		return
 	}
 	for _, ev := range statusEvents {
@@ -115,6 +122,19 @@ func (a *App) collectNodeStatusTransitions(ts int64, nodes []store.Node, snapByI
 		present[n.ID] = struct{}{}
 		cur, lastSeen := computeTrackedNodeStatus(n, snapByID)
 		if prev, seen := a.nodeStatusState[n.ID]; seen && prev != cur {
+			if prev.reachable != cur.reachable && a.webhookDisp != nil {
+				evType := webhooks.EventNodeOffline
+				if cur.reachable {
+					evType = webhooks.EventNodeOnline
+				}
+				a.webhookDisp.Emit(evType, map[string]any{
+					"node_id":    n.ID,
+					"node_name":  n.Name,
+					"enabled":    n.Enabled,
+					"xray_up":    cur.xrayUp,
+					"last_error": cur.lastError,
+				})
+			}
 			events = append(events, server.SSENodeStatusEvent{
 				TS:              ts,
 				Action:          "updated",
@@ -136,6 +156,36 @@ func (a *App) collectNodeStatusTransitions(ts int64, nodes []store.Node, snapByI
 		}
 	}
 	return events
+}
+
+func (a *App) emitAlertTransitionWebhooks(alertTransitions []metrics.AlertEvent) {
+	if a == nil || a.webhookDisp == nil || len(alertTransitions) == 0 {
+		return
+	}
+	for _, tr := range alertTransitions {
+		evType := webhooks.EventAlertFired
+		if tr.State == metrics.AlertStateResolved {
+			evType = webhooks.EventAlertResolved
+		}
+		payload := map[string]any{
+			"alert_id":  tr.ID,
+			"rule_id":   tr.RuleID,
+			"rule_name": tr.RuleName,
+			"node_name": tr.NodeName,
+			"severity":  tr.Severity,
+			"state":     tr.State,
+			"value":     server.FiniteOrZero(tr.Value),
+			"message":   server.SanitizeSSEText(tr.Message, 512),
+			"fired_at":  tr.FiredAt,
+		}
+		if tr.NodeID != nil {
+			payload["node_id"] = *tr.NodeID
+		}
+		if tr.ResolvedAt != nil {
+			payload["resolved_at"] = *tr.ResolvedAt
+		}
+		a.webhookDisp.Emit(evType, payload)
+	}
 }
 
 func computeTrackedNodeStatus(n store.Node, snapByID map[int64]metrics.NodeSnapshot) (trackedNodeStatus, *time.Time) {

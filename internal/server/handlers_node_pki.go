@@ -14,6 +14,7 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/store"
+	"github.com/prorok210/waygate/internal/webhooks"
 )
 
 type revokeNodePKIRequest struct {
@@ -80,6 +81,15 @@ func (s *Server) routeNodePKIRevoke(w http.ResponseWriter, r *http.Request) {
 	auditCtx, cancel := detachedTimeoutContext(ctx, postCommitAuditTimeout)
 	defer cancel()
 	_ = s.auth.Audit().Record(auditCtx, ac.Admin.Username, "node.pki.revoke", "node", strconv.FormatInt(node.ID, 10), map[string]any{
+		"node_id":         node.ID,
+		"node_name":       node.Name,
+		"serial_hex":      primarySerial,
+		"revoked_serials": revokedSerials,
+		"reason":          reason,
+		"sessions_closed": sessionsClosed,
+	})
+
+	s.emitWebhookEvent(webhooks.EventNodeCertRevoked, map[string]any{
 		"node_id":         node.ID,
 		"node_name":       node.Name,
 		"serial_hex":      primarySerial,

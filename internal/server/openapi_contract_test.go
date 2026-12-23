@@ -351,6 +351,9 @@ func TestOpenAPIContractAllAdminResources(t *testing.T) {
 	t.Run("OpsAuditAndErrors", func(t *testing.T) {
 		testOpenAPIOpsAuditAndErrors(t, h)
 	})
+	t.Run("Webhooks", func(t *testing.T) {
+		testOpenAPIWebhooks(t, h)
+	})
 
 	// Enforce 100% operation coverage across every documented method+path in docs/openapi.yaml.
 	expectedOps := make(map[string]struct{})
@@ -411,6 +414,14 @@ func TestOpenAPISecurityRequirements(t *testing.T) {
 	requireSchemes("/api/v1/admins/{id}", http.MethodPatch, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/nodes/{id}/config/reveal-secrets", http.MethodPost, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/nodes/{id}/pki/revoke", http.MethodPost, "sessionCookie", "csrfHeader")
+	requireSchemes("/api/v1/webhooks", http.MethodGet, "sessionCookie")
+	requireSchemes("/api/v1/webhooks", http.MethodPost, "sessionCookie", "csrfHeader")
+	requireSchemes("/api/v1/webhooks/{id}", http.MethodGet, "sessionCookie")
+	requireSchemes("/api/v1/webhooks/{id}", http.MethodPatch, "sessionCookie", "csrfHeader")
+	requireSchemes("/api/v1/webhooks/{id}", http.MethodDelete, "sessionCookie", "csrfHeader")
+	requireSchemes("/api/v1/webhooks/{id}/rotate-secret", http.MethodPost, "sessionCookie", "csrfHeader")
+	requireSchemes("/api/v1/webhooks/{id}/test", http.MethodPost, "sessionCookie", "csrfHeader")
+	requireSchemes("/api/v1/webhooks/{id}/deliveries", http.MethodGet, "sessionCookie")
 
 	// Verify exact parity between apiTokenBearer in OpenAPI and pat_policy.go (+ GET /api/v1/search),
 	// and confirm zero undeclared tags or bare operations remain.
