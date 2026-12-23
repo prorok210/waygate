@@ -121,3 +121,33 @@ test('viewportOnly excludes elements below the viewport when auditing modal stat
   assert.ok(!viewport.elements.some((el) => el.key.includes('Offscreen footer')));
   assert.ok(viewport.elements.some((el) => el.key.includes('Visible card')));
 });
+
+test('detects desktop table horizontal overflow at >= 1024px', async () => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.setContent(`<!doctype html><html><body style="margin:0">
+    <section><h2>Configured Chains</h2>
+      <div class="waygate-table-scroll" style="width:600px;overflow-x:auto">
+        <table style="width:900px"><thead><tr><th>Name</th></tr></thead><tbody><tr><td>eu-main</td></tr></tbody></table>
+      </div>
+    </section>
+  </body></html>`);
+  const audit = await page.evaluate(auditPage, null);
+  assert.ok(
+    audit.violations.some((v) => v.rule === 'table-overflow-x' && v.key.includes('Configured Chains')),
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
+});
+
+test('detects mobile touch targets smaller than 36px while ignoring inline links', async () => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setContent(`<!doctype html><html><body style="margin:0">
+    <button style="width:28px;height:28px">Small</button>
+    <button style="width:44px;height:36px">Valid</button>
+    <p><a href="/docs" style="display:inline;font-size:12px">inline link</a></p>
+  </body></html>`);
+  const audit = await page.evaluate(auditPage, null);
+  const small = audit.violations.filter((v) => v.rule === 'touch-target-small');
+  assert.ok(small.some((v) => v.key.includes('Small')));
+  assert.ok(!small.some((v) => v.key.includes('Valid')));
+  assert.ok(!small.some((v) => v.key.includes('inline link')));
+});

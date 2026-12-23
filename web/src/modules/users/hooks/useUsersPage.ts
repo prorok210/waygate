@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import type { Schemas } from '@/api/types';
@@ -30,6 +30,13 @@ export function useUsersPage() {
     setPrevUrlSearch(urlSearch);
     setSearchText(urlSearch);
   }
+  const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+    },
+    [],
+  );
   const pageSize = parseListPageSize(searchParams.get('limit'));
   const offset = parseListOffset(searchParams.get('offset'));
   const page = Math.floor(offset / pageSize);
@@ -263,7 +270,16 @@ export function useUsersPage() {
     retryList: () => void usersQuery.refetch(),
     setSearch: (val: string) => {
       setSearchText(val);
-      updateParams({ q: val.trim() || null, search: null, offset: null });
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+      const trimmed = val.trim() || null;
+      if (!trimmed) {
+        updateParams({ q: null, search: null, offset: null });
+        return;
+      }
+      searchDebounceRef.current = setTimeout(() => {
+        searchDebounceRef.current = null;
+        updateParams({ q: trimmed, search: null, offset: null });
+      }, 250);
     },
     setStatusFilter: (val: UserStatusFilter) => updateParams({ status: val || null, offset: null }),
     setPageSize: (nextSize: number) =>
@@ -273,6 +289,8 @@ export function useUsersPage() {
       updateParams({ offset: safePage === 0 ? null : String(safePage * pageSize) });
     },
     resetFilters: () => {
+      if (searchDebounceRef.current) clearTimeout(searchDebounceRef.current);
+      searchDebounceRef.current = null;
       setSearchText('');
       updateParams({ status: null, q: null, search: null, offset: null });
     },

@@ -24,13 +24,13 @@ export function ChainCoreBadges({
               key="haproxy"
               tone="orchid"
               icon={<CoreHaproxy size={14} />}
-              label="haproxy"
+              label="HAProxy"
               size="sm"
             />
           );
         }
         if (kind === 'xray') {
-          return <StatusBadge key="xray" tone="teal" icon={<CoreXray size={14} />} label="xray" size="sm" />;
+          return <StatusBadge key="xray" tone="teal" icon={<CoreXray size={14} />} label="Xray" size="sm" />;
         }
         if (kind === 'singbox') {
           return (

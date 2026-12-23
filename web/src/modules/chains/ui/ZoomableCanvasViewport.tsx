@@ -66,64 +66,66 @@ export function ZoomableCanvasViewport({
         className,
       )}
     >
-      {/* Top-right floating zoom toolbar */}
-      <div
-        role="toolbar"
-        aria-label={t('chains.zoomToolbarAria')}
-        className="absolute top-3 right-3 z-20 inline-flex items-center gap-1 rounded-full border border-line-rim bg-elevated/95 p-1 shadow-none backdrop-blur-xs"
-      >
-        <button
-          type="button"
-          aria-label={t('chains.zoomOutAria')}
-          disabled={!zoom.canZoomOut}
-          onClick={zoom.zoomOut}
-          className="waygate-touch-target grid size-7 place-items-center rounded-full text-[0.875rem] font-semibold text-fg-secondary transition-colors duration-150 hover:bg-elevated-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
+      {/* Dedicated zoom toolbar row outside the canvas nodes */}
+      <div className="flex items-center justify-end border-b border-line-divider bg-elevated/45 px-3 py-2">
+        <div
+          role="toolbar"
+          aria-label={t('chains.zoomToolbarAria')}
+          className="inline-flex items-center gap-1 rounded-full border border-line-rim bg-elevated/95 p-1 shadow-none"
         >
-          −
-        </button>
+          <button
+            type="button"
+            aria-label={t('chains.zoomOutAria')}
+            disabled={!zoom.canZoomOut}
+            onClick={zoom.zoomOut}
+            className="waygate-touch-target grid size-9 place-items-center rounded-full text-[0.875rem] font-semibold text-fg-secondary transition-colors duration-150 hover:bg-elevated-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-40 md:size-7"
+          >
+            −
+          </button>
 
-        <span
-          translate="no"
-          data-testid="canvas-zoom-readout"
-          className="type-mono-sm min-w-[44px] px-1 text-center text-fg"
-        >
-          {zoom.zoomPercent}
-        </span>
+          <span
+            translate="no"
+            data-testid="canvas-zoom-readout"
+            className="type-mono-sm min-w-[44px] px-1 text-center text-fg"
+          >
+            {zoom.zoomPercent}
+          </span>
 
-        <button
-          type="button"
-          aria-label={t('chains.zoomInAria')}
-          disabled={!zoom.canZoomIn}
-          onClick={zoom.zoomIn}
-          className="waygate-touch-target grid size-7 place-items-center rounded-full text-[0.875rem] font-semibold text-fg-secondary transition-colors duration-150 hover:bg-elevated-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          +
-        </button>
+          <button
+            type="button"
+            aria-label={t('chains.zoomInAria')}
+            disabled={!zoom.canZoomIn}
+            onClick={zoom.zoomIn}
+            className="waygate-touch-target grid size-9 place-items-center rounded-full text-[0.875rem] font-semibold text-fg-secondary transition-colors duration-150 hover:bg-elevated-hover hover:text-fg disabled:cursor-not-allowed disabled:opacity-40 md:size-7"
+          >
+            +
+          </button>
 
-        <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-line-divider" />
+          <span aria-hidden="true" className="mx-0.5 h-4 w-px bg-line-divider" />
 
-        <button
-          type="button"
-          aria-pressed={zoom.autoFit}
-          title={t('chains.zoomAutoFitAria')}
-          data-testid="canvas-zoom-fit-btn"
-          onClick={zoom.resetAutoFit}
-          className={cn(
-            'waygate-touch-target waygate-pill inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150',
-            zoom.autoFit
-              ? 'waygate-pill-active border-accent-signal/40 text-fg'
-              : 'border-transparent text-fg-secondary hover:bg-elevated-hover hover:text-fg',
-          )}
-        >
-          {zoom.autoFit ? <span aria-hidden="true" className="size-1.5 rounded-full bg-series-teal" /> : null}
-          <PillLabel>
-            {zoom.autoFit ? `${t('chains.zoomFit')} · ${t('chains.zoomAuto')}` : t('chains.zoomFit')}
-          </PillLabel>
-        </button>
+          <button
+            type="button"
+            aria-pressed={zoom.autoFit}
+            title={t('chains.zoomAutoFitAria')}
+            data-testid="canvas-zoom-fit-btn"
+            onClick={zoom.resetAutoFit}
+            className={cn(
+              'waygate-touch-target waygate-pill inline-flex h-9 items-center gap-1 rounded-full border px-2.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-[background-color,color,border-color] duration-150 md:h-7',
+              zoom.autoFit
+                ? 'waygate-pill-active border-accent-signal/40 text-fg'
+                : 'border-transparent text-fg-secondary hover:bg-elevated-hover hover:text-fg',
+            )}
+          >
+            {zoom.autoFit ? (
+              <span aria-hidden="true" className="size-1.5 rounded-full bg-series-teal" />
+            ) : null}
+            <PillLabel>{t('chains.zoomFit')}</PillLabel>
+          </button>
+        </div>
       </div>
 
       {/* Scroll-safe inner viewport with scaled bounding frame */}
-      <div ref={viewportRef} className="w-full overflow-x-auto overflow-y-hidden px-2 pt-14 pb-5">
+      <div ref={viewportRef} className="w-full overflow-x-auto overflow-y-hidden px-3 py-5">
         <div
           data-testid="canvas-scaled-frame"
           className="relative mx-auto"

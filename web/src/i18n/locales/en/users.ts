@@ -1,5 +1,5 @@
 export const usersEn = {
-  title: 'Users & Subscriptions',
+  title: 'Users',
   subtitle: 'Manage VPN user accounts, traffic quotas, and device subscriptions',
   newUser: 'New User',
   addSubscription: 'Add Subscription',

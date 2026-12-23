@@ -44,7 +44,7 @@ async function createChainViaUI(
     await page.locator('#chain-entry-port-input').fill(opts.entryPort);
   }
   await expect(page.getByText(/Routing graph valid/i)).toBeVisible();
-  await page.getByRole('button', { name: 'Save & Apply' }).click();
+  await page.getByRole('button', { name: 'Apply Now' }).click();
   await expect(page).toHaveURL(/\/chains\/\d+/);
   const match = page.url().match(/\/chains\/(\d+)/);
   expect(match, `Expected created chain id in URL: ${page.url()}`).not.toBeNull();
@@ -114,7 +114,7 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await page.getByRole('button', { name: 'Cancel' }).click();
 
     // 3. Save & Apply -> lands back on Core tab showing sing-box spec cards + loopback telemetry APIs.
-    await page.getByRole('button', { name: /Activate & Apply|Save & Apply/i }).click();
+    await page.getByRole('button', { name: /Activate & Apply|Apply Now/i }).click();
     await expect(page.getByTestId('node-singbox-spec-view')).toBeVisible();
     await expect(page.getByTestId('node-singbox-spec-view')).toContainText('127.0.0.1:10085');
     await expect(page.getByTestId('node-singbox-spec-view')).toContainText('127.0.0.1:9090');
@@ -291,7 +291,7 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
 
     await page.getByTestId('activate-core-singbox').click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}/core/edit\\?driver=singbox`));
-    await page.getByRole('button', { name: /Activate & Apply|Save & Apply/i }).click();
+    await page.getByRole('button', { name: /Activate & Apply|Apply Now/i }).click();
 
     await expect(page.getByTestId('node-singbox-spec-view')).toBeVisible();
     await expect(page.getByTestId('singbox-stats-mode-badge')).toContainText('clash_api');
@@ -388,7 +388,7 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await page.getByTestId('singbox-inbound-delete-hy2-8443').click();
     await expect(page.getByTestId('singbox-inbound-row-hy2-8443')).toHaveCount(0);
 
-    await page.getByRole('button', { name: /Activate & Apply|Save & Apply/i }).click();
+    await page.getByRole('button', { name: /Activate & Apply|Apply Now/i }).click();
     await expect(page.getByTestId('node-singbox-spec-view')).toBeVisible();
     await expect(page.getByTestId('singbox-spec-inbound-anytls')).toBeVisible();
     await expect(page.getByTestId('singbox-spec-inbound-hy2-443')).toBeVisible();
@@ -476,7 +476,7 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await page.keyboard.press('Escape');
 
     // Activate & Apply must succeed and persist clean sing-box core_config
-    await page.getByRole('button', { name: /Activate & Apply|Save & Apply/i }).click();
+    await page.getByRole('button', { name: /Activate & Apply|Apply Now/i }).click();
     await expect(page.getByTestId('node-singbox-spec-view')).toBeVisible();
 
     const cfgRes = await api.get<{ core_config?: Record<string, unknown> }>(

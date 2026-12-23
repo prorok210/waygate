@@ -72,11 +72,11 @@ export function MirrorsTable({
       renderCell: (mirror) => {
         const isCopied = copiedId === mirror.id;
         return (
-          <div className="flex min-w-0 items-start gap-2">
+          <div className="flex min-w-0 items-center gap-1.5">
             <span
               translate="no"
               title={mirror.url}
-              className="type-mono-sm min-w-0 max-w-[260px] break-all whitespace-normal text-fg transition-colors group-hover:text-accent-signal xl:max-w-[320px]"
+              className="type-mono-sm min-w-0 max-w-[230px] truncate text-fg transition-colors group-hover:text-accent-signal xl:max-w-[290px]"
             >
               {mirror.url}
             </span>
@@ -84,7 +84,7 @@ export function MirrorsTable({
               type="button"
               variant="ghost"
               size="sm"
-              className="h-7 w-7 shrink-0 p-0"
+              className="size-9 shrink-0 p-0 md:size-7"
               aria-label={isCopied ? t('mirrors.actions.copied') : t('mirrors.actions.copyUrl')}
               title={isCopied ? t('mirrors.actions.copied') : t('mirrors.actions.copyUrl')}
               onClick={(e) => {
@@ -244,7 +244,7 @@ export function MirrorsTable({
                         type="button"
                         variant="icon-only"
                         size="sm"
-                        className="h-7 w-7 p-0"
+                        className="size-9 p-0 md:size-7"
                         aria-label={t('mirrors.actions.moreActions', { domain: mirror.domain })}
                         title={t('common.moreActions')}
                         data-testid={`mirror-actions-menu-${mirror.id}`}
@@ -328,15 +328,15 @@ export function MirrorsTable({
             onClick={canMutate ? () => onEdit(mirror) : undefined}
           >
             <div className="flex min-w-0 items-center justify-between gap-2">
-              <div className="flex min-w-0 items-start gap-1.5">
-                <span translate="no" className="type-mono-sm min-w-0 break-all whitespace-normal text-fg">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span translate="no" title={mirror.url} className="type-mono-sm min-w-0 truncate text-fg">
                   {mirror.url}
                 </span>
                 <Button
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="shrink-0"
+                  className="size-9 shrink-0 p-0"
                   aria-label={isCopied ? t('mirrors.actions.copied') : t('mirrors.actions.copyUrl')}
                   onClick={(e) => {
                     e.stopPropagation();

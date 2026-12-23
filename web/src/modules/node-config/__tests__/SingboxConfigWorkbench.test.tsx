@@ -165,7 +165,7 @@ describe('SingboxConfigWorkbench', () => {
     expect(screen.queryByRole('combobox', { name: /^Masquerade$/i })).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
-    await user.click(screen.getByRole('button', { name: 'Save & Apply' }));
+    await user.click(screen.getByRole('button', { name: 'Apply Now' }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
 
     const [, payload] = updateSpy.mock.calls[0]!;
@@ -478,7 +478,7 @@ describe('SingboxConfigWorkbench', () => {
     await user.clear(coverInput);
     await user.type(coverInput, '9443');
     await user.type(sniInput, 'cdn.example.com');
-    await user.click(screen.getByRole('button', { name: 'Save & Apply' }));
+    await user.click(screen.getByRole('button', { name: 'Apply Now' }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
     expect(updateSpy.mock.calls[0]?.[1].core_config).toMatchObject({
       reality_sni: 'cdn.example.com',
@@ -490,7 +490,7 @@ describe('SingboxConfigWorkbench', () => {
     expect(screen.queryByLabelText(/Cover TLS Port/i)).not.toBeInTheDocument();
     const destInput = screen.getByLabelText(/Target Dest/i);
     await user.type(destInput, 'cdn.example.com:443');
-    await user.click(screen.getByRole('button', { name: 'Save & Apply' }));
+    await user.click(screen.getByRole('button', { name: 'Apply Now' }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(2));
     expect(updateSpy.mock.calls[1]?.[1].core_config).toMatchObject({
       reality_mode: 'external',

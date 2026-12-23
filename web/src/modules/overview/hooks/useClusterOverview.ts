@@ -13,7 +13,8 @@ import {
   isMuteActive,
 } from '@/modules/alerts';
 import { auditKeys, auditQueries } from '@/modules/audit';
-import { nodesApi, nodesKeys, nodesQueries } from '@/modules/nodes';
+import { chainsQueries } from '@/modules/chains';
+import { isNodeCoreConfigured, nodesApi, nodesKeys, nodesQueries } from '@/modules/nodes';
 import { subscriptionsQueries } from '@/modules/subscriptions';
 import { metricsKeys, metricsQueries } from '../api/metrics.queries';
 import { buildSortedFleetRows, computeFleetAggregates } from '../model/fleetStatus';
@@ -21,6 +22,16 @@ import { computeTrafficSummary } from '../model/trafficSummary';
 import { useOverviewLiveWash } from './useOverviewLiveWash';
 import { useOverviewTelemetry } from './useOverviewTelemetry';
 import type { TelemetryTarget } from './useOverviewTelemetry';
+
+const ONBOARDING_DISMISS_KEY = 'waygate.onboarding.dismissed';
+
+function readOnboardingDismissed(): boolean {
+  try {
+    return typeof window !== 'undefined' && window.localStorage.getItem(ONBOARDING_DISMISS_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
 
 export type QuickFleetScope = 'all' | 'enabled';
 export type { TelemetryTarget };
@@ -38,6 +49,16 @@ export function useClusterOverview() {
   } = useOverviewLiveWash();
 
   const [fleetScope, setFleetScope] = useState<QuickFleetScope>('all');
+  const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(readOnboardingDismissed);
+
+  const dismissOnboarding = () => {
+    setOnboardingDismissed(true);
+    try {
+      window.localStorage.setItem(ONBOARDING_DISMISS_KEY, '1');
+    } catch {
+      // ignore storage errors in restricted contexts
+    }
+  };
 
   const [nodeBusyActions, setNodeBusyActions] = useState<Record<number, 'sync' | 'restart'>>({});
   const [nodeRowErrors, setNodeRowErrors] = useState<Record<number, string>>({});
@@ -47,6 +68,7 @@ export function useClusterOverview() {
 
   const summaryQuery = useQuery(metricsQueries.summary());
   const nodesQuery = useQuery(nodesQueries.list());
+  const chainsQuery = useQuery({ ...chainsQueries.list(), enabled: !onboardingDismissed });
   // C4: omit state=firing so both firing and recently resolved alerts appear in RecentAlertsCard
   const alertsQuery = useQuery(alertsQueries.events({ limit: 15 }));
   const mutesQuery = useQuery(alertsQueries.mutes());
@@ -54,6 +76,7 @@ export function useClusterOverview() {
   const auditQuery = useQuery(auditQueries.list({ limit: 5 }));
 
   const nodes = useMemo(() => nodesQuery.data?.items ?? [], [nodesQuery.data?.items]);
+  const chains = useMemo(() => chainsQuery.data?.items ?? [], [chainsQuery.data?.items]);
   const summary = summaryQuery.data;
   const recentAlerts = useMemo(() => alertsQuery.data?.items ?? [], [alertsQuery.data?.items]);
   const activeMutes = useMemo(
@@ -269,6 +292,16 @@ export function useClusterOverview() {
             : t('overview.sseConnecting');
 
   const isInitialLoading = summaryQuery.isLoading || nodesQuery.isLoading;
+  const hasNodes = nodes.length > 0;
+  const hasConfiguredCore = useMemo(() => nodes.some((n) => isNodeCoreConfigured(n)), [nodes]);
+  const firstUnconfiguredNodeId = useMemo(
+    () => nodes.find((n) => !isNodeCoreConfigured(n))?.id ?? null,
+    [nodes],
+  );
+  const hasChains = chains.length > 0;
+  const hasSubscriptions = subCounts.total > 0;
+  const onboardingCompleted = hasNodes && hasConfiguredCore && hasChains && hasSubscriptions;
+  const showOnboarding = !onboardingDismissed && !onboardingCompleted && (!hasNodes || chainsQuery.isSuccess);
   const overviewError =
     summaryQuery.isError || nodesQuery.isError
       ? (summaryQuery.error instanceof Error ? summaryQuery.error.message : null) ||
@@ -306,6 +339,15 @@ export function useClusterOverview() {
     ...telemetry,
     fleetScope,
     setFleetScope,
+    onboarding: {
+      show: showOnboarding,
+      hasNodes,
+      hasConfiguredCore,
+      hasChains,
+      hasSubscriptions,
+      firstUnconfiguredNodeId,
+      dismiss: dismissOnboarding,
+    },
     washedNodeIds,
     washedAlertIds,
     nodeBusyActions,

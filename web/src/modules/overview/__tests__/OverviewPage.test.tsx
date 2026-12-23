@@ -466,15 +466,14 @@ describe('OverviewPage (S03)', () => {
     expect(within(onboarding).getByText('0 of 4 completed')).toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: /Filters/i })).not.toBeInTheDocument();
-    expect(screen.getByText('No telemetry points recorded for this window')).toBeInTheDocument();
-    expect(screen.getByText('All clear · No alerts firing')).toBeInTheDocument();
+    expect(screen.queryByText('No telemetry points recorded for this window')).not.toBeInTheDocument();
+    expect(screen.queryByText('All clear · No alerts firing')).not.toBeInTheDocument();
 
     expect(screen.queryByRole('button', { name: /\+ Add Node/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Run IP Checks/i })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Fleet Distribution' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'IP Health & Active Rotations' })).not.toBeInTheDocument();
-    const activeNodesEmpty = screen.getByText('Active Nodes').closest('a') as HTMLElement;
-    expect(within(activeNodesEmpty).queryByRole('img')).not.toBeInTheDocument();
+    expect(screen.queryByText('Active Nodes')).not.toBeInTheDocument();
     const onboardingAddBtn = within(onboarding).getByRole('button', { name: 'Add Node' });
     expect(onboardingAddBtn.querySelector('svg')).not.toBeNull();
     await user.click(onboardingAddBtn);

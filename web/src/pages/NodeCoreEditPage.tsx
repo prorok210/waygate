@@ -23,6 +23,7 @@ import {
   NodeConfigWorkbench,
   NodeCoreUninstalledGuard,
   XrayInstallDialog,
+  resolveCoreQuickPreset,
   useNodeCoreInstall,
   useNodeCoreReleases,
 } from '@/modules/node-config';
@@ -50,6 +51,7 @@ export function NodeCoreEditPage() {
     rawDriver === 'xray' || rawDriver === 'haproxy' || rawDriver === 'singbox' ? rawDriver : undefined;
   const rawMode = searchParams.get('mode');
   const initialMode = rawMode === 'raw' || rawMode === 'managed' ? rawMode : undefined;
+  const initialPreset = resolveCoreQuickPreset(searchParams.get('preset'));
 
   const detailQuery = useQuery({
     ...nodesQueries.detail(validNodeId ?? 0),
@@ -317,7 +319,7 @@ export function NodeCoreEditPage() {
         </div>
       ) : (
         <NodeConfigWorkbench
-          key={`${node.id}-${initialDriver ?? node.core_type}-${initialMode ?? 'default'}`}
+          key={`${node.id}-${initialDriver ?? node.core_type}-${initialMode ?? 'default'}-${initialPreset ?? 'none'}`}
           nodeId={node.id}
           agentAddr={node.agent_addr || node.tunnel?.remote_addr || node.agent_id || node.name}
           node={node}
@@ -326,6 +328,7 @@ export function NodeCoreEditPage() {
           nodes={allNodesQuery.data?.items ?? [node]}
           initialDriver={initialDriver}
           initialMode={initialMode}
+          initialPreset={initialPreset}
           onDirtyChange={setIsDirty}
           onSaveSuccess={goBackToCoreTab}
         />

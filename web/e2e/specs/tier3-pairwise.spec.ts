@@ -73,7 +73,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await selectRadixOption(page, page.locator('#chain-egress-gateway-select'), String(gateway.id));
       await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
 
-      await page.getByRole('button', { name: 'Save to plan' }).click();
+      await page.getByRole('button', { name: 'Save Draft' }).click();
       await expect(page.locator('[data-testid="chain-detail-submit-error"]')).toHaveCount(0);
       await expect(page).toHaveURL(/\/chains\/\d+$/);
 
@@ -158,7 +158,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expectRadixSelectValue(page.locator('#hop-target-1'), String(nodeAlpha.id));
       await expectRadixSelectValue(page.locator('#hop-target-2'), String(nodeGamma.id));
 
-      await page.getByRole('button', { name: 'Save to plan' }).click();
+      await page.getByRole('button', { name: 'Save Draft' }).click();
       await expect(page.locator('[data-testid="chain-detail-submit-error"]')).toHaveCount(0);
       await expect(page).toHaveURL(/\/chains\/\d+$/);
 
@@ -756,7 +756,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await page.getByRole('button', { name: 'Validate', exact: true }).click();
       await expectToast(page, 'Validation passed');
 
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Apply Now' }).click();
       await expectToast(page, 'Configuration saved & applied');
 
       await page.goto('/');
@@ -801,7 +801,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         'vision',
       );
       await page.getByTestId('xray-inbound-drawer-apply-btn').click();
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Apply Now' }).click();
 
       await expect(page.getByText('Saved Without Live Apply')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Retry Sync' })).toBeVisible();
@@ -886,7 +886,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
           2,
         ),
       );
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Apply Now' }).click();
       await confirmStepUpDialog(page, isolated.adminCredentials.password);
       await expectToast(page, 'Configuration saved & applied');
       await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?tab=core`));
@@ -926,12 +926,13 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         await page1.getByRole('button', { name: 'Save General Settings' }).click();
         await expectToast(page1, 'General settings saved');
 
-        await page1.locator('#settings-tab-core').click();
+        await page1.locator('#settings-tab-clients').click();
+        await page1.getByRole('radio', { name: 'Export Templates' }).click();
         await page1.locator('#core-default-fingerprint').fill('safari');
-        await page1.getByRole('button', { name: 'Save Core Settings' }).click();
-        await expectToast(page1, 'Core & templates saved');
+        await page1.getByRole('button', { name: 'Save Export Settings' }).click();
+        await expectToast(page1, 'Export templates saved');
 
-        await page1.locator('#settings-tab-sub-page').click();
+        await page1.getByRole('radio', { name: 'Subscription Page' }).click();
         await page1.locator('#subpage-title').fill('Edge Access Portal');
         await page1.getByRole('button', { name: 'Save Page Settings' }).click();
         await expectToast(page1, 'Subscription page saved');
@@ -1030,7 +1031,8 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         const domSnapshot = await page.content();
         expect(domSnapshot).not.toContain(syntheticToken);
 
-        await page.locator('#settings-tab-system').click();
+        await page.locator('#settings-tab-access').click();
+        await page.getByRole('radio', { name: 'System Diagnostics' }).click();
         const dbSection = page.locator('section', {
           has: page.getByRole('heading', { name: 'PostgreSQL Database' }),
         });

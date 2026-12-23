@@ -263,6 +263,7 @@ export function RoutingProfileDrawer({
                   <FormField id={`rp-r-${idx}-name`} label={t('routingProfiles.ruleNameLabel')}>
                     <TextInput
                       id={`rp-r-${idx}-name`}
+                      placeholder={t('routingProfiles.ruleNamePlaceholder')}
                       value={rule.name}
                       onChange={(e) => updateRule(idx, { name: e.target.value })}
                     />

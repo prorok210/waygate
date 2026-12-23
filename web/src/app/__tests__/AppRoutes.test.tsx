@@ -501,7 +501,7 @@ describe('AppRoot & routes integration', () => {
     { path: '/nodes', expectedTitle: 'waygate · Nodes', expectedText: /Cluster Nodes/i },
     { path: '/nodes/2', expectedTitle: 'waygate · Node Detail', expectedText: /edge-eu-02/i },
     { path: '/nodes/2/core/edit', expectedTitle: 'waygate · Node Detail', expectedText: /Configure Xray/i },
-    { path: '/cores', expectedTitle: 'waygate · System Settings', expectedText: /Core & Templates/i },
+    { path: '/cores', expectedTitle: 'waygate · System Settings', expectedText: /Export Templates/i },
     { path: '/gateways', expectedTitle: 'waygate · Gateways', expectedText: /External Gateways/i },
     { path: '/providers', expectedTitle: 'waygate · System Settings', expectedText: /DNS Providers/i },
     {
@@ -516,7 +516,7 @@ describe('AppRoot & routes integration', () => {
     {
       path: '/users',
       expectedTitle: 'waygate · Users & Subscriptions',
-      expectedText: /Users & Subscriptions/i,
+      expectedText: /^Users$/i,
     },
     { path: '/users/1', expectedTitle: 'waygate · User Detail', expectedText: /alice/i },
     { path: '/subscriptions', expectedTitle: 'waygate · Subscriptions', expectedText: /Subscriptions/i },
@@ -1143,7 +1143,7 @@ describe('AppRoot & routes integration', () => {
       render(<AppRoot queryClient={createTestQueryClient()} initialEntries={['/cores']} />);
 
       expect(await screen.findByRole('heading', { name: 'System Settings' })).toBeInTheDocument();
-      expect(screen.getByRole('tab', { name: 'Core & Templates' })).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('tab', { name: 'Client Experience' })).toHaveAttribute('aria-selected', 'true');
       await waitFor(
         () => {
           expect(document.title).toBe('waygate · System Settings');

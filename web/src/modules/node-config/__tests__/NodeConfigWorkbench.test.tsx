@@ -81,7 +81,7 @@ describe('NodeConfigWorkbench', () => {
     const huge = `{"pad":"${'x'.repeat(262_200)}"}`;
     fireEvent.change(textarea, { target: { value: huge } });
 
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
     expect(await screen.findByText(/Size limit exceeded/i)).toBeInTheDocument();
     expect(updateSpy).not.toHaveBeenCalled();
   });
@@ -112,7 +112,7 @@ describe('NodeConfigWorkbench', () => {
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    await user.click(await screen.findByRole('button', { name: /Save & Apply/i }));
+    await user.click(await screen.findByRole('button', { name: /Apply Now/i }));
 
     expect(await screen.findByText(/agent connection refused/i)).toBeInTheDocument();
     expect(screen.queryByText(/Configuration saved & applied/i)).not.toBeInTheDocument();
@@ -209,7 +209,7 @@ describe('NodeConfigWorkbench', () => {
     expect(await screen.findByLabelText('Raw')).toHaveValue('{\n  "previewed": "vision"\n}');
   });
 
-  it('confirms core driver switch on Save & Apply and clears incompatible core_config keys (xray -> haproxy & haproxy -> xray)', async () => {
+  it('confirms core driver switch on Apply Now and clears incompatible core_config keys (xray -> haproxy & haproxy -> xray)', async () => {
     const user = userEvent.setup({ delay: null });
     const coresWithDefaults: Schemas['CoreSpecDTO'][] = [
       SAMPLE_CORES[0]!,
@@ -256,7 +256,7 @@ describe('NodeConfigWorkbench', () => {
     );
     const { unmount } = render(wrapper);
 
-    await user.click(await screen.findByRole('button', { name: /Save & Apply/i }));
+    await user.click(await screen.findByRole('button', { name: /Apply Now/i }));
     const confirmDialog = await screen.findByRole('alertdialog');
     await user.click(within(confirmDialog).getByRole('button', { name: /Switch & Apply/i }));
 
@@ -309,7 +309,7 @@ describe('NodeConfigWorkbench', () => {
       ).wrapper,
     );
 
-    await user.click(await screen.findByRole('button', { name: /Save & Apply/i }));
+    await user.click(await screen.findByRole('button', { name: /Apply Now/i }));
     const confirmDialog2 = await screen.findByRole('alertdialog');
     await user.click(within(confirmDialog2).getByRole('button', { name: /Switch & Apply/i }));
 
@@ -322,7 +322,7 @@ describe('NodeConfigWorkbench', () => {
     expect(payload.core_config).not.toHaveProperty('bind_ipv4');
   });
 
-  it('blocks Validate and Save & Apply with toast when raw buffer is cleared and restores cleanly once refilled', async () => {
+  it('blocks Validate and Apply Now with toast when raw buffer is cleared and restores cleanly once refilled', async () => {
     const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'getConfig').mockResolvedValue(
       makeSnapshot({
@@ -357,14 +357,14 @@ describe('NodeConfigWorkbench', () => {
     expect(await screen.findByText('Empty configuration')).toBeInTheDocument();
     expect(validateSpy).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
     expect(updateSpy).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: 'Reset to Defaults' })).toBeEnabled();
 
     fireEvent.change(textarea, { target: { value: '{"inbounds":[{"tag":"fresh-candidate"}]}' } });
     expect(screen.getByTestId('node-core-json-status')).toHaveAttribute('aria-label', 'Valid JSON');
 
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
   });
 
@@ -395,7 +395,7 @@ describe('NodeConfigWorkbench', () => {
     expect(diffDialog.querySelectorAll('[data-diff-type="del"]')).toHaveLength(0);
   });
 
-  it('blocks Validate and Save & Apply on masked haproxy raw config until Reveal Secrets is clicked (H-01)', async () => {
+  it('blocks Validate and Apply Now on masked haproxy raw config until Reveal Secrets is clicked (H-01)', async () => {
     const user = userEvent.setup({ delay: null });
     const getConfigSpy = vi
       .spyOn(nodesApi, 'getConfig')
@@ -436,7 +436,7 @@ describe('NodeConfigWorkbench', () => {
     expect(await screen.findByText('Secrets are masked')).toBeInTheDocument();
     expect(validateSpy).not.toHaveBeenCalled();
 
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
     expect(updateSpy).not.toHaveBeenCalled();
 
     await user.click(screen.getAllByRole('button', { name: 'Reveal Secrets' })[0]!);
@@ -452,7 +452,7 @@ describe('NodeConfigWorkbench', () => {
       'frontend wg_in\n  bind *:443\n  default_backend wg_out\n',
     );
 
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
     expect(updateSpy).toHaveBeenCalledWith(
       1,
@@ -497,7 +497,7 @@ describe('NodeConfigWorkbench', () => {
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    await user.click(await screen.findByRole('button', { name: /Save & Apply/i }));
+    await user.click(await screen.findByRole('button', { name: /Apply Now/i }));
     expect(await screen.findByText('Secrets are masked')).toBeInTheDocument();
     expect(updateSpy).not.toHaveBeenCalled();
 
@@ -508,7 +508,7 @@ describe('NodeConfigWorkbench', () => {
       ),
     );
 
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
     expect(updateSpy).toHaveBeenCalledWith(
       1,
@@ -557,13 +557,13 @@ describe('NodeConfigWorkbench', () => {
 
     // Literal [REDACTED] is rejected via toast without calling API
     fireEvent.change(editor, { target: { value: '{"privateKey":"[REDACTED]"}' } });
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
     expect(await screen.findByText('Secrets are masked')).toBeInTheDocument();
     expect(updateSpy).not.toHaveBeenCalled();
 
     // Replacing [REDACTED] allows saving cleanly
     fireEvent.change(editor, { target: { value: '{"log":{"loglevel":"info"}}' } });
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
   });
 
@@ -640,7 +640,7 @@ describe('NodeConfigWorkbench', () => {
     const sockoptInput = screen.getByLabelText('Socket Options');
     fireEvent.change(sockoptInput, { target: { value: '{invalid' } });
     expect(await screen.findByText(/Invalid JSON object syntax/i)).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
     expect(updateSpy).not.toHaveBeenCalled();
 
     fireEvent.change(sockoptInput, { target: { value: '[1, 2]' } });
@@ -652,11 +652,11 @@ describe('NodeConfigWorkbench', () => {
     const intInput = screen.getByLabelText(/gRPC Window/i);
     fireEvent.change(intInput, { target: { value: '1e3' } });
     expect(intInput).toHaveValue('1e3');
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
     expect(updateSpy).not.toHaveBeenCalled();
 
     fireEvent.change(intInput, { target: { value: '1.5' } });
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
     expect(updateSpy).not.toHaveBeenCalled();
 
     fireEvent.change(intInput, { target: { value: '' } });
@@ -668,7 +668,7 @@ describe('NodeConfigWorkbench', () => {
     await user.type(shortIdsInput, 'a1b2, deadbeef');
     await selectRadixOption(user, screen.getByLabelText('Log Level'), 'info');
 
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
     await waitFor(() => expect(updateSpy).toHaveBeenCalledTimes(1));
     expect(updateSpy).toHaveBeenCalledWith(
       1,
@@ -895,7 +895,7 @@ describe('NodeConfigWorkbench', () => {
     fireEvent.change(editor, { target: { value: '{"client_transport":' } });
     expect(screen.getByTestId('node-core-json-status')).not.toHaveAttribute('aria-label', 'Valid JSON');
 
-    await user.click(screen.getByRole('button', { name: /Save & Apply/i }));
+    await user.click(screen.getByRole('button', { name: /Apply Now/i }));
     expect(await screen.findByText('Invalid JSON')).toBeInTheDocument();
     expect(updateSpy).not.toHaveBeenCalled();
   });

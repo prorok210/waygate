@@ -1,7 +1,19 @@
 import type { Schemas } from '@/api/types';
 
-export type SettingsTabId =
-  'general' | 'core' | 'sub-page' | 'dns' | 'routing' | 'telegram' | 'system' | 'admins' | 'api-tokens';
+export {
+  resolveAccessSection,
+  resolveClientsSection,
+  resolveInfrastructureSection,
+  resolveLegacySettingsRedirect,
+  resolveSettingsTab,
+} from './settingsTabs';
+export type {
+  AccessSettingsSectionId,
+  ClientsSettingsSectionId,
+  InfrastructureSettingsSectionId,
+  LegacySettingsTabId,
+  SettingsTabId,
+} from './settingsTabs';
 
 export const MAX_TEMPLATE_BYTES = 256 * 1024;
 export const MAX_JSON_BODY_BYTES = 1024 * 1024;
@@ -20,22 +32,6 @@ export const FINGERPRINT_SUGGESTIONS = [
 ] as const;
 
 export const XHTTP_MODES = ['stream-one', 'auto', 'packet-up', 'stream-up', 'multi'] as const;
-
-export function resolveSettingsTab(raw: string | null): SettingsTabId {
-  switch (raw) {
-    case 'core':
-    case 'sub-page':
-    case 'dns':
-    case 'routing':
-    case 'telegram':
-    case 'system':
-    case 'admins':
-    case 'api-tokens':
-      return raw;
-    default:
-      return 'general';
-  }
-}
 
 export function getUtf8ByteLength(value: unknown): number {
   const serialized = typeof value === 'string' ? value : JSON.stringify(value);

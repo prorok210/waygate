@@ -61,7 +61,7 @@ test.describe('Xray Flexible Inter-Node Transit (#278)', () => {
     await selectRadixOption(page, transitSec.getByLabel('Transit Transport'), 'vision');
     await transitSec.getByRole('radio', { name: /Plaintext \(Loopback\)/i }).click();
     await expect(transitSec.getByText(/cannot be combined with loopback/i)).toBeVisible();
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await page.getByRole('button', { name: 'Apply Now' }).click();
     await expect(page.getByText(/cannot be combined with loopback/i).first()).toBeVisible();
 
     // 2. Configure gRPC + TLS 1.3 (Custom certs + SNI + ALPN h2 + CDN host).
@@ -88,7 +88,7 @@ test.describe('Xray Flexible Inter-Node Transit (#278)', () => {
     await previewView.getByRole('button', { name: /Close/i }).click();
 
     // 4. Save & Apply -> persists to read-only Core spec card and updates upstream entry node!
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await page.getByRole('button', { name: 'Apply Now' }).click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${exitNode.id}\\?tab=core`));
     await expect(page.getByText('FlexTransitSvc')).toBeVisible();
     await expect(page.getByText('tr.exit-tr.example.com')).toBeVisible();

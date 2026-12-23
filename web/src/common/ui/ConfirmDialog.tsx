@@ -75,12 +75,12 @@ function ConfirmDialogInner({
 
   return (
     <>
-      <div className="flex items-start justify-between gap-3">
-        <div className="flex items-start gap-3">
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 items-center gap-3">
           <span
             aria-hidden="true"
             className={cn(
-              'mt-0.5 grid size-8 shrink-0 place-items-center rounded-md border border-transparent',
+              'grid size-9 shrink-0 place-items-center rounded-lg border border-transparent',
               isConflict
                 ? 'bg-warn-tint text-warn'
                 : isDestructive
@@ -88,25 +88,24 @@ function ConfirmDialogInner({
                   : 'bg-teal-tint text-accent-signal',
             )}
           >
-            {isConflict ? <StatusWarn size={16} /> : <StatusCrit size={16} />}
+            {isConflict ? <StatusWarn size={17} /> : <StatusCrit size={17} />}
           </span>
-          <div className="flex flex-col gap-1">
-            <BaseAlertDialog.Title
-              ref={titleRef}
-              tabIndex={-1}
-              className="type-heading-display text-fg focus-visible:outline-none focus-visible:shadow-none"
-            >
-              {title}
-            </BaseAlertDialog.Title>
-            <BaseAlertDialog.Description className="type-body text-fg-secondary">
-              {description}
-            </BaseAlertDialog.Description>
-          </div>
+          <BaseAlertDialog.Title
+            ref={titleRef}
+            tabIndex={-1}
+            className="type-heading-display min-w-0 leading-snug text-fg focus-visible:outline-none focus-visible:shadow-none"
+          >
+            {title}
+          </BaseAlertDialog.Title>
         </div>
         {!lockDismissal ? (
           <CloseButton aria-label={resolvedCloseLabel} onClick={() => onOpenChange(false)} />
         ) : null}
       </div>
+
+      <BaseAlertDialog.Description className="type-body mt-3 leading-relaxed text-fg-secondary">
+        {description}
+      </BaseAlertDialog.Description>
 
       {blockingItems.length > 0 ? (
         <div className="mt-4 rounded-md border border-warn/30 bg-input p-3">
@@ -145,7 +144,7 @@ function ConfirmDialogInner({
         </label>
       ) : null}
 
-      <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
+      <div className="mt-5 flex flex-wrap items-center justify-end gap-2 border-t border-line-divider pt-4">
         {!isConflict && !isRecoveryCodes ? (
           <BaseAlertDialog.Close
             render={<Button ref={cancelRef} variant="secondary" size="md" disabled={loading} />}

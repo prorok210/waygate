@@ -101,7 +101,7 @@ export function SegmentedControl<T extends string = string>({
               : cn(
                   'waygate-pill rounded-sm border border-transparent text-fg-secondary hover:text-fg',
                   fullWidth && 'w-full',
-                  size === 'sm' ? 'h-7 px-2.5 text-[0.75rem]' : 'h-8 px-3 text-[0.8125rem]',
+                  size === 'sm' ? 'h-9 px-2.5 text-[0.75rem] md:h-7' : 'h-9 px-3 text-[0.8125rem] md:h-8',
                   'data-[checked]:waygate-pill-active data-[checked]:border-accent-signal/35 data-[checked]:text-fg',
                 ),
           )}

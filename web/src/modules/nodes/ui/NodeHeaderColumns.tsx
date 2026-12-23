@@ -222,8 +222,8 @@ export function NodeRelationsCard({
                 {visibleChains.map((chain) => (
                   <Link
                     key={chain.id}
-                    to="/chains"
-                    search={{ chain: String(chain.id) }}
+                    to="/chains/$id"
+                    params={{ id: String(chain.id) }}
                     title={chain.name}
                     className="inline-flex max-w-[12.5rem] min-w-0 items-center gap-1.5 rounded-md border border-line-hairline bg-elevated/70 px-2.5 py-1 text-[0.75rem] font-medium text-fg transition-colors hover:border-line-control-hover hover:text-accent-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
                   >
@@ -265,7 +265,7 @@ export function NodeRelationsCard({
                             />
                           }
                           onSelect={() => {
-                            void navigate({ to: '/chains', search: { chain: String(chain.id) } });
+                            void navigate({ to: '/chains/$id', params: { id: String(chain.id) } });
                           }}
                         >
                           <span translate="no">{chain.name}</span>

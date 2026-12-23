@@ -88,7 +88,7 @@ export function SubscriptionDeliveryHero({
         <div className="flex flex-col-reverse items-start justify-between gap-4 sm:flex-row sm:items-center">
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             {!isUnlimited ? (
-              <div className="flex items-baseline gap-1.5">
+              <div className="flex flex-wrap items-baseline gap-1.5 whitespace-nowrap">
                 <span className="type-kpi text-fg">{formatBytesGiBNumber(sub.traffic_used_bytes)}</span>
                 <span className="type-kpi-unit text-fg-muted">
                   / {formatLimitDisplay(sub.traffic_limit_bytes, t('subscriptions.unlimited'), lang)}

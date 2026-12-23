@@ -23,7 +23,7 @@ const SMOKE_ROUTES: ReadonlyArray<SmokeRoute> = [
     path: '/users',
     authenticated: true,
     readySelector: 'main#main-content h1',
-    readyText: 'Users & Subscriptions',
+    readyText: 'Users',
   },
   {
     path: '/subscriptions',

@@ -98,7 +98,7 @@ export const CloseButton = forwardRef<HTMLButtonElement, CloseButtonProps>(
             : undefined
         }
         className={cn(
-          'waygate-touch-target grid size-8 shrink-0 place-items-center rounded-md p-0',
+          'waygate-touch-target grid size-9 shrink-0 place-items-center rounded-md p-0 md:size-8',
           'border border-line-hairline bg-transparent text-fg-secondary',
           'hover:border-line-rim hover:bg-elevated-hover hover:text-fg',
           'transition-[transform,background-color,border-color,color] duration-150 ease-out',

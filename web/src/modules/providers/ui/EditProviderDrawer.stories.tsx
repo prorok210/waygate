@@ -88,6 +88,7 @@ export const CloudflareAdvancedExpanded = meta.story({
     await waitFor(
       () => {
         expect(getComputedStyle(dialog).opacity).toBe('1');
+        expect(dialog.querySelector('[aria-busy="true"]')).toBeNull();
         for (const btn of dialog.querySelectorAll('button:not([disabled])')) {
           expect(getComputedStyle(btn).opacity).toBe('1');
         }

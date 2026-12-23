@@ -405,7 +405,7 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
 
     const enTable = screen.getByRole('table');
     expect(enTable.textContent).not.toMatch(/:Auto\b/i);
-    expect(within(enTable).getByRole('columnheader', { name: 'HOPS' })).toBeInTheDocument();
+    expect(within(enTable).getByRole('columnheader', { name: 'Hops' })).toBeInTheDocument();
     expect(within(enTable).queryByRole('columnheader', { name: 'ENTRY PORT' })).not.toBeInTheDocument();
 
     const rowAutoXray = within(enTable).getByText('xray-default-entry').closest('tr')!;
@@ -439,7 +439,7 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     const ruDesktopView = renderChainsPage('/chains', 'ru');
     expect(await screen.findByText('Настроенные цепочки (3)')).toBeInTheDocument();
     const ruTable = screen.getByRole('table');
-    expect(within(ruTable).getByRole('columnheader', { name: 'ХОПЫ' })).toBeInTheDocument();
+    expect(within(ruTable).getByRole('columnheader', { name: 'Хопы' })).toBeInTheDocument();
     expect(within(ruTable).queryByRole('columnheader', { name: 'ПОРТ ВХОДА' })).not.toBeInTheDocument();
     ruDesktopView.unmount();
 

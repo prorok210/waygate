@@ -145,7 +145,7 @@ test.describe('Xray TLS/CDN Security Modes & XHTTP Split (#260)', () => {
     await expect(previewView).toHaveCount(0);
 
     // Save & Apply -> navigates to read-only Core tab with persisted TLS + CDN + Split specs
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await page.getByRole('button', { name: 'Apply Now' }).click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${primaryNode.id}\\?tab=core`));
 
     await expect(page.getByRole('heading', { level: 3, name: 'Client Inbounds' })).toBeVisible();
@@ -178,7 +178,7 @@ test.describe('Xray TLS/CDN Security Modes & XHTTP Split (#260)', () => {
     await expect(previewView2.getByTestId('node-config-preview-code')).toContainText('dl-node.example.com');
     await previewView2.getByRole('button', { name: /Close/i }).click();
 
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await page.getByRole('button', { name: 'Apply Now' }).click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${primaryNode.id}\\?tab=core`));
     await page.getByTestId('node-spec-inbound-details-primary').click();
     const detailDrawer2 = page.getByTestId('node-inbound-detail-drawer');
@@ -267,7 +267,7 @@ test.describe('Xray TLS/CDN Security Modes & XHTTP Split (#260)', () => {
 
     await previewView.getByRole('button', { name: /Close/i }).click();
 
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await page.getByRole('button', { name: 'Apply Now' }).click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?tab=core`));
     await expect(page.getByText('None (Loopback)')).toBeVisible();
     await page.getByTestId('node-spec-inbound-details-primary').click();

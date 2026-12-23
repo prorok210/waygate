@@ -173,7 +173,7 @@ export function NodeCoreEditRouteView() {
 }
 
 export function CoresRedirectRoute() {
-  return <RouterRedirect to="/settings?tab=core" replace />;
+  return <RouterRedirect to="/settings?tab=clients&section=templates" replace />;
 }
 
 export function GatewaysRouteView() {
@@ -181,7 +181,7 @@ export function GatewaysRouteView() {
 }
 
 export function ProvidersRedirectRoute() {
-  return <RouterRedirect to="/settings?tab=dns" replace />;
+  return <RouterRedirect to="/settings?tab=infrastructure&section=dns" replace />;
 }
 
 export function ChainsInventoryRoute() {
@@ -248,7 +248,7 @@ export function AccountRouteView() {
 }
 
 export function AdminsRouteView() {
-  return <RouterRedirect to="/settings?tab=admins" replace />;
+  return <RouterRedirect to="/settings?tab=access&section=admins" replace />;
 }
 
 export function SettingsRouteView() {

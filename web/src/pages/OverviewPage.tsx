@@ -71,25 +71,37 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
           <Skeleton variant="row" className="col-span-1 h-64 md:col-span-4 xl:col-span-4" />
           <Skeleton variant="row" className="col-span-1 h-64 md:col-span-4 xl:col-span-4" />
         </div>
+      ) : !state.overviewError && state.nodes.length === 0 ? (
+        <EmptyClusterOnboarding
+          hasNodes={false}
+          hasConfiguredCore={false}
+          hasChains={state.onboarding.hasChains}
+          hasSubscriptions={state.onboarding.hasSubscriptions}
+          canMutate={canMutate}
+          onAddNode={handleAddNode}
+        />
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-8 xl:grid-cols-12">
+          {!state.overviewError && state.onboarding.show ? (
+            <EmptyClusterOnboarding
+              className="col-span-1 md:col-span-8 xl:col-span-12"
+              hasNodes={state.onboarding.hasNodes}
+              hasConfiguredCore={state.onboarding.hasConfiguredCore}
+              hasChains={state.onboarding.hasChains}
+              hasSubscriptions={state.onboarding.hasSubscriptions}
+              firstUnconfiguredNodeId={state.onboarding.firstUnconfiguredNodeId}
+              canMutate={canMutate}
+              onAddNode={handleAddNode}
+              onDismiss={state.onboarding.dismiss}
+            />
+          ) : null}
+
           <OverviewKpiGrid
             aggregates={state.fleetAggregates}
             traffic={state.trafficSummary}
             subscriptions={state.subCounts}
             alerts={state.alertSummary}
           />
-
-          {!state.overviewError && state.nodes.length === 0 ? (
-            <EmptyClusterOnboarding
-              className="col-span-1 md:col-span-8 xl:col-span-12"
-              hasNodes={false}
-              hasConfiguredCore={false}
-              hasUsersOrSubs={state.subCounts.totalUsers > 0 || state.subCounts.total > 0}
-              canMutate={canMutate}
-              onAddNode={handleAddNode}
-            />
-          ) : null}
 
           <OverviewTelemetryCard
             className="col-span-1 md:col-span-8 xl:col-span-12"

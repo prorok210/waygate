@@ -53,7 +53,7 @@ export function toSubPageFormState(dto: Schemas['SubscriptionPageSettingsDTO']):
     support_url: dto.support_url,
     default_lang: dto.default_lang,
     default_theme: dto.default_theme,
-    enabled_apps: [...dto.enabled_apps],
+    enabled_apps: Array.isArray(dto.enabled_apps) ? [...dto.enabled_apps] : [],
     custom_template_enabled: dto.custom_template_enabled,
     custom_template_html: dto.custom_template_html,
   };

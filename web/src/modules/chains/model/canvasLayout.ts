@@ -7,6 +7,7 @@ export const CANVAS_VIEWPORT_INSET_X = 16;
 export const CANVAS_DEFAULT_HEIGHT = 276;
 
 export const CANVAS_MIN_SCALE = 0.45;
+export const CANVAS_DEFAULT_READABLE_MIN_SCALE = 0.85;
 export const CANVAS_COMPACT_AUTO_FIT_MIN_SCALE = 0.45;
 export const CANVAS_MAX_SCALE = 1.5;
 export const CANVAS_ZOOM_STEP = 0.1;

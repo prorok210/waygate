@@ -107,7 +107,7 @@ export function RecentAuditCard({
         <Link
           to="/audit"
           onClick={(event) => event.stopPropagation()}
-          className="waygate-touch-target inline-flex items-center text-[0.75rem] font-medium text-accent-signal hover:underline"
+          className="waygate-touch-target inline-flex min-h-9 items-center text-[0.75rem] font-medium text-accent-signal hover:underline md:min-h-0"
         >
           {t('overview.recentAudit.viewAll')}
         </Link>

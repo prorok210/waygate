@@ -17,6 +17,7 @@ import {
 import { useI18n } from '@/i18n';
 import { useNodeConfigWorkbench } from '../../hooks/useNodeConfigWorkbench';
 import { formatByteBudget } from '../../model/configSyntax';
+import type { CoreQuickPresetId } from '../../model/coreQuickPresets';
 import { NodeConfigBanners } from './NodeConfigBanners';
 import { NodeConfigWorkbenchDialogs } from './NodeConfigWorkbenchDialogs';
 import { NodeCoreForm } from './NodeCoreForm';
@@ -31,6 +32,7 @@ export interface NodeConfigWorkbenchProps {
   nodes?: readonly Schemas['NodeDTO'][];
   initialDriver?: 'xray' | 'haproxy' | 'singbox';
   initialMode?: 'managed' | 'raw';
+  initialPreset?: CoreQuickPresetId;
   onDirtyChange?: (dirty: boolean) => void;
   onSaveSuccess?: (applied: boolean) => void;
 }
@@ -44,6 +46,7 @@ export function NodeConfigWorkbench({
   nodes,
   initialDriver,
   initialMode,
+  initialPreset,
   onDirtyChange,
   onSaveSuccess,
 }: NodeConfigWorkbenchProps) {
@@ -55,6 +58,7 @@ export function NodeConfigWorkbench({
     dnsProvider,
     initialDriver,
     initialMode,
+    initialPreset,
     onDirtyChange,
     onSaveSuccess,
   });
@@ -297,18 +301,6 @@ export function NodeConfigWorkbench({
                 <Button
                   variant="secondary"
                   size="sm"
-                  data-testid="workbench-save-apply-btn"
-                  title={t('nodes.workbench.saveAndApplyTooltip')}
-                  loading={wb.savePending && wb.savingApplyMode === true}
-                  disabled={wb.savePending}
-                  onClick={() => wb.requestSave(true)}
-                >
-                  {t('nodes.workbench.saveAndApply')}
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  leftIcon={<StatusOk size={14} />}
                   data-testid="workbench-save-btn"
                   title={t('nodes.workbench.saveOnlyTooltip')}
                   loading={wb.savePending && wb.savingApplyMode === false}
@@ -316,6 +308,18 @@ export function NodeConfigWorkbench({
                   onClick={() => wb.requestSave(false)}
                 >
                   {t('nodes.workbench.saveOnly')}
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leftIcon={<StatusOk size={14} />}
+                  data-testid="workbench-save-apply-btn"
+                  title={t('nodes.workbench.saveAndApplyTooltip')}
+                  loading={wb.savePending && wb.savingApplyMode === true}
+                  disabled={wb.savePending}
+                  onClick={() => wb.requestSave(true)}
+                >
+                  {t('nodes.workbench.saveAndApply')}
                 </Button>
               </>
             )}

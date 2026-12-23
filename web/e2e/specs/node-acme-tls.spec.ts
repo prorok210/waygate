@@ -97,7 +97,7 @@ test.describe('Managed ACME TLS Certificates (#273)', () => {
     await previewView.getByRole('button', { name: /Close/i }).click();
     await expect(previewView).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await page.getByRole('button', { name: 'Apply Now' }).click();
     await expect(page.getByText('Saved Without Live Apply')).toBeVisible({ timeout: 20_000 });
 
     await page.goto(`/nodes/${node.id}?tab=core`);
@@ -208,7 +208,7 @@ test.describe('Managed ACME TLS Certificates (#273)', () => {
     await expect(drawer).toBeHidden();
     await expect(page.getByTestId('singbox-inbound-row-hy2-8443')).toContainText('ACME');
 
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await page.getByRole('button', { name: 'Apply Now' }).click();
     await expect(page.getByText('Saved Without Live Apply')).toBeVisible({ timeout: 20_000 });
 
     // Bind a chain to hy2-8443 so rendered sing-box JSON emits the inbound listener.

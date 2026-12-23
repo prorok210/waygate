@@ -139,7 +139,7 @@ export function SignInCard({ className }: SignInCardProps = {}) {
 
       <p className="type-meta text-fg-muted">
         {t('auth.forgotPasswordPrefix')}{' '}
-        <code translate="no" className="mono text-fg-secondary">
+        <code translate="no" className="mono whitespace-nowrap text-fg-secondary">
           waygated admin reset-password
         </code>{' '}
         {t('auth.forgotPasswordSuffix')}

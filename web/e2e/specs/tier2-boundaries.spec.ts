@@ -321,7 +321,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await resetState();
     });
 
-    test('S03.B1 0-node fleet renders No nodes registered yet and 0 nodes count', async ({
+    test('S03.B1 0-node fleet renders 4-step checklist and suppresses zeroed KPI/fleet cards', async ({
       page,
       api,
       harness,
@@ -329,10 +329,12 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/`);
       await expect(page.getByRole('heading', { name: 'Cluster setup checklist' })).toBeVisible();
-      await expect(
-        page.getByRole('region', { name: 'Live Fleet Health' }).getByText('No nodes registered yet'),
-      ).toBeVisible();
-      await expect(page.getByText('0 nodes', { exact: true })).toBeVisible();
+      await expect(page.getByTestId('onboarding-step-node')).toBeVisible();
+      await expect(page.getByTestId('onboarding-step-core')).toBeVisible();
+      await expect(page.getByTestId('onboarding-step-chain')).toBeVisible();
+      await expect(page.getByTestId('onboarding-step-user')).toBeVisible();
+      await expect(page.getByTestId('overview-kpi-grid')).toHaveCount(0);
+      await expect(page.getByRole('region', { name: 'Live Fleet Health' })).toHaveCount(0);
     });
 
     test('S03.B2 Add Node CTA from empty overview navigates to /nodes', async ({ page, api, harness }) => {
@@ -350,7 +352,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
       await page.goto(`${harness.baseURL}/`);
       await page.getByRole('button', { name: 'Configure DNS' }).click();
-      await expect(page).toHaveURL(/\/settings\?tab=dns$/);
+      await expect(page).toHaveURL(/\/settings\?tab=infrastructure&section=dns$/);
     });
 
     test('S03.B5 Escape dismisses Search ⌘K and NotificationsCenter cleanly', async ({
@@ -479,7 +481,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
         'vision',
       );
       await page.getByTestId('xray-inbound-drawer-apply-btn').click();
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Apply Now' }).click();
 
       await expectToast(page, 'Saved Without Live Apply');
       await expect(page.getByRole('button', { name: 'Retry Sync' })).toBeVisible();
@@ -503,7 +505,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
         'vision',
       );
       await page.getByTestId('xray-inbound-drawer-apply-btn').click();
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Apply Now' }).click();
       await expect(page.getByRole('button', { name: 'Retry Sync' })).toBeVisible();
 
       await mockAgent.setOptions({ failApply: false });
@@ -649,7 +651,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       // Verify Xray template mode blocks Save & Apply while secrets_masked=true via toast
       await page.goto(`${isolated.baseURL}/nodes/${xrayNode.id}/core/edit`);
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Apply Now' }).click();
       await expectToast(page, 'Secrets are masked');
       await dismissAllToasts(page);
 
@@ -658,7 +660,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expectToast(page, 'Secrets revealed for this session');
       await dismissAllToasts(page);
       await expect(page.locator('#workbench-template-editor')).not.toHaveValue(/\[REDACTED\]/);
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Apply Now' }).click();
       await expectToast(page, 'Configuration saved & applied');
       await dismissAllToasts(page);
 
@@ -672,7 +674,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       // Verify HAProxy raw mode also blocks masked [REDACTED] overwrite until Reveal Secrets
       await page.goto(`${isolated.baseURL}/nodes/${haproxyNode.id}/core/edit`);
       await expect(page.locator('#workbench-template-editor')).toHaveValue('[REDACTED]');
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Apply Now' }).click();
       await expectToast(page, 'Secrets are masked');
       await dismissAllToasts(page);
 
@@ -680,7 +682,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expectToast(page, 'Secrets revealed for this session');
       await dismissAllToasts(page);
       await expect(page.locator('#workbench-template-editor')).toHaveValue(validHaproxyRaw);
-      await page.getByRole('button', { name: 'Save & Apply' }).click();
+      await page.getByRole('button', { name: 'Apply Now' }).click();
       await expectToast(page, 'Configuration saved & applied');
 
       const afterHaproxy = await api.post<Schemas['NodeConfigSnapshotDTO']>(
@@ -1000,7 +1002,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await page.locator('#chain-name-input').fill(existing.name);
       await page.locator('#chain-entry-port-input').fill('8445');
       await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
-      await page.getByRole('button', { name: 'Save to plan' }).click();
+      await page.getByRole('button', { name: 'Save Draft' }).click();
 
       await expect(page.getByTestId('chain-detail-submit-error')).toBeVisible();
       await expect(page.getByTestId('chain-detail-submit-error')).toContainText(/already exists|conflict/i);
@@ -1038,7 +1040,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await expect(page).toHaveURL(/\/chains\/new$/);
       await page.locator('#chain-name-input').fill('rollback-draft-chain');
       await selectRadixOption(page, page.locator('#hop-target-0'), String(node.id));
-      await page.getByRole('button', { name: 'Save to plan' }).click();
+      await page.getByRole('button', { name: 'Save Draft' }).click();
 
       // Explicit apply architecture: saving validates & persists DB cleanly without premature restart.
       await expect(page).toHaveURL(/\/chains\/\d+$/);

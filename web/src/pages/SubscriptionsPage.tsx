@@ -37,7 +37,10 @@ export function SubscriptionsPage() {
   const page = useSubscriptionsPage();
   const bulk = useSubscriptionsBulk();
 
-  const usersQuery = useQuery(usersQueries.list());
+  const usersQuery = useQuery({
+    ...usersQueries.list(),
+    enabled: page.activeTab === 'subscriptions' || page.formState.open,
+  });
   const accessGroups = useAccessGroups(
     page.activeTab === 'groups' || page.formState.open || bulk.selectedIds.length > 0,
   );

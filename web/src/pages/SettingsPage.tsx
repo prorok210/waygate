@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useBlocker, useLocation } from '@tanstack/react-router';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
-import { ConfirmDialog, RouterRedirect, SubHeaderStrip, Tabs } from '@/common/ui';
+import { ConfirmDialog, RouterRedirect, SegmentedControl, SubHeaderStrip, Tabs } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { AdminsSettingsTab } from '@/modules/admins';
 import { ApiTokensSettingsTab } from '@/modules/apiTokens';
@@ -15,9 +15,23 @@ import {
   SubPageSettingsTab,
   SystemTab,
   TelegramSettingsTab,
+  resolveAccessSection,
+  resolveClientsSection,
+  resolveInfrastructureSection,
+  resolveLegacySettingsRedirect,
   resolveSettingsTab,
 } from '@/modules/settings';
-import type { SettingsTabId } from '@/modules/settings';
+import type {
+  AccessSettingsSectionId,
+  ClientsSettingsSectionId,
+  InfrastructureSettingsSectionId,
+  SettingsTabId,
+} from '@/modules/settings';
+
+interface PendingNav {
+  tab: SettingsTabId;
+  section: string | null;
+}
 
 export function SettingsPage() {
   const { t } = useI18n();
@@ -25,24 +39,24 @@ export function SettingsPage() {
   const pathname = useLocation({ select: (loc) => loc.pathname });
   const [searchParams, updateParams] = useSyncedSearchParams();
   const rawTab = searchParams.get('tab');
-  const isLegacyMirrorsTab = pathname === '/settings' && rawTab === 'mirrors';
+  const rawSection = searchParams.get('section');
+  const legacyRedirect =
+    pathname === '/settings' ? resolveLegacySettingsRedirect(rawTab, searchParams) : null;
   const activeTab = resolveSettingsTab(rawTab);
+  const clientsSection = resolveClientsSection(rawSection);
+  const infraSection = resolveInfrastructureSection(rawSection);
+  const accessSection = resolveAccessSection(rawSection, isOwner);
 
   const [tabDirty, setTabDirty] = useState(false);
-  const [pendingTab, setPendingTab] = useState<SettingsTabId | null>(null);
+  const [pendingNav, setPendingNav] = useState<PendingNav | null>(null);
   const allowLeaveRef = useRef(false);
 
   const handleDirtyChange = useCallback((dirty: boolean) => {
     setTabDirty(dirty);
   }, []);
 
-  const tabTracksDirty =
-    activeTab !== 'system' &&
-    activeTab !== 'dns' &&
-    activeTab !== 'routing' &&
-    activeTab !== 'admins' &&
-    activeTab !== 'api-tokens';
-  const isDirty = !isLegacyMirrorsTab && tabTracksDirty && tabDirty;
+  const tabTracksDirty = activeTab === 'general' || activeTab === 'clients' || activeTab === 'integrations';
+  const isDirty = !legacyRedirect && tabTracksDirty && tabDirty;
 
   useDirtyGuard({
     isDirty,
@@ -57,23 +71,40 @@ export function SettingsPage() {
     enableBeforeUnload: false,
   });
 
-  if (isLegacyMirrorsTab) {
-    return <RouterRedirect to="/subscriptions?tab=mirrors&section=defaults" replace />;
+  if (legacyRedirect) {
+    return <RouterRedirect to={legacyRedirect} replace />;
   }
 
-  const commitTab = (nextTab: SettingsTabId) => {
+  const commitNav = (target: PendingNav) => {
     setTabDirty(false);
-    updateParams({ tab: nextTab, action: null }, { replace: false });
+    updateParams({ tab: target.tab, section: target.section, action: null }, { replace: false });
+  };
+
+  const requestNav = (target: PendingNav) => {
+    const sameTab = target.tab === activeTab;
+    const sameSection = target.section === rawSection;
+    if (sameTab && sameSection) return;
+    if (tabTracksDirty && tabDirty) {
+      setPendingNav(target);
+      return;
+    }
+    commitNav(target);
   };
 
   const handleTabSelect = (nextTab: SettingsTabId) => {
     if (nextTab === activeTab) return;
-    if (tabTracksDirty && tabDirty) {
-      setPendingTab(nextTab);
-      return;
-    }
-    commitTab(nextTab);
+    requestNav({ tab: nextTab, section: null });
   };
+
+  const accessOptions = [
+    ...(isOwner || accessSection === 'admins'
+      ? [{ value: 'admins' as const, label: t('settings.tabs.admins') }]
+      : []),
+    ...(isOwner || accessSection === 'api-tokens'
+      ? [{ value: 'api-tokens' as const, label: t('settings.tabs.apiTokens') }]
+      : []),
+    { value: 'system' as const, label: t('settings.tabs.system') },
+  ];
 
   const items = [
     {
@@ -83,60 +114,82 @@ export function SettingsPage() {
       content: <GeneralSettingsTab onDirtyChange={handleDirtyChange} />,
     },
     {
-      id: 'settings-tab-core',
-      value: 'core' as const,
-      label: t('settings.tabs.core'),
-      content: <CoreSettingsTab onDirtyChange={handleDirtyChange} />,
+      id: 'settings-tab-clients',
+      value: 'clients' as const,
+      label: t('settings.tabs.clients'),
+      content: (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SegmentedControl<ClientsSettingsSectionId>
+              aria-label={t('settings.sections.clientsAria')}
+              value={clientsSection}
+              onValueChange={(next) => requestNav({ tab: 'clients', section: next })}
+              options={[
+                { value: 'sub-page', label: t('settings.tabs.subPage') },
+                { value: 'templates', label: t('settings.tabs.templates') },
+              ]}
+            />
+          </div>
+          {clientsSection === 'templates' ? (
+            <CoreSettingsTab onDirtyChange={handleDirtyChange} />
+          ) : (
+            <SubPageSettingsTab onDirtyChange={handleDirtyChange} />
+          )}
+        </div>
+      ),
     },
     {
-      id: 'settings-tab-sub-page',
-      value: 'sub-page' as const,
-      label: t('settings.tabs.subPage'),
-      content: <SubPageSettingsTab onDirtyChange={handleDirtyChange} />,
+      id: 'settings-tab-infrastructure',
+      value: 'infrastructure' as const,
+      label: t('settings.tabs.infrastructure'),
+      content: (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <SegmentedControl<InfrastructureSettingsSectionId>
+              aria-label={t('settings.sections.infrastructureAria')}
+              value={infraSection}
+              onValueChange={(next) => requestNav({ tab: 'infrastructure', section: next })}
+              options={[
+                { value: 'dns', label: t('settings.tabs.dns') },
+                { value: 'routing', label: t('settings.tabs.routing') },
+              ]}
+            />
+          </div>
+          {infraSection === 'routing' ? <RoutingProfilesTab /> : <DnsSettingsTab />}
+        </div>
+      ),
     },
     {
-      id: 'settings-tab-dns',
-      value: 'dns' as const,
-      label: t('settings.tabs.dns'),
-      content: <DnsSettingsTab />,
-    },
-    {
-      id: 'settings-tab-routing',
-      value: 'routing' as const,
-      label: t('settings.tabs.routing'),
-      content: <RoutingProfilesTab />,
-    },
-    {
-      id: 'settings-tab-telegram',
-      value: 'telegram' as const,
-      label: t('settings.tabs.telegram'),
+      id: 'settings-tab-integrations',
+      value: 'integrations' as const,
+      label: t('settings.tabs.integrations'),
       content: <TelegramSettingsTab onDirtyChange={handleDirtyChange} />,
     },
-    ...(isOwner || activeTab === 'admins'
-      ? [
-          {
-            id: 'settings-tab-admins',
-            value: 'admins' as const,
-            label: t('settings.tabs.admins'),
-            content: <AdminsSettingsTab embedded />,
-          },
-        ]
-      : []),
-    ...(isOwner || activeTab === 'api-tokens'
-      ? [
-          {
-            id: 'settings-tab-api-tokens',
-            value: 'api-tokens' as const,
-            label: t('settings.tabs.apiTokens'),
-            content: <ApiTokensSettingsTab />,
-          },
-        ]
-      : []),
     {
-      id: 'settings-tab-system',
-      value: 'system' as const,
-      label: t('settings.tabs.system'),
-      content: <SystemTab />,
+      id: 'settings-tab-access',
+      value: 'access' as const,
+      label: t('settings.tabs.access'),
+      content: (
+        <div className="flex flex-col gap-4">
+          {accessOptions.length > 1 ? (
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <SegmentedControl<AccessSettingsSectionId>
+                aria-label={t('settings.sections.accessAria')}
+                value={accessSection}
+                onValueChange={(next) => requestNav({ tab: 'access', section: next })}
+                options={accessOptions}
+              />
+            </div>
+          ) : null}
+          {accessSection === 'admins' ? (
+            <AdminsSettingsTab embedded />
+          ) : accessSection === 'api-tokens' ? (
+            <ApiTokensSettingsTab />
+          ) : (
+            <SystemTab />
+          )}
+        </div>
+      ),
     },
   ];
 
@@ -149,15 +202,15 @@ export function SettingsPage() {
         onValueChange={handleTabSelect}
         variant="underline"
         aria-label={t('settings.tabsAria')}
-        listClassName="w-full"
+        listClassName="w-full md:flex-nowrap"
         items={items}
       />
 
       <ConfirmDialog
-        open={Boolean(pendingTab) || blocker.status === 'blocked'}
+        open={Boolean(pendingNav) || blocker.status === 'blocked'}
         onOpenChange={(open) => {
           if (!open) {
-            setPendingTab(null);
+            setPendingNav(null);
             blocker.reset?.();
           }
         }}
@@ -170,14 +223,14 @@ export function SettingsPage() {
           if (blocker.status === 'blocked') {
             allowLeaveRef.current = true;
             setTabDirty(false);
-            setPendingTab(null);
+            setPendingNav(null);
             blocker.proceed();
             return;
           }
-          if (!pendingTab) return;
-          const next = pendingTab;
-          setPendingTab(null);
-          commitTab(next);
+          if (!pendingNav) return;
+          const next = pendingNav;
+          setPendingNav(null);
+          commitNav(next);
         }}
       />
     </div>

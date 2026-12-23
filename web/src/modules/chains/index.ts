@@ -62,6 +62,13 @@ export type {
 } from './model/chainEntryPort';
 
 export {
+  CHAIN_QUICK_PRESETS,
+  buildChainQuickPresetDraft,
+  resolveChainQuickPreset,
+} from './model/chainQuickPresets';
+export type { ChainQuickPresetId, ChainQuickPresetSpec } from './model/chainQuickPresets';
+
+export {
   MAX_CHAIN_HOPS,
   buildCreateChainPayload,
   buildPatchChainPayload,
@@ -187,6 +194,8 @@ export { ChainProbeSection } from './ui/ChainProbeSection';
 export type { ChainProbeSectionProps } from './ui/ChainProbeSection';
 export { ChainProbeTable } from './ui/ChainProbeTable';
 export type { ChainProbeTableProps } from './ui/ChainProbeTable';
+export { ChainQuickPresetsBar } from './ui/ChainQuickPresetsBar';
+export type { ChainQuickPresetsBarProps } from './ui/ChainQuickPresetsBar';
 export { ChainsTable } from './ui/ChainsTable';
 export type { ChainStatusFilter, ChainsTableProps } from './ui/ChainsTable';
 export { HopCapsule } from './ui/HopCapsule';

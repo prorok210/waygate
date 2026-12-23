@@ -100,7 +100,7 @@ test.describe('Node Core Client Inbounds & Chain Inbound Selection (#261)', () =
     await previewView.getByRole('button', { name: /Close/i }).click();
 
     // Save & Apply -> read-only Core tab shows Client Inbounds spec card
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await page.getByRole('button', { name: 'Apply Now' }).click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${xrayNode.id}\\?tab=core`));
     const specCard = page.getByTestId('node-xray-inbounds-spec-card');
     await expect(specCard).toBeVisible();
@@ -127,7 +127,7 @@ test.describe('Node Core Client Inbounds & Chain Inbound Selection (#261)', () =
     await expect(page.locator('#chain-entry-port-input')).toHaveValue('2443');
     await expect(page.getByTestId('canvas-hop-inbound-0')).toContainText('vision-2443');
 
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await page.getByRole('button', { name: 'Apply Now' }).click();
     await expect(page).toHaveURL(/\/chains\/\d+/);
     const createdChainId = Number(page.url().split('/').pop());
     expect(createdChainId).toBeGreaterThan(0);
@@ -226,7 +226,7 @@ test.describe('Node Core Client Inbounds & Chain Inbound Selection (#261)', () =
     await expect(page.getByTestId('xray-inbound-row-primary')).not.toBeVisible();
     await expect(page.getByTestId('xray-restore-primary-btn')).toBeVisible();
 
-    await page.getByRole('button', { name: 'Save & Apply' }).click();
+    await page.getByRole('button', { name: 'Apply Now' }).click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${exitOnlyNode.id}\\?tab=core`));
     await expect(page.getByTestId('node-xray-inbounds-spec-empty')).toBeVisible();
 

@@ -22,7 +22,7 @@ export const subscriptionsEn = {
   resetFilters: 'Reset Filters',
   offline: 'Offline',
   searchLabel: 'Search subscriptions',
-  searchPlaceholder: 'Search name, username, email…',
+  searchPlaceholder: 'Search name, username, token…',
   userFilterLabel: 'Filter by user',
   allUsers: 'All users',
   statusFilterLabel: 'Subscription status filter',

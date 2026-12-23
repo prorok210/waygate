@@ -28,7 +28,13 @@ export interface ElementRecord {
   font: string;
 }
 
-export type Rule = 'icon-off-center' | 'text-clipped' | 'broken-image' | 'page-overflow-x';
+export type Rule =
+  | 'icon-off-center'
+  | 'text-clipped'
+  | 'broken-image'
+  | 'page-overflow-x'
+  | 'table-overflow-x'
+  | 'touch-target-small';
 
 export interface Violation {
   rule: Rule;
@@ -426,6 +432,47 @@ export function auditPage(
         culprits.length > 0 ? `; overflowing: ${culprits.join('; ')}` : ''
       }`,
     );
+  }
+
+  if (root === doc.body && viewportWidth >= 1024) {
+    const tableWrappers = doc.querySelectorAll('.waygate-table-scroll, div:has(> table)');
+    for (const wrapper of tableWrappers) {
+      if (!visible(wrapper)) continue;
+      const wStyle = styleOf(wrapper);
+      if (wStyle.overflowX !== 'auto' && wStyle.overflowX !== 'scroll') continue;
+      if (!wrapper.querySelector('table')) continue;
+      const overflowPx = Math.round(wrapper.scrollWidth - wrapper.clientWidth);
+      if (overflowPx > 1) {
+        const heading =
+          wrapper.parentElement?.querySelector('h2,h3')?.textContent ??
+          wrapper.querySelector('th')?.textContent ??
+          'table';
+        const key = `table "${clean(heading)}"`;
+        report(
+          'table-overflow-x',
+          key,
+          `desktop table horizontal overflow: ${wrapper.scrollWidth} > ${wrapper.clientWidth} px (+${overflowPx} px)`,
+        );
+      }
+    }
+  }
+
+  if (viewportWidth <= 767) {
+    for (const el of tracked) {
+      const isControl =
+        el.matches('button,select,[role=button],[role=tab],[role=radio],[role=switch]') ||
+        (el.localName === 'a' && el.hasAttribute('href') && styleOf(el).display !== 'inline');
+      if (!isControl) continue;
+      if ((el as HTMLButtonElement).disabled || el.getAttribute('aria-disabled') === 'true') continue;
+      const rect = rectOf(el);
+      if (rect.width < 35.5 || rect.height < 35.5) {
+        report(
+          'touch-target-small',
+          keyOf(el),
+          `mobile touch target below 36 px: ${Math.round(rect.width)}×${Math.round(rect.height)} px`,
+        );
+      }
+    }
   }
 
   return { elements, violations, docWidth, docHeight };

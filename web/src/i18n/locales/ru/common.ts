@@ -76,7 +76,7 @@ export const commonRu = {
     unknown: 'Неизвестно',
     active: 'Активен',
     limited: 'Лимит',
-    expired: 'Истекла',
+    expired: 'Истёк',
     critical: 'Критический',
     warning: 'Предупреждение',
     info: 'Инфо',

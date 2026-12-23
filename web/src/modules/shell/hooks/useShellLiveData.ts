@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import type { Schemas } from '@/api/types';
 import type { ToastInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { alertsApi, alertsKeys, alertsQueries } from '@/modules/alerts';
-import { metricsKeys, metricsQueries } from '@/modules/overview';
+import { metricsKeys } from '@/modules/overview';
 
 export interface UseShellLiveDataOptions {
   hasFiringAlertsOverride: boolean;
@@ -37,7 +37,6 @@ export function useShellLiveData({
   const [mutingAlertIds, setMutingAlertIds] = useState<Set<number>>(() => new Set());
   const [mutedAlertIds, setMutedAlertIds] = useState<Set<number>>(() => new Set());
   const [muteError, setMuteError] = useState<string | null>(null);
-  const lastSyncedSummaryAtRef = useRef<number>(0);
 
   const pruneMutedAlertIds = useCallback((items: ReadonlyArray<Schemas['AlertEventDTO']>) => {
     const activeIds = new Set(items.map((ev) => ev.id));
@@ -92,33 +91,6 @@ export function useShellLiveData({
       }
     });
   }, [hasFiringAlertsOverride, queryClient, pruneMutedAlertIds]);
-
-  const summaryQuery = useQuery({
-    ...metricsQueries.summary(),
-    enabled: !hasFiringAlertsOverride,
-    staleTime: 15_000,
-  });
-
-  useEffect(() => {
-    if (hasFiringAlertsOverride || !summaryQuery.data || !firingAlertsQuery.data) return;
-    if (summaryQuery.dataUpdatedAt === lastSyncedSummaryAtRef.current) return;
-    const expectedCount = Math.min(summaryQuery.data.active_alerts_count, 50);
-    if (expectedCount !== firingAlertsQuery.data.items.length) {
-      lastSyncedSummaryAtRef.current = summaryQuery.dataUpdatedAt;
-      void queryClient.invalidateQueries({
-        queryKey: alertsKeys.events({ state: 'firing', limit: 50 }),
-      });
-      void queryClient.invalidateQueries({
-        queryKey: alertsKeys.mutes(),
-      });
-    }
-  }, [
-    hasFiringAlertsOverride,
-    summaryQuery.data,
-    summaryQuery.dataUpdatedAt,
-    firingAlertsQuery.data,
-    queryClient,
-  ]);
 
   const firingAlerts = useMemo(
     () => firingAlertsOverride ?? firingAlertsQuery.data?.items ?? [],

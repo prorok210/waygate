@@ -218,7 +218,7 @@ describe('PR-4 audit regressions', () => {
         <UsersPage />
       </AuthProvider>,
     );
-    await screen.findByRole('heading', { name: 'Users & Subscriptions' });
+    await screen.findByRole('heading', { name: 'Users' });
     expect(screen.queryByRole('button', { name: 'New User' })).not.toBeInTheDocument();
     await user.keyboard('{Escape}');
     usersView.unmount();

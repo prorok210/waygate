@@ -103,7 +103,7 @@ export function UserDetailPage() {
       key: 'name',
       header: t('common.name'),
       renderCell: (sub) => (
-        <div className="flex max-w-[130px] min-w-0 flex-col gap-0.5 xl:max-w-none">
+        <div className="flex max-w-[130px] min-w-0 flex-col gap-0.5 xl:max-w-[200px]">
           <span
             translate="no"
             className="type-table truncate text-fg transition-colors duration-150 group-hover:text-accent-signal"
@@ -132,7 +132,7 @@ export function UserDetailPage() {
       key: 'traffic',
       header: t('users.columns.traffic'),
       renderCell: (sub) => (
-        <div className="min-w-[115px] xl:min-w-[160px]">
+        <div className="min-w-[110px] xl:min-w-[140px]">
           <QuotaDisplay
             usedBytes={sub.traffic_used_bytes}
             limitBytes={sub.traffic_limit_bytes}
@@ -160,6 +160,8 @@ export function UserDetailPage() {
       key: 'actions',
       header: t('users.columns.actions'),
       align: 'right',
+      stickyLast: true,
+      className: 'w-[1%] whitespace-nowrap pl-2 last:pr-3',
       renderCell: (sub) => (
         <div
           className="flex flex-nowrap items-center justify-end gap-1.5"

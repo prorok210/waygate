@@ -21,6 +21,7 @@ export const routingProfilesEn = {
   removeRuleAria: 'Remove rule',
   ruleActionLabel: 'Action',
   ruleNameLabel: 'Rule Label',
+  ruleNamePlaceholder: 'e.g. Bypass LAN, Block Ads',
   domainsLabel: 'Domains (comma-separated)',
   domainsPlaceholder: 'geosite:category-ads, domain:example.com',
   ipsLabel: 'IPs / GeoIP (comma-separated)',

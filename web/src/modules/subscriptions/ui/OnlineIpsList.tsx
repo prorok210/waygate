@@ -19,7 +19,7 @@ function renderIpChip(ip: string) {
       icon={<span className="size-1.5 rounded-full bg-series-teal" />}
       className="bg-teal-tint px-2 text-series-teal"
     >
-      <PillLabel translate="no" truncate className="mono max-w-[180px]">
+      <PillLabel translate="no" truncate className="mono max-w-[130px]">
         {ip}
       </PillLabel>
     </Pill>
