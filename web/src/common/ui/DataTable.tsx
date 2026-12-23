@@ -176,7 +176,9 @@ export function DataTable<T>({
           </div>
         </Fragment>
       ) : sortedRows.length === 0 ? (
-        <div className="px-5 py-4">{isFiltered && filteredEmptyState ? filteredEmptyState : emptyState}</div>
+        <div className="px-5 py-4 [&>div]:border-0 [&>div]:bg-transparent [&>div]:shadow-none">
+          {isFiltered && filteredEmptyState ? filteredEmptyState : emptyState}
+        </div>
       ) : (
         <Fragment key="datatable-rows">
           <div

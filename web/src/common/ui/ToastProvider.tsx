@@ -93,7 +93,7 @@ function ToastInner({
       <BaseToast.Viewport
         aria-live="polite"
         aria-relevant="additions"
-        className="pointer-events-none fixed top-3 right-3 left-3 z-[80] flex flex-col items-center gap-2 md:top-auto md:right-auto md:bottom-6 md:left-6 md:items-start"
+        className="pointer-events-none fixed top-3 right-3 left-3 z-80 flex flex-col items-center gap-2 md:top-auto md:right-auto md:bottom-6 md:left-1/2 md:-translate-x-1/2 md:items-center"
       >
         {manager.toasts.map((item) => {
           const isJsdom = typeof navigator !== 'undefined' && /jsdom/i.test(navigator.userAgent);
@@ -176,7 +176,7 @@ function ToastInner({
 
 export function ToastHost({ onRegister }: { onRegister: (api: ToastContextValue | null) => void }) {
   return (
-    <BaseToast.Provider timeout={5000} limit={10}>
+    <BaseToast.Provider timeout={5000} limit={4}>
       <ToastInner onRegister={onRegister} />
     </BaseToast.Provider>
   );
@@ -184,7 +184,7 @@ export function ToastHost({ onRegister }: { onRegister: (api: ToastContextValue 
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   return (
-    <BaseToast.Provider timeout={5000} limit={10}>
+    <BaseToast.Provider timeout={5000} limit={4}>
       <ToastInner>{children}</ToastInner>
     </BaseToast.Provider>
   );

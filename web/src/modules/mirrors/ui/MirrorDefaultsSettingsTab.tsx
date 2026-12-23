@@ -15,9 +15,13 @@ import { BoundZonesSection } from './BoundZonesSection';
 
 export interface MirrorDefaultsSettingsTabProps {
   onDirtyChange?: (dirty: boolean) => void;
+  canMutate?: boolean;
 }
 
-export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSettingsTabProps) {
+export function MirrorDefaultsSettingsTab({
+  onDirtyChange,
+  canMutate = true,
+}: MirrorDefaultsSettingsTabProps) {
   const { t } = useI18n();
   const state = useMirrorSettings(onDirtyChange);
 
@@ -101,12 +105,14 @@ export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSetti
       className="flex flex-col gap-5"
       onSubmit={(e) => {
         e.preventDefault();
+        if (!canMutate) return;
         state.handleSave();
       }}
     >
       {state.apiError ? <InlineAlertBanner severity="error" message={state.apiError} /> : null}
 
       <BoundZonesSection
+        canMutate={canMutate}
         zones={state.form.zones}
         dnsProviders={state.dnsProviders}
         pickerOpen={state.pickerOpen}
@@ -145,6 +151,7 @@ export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSetti
           >
             <Select
               id="mirror-defaults-strategy"
+              disabled={!canMutate}
               value={state.form.subdomain_strategy}
               onValueChange={(next) => state.setStrategy(next as Schemas['MirrorSubdomainStrategy'])}
               options={strategyOptions}
@@ -161,6 +168,7 @@ export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSetti
             >
               <TextInput
                 id="mirror-defaults-prefix"
+                disabled={!canMutate}
                 value={state.form.subdomain_prefix}
                 onChange={(e) => state.setPrefix(e.target.value)}
                 placeholder="cdn"
@@ -183,6 +191,7 @@ export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSetti
                   type="button"
                   variant="ghost"
                   size="sm"
+                  disabled={!canMutate}
                   aria-label={t('mirrors.form.regenerateSubdomain')}
                   title={t('mirrors.form.regenerateSubdomain')}
                   onClick={state.regeneratePreview}
@@ -205,6 +214,7 @@ export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSetti
                   type="button"
                   variant="ghost"
                   size="sm"
+                  disabled={!canMutate}
                   aria-label={t('mirrors.form.regenerateSubdomain')}
                   onClick={state.regeneratePreview}
                 >
@@ -221,6 +231,7 @@ export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSetti
           >
             <Select
               id="mirror-defaults-tls-mode"
+              disabled={!canMutate}
               value={state.form.default_tls_mode}
               onValueChange={(next) => state.setDefaultTlsMode(next as Schemas['MirrorDefaultTLSMode'])}
               options={tlsModeOptions}
@@ -231,6 +242,7 @@ export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSetti
             <FormField id="mirror-defaults-acme-provider" label={t('mirrors.form.acmeProviderLabel')}>
               <Select
                 id="mirror-defaults-acme-provider"
+                disabled={!canMutate}
                 value={state.form.default_acme_provider}
                 onValueChange={(next) => state.setDefaultAcmeProvider(next as Schemas['MirrorACMEProvider'])}
                 options={acmeProviderOptions}
@@ -249,6 +261,7 @@ export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSetti
               <TextInput
                 id="mirror-defaults-acme-email"
                 type="email"
+                disabled={!canMutate}
                 value={state.form.default_acme_email}
                 onChange={(e) => state.setDefaultAcmeEmail(e.target.value)}
                 placeholder={t('mirrors.form.acmeEmailPlaceholder')}
@@ -259,13 +272,16 @@ export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSetti
         </div>
 
         <div className="flex flex-col gap-3 rounded-lg border border-line-hairline bg-input p-3.5">
-          <label className="flex cursor-pointer items-start gap-2.5 text-fg">
+          <label
+            className={`flex items-start gap-2.5 text-fg ${!canMutate ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+          >
             <input
               id="mirror-defaults-auto-dns"
               type="checkbox"
               checked={state.form.default_auto_dns}
+              disabled={!canMutate}
               onChange={(e) => state.setDefaultAutoDns(e.target.checked)}
-              className="mt-0.5 size-4 accent-accent"
+              className="mt-0.5 size-4 accent-accent disabled:cursor-not-allowed"
             />
             <span className="flex flex-col gap-0.5">
               <span className="type-table">{t('mirrors.form.autoDnsLabel')}</span>
@@ -276,16 +292,18 @@ export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSetti
           {hasCloudflareZone ? (
             <label
               className={`flex items-start gap-2.5 ${
-                !state.form.default_auto_dns || isAlpn ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                !canMutate || !state.form.default_auto_dns || isAlpn
+                  ? 'cursor-not-allowed opacity-60'
+                  : 'cursor-pointer'
               } text-fg`}
             >
               <input
                 id="mirror-defaults-dns-proxied"
                 type="checkbox"
                 checked={state.form.default_dns_proxied}
-                disabled={!state.form.default_auto_dns || isAlpn}
+                disabled={!canMutate || !state.form.default_auto_dns || isAlpn}
                 onChange={(e) => state.setDefaultDnsProxied(e.target.checked)}
-                className="mt-0.5 size-4 accent-accent"
+                className="mt-0.5 size-4 accent-accent disabled:cursor-not-allowed"
               />
               <span className="flex flex-col gap-0.5">
                 <span className="type-table">{t('mirrors.form.dnsProxiedLabel')}</span>
@@ -299,29 +317,31 @@ export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSetti
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-divider pt-4">
-          {state.isDirty ? (
+        {canMutate ? (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-divider pt-4">
+            {state.isDirty ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                disabled={state.isSaving}
+                onClick={state.handleDiscard}
+              >
+                {t('settings.discardChanges')}
+              </Button>
+            ) : null}
             <Button
-              type="button"
-              variant="secondary"
+              type="submit"
+              variant="primary"
               size="md"
-              disabled={state.isSaving}
-              onClick={state.handleDiscard}
+              loading={state.isSaving}
+              disabled={state.isSaving || !state.isDirty}
+              data-testid="save-mirror-settings-button"
             >
-              {t('settings.discardChanges')}
+              {t('mirrors.settings.saveButton')}
             </Button>
-          ) : null}
-          <Button
-            type="submit"
-            variant="primary"
-            size="md"
-            loading={state.isSaving}
-            disabled={state.isSaving || !state.isDirty}
-            data-testid="save-mirror-settings-button"
-          >
-            {t('mirrors.settings.saveButton')}
-          </Button>
-        </div>
+          </div>
+        ) : null}
       </section>
     </form>
   );

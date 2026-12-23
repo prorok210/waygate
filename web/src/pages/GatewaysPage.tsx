@@ -5,6 +5,7 @@ import { useProbePreferences } from '@/common/hooks/useProbePreferences';
 import { Button, ConfirmDialog, Plus, SubHeaderStrip, useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { chainsQueries } from '@/modules/chains';
 import {
   GatewayFormDrawer,
@@ -37,6 +38,7 @@ function findBlockingChainsForGateway(
 
 export function GatewaysPage() {
   const { t } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const { toast } = useToast();
 
   const [protocolFilter, setProtocolFilter] = useState<'all' | Schemas['UpstreamProtocol']>('all');
@@ -119,9 +121,11 @@ export function GatewaysPage() {
         title={t('gateways.title')}
         freshness={t('gateways.freshness', { count: allGateways.length })}
         actions={
-          <Button variant="primary" size="md" leftIcon={<Plus size={16} />} onClick={handleOpenAdd}>
-            {t('gateways.add')}
-          </Button>
+          canMutate ? (
+            <Button variant="primary" size="md" leftIcon={<Plus size={16} />} onClick={handleOpenAdd}>
+              {t('gateways.add')}
+            </Button>
+          ) : undefined
         }
       />
 
@@ -145,6 +149,7 @@ export function GatewaysPage() {
           setFormOpen(true);
         }}
         onDelete={setDeleteTarget}
+        canMutate={canMutate}
       />
 
       <GatewayFormDrawer

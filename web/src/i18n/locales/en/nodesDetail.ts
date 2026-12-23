@@ -8,7 +8,7 @@ export const nodesDetailHostEn = {
   retryHostInfo: 'Retry Host Info',
   refreshHostInfo: 'Refresh Host Info',
   degradedNotice:
-    'Live host diagnostics require an active mTLS connection to the node agent. Other control-plane tabs (Telemetry, Core, and Providers) remain available.',
+    'Live host diagnostics require an active mTLS connection to the node agent. Other control-plane tabs (Telemetry, Core, and IP & DNS) remain available.',
   hostnameOs: 'Hostname & OS',
   kernelTcp: 'Kernel & TCP',
   ccPrefix: 'CC: {{cc}}',

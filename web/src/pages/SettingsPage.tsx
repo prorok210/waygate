@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { useLocation } from '@tanstack/react-router';
+import { useCallback, useRef, useState } from 'react';
+import { useBlocker, useLocation } from '@tanstack/react-router';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { ConfirmDialog, RouterRedirect, SubHeaderStrip, Tabs } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -25,17 +25,26 @@ export function SettingsPage() {
 
   const [tabDirty, setTabDirty] = useState(false);
   const [pendingTab, setPendingTab] = useState<SettingsTabId | null>(null);
+  const allowLeaveRef = useRef(false);
 
   const handleDirtyChange = useCallback((dirty: boolean) => {
     setTabDirty(dirty);
   }, []);
 
   const tabTracksDirty = activeTab !== 'system' && activeTab !== 'dns';
+  const isDirty = !isLegacyMirrorsTab && tabTracksDirty && tabDirty;
 
   useDirtyGuard({
-    isDirty: !isLegacyMirrorsTab && tabTracksDirty && tabDirty,
+    isDirty,
     scope: 'settings',
     message: t('settings.dirtyTabDialog.guardMessage'),
+  });
+
+  const blocker = useBlocker({
+    shouldBlockFn: ({ current, next }) =>
+      isDirty && !allowLeaveRef.current && current.pathname !== next.pathname,
+    withResolver: true,
+    enableBeforeUnload: false,
   });
 
   if (isLegacyMirrorsTab) {
@@ -107,9 +116,12 @@ export function SettingsPage() {
       />
 
       <ConfirmDialog
-        open={Boolean(pendingTab)}
+        open={Boolean(pendingTab) || blocker.status === 'blocked'}
         onOpenChange={(open) => {
-          if (!open) setPendingTab(null);
+          if (!open) {
+            setPendingTab(null);
+            blocker.reset?.();
+          }
         }}
         variant="destructive"
         title={t('settings.dirtyTabDialog.title')}
@@ -117,6 +129,13 @@ export function SettingsPage() {
         confirmLabel={t('settings.dirtyTabDialog.confirmLabel')}
         cancelLabel={t('settings.dirtyTabDialog.cancelLabel')}
         onConfirm={() => {
+          if (blocker.status === 'blocked') {
+            allowLeaveRef.current = true;
+            setTabDirty(false);
+            setPendingTab(null);
+            blocker.proceed();
+            return;
+          }
           if (!pendingTab) return;
           const next = pendingTab;
           setPendingTab(null);

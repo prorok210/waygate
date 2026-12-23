@@ -1,11 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { DndContext } from '@dnd-kit/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate, useParams } from '@tanstack/react-router';
+import { useBlocker, useNavigate, useParams } from '@tanstack/react-router';
 import { formatUtcTimestamp } from '@/common/format';
 import { readProbePreferences } from '@/common/probePreferences';
-import { Button, InlineAlertBanner, Probe, StatusBadge, SubHeaderStrip, useToast } from '@/common/ui';
+import { InlineAlertBanner, SubHeaderStrip, useToast } from '@/common/ui';
 import { useI18n, usePlural } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import {
   ChainCanvas,
   type ChainDeleteError,
@@ -28,6 +29,7 @@ import { gatewaysQueries } from '@/modules/gateways';
 import { useQuickCreateTransitInbound } from '@/modules/node-config';
 import { nodesKeys, nodesQueries } from '@/modules/nodes';
 import { subscriptionsKeys, subscriptionsQueries } from '@/modules/subscriptions';
+import { ChainDetailHeaderActions } from './ChainDetailHeaderActions';
 
 export interface ChainDetailPageProps {
   mode: 'create' | 'edit';
@@ -36,10 +38,12 @@ export interface ChainDetailPageProps {
 export function ChainDetailPage({ mode }: ChainDetailPageProps) {
   const { id } = useParams({ strict: false });
   const { t } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const plural = usePlural();
   const { toast } = useToast();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
+  const allowLeaveRef = useRef(false);
 
   const isCreate = mode === 'create';
   const { validChainId, detailQuery, isNotFoundError } = useChainDetail(id, !isCreate);
@@ -76,7 +80,10 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
     initialChain: chain,
     onSuccess: (saved, { applyAfterSave }) => {
       probes.clearProbe(saved.id);
-      if (isCreate) void navigate({ to: '/chains/$id', params: { id: String(saved.id) }, replace: true });
+      if (isCreate) {
+        allowLeaveRef.current = true;
+        void navigate({ to: '/chains/$id', params: { id: String(saved.id) }, replace: true });
+      }
       if (applyAfterSave) {
         void queryClient
           .refetchQueries({ queryKey: clusterKeys.pending(), type: 'active' })
@@ -104,6 +111,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
       });
       setDeleteOpen(false);
       setDeleteError(null);
+      allowLeaveRef.current = true;
       void navigate({ to: '/chains', replace: true });
     },
     onError: (err) => {
@@ -120,16 +128,26 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
   const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
   const quickTransit = useQuickCreateTransitInbound({ nodesById });
 
+  const blocker = useBlocker({
+    shouldBlockFn: () => canMutate && builder.isDirty && !allowLeaveRef.current,
+    withResolver: true,
+    enableBeforeUnload: false,
+  });
+
   const handleRequestBack = () => {
-    if (builder.isDirty) {
+    if (canMutate && builder.isDirty) {
       setLeaveConfirmOpen(true);
       return;
     }
+    allowLeaveRef.current = true;
     void navigate({ to: '/chains' });
   };
 
   const goBackToChains = () => void navigate({ to: '/chains' });
 
+  if (isCreate && !canMutate) {
+    return <ChainDetailGuardView kind="viewer-forbidden" onBack={goBackToChains} />;
+  }
   if (!isCreate && validChainId === null) {
     return <ChainDetailGuardView kind="invalid-id" onBack={goBackToChains} />;
   }
@@ -195,80 +213,32 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
         title={pageTitle}
         freshness={freshness}
         actions={
-          <div className="flex flex-wrap items-center gap-2">
-            <StatusBadge
-              variant={builder.draft.enabled ? 'active' : 'disabled'}
-              label={builder.draft.enabled ? t('common.enabled') : t('common.disabled')}
-              size="sm"
-            />
-            {builder.isDirty ? (
-              <StatusBadge variant="warning" label={t('chains.dialogModifiedBadge')} size="sm" />
-            ) : null}
-
-            {isCreate || builder.isDirty ? (
-              <Button variant="ghost" size="md" disabled={builder.isSaving} onClick={handleRequestBack}>
-                {t('common.cancel')}
-              </Button>
-            ) : null}
-
-            {chain ? (
-              <Button
-                variant="secondary"
-                size="md"
-                loading={isProbing}
-                leftIcon={<Probe size={15} />}
-                onClick={() =>
-                  void probes.runProbe({
-                    chainId: chain.id,
-                    probeUrl: probeUrl.trim() || undefined,
-                    payloadProbe,
-                  })
-                }
-              >
-                {t('chains.probeChain')}
-              </Button>
-            ) : null}
-
-            <Button
-              variant="secondary"
-              size="md"
-              data-testid="chain-save-apply-btn"
-              loading={builder.isSaving && builder.savingApplyMode === true}
-              disabled={!canSave || builder.isSaving}
-              onClick={builder.submitAndApply}
-            >
-              {builder.isSaving && builder.savingApplyMode === true
-                ? t('chains.savingBtn')
-                : t('chains.saveAndApply')}
-            </Button>
-
-            <Button
-              variant="primary"
-              size="md"
-              data-testid="chain-save-plan-btn"
-              loading={builder.isSaving && builder.savingApplyMode === false}
-              disabled={!canSave || builder.isSaving}
-              onClick={builder.submit}
-            >
-              {builder.isSaving && builder.savingApplyMode === false
-                ? t('chains.savingBtn')
-                : t('chains.saveToPlan')}
-            </Button>
-
-            {chain ? (
-              <Button
-                variant="danger-outline"
-                size="md"
-                disabled={builder.isSaving}
-                onClick={() => {
-                  setDeleteError(null);
-                  setDeleteOpen(true);
-                }}
-              >
-                {t('common.delete')}
-              </Button>
-            ) : null}
-          </div>
+          <ChainDetailHeaderActions
+            enabled={builder.draft.enabled}
+            isCreate={isCreate}
+            isDirty={builder.isDirty}
+            canMutate={canMutate}
+            hasChain={Boolean(chain)}
+            canSave={canSave}
+            isSaving={builder.isSaving}
+            savingApplyMode={builder.savingApplyMode}
+            isProbing={isProbing}
+            onRequestBack={handleRequestBack}
+            onProbe={() => {
+              if (!chain) return;
+              void probes.runProbe({
+                chainId: chain.id,
+                probeUrl: probeUrl.trim() || undefined,
+                payloadProbe,
+              });
+            }}
+            onSubmitAndApply={builder.submitAndApply}
+            onSubmit={builder.submit}
+            onRequestDelete={() => {
+              setDeleteError(null);
+              setDeleteOpen(true);
+            }}
+          />
         }
       />
 
@@ -299,6 +269,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
       ) : null}
 
       <ChainMetadataForm
+        canMutate={canMutate}
         draft={builder.draft}
         entryPortInput={builder.entryPortInput}
         defaultEntryPort={builder.defaultEntryPort}
@@ -334,9 +305,10 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
       />
 
       <DndContext {...builder.dnd.dndContextProps}>
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[272px_minmax(0,1fr)]">
-          <div className="order-2 xl:order-1">
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-[248px_minmax(0,1fr)] xl:grid-cols-[272px_minmax(0,1fr)]">
+          <div className="order-2 lg:order-1">
             <ResourceCatalogPanel
+              canMutate={canMutate}
               draft={builder.draft}
               nodes={nodes}
               gateways={gateways}
@@ -344,8 +316,9 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
             />
           </div>
 
-          <div className="order-1 min-w-0 xl:order-2">
+          <div className="order-1 min-w-0 lg:order-2">
             <ChainCanvas
+              canMutate={canMutate}
               chain={chain}
               draft={builder.draft}
               analysis={builder.analysis}
@@ -366,7 +339,9 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
               onMoveLeft={builder.handleMoveLeft}
               onMoveRight={builder.handleMoveRight}
               onRemoveHop={builder.handleRemoveHop}
-              onCreateCompatibleTransit={(nodeId) => quickTransit.createCompatibleTransit(nodeId)}
+              onCreateCompatibleTransit={
+                canMutate ? (nodeId) => quickTransit.createCompatibleTransit(nodeId) : undefined
+              }
               onZoomScaleChange={builder.dnd.setCanvasScale}
               onClearProbe={probes.clearProbe}
             />
@@ -383,7 +358,7 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
         />
       </DndContext>
 
-      {chain ? (
+      {chain && canMutate ? (
         <ChainProbeSection
           chain={chain}
           nodes={nodes}
@@ -400,11 +375,21 @@ export function ChainDetailPage({ mode }: ChainDetailPageProps) {
       <ChainDetailDialogs
         chain={chain}
         boundSubCount={boundSubCount}
-        leaveConfirmOpen={leaveConfirmOpen}
-        onLeaveConfirmOpenChange={setLeaveConfirmOpen}
+        leaveConfirmOpen={leaveConfirmOpen || blocker.status === 'blocked'}
+        onLeaveConfirmOpenChange={(open) => {
+          if (!open) {
+            setLeaveConfirmOpen(false);
+            blocker.reset?.();
+          }
+        }}
         onConfirmLeave={() => {
+          allowLeaveRef.current = true;
           setLeaveConfirmOpen(false);
-          void navigate({ to: '/chains' });
+          if (blocker.status === 'blocked') {
+            blocker.proceed();
+          } else {
+            void navigate({ to: '/chains' });
+          }
         }}
         deleteOpen={deleteOpen}
         deletePending={deleteMutation.isPending}

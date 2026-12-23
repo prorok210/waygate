@@ -12,7 +12,13 @@ export type GraphValidationIssueCode =
   | 'gatewayNotPermitted'
   | 'hopsRange'
   | 'hop0MustBeNode'
-  | 'needsTerminatingNode';
+  | 'needsTerminatingNode'
+  | 'haproxyProxyV2MismatchOn'
+  | 'haproxyProxyV2MismatchOff'
+  | 'haproxyMixedProxyV2Port'
+  | 'haproxySniRoutingDisabledPort'
+  | 'haproxySniRequired'
+  | 'haproxyDuplicateSni';
 
 const ISSUE_KEY_BY_CODE: Record<GraphValidationIssueCode, I18nKey> = {
   nameRequired: 'chains.validation.nameRequired',
@@ -26,6 +32,12 @@ const ISSUE_KEY_BY_CODE: Record<GraphValidationIssueCode, I18nKey> = {
   hopsRange: 'chains.validation.hopsRange',
   hop0MustBeNode: 'chains.validation.hop0MustBeNode',
   needsTerminatingNode: 'chains.validation.needsTerminatingNode',
+  haproxyProxyV2MismatchOn: 'chains.validation.haproxyProxyV2MismatchOn',
+  haproxyProxyV2MismatchOff: 'chains.validation.haproxyProxyV2MismatchOff',
+  haproxyMixedProxyV2Port: 'chains.validation.haproxyMixedProxyV2Port',
+  haproxySniRoutingDisabledPort: 'chains.validation.haproxySniRoutingDisabledPort',
+  haproxySniRequired: 'chains.validation.haproxySniRequired',
+  haproxyDuplicateSni: 'chains.validation.haproxyDuplicateSni',
 };
 
 export function formatLocalizedChainIssue(

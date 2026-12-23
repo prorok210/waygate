@@ -136,7 +136,11 @@ export function MirrorFormACMESection({
 
       <div className="flex flex-col gap-3 rounded-md border border-line-hairline bg-input p-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="type-label text-fg">{t('mirrors.form.dnsSectionTitle')}</span>
+          <span className="type-label text-fg">
+            {values.tls_mode === 'custom_pem'
+              ? t('mirrors.form.dnsAutomationTitle')
+              : t('mirrors.form.dnsSectionTitle')}
+          </span>
           {isZoneBound && boundProvider ? (
             <Pill size="sm" className="border-line-hairline bg-muted-tint text-fg-secondary">
               {`${boundProvider.provider.name} · ${boundProvider.provider.kind}`}

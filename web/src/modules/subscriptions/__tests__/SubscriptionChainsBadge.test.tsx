@@ -76,7 +76,7 @@ describe('SubscriptionChainsBadge', () => {
 
     const popover = await screen.findByTestId('subscription-chains-popover');
     expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    expect(popover.className).toContain('z-[60]');
+    expect(popover.className).toContain('z-70');
     expect(within(popover).getByText('More Chains')).toBeInTheDocument();
     expect(within(popover).getByText('2')).toBeInTheDocument();
 

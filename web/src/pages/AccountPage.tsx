@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { useBlocker } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { ConfirmDialog, Pill, StatusBadge, SubHeaderStrip, Tabs } from '@/common/ui';
@@ -28,11 +29,20 @@ export function AccountPage() {
 
   const [passwordDirty, setPasswordDirty] = useState(false);
   const [pendingTab, setPendingTab] = useState<AccountTabId | null>(null);
+  const allowLeaveRef = useRef(false);
+  const isDirty = activeTab === 'security' && passwordDirty;
 
   useDirtyGuard({
-    isDirty: activeTab === 'security' && passwordDirty,
+    isDirty,
     scope: 'account',
     message: t('account.dirtyTabDialog.guardMessage'),
+  });
+
+  const blocker = useBlocker({
+    shouldBlockFn: ({ current, next }) =>
+      isDirty && !allowLeaveRef.current && current.pathname !== next.pathname,
+    withResolver: true,
+    enableBeforeUnload: false,
   });
 
   const commitTab = (nextTab: AccountTabId) => {
@@ -105,9 +115,12 @@ export function AccountPage() {
       />
 
       <ConfirmDialog
-        open={Boolean(pendingTab)}
+        open={Boolean(pendingTab) || blocker.status === 'blocked'}
         onOpenChange={(open) => {
-          if (!open) setPendingTab(null);
+          if (!open) {
+            setPendingTab(null);
+            blocker.reset?.();
+          }
         }}
         variant="destructive"
         title={t('account.dirtyTabDialog.title')}
@@ -115,6 +128,13 @@ export function AccountPage() {
         confirmLabel={t('account.dirtyTabDialog.confirmLabel')}
         cancelLabel={t('account.dirtyTabDialog.cancelLabel')}
         onConfirm={() => {
+          if (blocker.status === 'blocked') {
+            allowLeaveRef.current = true;
+            setPasswordDirty(false);
+            setPendingTab(null);
+            blocker.proceed();
+            return;
+          }
           if (!pendingTab) return;
           const target = pendingTab;
           setPasswordDirty(false);

@@ -33,6 +33,9 @@ export interface ConfirmDialogProps {
 }
 
 interface ConfirmDialogInnerProps extends Omit<ConfirmDialogProps, 'open'> {
+  acked: boolean;
+  onAckedChange: (acked: boolean) => void;
+  lockDismissal: boolean;
   cancelRef: RefObject<HTMLButtonElement | null>;
   titleRef: RefObject<HTMLHeadingElement | null>;
 }
@@ -51,11 +54,13 @@ function ConfirmDialogInner({
   blockingItems = [],
   requireAckCheckbox,
   children,
+  acked,
+  onAckedChange,
+  lockDismissal,
   cancelRef,
   titleRef,
 }: ConfirmDialogInnerProps) {
   const labels = useOverlayLabels();
-  const [acked, setAcked] = useState(false);
 
   const resolvedConfirmLabel = confirmLabel ?? labels.confirm;
   const resolvedCancelLabel = cancelLabel ?? labels.cancel;
@@ -65,6 +70,7 @@ function ConfirmDialogInner({
 
   const isConflict = variant === 'conflict-409';
   const isDestructive = variant === 'destructive';
+  const isRecoveryCodes = variant === 'recovery-codes';
   const confirmDisabled = loading || (Boolean(requireAckCheckbox) && !acked);
 
   return (
@@ -97,7 +103,9 @@ function ConfirmDialogInner({
             </BaseAlertDialog.Description>
           </div>
         </div>
-        <CloseButton aria-label={resolvedCloseLabel} onClick={() => onOpenChange(false)} />
+        {!lockDismissal ? (
+          <CloseButton aria-label={resolvedCloseLabel} onClick={() => onOpenChange(false)} />
+        ) : null}
       </div>
 
       {blockingItems.length > 0 ? (
@@ -130,7 +138,7 @@ function ConfirmDialogInner({
           <input
             type="checkbox"
             checked={acked}
-            onChange={(e) => setAcked(e.target.checked)}
+            onChange={(e) => onAckedChange(e.target.checked)}
             className="size-4 accent-accent"
           />
           <span className="type-table text-fg">{requireAckCheckbox}</span>
@@ -138,7 +146,7 @@ function ConfirmDialogInner({
       ) : null}
 
       <div className="mt-6 flex flex-wrap items-center justify-end gap-2">
-        {!isConflict ? (
+        {!isConflict && !isRecoveryCodes ? (
           <BaseAlertDialog.Close
             render={<Button ref={cancelRef} variant="secondary" size="md" disabled={loading} />}
           >
@@ -170,13 +178,16 @@ function ConfirmDialogInner({
 
 export function ConfirmDialog({ open, onOpenChange, ...rest }: ConfirmDialogProps) {
   const [sessionKey, setSessionKey] = useState(0);
+  const [acked, setAcked] = useState(false);
   const [prevOpen, setPrevOpen] = useState(open);
   if (open !== prevOpen) {
     setPrevOpen(open);
     if (open) {
       setSessionKey((k) => k + 1);
+      setAcked(false);
     }
   }
+  const lockDismissal = rest.variant === 'recovery-codes' && Boolean(rest.requireAckCheckbox) && !acked;
 
   const cancelRef = useRef<HTMLButtonElement | null>(null);
   const titleRef = useRef<HTMLHeadingElement | null>(null);
@@ -213,11 +224,17 @@ export function ConfirmDialog({ open, onOpenChange, ...rest }: ConfirmDialogProp
   );
 
   return (
-    <BaseAlertDialog.Root open={open} onOpenChange={(next) => onOpenChange(next)}>
+    <BaseAlertDialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && lockDismissal) return;
+        onOpenChange(next);
+      }}
+    >
       <BaseAlertDialog.Portal>
         <BaseAlertDialog.Backdrop
           data-slot="alert-dialog-backdrop"
-          className="fixed inset-0 z-[70] m-0 border-0 bg-backdrop p-0 backdrop-blur-[2px] transition-opacity duration-150 ease-out data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:opacity-0"
+          className="fixed inset-0 z-60 m-0 border-0 bg-backdrop p-0 backdrop-blur-[2px] transition-opacity duration-150 ease-out data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:opacity-0"
         />
         <BaseAlertDialog.Popup
           ref={setPopupNode}
@@ -225,7 +242,7 @@ export function ConfirmDialog({ open, onOpenChange, ...rest }: ConfirmDialogProp
           initialFocus={() => cancelRef.current ?? titleRef.current ?? true}
           finalFocus={() => previousActiveRef.current ?? true}
           className={cn(
-            'fixed top-1/2 left-1/2 z-[70] m-0 w-[calc(100vw-24px)] max-w-[460px] -translate-x-1/2 -translate-y-1/2',
+            'fixed top-1/2 left-1/2 z-60 m-0 w-[calc(100vw-24px)] max-w-[460px] -translate-x-1/2 -translate-y-1/2',
             'rounded-xl border border-line-rim bg-elevated p-6 shadow-overlay',
             'transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0',
             'overscroll-contain focus-visible:outline-none focus-visible:shadow-overlay',
@@ -234,6 +251,9 @@ export function ConfirmDialog({ open, onOpenChange, ...rest }: ConfirmDialogProp
           <ConfirmDialogInner
             key={sessionKey}
             onOpenChange={onOpenChange}
+            acked={acked}
+            onAckedChange={setAcked}
+            lockDismissal={lockDismissal}
             cancelRef={cancelRef}
             titleRef={titleRef}
             {...rest}

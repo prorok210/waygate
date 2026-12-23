@@ -17,6 +17,7 @@ export interface CanvasHopTransitInboundSelectProps {
   onChange: (nextTag: string) => void;
   onFallbackChange?: (nextTag: string) => void;
   onCreateCompatible?: () => void;
+  canMutate?: boolean;
 }
 
 export function CanvasHopTransitInboundSelect({
@@ -34,6 +35,7 @@ export function CanvasHopTransitInboundSelect({
   onChange,
   onFallbackChange,
   onCreateCompatible,
+  canMutate = true,
 }: CanvasHopTransitInboundSelectProps) {
   const { t } = useI18n();
   const trimmed = value.trim();
@@ -51,6 +53,7 @@ export function CanvasHopTransitInboundSelect({
         <Select
           id={`hop-transit-inbound-${index}`}
           size="sm"
+          disabled={!canMutate}
           ariaLabel={`${t('chains.transitInboundLabel')} ${t('chains.hopBadge', { index })}`}
           value={value}
           onValueChange={onChange}
@@ -105,6 +108,7 @@ export function CanvasHopTransitInboundSelect({
             <Select
               id={`hop-fallback-transit-inbound-${index}`}
               size="sm"
+              disabled={!canMutate}
               ariaLabel={`${t('chains.fallbackTransitInboundLabel')} ${t('chains.hopBadge', { index })}`}
               value={fallbackValue}
               onValueChange={onFallbackChange}
@@ -136,7 +140,7 @@ export function CanvasHopTransitInboundSelect({
           </div>
         </div>
       ) : null}
-      {showCreateCompatibleAction && onCreateCompatible ? (
+      {canMutate && showCreateCompatibleAction && onCreateCompatible ? (
         <Button
           type="button"
           variant="secondary"

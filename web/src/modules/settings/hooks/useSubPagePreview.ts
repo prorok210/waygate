@@ -213,6 +213,7 @@ export function useSubPagePreview(onDirtyChange: (dirty: boolean) => void) {
   };
 
   const refreshPreview = () => {
+    if (!canMutate) return;
     const payload = localizeValidation();
     if (!payload) return;
     setPreviewError(null);

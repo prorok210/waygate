@@ -538,7 +538,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await injectSessionCookies(page, api);
       await page.goto('/alerts');
       await page.locator('#alerts-tab-rules').click();
-      await page.getByRole('button', { name: 'New Custom Rule', exact: true }).first().click();
+      await page.getByRole('button', { name: 'New Rule', exact: true }).first().click();
 
       await page.locator('#rule-name').fill(ruleName);
       await selectRadixOption(page, page.locator('#rule-metric'), 'cpu_pct');

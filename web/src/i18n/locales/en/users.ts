@@ -43,7 +43,7 @@ export const usersEn = {
     rotateTitle: 'Rotate token for {{name}}?',
     rotateTitleFallback: 'Rotate subscription token?',
     rotateDesc:
-      'Rotates sub_token, vless_uuid, and all chain client_uuids, syncs active nodes, and invalidates mirror caches. Clients must refresh their subscription URL to reconnect.',
+      'Issues a new subscription URL and replaces all VPN client credentials (UUIDs), syncs active nodes, and clears mirror caches. Clients must refresh their subscription URL to reconnect.',
     rotatedTitle: 'Subscription token rotated',
     rotateFailedTitle: 'Rotation failed',
   },
@@ -84,8 +84,12 @@ export const usersEn = {
     disableDialogDesc:
       'Disabling this user immediately removes all owned subscriptions from Xray / sing-box and causes public subscription endpoints to return unavailable until re-enabled.',
     deleteDialogTitle: 'Delete user {{username}}?',
+    deleteDialogDescOne:
+      'This permanently deletes {{username}} and cascades deletion to {{count}} owned subscription. Active Xray / sing-box access will be revoked immediately.',
+    deleteDialogDescFew:
+      'This permanently deletes {{username}} and cascades deletion to all {{count}} owned subscriptions. Active Xray / sing-box access will be revoked immediately.',
     deleteDialogDesc:
-      'This permanently deletes {{username}} and cascades deletion to all {{count}} owned subscription(s). Active Xray / sing-box access will be revoked immediately.',
+      'This permanently deletes {{username}} and cascades deletion to all {{count}} owned subscriptions. Active Xray / sing-box access will be revoked immediately.',
     deleteSubTitle: 'Delete subscription {{name}}?',
     deleteSubFallback: 'Delete subscription?',
     deleteSubDesc:

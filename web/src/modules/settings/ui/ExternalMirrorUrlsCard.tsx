@@ -12,6 +12,7 @@ import {
   useToast,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { useGeneralSettings } from '../hooks/useGeneralSettings';
 import {
   type GeneralFieldErrorCode,
@@ -44,6 +45,7 @@ const noopDirty = () => {};
 
 export function ExternalMirrorUrlsCard({ onDirtyChange }: ExternalMirrorUrlsCardProps) {
   const { t } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const { toast } = useToast();
   const state = useGeneralSettings(onDirtyChange ?? noopDirty);
   const [newUrlInput, setNewUrlInput] = useState('');
@@ -107,6 +109,7 @@ export function ExternalMirrorUrlsCard({ onDirtyChange }: ExternalMirrorUrlsCard
       className="waygate-card flex flex-col gap-5 rounded-lg border border-line-hairline bg-surface p-5 sm:p-6"
       onSubmit={(event) => {
         event.preventDefault();
+        if (!canMutate) return;
         addRawCandidates(newUrlInput);
       }}
     >
@@ -128,49 +131,51 @@ export function ExternalMirrorUrlsCard({ onDirtyChange }: ExternalMirrorUrlsCard
         <InlineAlertBanner severity="error" code={state.apiError.code} message={state.apiError.message} />
       ) : null}
 
-      <FormField
-        id="mirrors-external-sub-mirror-urls"
-        label={t('mirrors.external.addUrlLabel')}
-        error={inputError ?? state.fieldErrors.sub_mirror_urls}
-        helperText={t('mirrors.external.urlsHelper')}
-      >
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <TextInput
-            id="mirrors-external-sub-mirror-urls"
-            name="external_sub_mirror_urls"
-            type="url"
-            spellCheck={false}
-            monospace
-            value={newUrlInput}
-            onChange={(event) => {
-              setNewUrlInput(event.target.value);
-              if (inputError) setInputError(null);
-            }}
-            onPaste={(event) => {
-              const pasted = event.clipboardData.getData('text');
-              if (pasted.includes('\n')) {
-                event.preventDefault();
-                addRawCandidates(pasted);
-              }
-            }}
-            placeholder={t('mirrors.external.urlsPlaceholder')}
-            disabled={state.isSaving}
-            hasError={Boolean(inputError ?? state.fieldErrors.sub_mirror_urls)}
-            className="flex-1"
-          />
-          <Button
-            type="submit"
-            variant="primary"
-            size="md"
-            leftIcon={<Plus size={14} />}
-            loading={state.isSaving}
-            disabled={state.isSaving || !newUrlInput.trim()}
-            data-testid="add-external-mirror-url-button"
-          >
-            {t('mirrors.external.addUrlButton')}
-          </Button>
-        </div>
-      </FormField>
+      {canMutate ? (
+        <FormField
+          id="mirrors-external-sub-mirror-urls"
+          label={t('mirrors.external.addUrlLabel')}
+          error={inputError ?? state.fieldErrors.sub_mirror_urls}
+          helperText={t('mirrors.external.urlsHelper')}
+        >
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <TextInput
+              id="mirrors-external-sub-mirror-urls"
+              name="external_sub_mirror_urls"
+              type="url"
+              spellCheck={false}
+              monospace
+              value={newUrlInput}
+              onChange={(event) => {
+                setNewUrlInput(event.target.value);
+                if (inputError) setInputError(null);
+              }}
+              onPaste={(event) => {
+                const pasted = event.clipboardData.getData('text');
+                if (pasted.includes('\n')) {
+                  event.preventDefault();
+                  addRawCandidates(pasted);
+                }
+              }}
+              placeholder={t('mirrors.external.urlsPlaceholder')}
+              disabled={state.isSaving}
+              hasError={Boolean(inputError ?? state.fieldErrors.sub_mirror_urls)}
+              className="flex-1"
+            />
+            <Button
+              type="submit"
+              variant="primary"
+              size="md"
+              leftIcon={<Plus size={14} />}
+              loading={state.isSaving}
+              disabled={state.isSaving || !newUrlInput.trim()}
+              data-testid="add-external-mirror-url-button"
+            >
+              {t('mirrors.external.addUrlButton')}
+            </Button>
+          </div>
+        </FormField>
+      ) : null}
 
       {urls.length > 0 ? (
         <div className="flex flex-col gap-2" data-testid="external-mirror-url-list">
@@ -182,7 +187,7 @@ export function ExternalMirrorUrlsCard({ onDirtyChange }: ExternalMirrorUrlsCard
                 data-testid="external-mirror-url-item"
                 className="flex items-center justify-between gap-2 rounded-lg border border-line-hairline bg-input px-3 py-2"
               >
-                <span translate="no" className="type-mono-sm min-w-0 truncate text-fg">
+                <span translate="no" className="type-mono-sm min-w-0 break-all whitespace-normal text-fg">
                   {url}
                 </span>
                 <div className="flex shrink-0 items-center gap-1">
@@ -195,17 +200,19 @@ export function ExternalMirrorUrlsCard({ onDirtyChange }: ExternalMirrorUrlsCard
                   >
                     {isCopied ? <Check size={13} /> : <Copy size={13} />}
                   </Button>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    disabled={state.isSaving}
-                    aria-label={t('mirrors.external.removeUrlAria', { url })}
-                    className="text-fg-secondary hover:text-crit"
-                    onClick={() => handleRemoveUrl(url)}
-                  >
-                    <Trash size={14} />
-                  </Button>
+                  {canMutate ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={state.isSaving}
+                      aria-label={t('mirrors.external.removeUrlAria', { url })}
+                      className="text-fg-secondary hover:text-crit"
+                      onClick={() => handleRemoveUrl(url)}
+                    >
+                      <Trash size={14} />
+                    </Button>
+                  ) : null}
                 </div>
               </div>
             );

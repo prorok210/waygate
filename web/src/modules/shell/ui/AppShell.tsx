@@ -183,7 +183,7 @@ function AppShellLayout({
         ssePaused={effectivePaused}
         firingAlerts={firingAlerts}
         activeMutes={activeMutes}
-        onMuteAlert1h={onMuteAlert1h}
+        onMuteAlert1h={isViewer ? undefined : onMuteAlert1h}
         onInspectAlert={onInspectAlert}
         mutingAlertIds={mutingAlertIds}
         mutedAlertIds={mutedAlertIds}

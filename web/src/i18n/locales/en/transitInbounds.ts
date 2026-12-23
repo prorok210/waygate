@@ -41,7 +41,7 @@ export const transitInboundsEn = {
   anytlsTlsOnlyHint:
     'AnyTLS transit requires TLS security and is supported only on sing-box → sing-box edges.',
   errAnytlsPaddingScheme: 'Padding scheme allows up to 64 non-empty lines without control characters.',
-  errAnytlsIdleDuration: 'Must be a positive Go duration (for example 30s or 2m).',
+  errAnytlsIdleDuration: 'Must be a positive duration (for example 30s or 2m).',
   errAnytlsMinIdle: 'Minimum idle sessions must be an integer between 0 and 1024.',
   securityLabel: 'Security Mode',
   errTagRequired: 'Tag is required.',

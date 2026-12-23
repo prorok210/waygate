@@ -1,13 +1,9 @@
 import { useState } from 'react';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
-import { Button, FormField, InlineAlertBanner, StatusBadge, TextInput } from '@/common/ui';
+import { FormField, InlineAlertBanner, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
-import {
-  createDefaultIngressState,
-  getDefaultPortPlaceholder,
-  serializeIngressConfig,
-} from '../model/ingressSerializer';
+import { createDefaultIngressState, getDefaultPortPlaceholder } from '../model/ingressSerializer';
 import type { IngressBuilderState } from '../model/ingressSerializer';
 import { IngressProtocolBadge } from './IngressProtocolBadge';
 import { IngressProtocolFields } from './IngressProtocolFields';
@@ -18,7 +14,6 @@ export interface IngressConfigFormProps {
   onChange?: (next: IngressBuilderState) => void;
   externalError?: string | null;
   onValidationError?: (error: string | null) => void;
-  onGenerateRawConfig: (rawConfig: string, protocol: Schemas['UpstreamProtocol']) => void;
   className?: string;
 }
 
@@ -38,21 +33,17 @@ export function IngressConfigForm({
   onChange,
   externalError,
   onValidationError,
-  onGenerateRawConfig,
   className,
 }: IngressConfigFormProps) {
   const { t } = useI18n();
   const [internalState, setInternalState] = useState<IngressBuilderState>(() =>
     createDefaultIngressState(initialProtocol),
   );
-  const [localError, setLocalError] = useState<string | null>(null);
-
   const isControlled = value !== undefined && onChange !== undefined;
   const state = isControlled ? value : internalState;
-  const buildError = onValidationError !== undefined ? (externalError ?? null) : localError;
+  const buildError = onValidationError !== undefined ? (externalError ?? null) : null;
 
   const commitState = (next: IngressBuilderState) => {
-    setLocalError(null);
     onValidationError?.(null);
     if (isControlled) {
       onChange(next);
@@ -72,19 +63,6 @@ export function IngressConfigForm({
     commitState({ ...state, [key]: fieldValue });
   };
 
-  const handleBuild = () => {
-    const { raw, error } = serializeIngressConfig(state);
-    if (error) {
-      setLocalError(error);
-      onValidationError?.(error);
-      return;
-    }
-    setLocalError(null);
-    onValidationError?.(null);
-    onGenerateRawConfig(raw, state.protocol);
-  };
-
-  const isConfirmedNodeIngress = state.protocol === 'vless';
   const cardTitle =
     state.protocol === 'vless'
       ? t('gateways.cardTitleVless')
@@ -132,17 +110,9 @@ export function IngressConfigForm({
         })}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-divider pb-3">
-        <div className="flex items-center gap-2.5">
-          <IngressProtocolBadge protocol={state.protocol} />
-          <span className="type-table text-fg">{cardTitle}</span>
-        </div>
-
-        <StatusBadge
-          tone={isConfirmedNodeIngress ? 'teal' : 'muted'}
-          label={isConfirmedNodeIngress ? t('gateways.scopeConfirmedNode') : t('gateways.scopeGatewayRaw')}
-          size="sm"
-        />
+      <div className="flex flex-wrap items-center gap-2.5 border-b border-line-divider pb-3">
+        <IngressProtocolBadge protocol={state.protocol} />
+        <span className="type-table text-fg">{cardTitle}</span>
       </div>
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -171,15 +141,6 @@ export function IngressConfigForm({
       <IngressProtocolFields state={state} onUpdate={update} />
 
       {buildError ? <InlineAlertBanner severity="error" message={buildError} /> : null}
-
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-divider pt-3">
-        <span className="type-meta text-fg-muted">
-          {isConfirmedNodeIngress ? t('gateways.scopeConfirmedHint') : t('gateways.scopeGatewayRawHint')}
-        </span>
-        <Button variant="secondary" size="sm" onClick={handleBuild}>
-          {t('gateways.applyToRaw')}
-        </Button>
-      </div>
     </div>
   );
 }

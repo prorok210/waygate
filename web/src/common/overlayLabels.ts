@@ -12,6 +12,7 @@ export interface OverlayLabels {
   discardChanges: string;
   dismissNotification: string;
   optionalField: string;
+  breadcrumbAria: string;
 }
 
 export const DEFAULT_OVERLAY_LABELS: OverlayLabels = {
@@ -26,6 +27,7 @@ export const DEFAULT_OVERLAY_LABELS: OverlayLabels = {
   discardChanges: 'Discard Changes',
   dismissNotification: 'Dismiss notification',
   optionalField: 'Optional',
+  breadcrumbAria: 'Breadcrumb',
 };
 
 export const OverlayLabelsContext = createContext<OverlayLabels>(DEFAULT_OVERLAY_LABELS);

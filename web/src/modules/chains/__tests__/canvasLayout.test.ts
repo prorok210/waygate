@@ -110,16 +110,17 @@ describe('canvasLayout zoom & auto-fit math', () => {
     expect(computeAutoFitScale(0, w3)).toBe(1);
     expect(computeAutoFitScale(Number.NaN, w3)).toBe(1);
 
-    // Compact desktop floor keeps 2-4 hop chains readable at 85-100%
+    // Auto-fit allows scaling down cleanly so 2-4 hop chains never clip off the right edge
     for (const hops of [2, 3, 4]) {
       const scale = computeAutoFitScale(
         1040,
         computeNaturalCanvasWidth(hops),
         CANVAS_COMPACT_AUTO_FIT_MIN_SCALE,
       );
-      expect(scale).toBeGreaterThanOrEqual(0.85);
+      expect(scale).toBeGreaterThanOrEqual(CANVAS_MIN_SCALE);
       expect(scale).toBeLessThanOrEqual(1);
     }
+    expect(CANVAS_COMPACT_AUTO_FIT_MIN_SCALE).toBe(CANVAS_MIN_SCALE);
   });
 
   it('steps manual zoom cleanly within [0.45, 1.50] and formats rounded percentage', () => {

@@ -351,7 +351,7 @@ describe('NodeConfigWorkbench — TLS 1.3, None (Loopback), XHTTP Split & Previe
     await user.click(within(previewView).getByRole('tab', { name: 'Clash' }));
     expect(within(previewView).getByTestId('node-config-preview-code')).toHaveTextContent('tls: true');
 
-    await user.click(within(previewView).getByRole('tab', { name: 'Sing-box' }));
+    await user.click(within(previewView).getByRole('tab', { name: 'sing-box' }));
     expect(within(previewView).getByTestId('node-config-preview-code')).toHaveTextContent('"outbounds"');
 
     await user.click(within(previewView).getByRole('tab', { name: 'Xray JSON' }));

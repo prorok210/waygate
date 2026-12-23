@@ -35,6 +35,7 @@ export function QuotaDisplay({ usedBytes, limitBytes, status, resetPeriod, class
       status={status}
       resetPeriod={resetPeriod}
       unlimitedLabel={t('subscriptions.unlimited')}
+      ariaLabel={t('subscriptions.deliveryDrawer.quotaAriaLabel')}
       className={className}
     />
   );

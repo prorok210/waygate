@@ -42,6 +42,7 @@ export interface BoundZonesSectionProps {
   onBindManualZone: () => void;
   onSetDefaultZone: (key: string) => void;
   onRemoveZone: (key: string) => void;
+  canMutate?: boolean;
 }
 
 export function BoundZonesSection({
@@ -65,6 +66,7 @@ export function BoundZonesSection({
   onBindManualZone,
   onSetDefaultZone,
   onRemoveZone,
+  canMutate = true,
 }: BoundZonesSectionProps) {
   const { t } = useI18n();
   const boundKeys = new Set(zones.map((z) => zoneSelectionKey(z)));
@@ -87,7 +89,7 @@ export function BoundZonesSection({
           <h2 className="type-heading-display text-fg">{t('mirrors.settings.zonesHeading')}</h2>
           <p className="type-body text-fg-secondary">{t('mirrors.settings.zonesDescription')}</p>
         </div>
-        {dnsProviders.length > 0 ? (
+        {canMutate && dnsProviders.length > 0 ? (
           <Button
             type="button"
             variant={pickerOpen ? 'ghost' : 'primary'}
@@ -114,7 +116,7 @@ export function BoundZonesSection({
         </div>
       ) : null}
 
-      {pickerOpen && dnsProviders.length > 0 ? (
+      {canMutate && pickerOpen && dnsProviders.length > 0 ? (
         <div
           data-testid="mirror-zone-picker"
           className="flex flex-col gap-3 rounded-lg border border-line-control bg-input p-3.5"
@@ -276,28 +278,30 @@ export function BoundZonesSection({
                   )}
                 </div>
 
-                <div className="flex items-center gap-1.5">
-                  {!zone.is_default && !zone.provider_missing ? (
+                {canMutate ? (
+                  <div className="flex items-center gap-1.5">
+                    {!zone.is_default && !zone.provider_missing ? (
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="sm"
+                        leftIcon={<Star size={13} />}
+                        onClick={() => onSetDefaultZone(key)}
+                      >
+                        {t('mirrors.settings.makeDefaultZone')}
+                      </Button>
+                    ) : null}
                     <Button
                       type="button"
                       variant="ghost"
                       size="sm"
-                      leftIcon={<Star size={13} />}
-                      onClick={() => onSetDefaultZone(key)}
+                      aria-label={t('mirrors.settings.removeZoneAria', { zone: zone.zone_name })}
+                      onClick={() => onRemoveZone(key)}
                     >
-                      {t('mirrors.settings.makeDefaultZone')}
+                      <Trash size={14} />
                     </Button>
-                  ) : null}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={t('mirrors.settings.removeZoneAria', { zone: zone.zone_name })}
-                    onClick={() => onRemoveZone(key)}
-                  >
-                    <Trash size={14} />
-                  </Button>
-                </div>
+                  </div>
+                ) : null}
               </div>
             );
           })}

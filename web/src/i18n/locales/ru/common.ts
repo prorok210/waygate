@@ -54,6 +54,8 @@ export const commonRu = {
   keepEditing: 'Продолжить редактирование',
   discardChanges: 'Отбросить изменения',
   unsavedChanges: 'Есть несохранённые изменения. Закрыть без сохранения?',
+  unsavedLeave: 'Есть несохранённые изменения. Покинуть страницу без сохранения?',
+  breadcrumbAria: 'Навигационная цепочка',
   tableView: 'Таблица',
   chartView: 'График',
   windowAvg: 'Среднее окна',
@@ -80,13 +82,7 @@ export const commonRu = {
     info: 'Инфо',
     resolved: 'Решён',
     muted: 'Заглушён',
-    planned: 'Запланирована',
-    gated: 'Проверка',
-    cutting_over: 'Переключение',
-    verifying: 'Верификация',
-    rolling_back: 'Откат',
-    completed: 'Завершена',
-    rolled_back: 'Откачена',
+    rolled_back: 'Выполнен откат',
     failed: 'Ошибка',
   },
   sse: {
@@ -124,6 +120,8 @@ export const commonRu = {
     windowAvg: 'Среднее за окно',
     timeRange: 'интервал времени',
     metric: 'метрика',
+    summaryAria:
+      '{{title}} ({{primary}}): последнее {{latest}}, минимум {{min}}, максимум {{max}}, {{avgLabel}} {{avg}}. Используйте клавиши «Влево» и «Вправо» для просмотра точек.',
   },
   roles: {
     owner: 'Владелец',
@@ -133,8 +131,8 @@ export const commonRu = {
   dialog: {
     closeAria: 'Закрыть диалог',
     closeInspectorAria: 'Закрыть панель',
-    blockingDeletion: 'Активные ссылки, блокирующие удаление:',
-    blockingDisable: 'Активные ссылки, блокирующие отключение:',
+    blockingDeletion: 'Активные связанные объекты, блокирующие удаление:',
+    blockingDisable: 'Активные связанные объекты, блокирующие отключение:',
     blockingCoreSwitch: 'Активные цепочки, блокирующие смену драйвера ядра:',
     blockingCoreDeactivate: 'Активные цепочки, блокирующие деактивацию ядра:',
   },

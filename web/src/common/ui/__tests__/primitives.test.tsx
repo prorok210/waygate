@@ -303,12 +303,12 @@ describe('Icons & UI Primitives', () => {
     expect(document.activeElement).not.toBe(deleteBtn);
     expect(document.activeElement).toBe(cancelBtn);
 
-    // Stacks above centered Dialog (z-50) and Select/HoverPopover (z-[60]) via z-[70] on both overlay and content
+    // Stacks above Drawer (z-50) and sits below Select/HoverPopover (z-70) and Toast (z-80) via z-60
     const alertDialog = screen.getByRole('alertdialog', { name: 'Delete Gateway gw-egress-01?' });
-    expect(alertDialog.className).toContain('z-[70]');
+    expect(alertDialog.className).toContain('z-60');
     expect(
       alertDialog.parentElement?.querySelector('[data-slot="alert-dialog-backdrop"]')?.className,
-    ).toContain('z-[70]');
+    ).toContain('z-60');
   });
 
   it('resets ConfirmDialog requireAckCheckbox across controlled open transitions', async () => {

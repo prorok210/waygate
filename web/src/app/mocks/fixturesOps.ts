@@ -267,7 +267,7 @@ export const MOCK_ALERT_MUTES: Schemas['AlertMuteDTO'][] = [
     node_id: 2,
     node_name: 'edge-eu-01',
     mode: 'duration',
-    muted_until: '2026-12-02T17:00:00Z',
+    muted_until: '2027-12-02T17:00:00Z',
     reason: 'Planned HAProxy TLS benchmark window',
     created_by: 'admin-ops',
     created_at: '2026-12-02T14:00:00Z',

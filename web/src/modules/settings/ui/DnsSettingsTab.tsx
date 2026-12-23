@@ -6,6 +6,7 @@ import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { Button, ConfirmDialog, InlineAlertBanner, Plus, useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { nodesQueries } from '@/modules/nodes';
 import {
   EditProviderDrawer,
@@ -19,6 +20,7 @@ import {
 
 export function DnsSettingsTab() {
   const { t } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -113,7 +115,7 @@ export function DnsSettingsTab() {
     : null;
   const deleteBoundNodes = deleteTarget ? (boundNodesByProvider.get(deleteTarget.id) ?? []) : [];
 
-  const isCreateDialogOpen = (createOpen || actionNew) && defaultDescriptor !== null;
+  const isCreateDialogOpen = canMutate && (createOpen || actionNew) && defaultDescriptor !== null;
 
   const handleOpenCreate = () => {
     if (catalogQuery.isError) {
@@ -142,16 +144,18 @@ export function DnsSettingsTab() {
           <h2 className="type-heading-display text-fg">{t('providers.title')}</h2>
           <p className="type-body text-fg-secondary">{t('providers.subtitle')}</p>
         </div>
-        <Button
-          variant="primary"
-          size="md"
-          leftIcon={<Plus size={16} />}
-          loading={catalogQuery.isLoading}
-          disabled={!catalogQuery.isLoading && !catalogQuery.isError && !defaultDescriptor}
-          onClick={handleOpenCreate}
-        >
-          {t('providers.add')}
-        </Button>
+        {canMutate ? (
+          <Button
+            variant="primary"
+            size="md"
+            leftIcon={<Plus size={16} />}
+            loading={catalogQuery.isLoading}
+            disabled={!catalogQuery.isLoading && !catalogQuery.isError && !defaultDescriptor}
+            onClick={handleOpenCreate}
+          >
+            {t('providers.add')}
+          </Button>
+        ) : null}
       </div>
 
       {catalogError ? (
@@ -181,6 +185,7 @@ export function DnsSettingsTab() {
         onTestConnection={(prov) => void connectionTest.runConnectionTest(prov)}
         onEdit={setEditTarget}
         onDelete={setDeleteTarget}
+        canMutate={canMutate}
       />
 
       <ProviderConfigDialog

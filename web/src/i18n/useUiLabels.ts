@@ -19,12 +19,6 @@ export type LocalizableStatusKey =
   | 'info'
   | 'resolved'
   | 'muted'
-  | 'planned'
-  | 'gated'
-  | 'cutting_over'
-  | 'verifying'
-  | 'rolling_back'
-  | 'completed'
   | 'rolled_back'
   | 'failed';
 
@@ -78,6 +72,7 @@ export function useTelemetryChartLabels() {
       windowAvg: t('common.chart.windowAvg'),
       timeRange: t('common.chart.timeRange'),
       metric: t('common.chart.metric'),
+      summaryAria: t('common.chart.summaryAria'),
     }),
     [t],
   );

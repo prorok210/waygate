@@ -113,6 +113,9 @@ export function Dialog({
   const resolveInitialFocus = useCallback(() => {
     const el = popupRef.current;
     if (!el) return true;
+    if (el.contains(document.activeElement) && document.activeElement !== el) {
+      return false;
+    }
     const firstFormControl = el.querySelector<HTMLElement>(
       'input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled])',
     );
@@ -143,7 +146,7 @@ export function Dialog({
       <BaseDialog.Portal>
         <BaseDialog.Backdrop
           data-slot="dialog-backdrop"
-          className="fixed inset-0 z-50 m-0 border-0 bg-backdrop p-0 backdrop-blur-[2px] transition-opacity duration-150 ease-out data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:opacity-0"
+          className="fixed inset-0 z-60 m-0 border-0 bg-backdrop p-0 backdrop-blur-[2px] transition-opacity duration-150 ease-out data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:opacity-0"
         />
         <BaseDialog.Popup
           ref={setPopupNode}
@@ -151,7 +154,7 @@ export function Dialog({
           initialFocus={resolveInitialFocus}
           finalFocus={() => previousActiveRef.current ?? true}
           className={cn(
-            'fixed top-1/2 left-1/2 z-50 m-0 flex max-h-[calc(100vh-32px)] w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden',
+            'fixed top-1/2 left-1/2 z-60 m-0 flex max-h-[calc(100vh-32px)] w-[calc(100vw-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden',
             'rounded-xl border border-line-rim bg-elevated p-0 shadow-overlay',
             'transition-[opacity,transform] duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] data-[starting-style]:scale-[0.97] data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:scale-[0.97] data-[ending-style]:opacity-0',
             'overscroll-contain focus-visible:outline-none focus-visible:shadow-overlay',

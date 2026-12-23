@@ -12,7 +12,6 @@ import {
   PillLabel,
   Plus,
   Search,
-  StatusNeutral,
   StatusOk,
   Tabs,
   TextInput,
@@ -39,22 +38,25 @@ export interface ResourceCatalogPanelProps {
   nodes: Schemas['NodeDTO'][];
   gateways: Schemas['GatewayDTO'][];
   onInsertResource: (kind: Schemas['ChainHopKind'], id: number) => void;
+  canMutate?: boolean;
 }
 
 interface CatalogNodeItemProps {
   node: Schemas['NodeDTO'];
   inUse: boolean;
+  canMutate: boolean;
   onInsert: (id: number) => void;
 }
 
-function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
+function CatalogNodeItem({ node, inUse, canMutate, onInsert }: CatalogNodeItemProps) {
   const { t } = useI18n();
   const unconfigured = !isNodeCoreConfiguredForChain(node);
+  const interactive = canMutate && !unconfigured;
   const coreType = getNodeCoreType(node);
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: makeCatalogNodeDragId(node.id),
     data: { source: 'palette', kind: 'node', id: node.id } satisfies ChainDragItemData,
-    disabled: unconfigured,
+    disabled: !interactive,
   });
 
   const dotClass =
@@ -67,31 +69,35 @@ function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
     <button
       ref={setNodeRef}
       type="button"
-      disabled={unconfigured}
+      disabled={!interactive}
       data-testid={`catalog-node-${node.id}`}
       data-in-use={inUse ? 'true' : 'false'}
       data-dragging={isDragging ? 'true' : 'false'}
       data-unconfigured={unconfigured ? 'true' : 'false'}
       title={unconfigured ? unconfiguredHint : undefined}
-      aria-roledescription={unconfigured ? undefined : attributes['aria-roledescription']}
-      aria-describedby={unconfigured ? undefined : attributes['aria-describedby']}
+      aria-roledescription={interactive ? attributes['aria-roledescription'] : undefined}
+      aria-describedby={interactive ? attributes['aria-describedby'] : undefined}
       onPointerDown={(e) => {
-        if (unconfigured) return;
+        if (!interactive) return;
         listeners?.onPointerDown?.(e);
       }}
       onClick={() => {
-        if (unconfigured) return;
+        if (!interactive) return;
         onInsert(node.id);
       }}
       className={cn(
         'waygate-touch-target flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left transition-[border-color,background-color,opacity] duration-150',
         unconfigured
           ? 'cursor-not-allowed border-line-hairline bg-input/60 opacity-60'
-          : isDragging
-            ? 'border-dashed border-accent-signal/55 bg-accent-tint/25 opacity-45'
-            : inUse
-              ? 'cursor-pointer border-accent-signal/40 bg-elevated hover:border-accent-signal/65 hover:bg-elevated-hover'
-              : 'cursor-grab border-line-hairline bg-capsule hover:border-accent-signal/50 hover:bg-elevated-hover active:cursor-grabbing',
+          : !canMutate
+            ? inUse
+              ? 'cursor-default border-accent-signal/40 bg-elevated'
+              : 'cursor-default border-line-hairline bg-capsule'
+            : isDragging
+              ? 'border-dashed border-accent-signal/55 bg-accent-tint/25 opacity-45'
+              : inUse
+                ? 'cursor-pointer border-accent-signal/40 bg-elevated hover:border-accent-signal/65 hover:bg-elevated-hover'
+                : 'cursor-grab border-line-hairline bg-capsule hover:border-accent-signal/50 hover:bg-elevated-hover active:cursor-grabbing',
       )}
     >
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -101,33 +107,36 @@ function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
             {node.name}
           </span>
         </div>
-        <div className="flex items-center gap-1.5 text-[0.6875rem] text-fg-muted">
-          <span className="inline-flex items-center gap-1">
-            {unconfigured ? (
-              <>
-                <StatusNeutral size={11} className="text-fg-muted" />
-                <span>{t('chains.catalogCoreNotConfigured')}</span>
-              </>
-            ) : coreType === 'haproxy' ? (
-              <>
-                <CoreHaproxy size={11} className="text-series-orchid" />
-                <span translate="no">HAProxy</span>
-              </>
-            ) : coreType === 'singbox' ? (
-              <>
-                <CoreSingbox size={11} className="text-series-violet" />
-                <span translate="no">sing-box</span>
-              </>
-            ) : (
-              <>
-                <CoreXray size={11} className="text-series-teal" />
-                <span translate="no">Xray</span>
-              </>
-            )}
-          </span>
-          <span translate="no" title={addrTitle} className="mono truncate">
-            · {addr}
-          </span>
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[0.6875rem] text-fg-muted">
+          {unconfigured ? (
+            <span translate="no" title={addrTitle} className="mono break-all">
+              {addr}
+            </span>
+          ) : (
+            <>
+              <span className="inline-flex shrink-0 items-center gap-1">
+                {coreType === 'haproxy' ? (
+                  <>
+                    <CoreHaproxy size={11} className="text-series-orchid" />
+                    <span translate="no">HAProxy</span>
+                  </>
+                ) : coreType === 'singbox' ? (
+                  <>
+                    <CoreSingbox size={11} className="text-series-violet" />
+                    <span translate="no">sing-box</span>
+                  </>
+                ) : (
+                  <>
+                    <CoreXray size={11} className="text-series-teal" />
+                    <span translate="no">Xray</span>
+                  </>
+                )}
+              </span>
+              <span translate="no" title={addrTitle} className="mono break-all">
+                · {addr}
+              </span>
+            </>
+          )}
         </div>
         {unconfigured ? <span className="text-[0.6875rem] text-warn">{unconfiguredHint}</span> : null}
       </div>
@@ -140,14 +149,14 @@ function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
         <Pill size="xs" icon={<StatusOk size={11} />} className="gap-1 bg-accent-tint text-accent-signal">
           {t('chains.catalogAdded')}
         </Pill>
-      ) : (
+      ) : canMutate ? (
         <span
           aria-hidden="true"
           className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-line-rim bg-elevated text-fg-secondary"
         >
           <Plus size={12} />
         </span>
-      )}
+      ) : null}
     </button>
   );
 }
@@ -156,15 +165,17 @@ interface CatalogGatewayItemProps {
   gw: Schemas['GatewayDTO'];
   inHops: boolean;
   isEgress: boolean;
+  canMutate: boolean;
   onInsert: (id: number) => void;
 }
 
-function CatalogGatewayItem({ gw, inHops, isEgress, onInsert }: CatalogGatewayItemProps) {
+function CatalogGatewayItem({ gw, inHops, isEgress, canMutate, onInsert }: CatalogGatewayItemProps) {
   const { t } = useI18n();
   const inUse = inHops || isEgress;
   const { attributes, listeners, setNodeRef, isDragging } = useDraggable({
     id: makeCatalogGatewayDragId(gw.id),
     data: { source: 'palette', kind: 'gateway', id: gw.id } satisfies ChainDragItemData,
+    disabled: !canMutate,
   });
 
   const dotClass =
@@ -174,20 +185,31 @@ function CatalogGatewayItem({ gw, inHops, isEgress, onInsert }: CatalogGatewayIt
     <button
       ref={setNodeRef}
       type="button"
+      disabled={!canMutate}
       data-testid={`catalog-gateway-${gw.id}`}
       data-in-use={inUse ? 'true' : 'false'}
       data-dragging={isDragging ? 'true' : 'false'}
-      aria-roledescription={attributes['aria-roledescription']}
-      aria-describedby={attributes['aria-describedby']}
-      onPointerDown={(e) => listeners?.onPointerDown?.(e)}
-      onClick={() => onInsert(gw.id)}
+      aria-roledescription={canMutate ? attributes['aria-roledescription'] : undefined}
+      aria-describedby={canMutate ? attributes['aria-describedby'] : undefined}
+      onPointerDown={(e) => {
+        if (!canMutate) return;
+        listeners?.onPointerDown?.(e);
+      }}
+      onClick={() => {
+        if (!canMutate) return;
+        onInsert(gw.id);
+      }}
       className={cn(
         'waygate-touch-target flex w-full items-center justify-between gap-2 rounded-md border px-2.5 py-2 text-left transition-[border-color,background-color,opacity] duration-150',
-        isDragging
-          ? 'border-dashed border-series-orchid/55 bg-orchid-tint/25 opacity-45'
-          : inUse
-            ? 'cursor-pointer border-series-orchid/40 bg-elevated hover:border-series-orchid/65 hover:bg-elevated-hover'
-            : 'cursor-grab border-line-hairline bg-capsule hover:border-series-orchid/50 hover:bg-elevated-hover active:cursor-grabbing',
+        !canMutate
+          ? inUse
+            ? 'cursor-default border-series-orchid/40 bg-elevated'
+            : 'cursor-default border-line-hairline bg-capsule'
+          : isDragging
+            ? 'border-dashed border-series-orchid/55 bg-orchid-tint/25 opacity-45'
+            : inUse
+              ? 'cursor-pointer border-series-orchid/40 bg-elevated hover:border-series-orchid/65 hover:bg-elevated-hover'
+              : 'cursor-grab border-line-hairline bg-capsule hover:border-series-orchid/50 hover:bg-elevated-hover active:cursor-grabbing',
       )}
     >
       <div className="flex min-w-0 flex-col gap-0.5">
@@ -214,14 +236,14 @@ function CatalogGatewayItem({ gw, inHops, isEgress, onInsert }: CatalogGatewayIt
         <Pill size="xs" className="border-warn/40 bg-warn-tint text-warn">
           {t('chains.catalogEgressBadge')}
         </Pill>
-      ) : (
+      ) : canMutate ? (
         <span
           aria-hidden="true"
           className="inline-flex size-6 shrink-0 items-center justify-center rounded-full border border-line-rim bg-elevated text-fg-secondary"
         >
           <Plus size={12} />
         </span>
-      )}
+      ) : null}
     </button>
   );
 }
@@ -231,6 +253,7 @@ export function ResourceCatalogPanel({
   nodes,
   gateways,
   onInsertResource,
+  canMutate = true,
 }: ResourceCatalogPanelProps) {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<'nodes' | 'gateways'>('nodes');
@@ -255,11 +278,17 @@ export function ResourceCatalogPanel({
   const activeShown = activeTab === 'nodes' ? visibleNodes.length : visibleGateways.length;
   const activeTotal = activeTab === 'nodes' ? nodes.length : gateways.length;
 
-  const quickPills: ReadonlyArray<{ value: CatalogQuickFilter; label: string }> = [
-    { value: 'all', label: t('chains.catalogFilterAll') },
-    { value: 'online', label: t('chains.catalogFilterOnline') },
-    { value: 'wg0', label: t('chains.catalogFilterWg0') },
-  ];
+  const quickPills: ReadonlyArray<{ value: CatalogQuickFilter; label: string }> =
+    activeTab === 'gateways'
+      ? [
+          { value: 'all', label: t('chains.catalogFilterAll') },
+          { value: 'online', label: t('chains.catalogFilterOnline') },
+        ]
+      : [
+          { value: 'all', label: t('chains.catalogFilterAll') },
+          { value: 'online', label: t('chains.catalogFilterOnline') },
+          { value: 'wg0', label: t('chains.catalogFilterWg0') },
+        ];
 
   const renderNodesList = () =>
     visibleNodes.length === 0 ? (
@@ -271,6 +300,7 @@ export function ResourceCatalogPanel({
             key={node.id}
             node={node}
             inUse={usedNodes.has(node.id)}
+            canMutate={canMutate}
             onInsert={(nodeId) => onInsertResource('node', nodeId)}
           />
         ))}
@@ -288,6 +318,7 @@ export function ResourceCatalogPanel({
             gw={gw}
             inHops={usedGateways.hopIds.has(gw.id)}
             isEgress={usedGateways.egressId === gw.id}
+            canMutate={canMutate}
             onInsert={(gwId) => onInsertResource('gateway', gwId)}
           />
         ))}
@@ -306,7 +337,7 @@ export function ResourceCatalogPanel({
         </Pill>
       </div>
 
-      <p className="type-meta text-fg-muted">{t('chains.catalogDragHint')}</p>
+      {canMutate ? <p className="type-meta text-fg-muted">{t('chains.catalogDragHint')}</p> : null}
 
       <div className="relative">
         <span
@@ -352,7 +383,12 @@ export function ResourceCatalogPanel({
 
       <Tabs
         value={activeTab}
-        onValueChange={setActiveTab}
+        onValueChange={(next) => {
+          setActiveTab(next);
+          if (next === 'gateways' && quickFilter === 'wg0') {
+            setQuickFilter('all');
+          }
+        }}
         aria-label={t('chains.catalogTitle')}
         className="gap-2.5"
         listClassName="w-full"

@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { formatApiError } from '@/common/formatApiError';
 import { Button, FormField, InlineAlertBanner, Skeleton, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { useCombinedDirty } from '../hooks/useCombinedDirty';
 import { useGeneralSettings } from '../hooks/useGeneralSettings';
 import { ProbeSettingsCard } from './ProbeSettingsCard';
@@ -13,11 +14,13 @@ export interface GeneralSettingsTabProps {
 
 export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
   const { t, lang } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const { onGeneralDirtyChange, onProbeDirtyChange } = useCombinedDirty(onDirtyChange);
   const state = useGeneralSettings(onGeneralDirtyChange);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
+    if (!canMutate) return;
     state.submitGeneral();
   };
 
@@ -99,6 +102,7 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
               <TextInput
                 id="general-profile-title"
                 name="profile_title"
+                disabled={!canMutate}
                 value={state.form.profile_title}
                 onChange={(event) => state.updateField('profile_title', event.target.value)}
                 placeholder={t('settings.general.profileTitlePlaceholder')}
@@ -120,6 +124,7 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
                 inputMode="numeric"
                 min={1}
                 max={720}
+                disabled={!canMutate}
                 value={state.form.profile_update_hours}
                 onChange={(event) => state.updateField('profile_update_hours', event.target.value)}
                 monospace
@@ -140,6 +145,7 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
                 name="sub_base_url"
                 type="url"
                 spellCheck={false}
+                disabled={!canMutate}
                 value={state.form.sub_base_url}
                 onChange={(event) => state.updateField('sub_base_url', event.target.value)}
                 placeholder={t('settings.general.subBaseUrlPlaceholder')}
@@ -159,6 +165,7 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
                 id="general-sub-prefix"
                 name="sub_prefix"
                 spellCheck={false}
+                disabled={!canMutate}
                 value={state.form.sub_prefix}
                 onChange={(event) => state.updateField('sub_prefix', event.target.value)}
                 placeholder={t('settings.general.subPrefixPlaceholder')}
@@ -185,16 +192,18 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-divider pt-4">
-            {state.isDirty ? (
-              <Button variant="secondary" size="md" disabled={state.isSaving} onClick={state.resetChanges}>
-                {t('settings.discardChanges')}
+          {canMutate ? (
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-divider pt-4">
+              {state.isDirty ? (
+                <Button variant="secondary" size="md" disabled={state.isSaving} onClick={state.resetChanges}>
+                  {t('settings.discardChanges')}
+                </Button>
+              ) : null}
+              <Button type="submit" variant="primary" size="md" loading={state.isSaving}>
+                {t('settings.general.saveButton')}
               </Button>
-            ) : null}
-            <Button type="submit" variant="primary" size="md" loading={state.isSaving}>
-              {t('settings.general.saveButton')}
-            </Button>
-          </div>
+            </div>
+          ) : null}
         </section>
       </form>
 

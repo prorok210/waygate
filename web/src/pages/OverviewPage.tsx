@@ -10,6 +10,7 @@ import {
   SubHeaderStrip,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import {
   LiveFleetList,
   OverviewKpiGrid,
@@ -26,6 +27,7 @@ export interface OverviewPageProps {
 export function OverviewPage({ onAddNode }: OverviewPageProps) {
   const navigate = useNavigate();
   const { t } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const state = useClusterOverview();
 
   const handleAddNode = () =>
@@ -81,11 +83,15 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
               headingLevel="h2"
               title={t('overview.emptyClusterTitle')}
               description={t('overview.emptyClusterDesc')}
-              primaryAction={{
-                label: t('overview.addNodeCta'),
-                leftIcon: <Plus size={14} />,
-                onClick: handleAddNode,
-              }}
+              primaryAction={
+                canMutate
+                  ? {
+                      label: t('overview.addNodeCta'),
+                      leftIcon: <Plus size={14} />,
+                      onClick: handleAddNode,
+                    }
+                  : undefined
+              }
               secondaryAction={{
                 label: t('overview.configureProviders'),
                 onClick: () => void navigate({ to: '/settings', search: { tab: 'dns' } }),
@@ -123,6 +129,7 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
             rowErrors={state.nodeRowErrors}
             onSyncNode={state.syncNode}
             onRequestRestart={state.setRestartTarget}
+            canMutate={canMutate}
             error={state.overviewError}
             onRetry={state.refetchOverview}
           />
@@ -140,6 +147,7 @@ export function OverviewPage({ onAddNode }: OverviewPageProps) {
             needsAttentionCount={state.fleetAggregates.needsAttentionCount}
             unmutedFiringCount={state.alertSummary.unmutedFiringCount}
             onMuteAlert1h={state.muteAlert1h}
+            canMutate={canMutate}
           />
 
           <RecentAuditCard

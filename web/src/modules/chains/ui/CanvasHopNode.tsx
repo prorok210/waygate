@@ -39,6 +39,7 @@ export interface CanvasHopNodeProps {
   onMoveRight: (index: number) => void;
   onRemove: (index: number) => void;
   onCreateCompatibleTransit?: (nodeId: number) => void;
+  canMutate?: boolean;
 }
 
 export function CanvasHopNode({
@@ -59,6 +60,7 @@ export function CanvasHopNode({
   onMoveRight,
   onRemove,
   onCreateCompatibleTransit,
+  canMutate = true,
 }: CanvasHopNodeProps) {
   const { t } = useI18n();
   const canvasScale = useCanvasScale();
@@ -74,6 +76,7 @@ export function CanvasHopNode({
     isDragging: isSortableDragging,
   } = useSortable({
     id: hop.clientKey,
+    disabled: !canMutate,
     data: {
       source: 'track',
       type: 'hop',
@@ -160,7 +163,7 @@ export function CanvasHopNode({
   };
 
   const handleCardKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (event.target !== event.currentTarget) return;
+    if (!canMutate || event.target !== event.currentTarget) return;
     listeners?.onKeyDown?.(event);
     if (event.defaultPrevented || active !== null) return;
     if (event.key === 'ArrowLeft' && index > 0) {
@@ -225,7 +228,8 @@ export function CanvasHopNode({
         transition,
       }}
       className={cn(
-        'waygate-capsule relative flex shrink-0 cursor-grab flex-col gap-2.5 overflow-hidden rounded-md border bg-capsule p-3 transition-[border-color,background-color,opacity] duration-150 ease-out active:cursor-grabbing',
+        'waygate-capsule relative flex shrink-0 flex-col gap-2.5 overflow-hidden rounded-md border bg-capsule p-3 transition-[border-color,background-color,opacity] duration-150 ease-out',
+        canMutate ? 'cursor-grab active:cursor-grabbing' : 'cursor-default',
         cardBorderClass,
       )}
     >
@@ -251,7 +255,7 @@ export function CanvasHopNode({
           <div className="flex shrink-0 items-center gap-1" onClick={stopControlPropagation}>
             <button
               type="button"
-              disabled={index === 0}
+              disabled={!canMutate || index === 0}
               aria-label={t('chains.moveHopLeftAria', { index })}
               onClick={() => onMoveLeft(index)}
               className="waygate-touch-target grid size-8 place-items-center rounded-sm border border-line-control bg-elevated text-fg transition-colors hover:border-line-rim hover:bg-elevated/80 disabled:cursor-not-allowed disabled:border-line-hairline disabled:text-fg-secondary disabled:opacity-40"
@@ -260,7 +264,7 @@ export function CanvasHopNode({
             </button>
             <button
               type="button"
-              disabled={index === totalHops - 1}
+              disabled={!canMutate || index === totalHops - 1}
               aria-label={t('chains.moveHopRightAria', { index })}
               onClick={() => onMoveRight(index)}
               className="waygate-touch-target grid size-8 place-items-center rounded-sm border border-line-control bg-elevated text-fg transition-colors hover:border-line-rim hover:bg-elevated/80 disabled:cursor-not-allowed disabled:border-line-hairline disabled:text-fg-secondary disabled:opacity-40"
@@ -269,7 +273,7 @@ export function CanvasHopNode({
             </button>
             <button
               type="button"
-              disabled={totalHops <= 1}
+              disabled={!canMutate || totalHops <= 1}
               aria-label={t('chains.removeHopAria', { index })}
               onClick={() => onRemove(index)}
               className="waygate-touch-target grid size-8 place-items-center rounded-sm border border-line-control bg-elevated text-fg transition-colors hover:border-crit/60 hover:bg-crit-tint hover:text-crit disabled:cursor-not-allowed disabled:border-line-hairline disabled:text-fg-secondary disabled:opacity-40"
@@ -310,6 +314,7 @@ export function CanvasHopNode({
       </div>
 
       <CanvasHopTargetSelect
+        canMutate={canMutate}
         hop={hop}
         index={index}
         isBlackhole={isBlackhole}
@@ -352,6 +357,7 @@ export function CanvasHopNode({
             <Select
               id={`hop-transit-${index}`}
               size="sm"
+              disabled={!canMutate}
               ariaLabel={`${t('chains.transitLabel')} ${t('chains.hopBadge', { index })}`}
               value={hop.transitFamily}
               onValueChange={(nextVal) =>
@@ -377,6 +383,7 @@ export function CanvasHopNode({
 
       {showTransitInboundSelect ? (
         <CanvasHopTransitInboundSelect
+          canMutate={canMutate}
           index={index}
           value={hop.transitInboundTag}
           fallbackValue={hop.fallbackTransitInboundTag}

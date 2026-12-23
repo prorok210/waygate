@@ -43,6 +43,7 @@ export interface ChainMobileHopListProps {
   onMoveRight: (index: number) => void;
   onRemoveHop: (index: number) => void;
   onCreateCompatibleTransit?: (nodeId: number) => void;
+  canMutate?: boolean;
 }
 
 const MOBILE_CONTROL_BTN_CLASS =
@@ -68,6 +69,7 @@ export function ChainMobileHopList({
   onMoveRight,
   onRemoveHop,
   onCreateCompatibleTransit,
+  canMutate = true,
 }: ChainMobileHopListProps) {
   const { t } = useI18n();
   const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
@@ -208,7 +210,7 @@ export function ChainMobileHopList({
                 <div className="flex shrink-0 items-center gap-1.5">
                   <button
                     type="button"
-                    disabled={idx === 0}
+                    disabled={!canMutate || idx === 0}
                     aria-label={t('chains.moveHopUpAria', { index: idx })}
                     onClick={() => onMoveLeft(idx)}
                     className={MOBILE_CONTROL_BTN_CLASS}
@@ -217,7 +219,7 @@ export function ChainMobileHopList({
                   </button>
                   <button
                     type="button"
-                    disabled={idx === draft.hops.length - 1}
+                    disabled={!canMutate || idx === draft.hops.length - 1}
                     aria-label={t('chains.moveHopDownAria', { index: idx })}
                     onClick={() => onMoveRight(idx)}
                     className={MOBILE_CONTROL_BTN_CLASS}
@@ -226,7 +228,7 @@ export function ChainMobileHopList({
                   </button>
                   <button
                     type="button"
-                    disabled={draft.hops.length <= 1}
+                    disabled={!canMutate || draft.hops.length <= 1}
                     aria-label={t('chains.removeHopAria', { index: idx })}
                     onClick={() => onRemoveHop(idx)}
                     className={cn(
@@ -240,6 +242,7 @@ export function ChainMobileHopList({
               </div>
 
               <CanvasHopTargetSelect
+                canMutate={canMutate}
                 hop={hop}
                 index={idx}
                 isBlackhole={isBlackhole}
@@ -279,6 +282,7 @@ export function ChainMobileHopList({
                   <div className="min-w-0 flex-1">
                     <Select
                       id={`hop-transit-${idx}`}
+                      disabled={!canMutate}
                       ariaLabel={`${t('chains.transitLabel')} ${t('chains.hopBadge', { index: idx })}`}
                       value={hop.transitFamily}
                       onValueChange={(nextVal) =>
@@ -306,6 +310,7 @@ export function ChainMobileHopList({
 
               {showTransitInboundSelect ? (
                 <CanvasHopTransitInboundSelect
+                  canMutate={canMutate}
                   index={idx}
                   value={hop.transitInboundTag}
                   fallbackValue={hop.fallbackTransitInboundTag}

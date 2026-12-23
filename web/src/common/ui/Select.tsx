@@ -358,11 +358,11 @@ export const Select = forwardRef<HTMLButtonElement, SelectProps>(
             <BaseSelect.Positioner
               alignItemWithTrigger={false}
               sideOffset={6}
-              className="z-[60] data-[closed]:pointer-events-none"
+              className="z-70 data-[closed]:pointer-events-none"
             >
               <BaseSelect.Popup
                 className={cn(
-                  'z-[60] m-0 max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] origin-top overflow-y-auto p-1.5',
+                  'z-70 m-0 max-h-[min(320px,var(--available-height))] min-w-[var(--anchor-width)] origin-top overflow-y-auto p-1.5',
                   'rounded-md border border-line-rim bg-elevated shadow-overlay',
                   'transition-[opacity,transform] duration-150 ease-out data-[starting-style]:-translate-y-1 data-[starting-style]:scale-[0.98] data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:scale-[0.98] data-[ending-style]:opacity-0',
                   'focus-visible:outline-none focus-visible:shadow-overlay',

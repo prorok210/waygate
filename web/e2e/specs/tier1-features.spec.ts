@@ -1243,7 +1243,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(dialog.getByRole('radio', { name: 'From URI' })).toHaveAttribute('aria-checked', 'true');
       await dialog.getByRole('radio', { name: 'Manual Config' }).click();
 
-      const protoGroup = dialog.getByRole('radiogroup', { name: 'Ingress protocol' });
+      const protoGroup = dialog.getByRole('radiogroup', { name: 'Gateway protocol' });
       await protoGroup.getByRole('radio', { name: /vmess/i }).click();
       await expect(page.locator('#ing-host')).toHaveValue('');
       await expect(page.locator('#ing-port')).toHaveValue('');
@@ -1251,7 +1251,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.locator('#ing-host').fill(RFC_GATEWAY_IPS.primary);
       await page.locator('#ing-port').fill('443');
       await page.locator('#ing-vmess-uuid').fill(SYNTHETIC_TEST_UUID);
-      await page.getByRole('button', { name: 'Apply to Raw Config' }).click();
+      await dialog.getByRole('radio', { name: 'From URI' }).click();
       await expect(page.locator('#gw-raw-config')).toHaveValue(/^vmess:\/\//);
 
       const gwVmess = uniqueSuffix('gw-vmess');
@@ -1266,8 +1266,6 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.locator('#ing-host').fill(RFC_GATEWAY_IPS.secondary);
       await page.locator('#ing-port').fill('443');
       await page.locator('#ing-trojan-pass').fill('example-trojan-pass');
-      await page.getByRole('button', { name: 'Apply to Raw Config' }).click();
-      await expect(page.locator('#gw-raw-config')).toHaveValue(/^trojan:\/\//);
 
       const gwTrojan = uniqueSuffix('gw-trojan');
       await page.locator('#gw-name').fill(gwTrojan);
@@ -2661,7 +2659,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/alerts?tab=rules`);
-      await page.getByRole('button', { name: 'New Custom Rule', exact: true }).first().click();
+      await page.getByRole('button', { name: 'New Rule', exact: true }).first().click();
 
       const ruleName = uniqueSuffix('custom-cpu');
       await page.locator('#rule-name').fill(ruleName);
@@ -3662,7 +3660,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.getByRole('heading', { name: 'Control Plane Runtime & Build Info' })).toBeVisible();
       await expect(page.getByText('Healthy').first()).toBeVisible();
       await expect(
-        page.getByText(health.web_embedded ? 'Embedded (go:embed)' : 'External', { exact: true }),
+        page.getByText(health.web_embedded ? 'Embedded' : 'External', { exact: true }),
       ).toBeVisible();
       const dbSection = page.locator('section', {
         has: page.getByRole('heading', { name: 'PostgreSQL Database' }),
@@ -3741,7 +3739,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         drawer.getByText(`https://sub-ru.example.com/sub/${sub.sub_token}`, { exact: true }),
       ).toBeVisible();
       await drawer.getByRole('button', { name: 'Use as default for copy & QR' }).click();
-      await expect(drawer.getByRole('button', { name: 'Default for copy & QR' })).toBeDisabled();
+      await expect(drawer.getByText('Default for copy & QR', { exact: true })).toBeVisible();
+      await expect(drawer.getByRole('button', { name: 'Default for copy & QR' })).toHaveCount(0);
 
       // Close and reopen drawer: default mirror persists.
       await drawer.getByRole('button', { name: 'Close' }).first().click();

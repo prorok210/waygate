@@ -262,7 +262,7 @@ export const settingsEn = {
     tileBuildCommit: 'Build Commit',
     unknownCommit: 'unknown',
     tileEmbeddedWeb: 'Embedded Web UI',
-    embeddedValue: 'Embedded (go:embed)',
+    embeddedValue: 'Embedded',
     externalValue: 'External',
     databaseHeading: 'PostgreSQL Database',
     databaseDescription: 'Live PostgreSQL connectivity, schema version, and connection pool metrics.',

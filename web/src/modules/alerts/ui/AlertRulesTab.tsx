@@ -16,6 +16,7 @@ export interface AlertRulesTabProps {
   onToggleRule: (rule: Schemas['AlertRuleDTO']) => void;
   onClearRuleMute: (rule: Schemas['AlertRuleDTO']) => void;
   onDeleteRule: (rule: Schemas['AlertRuleDTO']) => void;
+  canMutate?: boolean;
 }
 
 function severityVariant(severity: Schemas['AlertRuleDTO']['severity']): StatusVariant {
@@ -34,6 +35,7 @@ export function AlertRulesTab({
   onToggleRule,
   onClearRuleMute,
   onDeleteRule,
+  canMutate = true,
 }: AlertRulesTabProps) {
   const { t } = useI18n();
   const statusLabel = useStatusLabel();
@@ -98,47 +100,53 @@ export function AlertRulesTab({
         </div>
       ),
     },
-    {
-      key: 'actions',
-      header: t('alerts.rules.colActions'),
-      align: 'right',
-      renderCell: (rule) => (
-        <div className="inline-flex flex-wrap items-center justify-end gap-1">
-          <Button variant="ghost" size="sm" onClick={() => onEditRule(rule)}>
-            {t('alerts.rules.actionEdit')}
-          </Button>
-          <Button
-            variant="ghost"
-            size="sm"
-            loading={togglingRuleId === rule.id}
-            onClick={() => onToggleRule(rule)}
-          >
-            {rule.enabled ? t('alerts.rules.actionDisable') : t('alerts.rules.actionEnable')}
-          </Button>
-          {rule.muted_until ? (
-            <Button
-              variant="ghost"
-              size="sm"
-              loading={clearingMuteRuleId === rule.id}
-              onClick={() => onClearRuleMute(rule)}
-            >
-              {t('alerts.rules.actionClearMute')}
-            </Button>
-          ) : null}
-          <Button
-            variant="danger-ghost"
-            size="sm"
-            disabled={rule.is_builtin}
-            title={
-              rule.is_builtin ? t('alerts.rules.deleteBuiltinTitle') : t('alerts.rules.deleteCustomTitle')
-            }
-            onClick={() => onDeleteRule(rule)}
-          >
-            {t('alerts.rules.actionDelete')}
-          </Button>
-        </div>
-      ),
-    },
+    ...(canMutate
+      ? [
+          {
+            key: 'actions',
+            header: t('alerts.rules.colActions'),
+            align: 'right' as const,
+            renderCell: (rule: Schemas['AlertRuleDTO']) => (
+              <div className="inline-flex flex-wrap items-center justify-end gap-1">
+                <Button variant="ghost" size="sm" onClick={() => onEditRule(rule)}>
+                  {t('alerts.rules.actionEdit')}
+                </Button>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  loading={togglingRuleId === rule.id}
+                  onClick={() => onToggleRule(rule)}
+                >
+                  {rule.enabled ? t('alerts.rules.actionDisable') : t('alerts.rules.actionEnable')}
+                </Button>
+                {rule.muted_until ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    loading={clearingMuteRuleId === rule.id}
+                    onClick={() => onClearRuleMute(rule)}
+                  >
+                    {t('alerts.rules.actionClearMute')}
+                  </Button>
+                ) : null}
+                <Button
+                  variant="danger-ghost"
+                  size="sm"
+                  disabled={rule.is_builtin}
+                  title={
+                    rule.is_builtin
+                      ? t('alerts.rules.deleteBuiltinTitle')
+                      : t('alerts.rules.deleteCustomTitle')
+                  }
+                  onClick={() => onDeleteRule(rule)}
+                >
+                  {t('alerts.rules.actionDelete')}
+                </Button>
+              </div>
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -180,41 +188,42 @@ export function AlertRulesTab({
               </Pill>
             ) : null}
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 pt-1">
-            <Button variant="ghost" size="sm" onClick={() => onEditRule(rule)}>
-              {t('alerts.rules.actionEdit')}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              loading={togglingRuleId === rule.id}
-              onClick={() => onToggleRule(rule)}
-            >
-              {rule.enabled ? t('alerts.rules.actionDisable') : t('alerts.rules.actionEnable')}
-            </Button>
-            {!rule.is_builtin ? (
-              <Button variant="danger-ghost" size="sm" onClick={() => onDeleteRule(rule)}>
-                {t('alerts.rules.actionDelete')}
+          {canMutate ? (
+            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+              <Button variant="ghost" size="sm" onClick={() => onEditRule(rule)}>
+                {t('alerts.rules.actionEdit')}
               </Button>
-            ) : null}
-          </div>
+              <Button
+                variant="ghost"
+                size="sm"
+                loading={togglingRuleId === rule.id}
+                onClick={() => onToggleRule(rule)}
+              >
+                {rule.enabled ? t('alerts.rules.actionDisable') : t('alerts.rules.actionEnable')}
+              </Button>
+              {!rule.is_builtin ? (
+                <Button variant="danger-ghost" size="sm" onClick={() => onDeleteRule(rule)}>
+                  {t('alerts.rules.actionDelete')}
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       )}
-      toolbar={
-        <Button variant="secondary" size="sm" leftIcon={<Plus size={14} />} onClick={onCreateRule}>
-          {t('alerts.newCustomRule')}
-        </Button>
-      }
       emptyState={
         <EmptyState
           icon={<StatusWarn size={20} />}
           title={t('alerts.rules.emptyTitle')}
           description={t('alerts.rules.emptyDesc')}
-          primaryAction={{
-            label: t('alerts.newCustomRule'),
-            onClick: onCreateRule,
-            leftIcon: <Plus size={14} />,
-          }}
+          primaryAction={
+            canMutate
+              ? {
+                  label: t('alerts.newCustomRule'),
+                  onClick: onCreateRule,
+                  leftIcon: <Plus size={14} />,
+                }
+              : undefined
+          }
         />
       }
     />

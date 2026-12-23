@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { cn } from '@/common/cn';
-import { Refresh, Rollback } from './icons/ActionIcons';
+import { Rollback } from './icons/ActionIcons';
 import {
   CoreHaproxy,
   CoreSingbox,
@@ -34,12 +34,6 @@ export type StatusVariant =
   | 'resolved'
   | 'muted'
   | 'neutral'
-  | 'planned'
-  | 'gated'
-  | 'cutting_over'
-  | 'verifying'
-  | 'rolling_back'
-  | 'completed'
   | 'rolled_back'
   | 'failed'
   | 'xray'
@@ -70,12 +64,6 @@ const VARIANT_MAP: Record<StatusVariant, VariantSpec> = {
   resolved: { tone: 'ok', label: 'Resolved', icon: <StatusOk size={14} /> },
   muted: { tone: 'muted', label: 'Muted', icon: <StatusMuted size={14} /> },
   neutral: { tone: 'muted', label: 'Not Checked', icon: <StatusNeutral size={14} /> },
-  planned: { tone: 'info', label: 'Planned', icon: <StatusInfo size={14} /> },
-  gated: { tone: 'violet', label: 'Gated', icon: <StatusInfo size={14} /> },
-  cutting_over: { tone: 'warn', label: 'Cutting Over', icon: <Refresh size={14} /> },
-  verifying: { tone: 'violet', label: 'Verifying', icon: <StatusInfo size={14} /> },
-  rolling_back: { tone: 'warn', label: 'Rolling Back', icon: <Rollback size={14} /> },
-  completed: { tone: 'ok', label: 'Completed', icon: <StatusOk size={14} /> },
   rolled_back: { tone: 'muted', label: 'Rolled Back', icon: <Rollback size={14} /> },
   failed: { tone: 'crit', label: 'Failed', icon: <StatusCrit size={14} /> },
   xray: { tone: 'teal', label: 'Xray (VLESS)', icon: <CoreXray size={14} /> },

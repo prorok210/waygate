@@ -51,7 +51,7 @@ export const auditEn = {
     tileAction: 'Action',
     tileTarget: 'Target',
     tileTimestamp: 'Timestamp',
-    metaPayloadHeading: 'Metadata Payload (JSON)',
+    metaPayloadHeading: 'Metadata (JSON)',
     toastCopiedTitle: 'Audit metadata JSON copied',
     toastClipboardTitle: 'Clipboard unavailable',
     toastClipboardDesc: 'Copy the JSON directly from the metadata viewer.',

@@ -127,9 +127,15 @@ export function useUsersPage() {
     setSubFormState({ open: true, mode: 'create', defaultUserId: userId, subscription: null });
   }, []);
 
-  const openEditSubscription = useCallback((subscription: Schemas['SubscriptionDTO']) => {
-    setSubFormState({ open: true, mode: 'edit', defaultUserId: subscription.user_id, subscription });
-  }, []);
+  const openEditSubscription = useCallback(
+    (subscription: Schemas['SubscriptionDTO']) => {
+      if (activeSubId !== null) {
+        updateParams({ sub: null });
+      }
+      setSubFormState({ open: true, mode: 'edit', defaultUserId: subscription.user_id, subscription });
+    },
+    [activeSubId, updateParams],
+  );
 
   const setSubFormOpen = useCallback((open: boolean) => {
     setSubFormState((prev) => ({ ...prev, open }));

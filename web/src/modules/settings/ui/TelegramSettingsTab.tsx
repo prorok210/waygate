@@ -13,6 +13,7 @@ import {
   TextInput,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { useTelegramSettings } from '../hooks/useTelegramSettings';
 
 export interface TelegramSettingsTabProps {
@@ -21,10 +22,12 @@ export interface TelegramSettingsTabProps {
 
 export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps) {
   const { t } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const state = useTelegramSettings(onDirtyChange);
 
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
+    if (!canMutate) return;
     state.submitTelegram();
   };
 
@@ -81,12 +84,15 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
           />
         </div>
 
-        <label className="waygate-touch-target flex cursor-pointer items-center gap-2.5 rounded-md bg-capsule/60 px-3.5 py-2.5">
+        <label
+          className={`waygate-touch-target flex items-center gap-2.5 rounded-md bg-capsule/60 px-3.5 py-2.5 ${!canMutate ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'}`}
+        >
           <input
             type="checkbox"
             checked={state.activeForm.enabled}
+            disabled={!canMutate}
             onChange={(event) => state.handleToggleEnabled(event.target.checked)}
-            className="size-4 shrink-0 accent-accent"
+            className="size-4 shrink-0 accent-accent disabled:cursor-not-allowed"
           />
           <span className="type-table text-fg">{t('settings.telegram.enableDelivery')}</span>
         </label>
@@ -117,6 +123,7 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
                 id="telegram-bot-token"
                 name="bot_token"
                 value={state.botToken}
+                disabled={!canMutate}
                 readOnly={state.clearToken}
                 onChange={(event) => state.handleBotTokenChange(event.target.value)}
                 autoComplete="off"
@@ -132,11 +139,13 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
               />
             </FormField>
 
-            <label className="waygate-touch-target flex cursor-pointer items-center gap-2 text-[0.8125rem] text-fg-secondary">
+            <label
+              className={`waygate-touch-target flex items-center gap-2 text-[0.8125rem] text-fg-secondary ${!canMutate || !state.canClearToken ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+            >
               <input
                 type="checkbox"
                 checked={state.clearToken}
-                disabled={!state.canClearToken}
+                disabled={!canMutate || !state.canClearToken}
                 onChange={(event) => state.handleClearTokenToggle(event.target.checked)}
                 className="size-4 shrink-0 accent-accent disabled:cursor-not-allowed disabled:opacity-45"
               />
@@ -154,6 +163,7 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
               <Select
                 id="telegram-api-base-url"
                 name="api_base_url"
+                disabled={!canMutate}
                 value={state.activeForm.api_base_url || 'https://api.telegram.org'}
                 hasError={Boolean(state.apiBaseUrlError)}
                 onChange={(event) => state.handleApiBaseUrlChange(event.target.value)}
@@ -192,33 +202,35 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
             <p className="type-meta text-fg-secondary">{t('settings.telegram.allowedChatIdsHelper')}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <TextInput
-              id="telegram-chat-id-input"
-              name="chat_id_draft"
-              value={state.chatIdDraft}
-              onChange={(event) => state.handleChatIdDraftChange(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  state.handleAddChatId();
-                }
-              }}
-              monospace
-              spellCheck={false}
-              placeholder={t('settings.telegram.chatIdPlaceholder')}
-              hasError={Boolean(state.chatIdError)}
-              className="max-w-[260px]"
-            />
-            <Button
-              variant="secondary"
-              size="md"
-              leftIcon={<Plus size={15} />}
-              onClick={state.handleAddChatId}
-            >
-              {t('settings.telegram.addChatIdButton')}
-            </Button>
-          </div>
+          {canMutate ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <TextInput
+                id="telegram-chat-id-input"
+                name="chat_id_draft"
+                value={state.chatIdDraft}
+                onChange={(event) => state.handleChatIdDraftChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    state.handleAddChatId();
+                  }
+                }}
+                monospace
+                spellCheck={false}
+                placeholder={t('settings.telegram.chatIdPlaceholder')}
+                hasError={Boolean(state.chatIdError)}
+                className="max-w-[260px]"
+              />
+              <Button
+                variant="secondary"
+                size="md"
+                leftIcon={<Plus size={15} />}
+                onClick={state.handleAddChatId}
+              >
+                {t('settings.telegram.addChatIdButton')}
+              </Button>
+            </div>
+          ) : null}
 
           {state.chatIdError ? (
             <p role="alert" className="type-meta text-crit">
@@ -239,14 +251,16 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
                   <PillLabel translate="no" className="mono text-[0.75rem] font-medium">
                     {chatId}
                   </PillLabel>
-                  <button
-                    type="button"
-                    aria-label={t('settings.telegram.removeChatIdAria', { id: chatId })}
-                    onClick={() => state.handleRemoveChatId(chatId)}
-                    className="waygate-touch-target grid size-6 place-items-center rounded-sm text-fg-secondary hover:bg-white/10 hover:text-fg"
-                  >
-                    <CloseIcon size={12} />
-                  </button>
+                  {canMutate ? (
+                    <button
+                      type="button"
+                      aria-label={t('settings.telegram.removeChatIdAria', { id: chatId })}
+                      onClick={() => state.handleRemoveChatId(chatId)}
+                      className="waygate-touch-target grid size-6 place-items-center rounded-sm text-fg-secondary hover:bg-white/10 hover:text-fg"
+                    >
+                      <CloseIcon size={12} />
+                    </button>
+                  ) : null}
                 </span>
               ))}
             </div>
@@ -255,27 +269,34 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-divider pt-4">
-          <Button
-            variant="secondary"
-            size="md"
-            loading={state.isTestingNotify}
-            onClick={state.triggerTestNotify}
-          >
-            {t('settings.telegram.testNotificationButton')}
-          </Button>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {state.isDirty ? (
-              <Button variant="secondary" size="md" disabled={state.isSaving} onClick={state.resetAllDrafts}>
-                {t('settings.discardChanges')}
-              </Button>
-            ) : null}
-            <Button type="submit" variant="primary" size="md" loading={state.isSaving}>
-              {t('settings.telegram.saveButton')}
+        {canMutate ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-divider pt-4">
+            <Button
+              variant="secondary"
+              size="md"
+              loading={state.isTestingNotify}
+              onClick={state.triggerTestNotify}
+            >
+              {t('settings.telegram.testNotificationButton')}
             </Button>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {state.isDirty ? (
+                <Button
+                  variant="secondary"
+                  size="md"
+                  disabled={state.isSaving}
+                  onClick={state.resetAllDrafts}
+                >
+                  {t('settings.discardChanges')}
+                </Button>
+              ) : null}
+              <Button type="submit" variant="primary" size="md" loading={state.isSaving}>
+                {t('settings.telegram.saveButton')}
+              </Button>
+            </div>
           </div>
-        </div>
+        ) : null}
       </section>
     </form>
   );

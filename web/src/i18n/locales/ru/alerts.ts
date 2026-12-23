@@ -7,7 +7,7 @@ export const alertsRu = {
   subtitle: 'События алертов, пороговые правила и активные заглушения',
   freshness: '{{sse}} · активных в окне: {{firing}} · на паузе: {{mutes}}',
   newRule: 'Новое правило',
-  newCustomRule: 'Новое пользовательское правило',
+  newCustomRule: 'Новое правило',
   newMute: 'Заглушить',
   tabsAriaLabel: 'Разделы алертов',
   tabs: {
@@ -195,7 +195,7 @@ export const alertsRu = {
     durationLabel: 'Задержка (сек)',
     durationHelper: 'Сколько секунд условие должно выполняться (0 = сразу)',
     severityLabel: 'Важность',
-    enabledLabel: 'Правило активно в оценщике',
+    enabledLabel: 'Правило активно',
     clearMuteLabel: 'Снять активную паузу уведомлений',
     clearMuteHelper: 'Сейчас заглушено до {{time}}',
     valNameLength: 'Название правила должно быть от 1 до 128 символов.',
@@ -205,7 +205,7 @@ export const alertsRu = {
     valDurationRequired: 'Задержка (сек) обязательна.',
     valDurationInteger: 'Задержка (сек) должна быть целым числом >= 0.',
     toastCreatedTitle: 'Пользовательское правило создано',
-    toastCreatedDesc: '{{name}} активно в оценщике правил.',
+    toastCreatedDesc: 'Правило {{name}} включено и отслеживается.',
     toastUpdatedTitle: 'Правило обновлено',
     toastUpdatedDesc: 'Изменения для {{name}} сохранены.',
   },
@@ -215,7 +215,7 @@ export const alertsRu = {
     subtitle:
       'Параметры входящих алертов безопасности хостов (fail2ban, CrowdSec, SSH guard). Секреты API не возвращает.',
     disabledMessage:
-      'Входящий security webhook сейчас отключён на сервере. Запросы возвращают 503 service_unavailable до настройки в конфиге.',
+      'Входящий security webhook сейчас отключён на сервере. Входящие запросы отклоняются до включения в конфигурации сервера.',
     tileStatus: 'Статус',
     tileEndpoint: 'Путь эндпоинта',
     tileAuthHeader: 'Заголовок авторизации',
@@ -225,6 +225,8 @@ export const alertsRu = {
     tileMaxBodyUnit: 'байт',
     curlHeading: 'Пример синтетического запроса',
     copyCurl: 'Скопировать curl',
+    copyValueAria: 'Скопировать {{label}}',
+    tileCopiedTitle: '{{label}} скопировано',
     copied: 'Скопировано',
     toastCopiedTitle: 'Команда curl скопирована',
     toastClipboardTitle: 'Буфер обмена недоступен',
@@ -234,8 +236,7 @@ export const alertsRu = {
   dialogs: {
     deleteRuleTitle: 'Удалить правило «{{name}}»?',
     deleteRuleTitleFallback: 'Удалить правило?',
-    deleteRuleDesc:
-      'Пользовательское правило будет удалено из оценщика. Исторические события сохранятся в журнале.',
+    deleteRuleDesc: 'Пользовательское правило будет удалено. Исторические события сохранятся в журнале.',
     deleteRuleConfirm: 'Удалить правило',
     conflict409Title: 'Нельзя удалить встроенное правило',
     conflict409Fallback: 'Встроенные правила нельзя удалить; вместо этого отключите правило.',

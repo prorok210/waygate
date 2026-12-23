@@ -424,8 +424,8 @@ describe('common/ui Overlays & Controls', () => {
     await user.click(trigger);
 
     const dialog = screen.getByRole('dialog', { name: 'Edit Policy' });
-    expect(dialog.className).toContain('z-50');
-    expect(dialog.parentElement?.querySelector('[data-slot="dialog-backdrop"]')?.className).toContain('z-50');
+    expect(dialog.className).toContain('z-60');
+    expect(dialog.parentElement?.querySelector('[data-slot="dialog-backdrop"]')?.className).toContain('z-60');
 
     await user.keyboard('{Escape}');
     expect(screen.getByRole('alert')).toHaveTextContent('You have unsaved changes. Discard them?');
@@ -573,7 +573,7 @@ describe('common/ui Overlays & Controls', () => {
       const popover = screen.getByTestId('chains-hover-popover');
       expect(popover).toHaveAttribute('role', 'dialog');
       expect(popover).toHaveAccessibleName('2 chains');
-      expect(popover.className).toContain('z-[60]');
+      expect(popover.className).toContain('z-70');
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
 
       fireEvent.pointerLeave(trigger, { pointerType: 'mouse' });
@@ -643,6 +643,34 @@ describe('common/ui Overlays & Controls', () => {
     await user.click(screen.getByRole('button', { name: 'Reveal secret' }));
     expect(screen.queryByText('[REDACTED]')).not.toBeInTheDocument();
     expect(screen.getByLabelText('Redacted Key')).toHaveValue('secret-val');
+  });
+
+  it('disables reveal toggle and copy buttons when SecretInput is disabled', async () => {
+    const user = userEvent.setup({ delay: null });
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    render(
+      <FormField id="disabled-secret" label="Disabled Secret">
+        <SecretInput id="disabled-secret" value="example-secret-token" copyable disabled />
+      </FormField>,
+    );
+
+    const input = screen.getByLabelText('Disabled Secret');
+    const revealBtn = screen.getByRole('button', { name: 'Reveal secret' });
+    const copyBtn = screen.getByRole('button', { name: 'Copy secret' });
+
+    expect(input).toBeDisabled();
+    expect(revealBtn).toBeDisabled();
+    expect(copyBtn).toBeDisabled();
+
+    await user.click(revealBtn);
+    await user.click(copyBtn);
+    expect(input).toHaveAttribute('type', 'password');
+    expect(writeText).not.toHaveBeenCalled();
   });
 
   it('wires FormField labels, deduplicated aria-describedby, and role="alert" errors onto TextInput and Textarea', () => {
@@ -817,8 +845,8 @@ describe('common/ui Overlays & Controls', () => {
     const appShell = document.querySelector('[data-testid="app-root-shell"]');
     expect(appShell?.contains(alertToast)).toBe(false);
     expect(alertToast.closest('[aria-hidden="true"]')).toBeNull();
-    // Viewport z-[80] sits above modal Drawer/Dialog (z-50) and ConfirmDialog (z-[70]) so in-modal errors remain visible
-    expect(screen.getByRole('region', { name: 'Notifications' }).className).toContain('z-[80]');
+    // Viewport z-80 sits above modal Drawer (z-50), Dialog/ConfirmDialog (z-60), and Popover/Select (z-70)
+    expect(screen.getByRole('region', { name: 'Notifications' }).className).toContain('z-80');
 
     // Must match strictly the checkbox, never the toast alert/status div
     const checkbox = screen.getByLabelText('alpha-chain');
@@ -829,10 +857,10 @@ describe('common/ui Overlays & Controls', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Edit Node' })).toBeInTheDocument();
 
-    // Opening a modal Dialog renders its popup at z-50 while ToastProvider remains z-[80]
+    // Opening a modal Dialog renders its popup at z-60 while ToastProvider remains z-80
     await user.click(within(dialog).getByRole('button', { name: 'Open Apply Modal' }));
     const applyDialog = await screen.findByRole('dialog', { name: 'Apply Pending Changes' });
-    expect(applyDialog.className).toContain('z-50');
+    expect(applyDialog.className).toContain('z-60');
   });
 
   it('focuses the first form input inside Drawer before the header close button', async () => {

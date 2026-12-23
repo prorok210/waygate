@@ -152,7 +152,7 @@ export function Drawer({
       <BaseDialog.Portal>
         <BaseDialog.Backdrop
           data-slot="drawer-backdrop"
-          className="fixed inset-0 z-40 m-0 border-0 bg-backdrop p-0 backdrop-blur-[2px] transition-opacity duration-150 ease-out data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:opacity-0"
+          className="fixed inset-0 z-50 m-0 border-0 bg-backdrop p-0 backdrop-blur-[2px] transition-opacity duration-150 ease-out data-[starting-style]:opacity-0 data-[ending-style]:pointer-events-none data-[ending-style]:opacity-0"
         />
         <BaseDialog.Popup
           ref={setPopupNode}

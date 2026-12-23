@@ -22,6 +22,7 @@ export interface MirrorsSettingsTabProps {
   onDefaultsDirtyChange?: (dirty: boolean) => void;
   createOpen?: boolean;
   onCreateOpenChange?: (open: boolean) => void;
+  canMutate?: boolean;
 }
 
 export function MirrorsSettingsTab({
@@ -33,6 +34,7 @@ export function MirrorsSettingsTab({
   onDefaultsDirtyChange,
   createOpen,
   onCreateOpenChange,
+  canMutate = true,
 }: MirrorsSettingsTabProps) {
   const { t } = useI18n();
   const mirrorsQuery = useQuery(mirrorsQueries.list());
@@ -197,7 +199,7 @@ export function MirrorsSettingsTab({
               {defaultZone ? t('mirrors.defaultsBar.configureLink') : t('mirrors.defaultsBar.bindZoneLink')} →
             </button>
           ) : null}
-          {!isCreateControlled ? (
+          {canMutate && !isCreateControlled ? (
             <Button
               type="button"
               variant="primary"
@@ -215,7 +217,7 @@ export function MirrorsSettingsTab({
       {showManualView ? (
         externalSection
       ) : showDefaultsView ? (
-        <MirrorDefaultsSettingsTab onDirtyChange={onDefaultsDirtyChange} />
+        <MirrorDefaultsSettingsTab onDirtyChange={onDefaultsDirtyChange} canMutate={canMutate} />
       ) : (
         <MirrorsTable
           mirrors={filteredMirrors}
@@ -231,6 +233,8 @@ export function MirrorsSettingsTab({
           onToggleEnabled={actions.toggleMirror}
           onEdit={openEdit}
           onDelete={setDeleteTarget}
+          onAddMirror={canMutate ? openCreate : undefined}
+          canMutate={canMutate}
         />
       )}
 

@@ -125,8 +125,8 @@ export const mirrorsEn = {
     expiringSoon: 'Expiring soon ({{days}}d)',
     expired: 'Certificate expired',
     lastRenewedAt: 'Renewed {{date}}',
-    autoDnsProxied: 'Auto-DNS · Proxied',
-    autoDnsDirect: 'Auto-DNS',
+    autoDnsProxied: 'Auto DNS · Proxied',
+    autoDnsDirect: 'Auto DNS',
     acmeErrorPrefix: 'ACME: {{error}}',
   },
   check: {
@@ -190,9 +190,9 @@ export const mirrorsEn = {
     listenModeLabel: 'Listen Mode',
     listenPortLabel: 'HTTPS Port',
     listenPortHelper:
-      'Standard HTTPS port is 443 on coreless nodes. Any free port 1024–65535 can be used alongside a proxy core.',
+      'Standard HTTPS port is 443 on coreless nodes. Use a free port 1024–65535 alongside Xray or sing-box.',
     listenPortXrayHelper:
-      'Port 443 is reserved for Xray / external SNI proxy. Choose a free port (e.g. 8443 or 2096) that does not collide with Xray or chains.',
+      'Port 443 may be used by Xray, sing-box, or an external SNI proxy. Choose a free port (e.g. 8443 or 2096) that does not collide with active listeners or chains.',
     listenPortShared443Helper: 'HAProxy SNI always listens on standard HTTPS port 443.',
     tlsModeLabel: 'TLS Mode',
     acmeProviderLabel: 'ACME Provider',
@@ -207,6 +207,7 @@ export const mirrorsEn = {
       'TLS-ALPN-01 requires public TCP :443 reaching this agent directly without Cloudflare orange-cloud proxy.',
     acmeLastErrorBanner: 'Last ACME error: {{error}}',
     autoRenewNote: 'Certificates renew automatically 30 days before expiry.',
+    dnsAutomationTitle: 'DNS Automation',
     dnsSectionTitle: 'DNS Automation & ACME DNS-01',
     dnsProviderLabel: 'DNS Provider',
     dnsProviderNone: 'Manual DNS (no provider)',
@@ -241,7 +242,7 @@ export const mirrorsEn = {
       'Agent lacks CAP_NET_BIND_SERVICE for :443 (grant via systemd drop-in or use a port 1024–65535)',
     preflightHaproxyNoPrivNeeded: 'HAProxy owns :443; agent binds loopback without CAP_NET_BIND_SERVICE',
     preflightXrayNoPrivNeeded:
-      'Xray node: mirrors use a free unprivileged port (no CAP_NET_BIND_SERVICE required)',
+      'Proxy core node (Xray / sing-box): mirrors use a free unprivileged port (no CAP_NET_BIND_SERVICE required)',
     preflightNodeCore: 'Core: {{core}}',
     preflightCapDropInTitle: 'Grant CAP_NET_BIND_SERVICE via systemd drop-in',
     preflightCapDropInBody:
@@ -250,8 +251,8 @@ export const mirrorsEn = {
     preflightSnippetCopied: 'Drop-in snippet copied',
     preflightResolved: 'Resolved IPs: {{ips}}',
     preflightNoDns: 'DNS not resolved yet',
-    preflightAutoDns: 'Auto-DNS will create A/AAAA records automatically',
-    preflightAutoDnsZone: 'Auto-DNS will create records in {{zone}}',
+    preflightAutoDns: 'Auto DNS will create A/AAAA records automatically',
+    preflightAutoDnsZone: 'Auto DNS will create records in {{zone}}',
     saveCreate: 'Deploy Mirror',
     saveEdit: 'Save Changes',
     cancel: 'Cancel',
@@ -266,7 +267,7 @@ export const mirrorsEn = {
       alpnPort443: 'ACME TLS-ALPN-01 requires HTTPS port 443.',
       sharedModePort443: 'Shared :443 modes require HTTPS port 443.',
       acmeEmailInvalid: 'Enter a valid email address or leave blank.',
-      dnsProviderRequired: 'Select a DNS provider for ACME DNS-01 or Auto-DNS.',
+      dnsProviderRequired: 'Select a DNS provider for ACME DNS-01 or Auto DNS.',
       dnsProviderTxtUnsupported:
         'Selected DNS provider does not support TXT records required by ACME DNS-01.',
       certRequired: 'Certificate PEM is required.',

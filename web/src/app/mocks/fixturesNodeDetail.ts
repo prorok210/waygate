@@ -353,7 +353,55 @@ export function buildMockNodeConfig(nodeId: number): Schemas['NodeConfigSnapshot
   };
 }
 
-export const MOCK_QR_SVG =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="160" height="160" fill="currentColor" role="img" aria-label="Subscription QR code"><rect x="2" y="2" width="7" height="7"/><rect x="15" y="2" width="7" height="7"/><rect x="2" y="15" width="7" height="7"/><rect x="11" y="11" width="4" height="4"/><rect x="17" y="17" width="5" height="5"/></svg>';
+function buildMockQrSvg(): string {
+  const size = 25;
+  const grid = Array.from({ length: size }, () => Array<boolean>(size).fill(false));
+  const reserved = Array.from({ length: size }, () => Array<boolean>(size).fill(false));
+  const setModule = (x: number, y: number, dark: boolean, lock = true) => {
+    if (x < 0 || y < 0 || x >= size || y >= size) return;
+    grid[y]![x] = dark;
+    if (lock) reserved[y]![x] = true;
+  };
+  const drawFinder = (ox: number, oy: number) => {
+    for (let dy = -1; dy <= 7; dy += 1) {
+      for (let dx = -1; dx <= 7; dx += 1) {
+        const inBox = dx >= 0 && dx <= 6 && dy >= 0 && dy <= 6;
+        const border = dx === 0 || dx === 6 || dy === 0 || dy === 6;
+        const center = dx >= 2 && dx <= 4 && dy >= 2 && dy <= 4;
+        setModule(ox + dx, oy + dy, inBox && (border || center));
+      }
+    }
+  };
+  drawFinder(0, 0);
+  drawFinder(size - 7, 0);
+  drawFinder(0, size - 7);
+  for (let i = 8; i < size - 8; i += 1) {
+    setModule(i, 6, i % 2 === 0);
+    setModule(6, i, i % 2 === 0);
+  }
+  for (let dy = -2; dy <= 2; dy += 1) {
+    for (let dx = -2; dx <= 2; dx += 1) {
+      const dark = Math.abs(dx) === 2 || Math.abs(dy) === 2 || (dx === 0 && dy === 0);
+      setModule(18 + dx, 18 + dy, dark);
+    }
+  }
+  let seed = 0x51a7c3d9;
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      if (reserved[y]![x]) continue;
+      seed = (seed * 1664525 + 1013904223) >>> 0;
+      grid[y]![x] = ((seed >>> 24) ^ x ^ (y * 3)) % 2 === 0;
+    }
+  }
+  const rects: string[] = [];
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      if (grid[y]![x]) rects.push(`<rect x="${x + 2}" y="${y + 2}" width="1" height="1"/>`);
+    }
+  }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size + 4} ${size + 4}" width="160" height="160" shape-rendering="crispEdges" role="img" aria-label="Subscription QR code"><rect width="${size + 4}" height="${size + 4}" fill="white"/><g fill="black">${rects.join('')}</g></svg>`;
+}
+
+export const MOCK_QR_SVG = buildMockQrSvg();
 
 export { MOCK_SUB_PAGE_PREVIEW_HTML, buildMockSubPagePreviewHtml } from './subPagePreviewMock';

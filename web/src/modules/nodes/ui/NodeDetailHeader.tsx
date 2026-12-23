@@ -10,7 +10,6 @@ import {
   EditIcon,
   HostOsIcon,
   InlineAlertBanner,
-  Key,
   LiveDot,
   Refresh,
   Skeleton,
@@ -39,6 +38,7 @@ export interface NodeDetailActionsProps {
   onRefresh?: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  canMutate?: boolean;
 }
 
 export function NodeDetailActions({
@@ -46,6 +46,7 @@ export function NodeDetailActions({
   onRefresh,
   onEdit,
   onDelete,
+  canMutate = true,
 }: NodeDetailActionsProps) {
   const { t } = useI18n();
 
@@ -63,18 +64,22 @@ export function NodeDetailActions({
           {t('common.refresh')}
         </Button>
       ) : null}
-      <Button
-        variant="secondary"
-        size="md"
-        leftIcon={<EditIcon size={14} />}
-        data-testid="node-edit-button"
-        onClick={onEdit}
-      >
-        {t('common.edit')}
-      </Button>
-      <Button variant="danger-outline" size="md" leftIcon={<Trash size={14} />} onClick={onDelete}>
-        {t('nodes.delete')}
-      </Button>
+      {canMutate ? (
+        <>
+          <Button
+            variant="secondary"
+            size="md"
+            leftIcon={<EditIcon size={14} />}
+            data-testid="node-edit-button"
+            onClick={onEdit}
+          >
+            {t('common.edit')}
+          </Button>
+          <Button variant="danger-outline" size="md" leftIcon={<Trash size={14} />} onClick={onDelete}>
+            {t('nodes.delete')}
+          </Button>
+        </>
+      ) : null}
     </div>
   );
 }
@@ -145,8 +150,6 @@ export interface NodeDetailHeaderProps {
   mirrorsSlot?: ReactNode;
   onOpenCoreTab?: () => void;
   onOpenProvidersTab?: () => void;
-  canRevokeCert?: boolean;
-  onRevokeCert?: () => void;
 }
 
 export function NodeDetailHeader({
@@ -156,8 +159,6 @@ export function NodeDetailHeader({
   hostInfoError = false,
   onRetryHostInfo,
   onOpenCoreTab,
-  canRevokeCert = false,
-  onRevokeCert,
 }: NodeDetailHeaderProps) {
   const { t, lang } = useI18n();
   const { node, mtls_cert, xray_status, latest_metrics } = detail;
@@ -338,21 +339,6 @@ export function NodeDetailHeader({
             middleSlot={<NodeAgentCertMeta node={node} mtlsCert={mtls_cert} />}
           />
         </div>
-
-        {canRevokeCert && onRevokeCert ? (
-          <div className="mt-auto pt-1">
-            <Button
-              type="button"
-              variant="danger-outline"
-              size="sm"
-              leftIcon={<Key size={13} />}
-              data-testid="node-revoke-cert-btn"
-              onClick={onRevokeCert}
-            >
-              {t('nodes.mtls.revokeButton')}
-            </Button>
-          </div>
-        ) : null}
       </div>
 
       {/* 3. Core Section */}

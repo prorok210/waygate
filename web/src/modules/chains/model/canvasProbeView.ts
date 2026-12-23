@@ -54,6 +54,7 @@ export interface CanvasEdgeLabels {
   skippedFail: string;
   failedShort: string;
   directOk: string;
+  gatewayOk?: string;
   dropLabel: string;
   privateOverlay: string;
   unitMs?: string;
@@ -161,7 +162,10 @@ export function resolveCanvasEdgeView(params: {
     }
 
     if (probeResult) {
-      if (probeResult.ok) return makeEdgeView(edgeIndex, 'ok', 'egress', labels.directOk);
+      if (probeResult.ok) {
+        const okLabel = egressMode === 'gateway' ? (labels.gatewayOk ?? labels.directOk) : labels.directOk;
+        return makeEdgeView(edgeIndex, 'ok', 'egress', okLabel);
+      }
       if (probeResult.hops.some((h) => !h.ok && !h.skipped)) {
         return makeEdgeView(edgeIndex, 'skipped-fail', 'egress', labels.skippedFail);
       }

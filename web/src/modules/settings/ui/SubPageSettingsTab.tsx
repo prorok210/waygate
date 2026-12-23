@@ -13,6 +13,7 @@ import {
   Textarea,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { useSubPagePreview } from '../hooks/useSubPagePreview';
 import { formatKiB } from '../model/settingsUtils';
 import { SUB_PAGE_APPS } from '../model/subPageTelegramUtils';
@@ -24,10 +25,12 @@ export interface SubPageSettingsTabProps {
 
 export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
   const { t, lang } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const state = useSubPagePreview(onDirtyChange);
 
   const handleSave = (event: FormEvent) => {
     event.preventDefault();
+    if (!canMutate) return;
     state.submitSave();
   };
 
@@ -104,6 +107,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
             <TextInput
               id="subpage-title"
               name="title"
+              disabled={!canMutate}
               value={state.form.title}
               onChange={(event) => state.updateField('title', event.target.value)}
               placeholder={t('settings.subPage.pageTitlePlaceholder')}
@@ -121,6 +125,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
             <TextInput
               id="subpage-subtitle"
               name="subtitle"
+              disabled={!canMutate}
               value={state.form.subtitle}
               onChange={(event) => state.updateField('subtitle', event.target.value)}
               placeholder={t('settings.subPage.subtitlePlaceholder')}
@@ -140,6 +145,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
           <TextInput
             id="subpage-announcement"
             name="announcement"
+            disabled={!canMutate}
             value={state.form.announcement}
             onChange={(event) => state.updateField('announcement', event.target.value)}
             placeholder={t('settings.subPage.announcementPlaceholder')}
@@ -160,6 +166,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
             name="support_url"
             type="url"
             spellCheck={false}
+            disabled={!canMutate}
             value={state.form.support_url}
             onChange={(event) => state.updateField('support_url', event.target.value)}
             placeholder={t('settings.subPage.supportUrlPlaceholder')}
@@ -173,6 +180,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
             <Select
               id="subpage-default-lang"
               name="default_lang"
+              disabled={!canMutate}
               value={state.form.default_lang}
               onChange={(event) => state.updateField('default_lang', event.target.value as 'en' | 'ru')}
             >
@@ -185,6 +193,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
             <Select
               id="subpage-default-theme"
               name="default_theme"
+              disabled={!canMutate}
               value={state.form.default_theme}
               onChange={(event) =>
                 state.updateField('default_theme', event.target.value as 'system' | 'dark' | 'light')
@@ -208,13 +217,17 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
               return (
                 <label
                   key={app.id}
-                  className="waygate-touch-target flex cursor-pointer items-center gap-2 rounded-sm border border-line-hairline bg-surface px-2.5 py-2 transition-colors hover:border-line-control"
+                  className={cn(
+                    'waygate-touch-target flex items-center gap-2 rounded-sm border border-line-hairline bg-surface px-2.5 py-2 transition-colors',
+                    canMutate ? 'cursor-pointer hover:border-line-control' : 'cursor-not-allowed opacity-60',
+                  )}
                 >
                   <input
                     type="checkbox"
                     checked={checked}
+                    disabled={!canMutate}
                     onChange={() => state.toggleApp(app.id)}
-                    className="size-4 shrink-0 accent-accent"
+                    className="size-4 shrink-0 accent-accent disabled:cursor-not-allowed"
                   />
                   <span className="type-table text-fg">{app.label}</span>
                 </label>
@@ -225,12 +238,18 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
 
         <div className="flex flex-col gap-3 rounded-md bg-capsule/60 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <label className="waygate-touch-target flex cursor-pointer items-center gap-2.5">
+            <label
+              className={cn(
+                'waygate-touch-target flex items-center gap-2.5',
+                canMutate ? 'cursor-pointer' : 'cursor-not-allowed opacity-60',
+              )}
+            >
               <input
                 type="checkbox"
                 checked={state.form.custom_template_enabled}
+                disabled={!canMutate}
                 onChange={(event) => state.toggleCustomTemplate(event.target.checked)}
-                className="size-4 shrink-0 accent-accent"
+                className="size-4 shrink-0 accent-accent disabled:cursor-not-allowed"
               />
               <span className="type-table text-fg">{t('settings.subPage.customHtmlToggle')}</span>
             </label>
@@ -255,6 +274,7 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
               monospace
               rows={8}
               spellCheck={false}
+              disabled={!canMutate}
               value={state.form.custom_template_html}
               onChange={(event) => state.updateField('custom_template_html', event.target.value)}
               placeholder={t('settings.subPage.customHtmlPlaceholder')}
@@ -264,28 +284,34 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
         </div>
 
         <div className="flex flex-col-reverse gap-3 border-t border-line-divider pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <Button
-            variant="danger-ghost"
-            size="md"
-            className="self-start sm:self-center"
-            disabled={state.isSaving || state.isResetting}
-            onClick={() => state.setResetDialogOpen(true)}
-          >
-            {t('settings.subPage.resetButton')}
-          </Button>
+          {canMutate ? (
+            <Button
+              variant="danger-ghost"
+              size="md"
+              className="self-start sm:self-center"
+              disabled={state.isSaving || state.isResetting}
+              onClick={() => state.setResetDialogOpen(true)}
+            >
+              {t('settings.subPage.resetButton')}
+            </Button>
+          ) : null}
 
           <div className="flex flex-wrap items-center justify-end gap-2 sm:ml-auto">
-            <Button
-              variant="secondary"
-              size="md"
-              loading={state.isRefreshingPreview}
-              onClick={state.refreshPreview}
-            >
-              {t('settings.subPage.refreshPreviewButton')}
-            </Button>
-            <Button type="submit" variant="primary" size="md" loading={state.isSaving}>
-              {t('settings.subPage.saveButton')}
-            </Button>
+            {canMutate ? (
+              <Button
+                variant="secondary"
+                size="md"
+                loading={state.isRefreshingPreview}
+                onClick={state.refreshPreview}
+              >
+                {t('settings.subPage.refreshPreviewButton')}
+              </Button>
+            ) : null}
+            {canMutate ? (
+              <Button type="submit" variant="primary" size="md" loading={state.isSaving}>
+                {t('settings.subPage.saveButton')}
+              </Button>
+            ) : null}
           </div>
         </div>
       </form>

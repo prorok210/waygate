@@ -163,10 +163,29 @@ export function SubscriptionDeliveryDrawer({
                           ) : null}
                         </div>
                         {chain.client_uuid ? (
-                          <span className="type-mono-sm truncate text-fg-secondary">
-                            {t('subscriptions.deliveryDrawer.clientUuidPrefix')}{' '}
-                            <span translate="no">{chain.client_uuid}</span>
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="type-mono-sm break-all whitespace-normal text-fg-secondary">
+                              {t('subscriptions.deliveryDrawer.clientUuidPrefix')}{' '}
+                              <span translate="no">{chain.client_uuid}</span>
+                            </span>
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              className="h-6 px-1.5"
+                              aria-label={`${t('common.copy')} ${t('subscriptions.deliveryDrawer.clientUuidPrefix')} ${chain.chain_name}`}
+                              onClick={() =>
+                                void delivery.handleCopy(
+                                  `chain-uuid-${chain.chain_id}`,
+                                  chain.client_uuid,
+                                  `${chain.chain_name} UUID`,
+                                )
+                              }
+                            >
+                              {delivery.copiedKey === `chain-uuid-${chain.chain_id}`
+                                ? t('subscriptions.deliveryDrawer.copied')
+                                : t('common.copy')}
+                            </Button>
+                          </div>
                         ) : null}
                       </div>
                       <Link

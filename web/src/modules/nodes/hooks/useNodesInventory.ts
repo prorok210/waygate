@@ -2,9 +2,11 @@ import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import type { Schemas } from '@/api/types';
+import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { useToast } from '@/common/ui';
 import type { BlockingItemLink } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { clusterKeys } from '@/modules/cluster';
 import { nodesMutations } from '../api/nodes.mutations';
 import { nodesApi, nodesKeys, nodesQueries } from '../api/nodes.queries';
@@ -24,11 +26,21 @@ export function useNodesInventory(chains: readonly Schemas['ChainDTO'][]) {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { t } = useI18n();
+  const { canMutate } = useOptionalAuth();
+  const [searchParams, updateParams] = useSyncedSearchParams();
+  const actionNew = searchParams.get('action') === 'new';
 
   const [filter, setFilter] = useState<NodeEnabledFilter>('all');
   const [coreFilter, setCoreFilter] = useState<NodeCoreFilter>('all');
   const [search, setSearch] = useState('');
-  const [addOpen, setAddOpen] = useState(false);
+  const [localAddOpen, setLocalAddOpen] = useState(false);
+  const addOpen = canMutate && (localAddOpen || actionNew);
+  const setAddOpen = (open: boolean) => {
+    setLocalAddOpen(open);
+    if (!open && actionNew) {
+      updateParams({ action: null }, { replace: true });
+    }
+  };
 
   const [deleteTarget, setDeleteTarget] = useState<Schemas['NodeDTO'] | null>(null);
   const [restartTarget, setRestartTarget] = useState<Schemas['NodeDTO'] | null>(null);
@@ -207,6 +219,7 @@ export function useNodesInventory(chains: readonly Schemas['ChainDTO'][]) {
   };
 
   return {
+    canMutate,
     nodesQuery,
     allNodes,
     counts,

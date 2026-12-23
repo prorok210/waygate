@@ -19,6 +19,7 @@ export interface RecentAlertsCardProps {
   needsAttentionCount: number;
   unmutedFiringCount: number;
   onMuteAlert1h: (ev: Schemas['AlertEventDTO']) => void;
+  canMutate?: boolean;
   className?: string;
 }
 
@@ -36,6 +37,7 @@ export function RecentAlertsCard({
   needsAttentionCount,
   unmutedFiringCount,
   onMuteAlert1h,
+  canMutate = true,
   className,
 }: RecentAlertsCardProps) {
   const { t, lang } = useI18n();
@@ -170,7 +172,7 @@ export function RecentAlertsCard({
                       {isFiring ? (
                         isMuted ? (
                           <StatusBadge variant="muted" size="sm" label={mutedLabel} />
-                        ) : (
+                        ) : canMutate ? (
                           <Button
                             variant="ghost"
                             size="sm"
@@ -188,7 +190,7 @@ export function RecentAlertsCard({
                           >
                             {t('overview.recentAlerts.mute1h')}
                           </Button>
-                        )
+                        ) : null
                       ) : (
                         <Link
                           to="/alerts"

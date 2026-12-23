@@ -16,6 +16,7 @@ export interface CanvasHopTargetSelectProps {
   onKindChange: (nextKind: Schemas['ChainHopKind']) => void;
   onSelectNode: (nodeId: number | null) => void;
   onSelectGateway: (gatewayId: number | null) => void;
+  canMutate?: boolean;
 }
 
 export function CanvasHopTargetSelect({
@@ -29,6 +30,7 @@ export function CanvasHopTargetSelect({
   onKindChange,
   onSelectNode,
   onSelectGateway,
+  canMutate = true,
 }: CanvasHopTargetSelectProps) {
   const { t } = useI18n();
   const eligibleNodes = nodeOptions.filter((o) => !o.disabled);
@@ -67,10 +69,11 @@ export function CanvasHopTargetSelect({
                 key={kindOption}
                 type="button"
                 aria-pressed={active}
+                disabled={!canMutate}
                 data-testid={`hop-kind-${index}-${kindOption}`}
                 onClick={() => onKindChange(kindOption)}
                 className={cn(
-                  'min-h-10 rounded-sm text-[0.75rem] font-medium transition-colors duration-150',
+                  'min-h-10 rounded-sm text-[0.75rem] font-medium transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-60',
                   active ? 'waygate-pill-active text-fg' : 'text-fg-muted hover:text-fg',
                 )}
               >
@@ -90,6 +93,7 @@ export function CanvasHopTargetSelect({
             <Select
               id={`hop-target-${index}`}
               size="sm"
+              disabled={!canMutate}
               ariaLabel={t('chains.targetNodeLabel')}
               hasError={hasError && hop.nodeId === null}
               value={hop.nodeId !== null ? String(hop.nodeId) : ''}
@@ -127,6 +131,7 @@ export function CanvasHopTargetSelect({
             <Select
               id={`hop-target-${index}`}
               size="sm"
+              disabled={!canMutate}
               ariaLabel={t('chains.targetGatewayLabel')}
               hasError={hasError && hop.gatewayId === null}
               value={hop.gatewayId !== null ? String(hop.gatewayId) : ''}

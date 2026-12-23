@@ -234,14 +234,16 @@ export function useSubscriptionDelivery({
   const rotateMutation = useMutation({
     mutationFn: ({ id, rotate_credentials }: { id: number; rotate_credentials: boolean }) =>
       subscriptionsApi.rotateToken(id, { rotate_credentials }),
-    onSuccess: async (updated) => {
+    onSuccess: async (updated, variables) => {
       setRotateConfirmOpen(false);
       queryClient.setQueryData(subscriptionsKeys.detail(updated.id), updated);
       await invalidateSubscriptionData(updated.id, updated.user_id);
       toast({
         severity: 'success',
         title: t('subscriptions.toasts.rotatedTitle'),
-        description: t('subscriptions.toasts.rotatedDesc', { name: updated.name }),
+        description: variables.rotate_credentials
+          ? t('subscriptions.toasts.rotatedWithCredsDesc', { name: updated.name })
+          : t('subscriptions.toasts.rotatedDesc', { name: updated.name }),
       });
     },
     onError: (err) => {
