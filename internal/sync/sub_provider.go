@@ -32,8 +32,9 @@ type subTopologyCacheEntry struct {
 }
 
 var (
-	_ sub.Provider      = (*SubProvider)(nil)
-	_ sub.DeviceTracker = (*SubProvider)(nil)
+	_ sub.Provider         = (*SubProvider)(nil)
+	_ sub.DeviceTracker    = (*SubProvider)(nil)
+	_ sub.HWIDModeProvider = (*SubProvider)(nil)
 )
 
 // GeneralSettings holds runtime-updatable subscription metadata.
@@ -762,6 +763,22 @@ func buildSubscriptionMirrorURLs(mirrorBaseURLs []string, prefix, subToken strin
 		return nil
 	}
 	return out
+}
+
+// GetHWIDMode returns the subscription's configured hwid_mode ("off", "warn", or "enforce")
+// so internal/sub can enforce missing X-HWID rejections on non-HTML proxy config formats.
+func (p *SubProvider) GetHWIDMode(ctx context.Context, subToken string) (string, error) {
+	if p == nil || p.store == nil {
+		return store.HWIDModeOff, nil
+	}
+	subRow, err := p.store.GetSubscriptionBySubToken(ctx, subToken)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return "", sub.ErrNotFound
+		}
+		return "", fmt.Errorf("sync: get subscription hwid_mode: %w", err)
+	}
+	return subRow.HWIDMode, nil
 }
 
 // CheckAndRecordDevice tracks a hashed HWID against subscription limits atomically.

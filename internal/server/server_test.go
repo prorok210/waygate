@@ -4208,10 +4208,8 @@ func TestAlertMutesEndpointsLifecycleAndValidation(t *testing.T) {
 	var customDurDTO AlertMuteDTO
 	require.NoError(t, json.Unmarshal(customDurRec.Body.Bytes(), &customDurDTO))
 
-	// Also set legacy alert_rules.muted_until and verify deleting the last rule-wide mute clears it.
-	legacyUntil := env.currentTime().Add(2 * time.Hour)
-	require.NoError(t, env.st.SetAlertRuleMute(ctx, rule.ID, &legacyUntil))
-
+	// Create a second rule-wide duration mute and verify alert_mutes is the single source of truth
+	// for rule.MutedUntil: deleting one leaves the other active; deleting the last clears it.
 	customUntilRec := env.doReq(http.MethodPost, "/api/v1/alerts/mutes", map[string]any{
 		"rule_id": rule.ID,
 		"preset":  "custom",
@@ -4221,13 +4219,13 @@ func TestAlertMutesEndpointsLifecycleAndValidation(t *testing.T) {
 	var customUntilDTO AlertMuteDTO
 	require.NoError(t, json.Unmarshal(customUntilRec.Body.Bytes(), &customUntilDTO))
 
-	// Delete one rule-wide mute while another remains active -> legacy muted_until stays set.
+	// Delete one rule-wide mute while another remains active -> computed muted_until stays set.
 	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/alerts/mutes/"+strconv.FormatInt(customDurDTO.ID, 10), nil, sess).Code)
 	afterFirstDel, err := env.st.GetAlertRuleByID(ctx, rule.ID)
 	require.NoError(t, err)
 	assert.NotNil(t, afterFirstDel.MutedUntil)
 
-	// Delete the last remaining rule-wide mute -> legacy muted_until is cleared.
+	// Delete the last remaining rule-wide duration mute -> computed muted_until is cleared.
 	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/alerts/mutes/"+strconv.FormatInt(customUntilDTO.ID, 10), nil, sess).Code)
 	afterLastDel, err := env.st.GetAlertRuleByID(ctx, rule.ID)
 	require.NoError(t, err)

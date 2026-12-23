@@ -47,6 +47,7 @@ type joinFlags struct {
 	nodeName   string
 	configDir  string
 	dataDir    string
+	pkiDir     string
 	configOut  string
 	serve      bool
 }
@@ -147,7 +148,7 @@ func runJoinWithDeps(ctx context.Context, args []string, getenv func(string) str
 	if jf.serve {
 		return runServe(ctx, []string{"--config", cfgPath}, getenv, stderr)
 	}
-	writeJoinNextStepsWithChown(stdout, cfgPath, jf.configDir, euid, autoChowned)
+	writeJoinNextStepsWithChownAndPKI(stdout, cfgPath, jf.configDir, pkiDir, euid, autoChowned)
 	return nil
 }
 
@@ -166,8 +167,9 @@ func parseJoinFlagsWithStdin(args []string, getenv func(string) string, stdin io
 	fs.BoolVar(&jf.tokenStdin, "token-stdin", false, "Read one-time join token from stdin (single line, avoids process argv/env exposure)")
 	fs.StringVar(&jf.caSHA256, "ca-sha256", "", "Expected SHA-256 hex fingerprint of waygated internal CA")
 	fs.StringVar(&jf.nodeName, "name", "", "Optional node name (defaults to host name unless fixed by token)")
-	fs.StringVar(&jf.configDir, "config-dir", defaultJoinConfigDir, "Directory for generated agent.json and pki/ (0700)")
-	fs.StringVar(&jf.dataDir, "data-dir", defaultJoinDataDir, "Self-contained directory for runtime state (state.json, cores/, runtime/, logs/, tls-certs/, mirrors/)")
+	fs.StringVar(&jf.configDir, "config-dir", defaultJoinConfigDir, "Directory for generated agent.json (0700)")
+	fs.StringVar(&jf.dataDir, "data-dir", defaultJoinDataDir, "Self-contained directory for runtime state (pki/, state.json, cores/, runtime/, logs/, tls-certs/, mirrors/)")
+	fs.StringVar(&jf.pkiDir, "pki-dir", "", "Directory for node mTLS PKI files (defaults to <data-dir>/pki when --config-dir is /etc/waygate-agent, else <config-dir>/pki)")
 	fs.StringVar(&jf.configOut, "config-out", "", "Output path for generated agent JSON config (default <config-dir>/agent.json)")
 	fs.BoolVar(&jf.serve, "serve", false, "Immediately start waygate-agent reverse tunnel after joining")
 
@@ -190,6 +192,7 @@ func parseJoinFlagsWithStdin(args []string, getenv func(string) string, stdin io
 	jf.nodeName = strings.TrimSpace(jf.nodeName)
 	jf.configDir = strings.TrimSpace(jf.configDir)
 	jf.dataDir = strings.TrimSpace(jf.dataDir)
+	jf.pkiDir = strings.TrimSpace(jf.pkiDir)
 	jf.configOut = strings.TrimSpace(jf.configOut)
 
 	if jf.serverURL == "" {
@@ -301,6 +304,13 @@ func resolveJoinPaths(jf *joinFlags, setFlags map[string]bool) error {
 		}
 		jf.configDir = absConfigDir
 	}
+	if jf.pkiDir != "" {
+		absPKIDir, err := filepath.Abs(jf.pkiDir)
+		if err != nil {
+			return fmt.Errorf("resolve --pki-dir: %w", err)
+		}
+		jf.pkiDir = absPKIDir
+	}
 	if jf.configOut != "" {
 		absConfigOut, err := filepath.Abs(jf.configOut)
 		if err != nil {
@@ -339,6 +349,9 @@ func autoChownJoinedFiles(paths joinOutputPaths, deps joinDeps) (bool, error) {
 		paths.certPath,
 		paths.cfgPath,
 	}
+	if isPathWithinDir(paths.dataDir, paths.pkiDir) {
+		targets = append([]string{paths.dataDir}, targets...)
+	}
 	seen := make(map[string]struct{}, len(targets))
 	for _, p := range targets {
 		clean := filepath.Clean(p)
@@ -361,12 +374,15 @@ func autoChownJoinedFiles(paths joinOutputPaths, deps joinDeps) (bool, error) {
 }
 
 func writeJoinNextSteps(stdout io.Writer, cfgPath, configDir string, euid int) {
-	writeJoinNextStepsWithChown(stdout, cfgPath, configDir, euid, false)
+	writeJoinNextStepsWithChownAndPKI(stdout, cfgPath, configDir, filepath.Join(configDir, "pki"), euid, false)
 }
 
-func writeJoinNextStepsWithChown(stdout io.Writer, cfgPath, configDir string, euid int, autoChowned bool) {
+func writeJoinNextStepsWithChownAndPKI(stdout io.Writer, cfgPath, configDir, pkiDir string, euid int, autoChowned bool) {
 	if euid == 0 && !autoChowned {
 		_, _ = fmt.Fprintf(stdout, "warning: join ran as root; ensure non-root ownership before starting waygate-agent.service:\n  chown -R waygate-agent:waygate-agent %s\n", configDir)
+		if pkiDir != "" && !isPathWithinDir(configDir, pkiDir) {
+			_, _ = fmt.Fprintf(stdout, "  chown -R waygate-agent:waygate-agent %s\n", pkiDir)
+		}
 		if filepath.Dir(cfgPath) != configDir {
 			_, _ = fmt.Fprintf(stdout, "  chown waygate-agent:waygate-agent %s\n", cfgPath)
 		}
@@ -392,10 +408,31 @@ type joinOutputPaths struct {
 	cfgPath   string
 }
 
+func isPathWithinDir(dir, target string) bool {
+	if dir == "" || target == "" {
+		return false
+	}
+	rel, err := filepath.Rel(filepath.Clean(dir), filepath.Clean(target))
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
+}
+
 func resolveJoinOutputPaths(jf joinFlags) joinOutputPaths {
 	configDir := filepath.Clean(jf.configDir)
 	dataDir := filepath.Clean(jf.dataDir)
-	pkiDir := filepath.Join(configDir, "pki")
+	var pkiDir string
+	switch {
+	case strings.TrimSpace(jf.pkiDir) != "":
+		pkiDir = filepath.Clean(jf.pkiDir)
+	case configDir == defaultJoinConfigDir:
+		// Keep /etc/waygate-agent strictly read-only under systemd ProtectSystem=strict
+		// so automatic client certificate renewal writes inside the writable state dir.
+		pkiDir = filepath.Join(dataDir, "pki")
+	default:
+		pkiDir = filepath.Join(configDir, "pki")
+	}
 	cfgPath := jf.configOut
 	if cfgPath == "" {
 		cfgPath = filepath.Join(configDir, "agent.json")
@@ -466,6 +503,11 @@ func persistJoinedAgentFiles(jf joinFlags, res *tunnel.EnrollResult) (cfgPath, p
 	paths := resolveJoinOutputPaths(jf)
 	if err := pki.EnsureDir(paths.configDir); err != nil {
 		return "", "", fmt.Errorf("prepare config dir: %w", err)
+	}
+	if isPathWithinDir(paths.dataDir, paths.pkiDir) {
+		if err := pki.EnsureDir(paths.dataDir); err != nil {
+			return "", "", fmt.Errorf("prepare data dir: %w", err)
+		}
 	}
 	if err := pki.EnsureDir(paths.pkiDir); err != nil {
 		return "", "", fmt.Errorf("prepare pki dir: %w", err)
@@ -577,7 +619,7 @@ func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, s
 
 	reloadCtx, cancelReload := context.WithCancel(ctx)
 	sighupDone := startSIGHUPReloadLoop(reloadCtx, reloader, tunnelClient, mirrorSrv, errLog)
-	renewDone := startCertRenewLoop(reloadCtx, certPath, keyPath, reloader, tunnelClient, renewTriggerCh, errLog, slogger)
+	renewDone := startCertRenewLoop(reloadCtx, certPath, keyPath, reloader, tunnelClient, renewTriggerCh, errLog, slogger, cfg.DataDir)
 	defer func() {
 		cancelReload()
 		<-sighupDone
@@ -620,6 +662,17 @@ func startSIGHUPReloadLoop(
 	return done
 }
 
+func formatCertRenewError(certPath, dataDir string, err error) string {
+	if errors.Is(err, syscall.EROFS) {
+		hintDir := filepath.Join(defaultJoinDataDir, "pki")
+		if strings.TrimSpace(dataDir) != "" {
+			hintDir = filepath.Join(filepath.Clean(dataDir), "pki")
+		}
+		return fmt.Sprintf("client mTLS cert renewal failed (read-only PKI path %s; move PKI files to %s and update agent.json): %s", certPath, hintDir, agent.SanitizeError(err))
+	}
+	return fmt.Sprintf("client mTLS cert renewal failed (keeping existing cert): %s", agent.SanitizeError(err))
+}
+
 func startCertRenewLoop(
 	ctx context.Context,
 	certPath string,
@@ -629,6 +682,7 @@ func startCertRenewLoop(
 	triggerCh <-chan struct{},
 	errLog *log.Logger,
 	logger *slog.Logger,
+	dataDir string,
 ) <-chan struct{} {
 	done := make(chan struct{})
 	go func() {
@@ -652,7 +706,7 @@ func startCertRenewLoop(
 				Logger:    logger,
 			})
 			if rerr != nil {
-				errLog.Printf("client mTLS cert renewal failed (keeping existing cert): %s", agent.SanitizeError(rerr))
+				errLog.Print(formatCertRenewError(certPath, dataDir, rerr))
 				continue
 			}
 			if renewed {

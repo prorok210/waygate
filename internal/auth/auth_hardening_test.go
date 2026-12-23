@@ -98,12 +98,19 @@ func TestTOTPBackoffHookAndStepUpFailureReset(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, sessRes)
 
-	// Verify 4 failed step-ups followed by 1 successful step-up resets the failure streak.
+	// Verify 7 failed step-ups (advancing past progressive cooldown after failure 3)
+	// followed by 1 successful step-up resets the failure streak.
 	sess, err := st.GetSessionByTokenHash(ctx, HashToken(sessRes.SessionToken))
 	require.NoError(t, err)
-	for range 4 {
+	for i := range 7 {
 		_, err = mgr.VerifyStepUp(ctx, sess.ID, adm.ID, "wrong-pwd", "", "test")
 		require.ErrorIs(t, err, ErrInvalidCredentials)
+		var sfErr *StepUpFailureError
+		require.ErrorAs(t, err, &sfErr)
+		assert.Equal(t, MaxStepUpFailuresPerSession-(i+1), sfErr.AttemptsRemaining)
+		if sfErr.RetryAfter > 0 {
+			now = now.Add(sfErr.RetryAfter + time.Second)
+		}
 	}
 	now = now.Add(35 * time.Second)
 	validCode, err := GenerateTOTPCode(setup.Secret, now)
@@ -111,10 +118,15 @@ func TestTOTPBackoffHookAndStepUpFailureReset(t *testing.T) {
 	_, err = mgr.VerifyStepUp(ctx, sess.ID, adm.ID, pwd, validCode, "test")
 	require.NoError(t, err)
 
-	// 4 more failures still do NOT revoke because the streak was reset on success; 5th revokes!
-	for range 4 {
+	// 7 more failures still do NOT revoke because the streak was reset on success; 8th revokes!
+	for range 7 {
 		_, err = mgr.VerifyStepUp(ctx, sess.ID, adm.ID, "wrong-pwd", "", "test")
 		require.ErrorIs(t, err, ErrInvalidCredentials)
+		var sfErr *StepUpFailureError
+		require.ErrorAs(t, err, &sfErr)
+		if sfErr.RetryAfter > 0 {
+			now = now.Add(sfErr.RetryAfter + time.Second)
+		}
 	}
 	_, err = mgr.VerifyStepUp(ctx, sess.ID, adm.ID, "wrong-pwd", "", "test")
 	require.ErrorIs(t, err, ErrStepUpSessionRevoked)
@@ -183,12 +195,16 @@ func TestVerifyStepUpRevokesSessionEvenWhenContextCanceled(t *testing.T) {
 	sess, err := st.GetSessionByTokenHash(ctx, HashToken(loginRes.SessionToken))
 	require.NoError(t, err)
 
-	for range 4 {
+	for range 7 {
 		_, err = mgr.VerifyStepUp(ctx, sess.ID, adm.ID, "wrong-pwd", "", "pki.revoke")
 		require.ErrorIs(t, err, ErrInvalidCredentials)
+		var sfErr *StepUpFailureError
+		if errors.As(err, &sfErr) && sfErr.RetryAfter > 0 {
+			now = now.Add(sfErr.RetryAfter + time.Second)
+		}
 	}
 
-	// 5th failure arrives with an already-canceled request context (simulating client disconnect
+	// 8th failure arrives with an already-canceled request context (simulating client disconnect
 	// during verification): session MUST still be deleted and audited using a detached context.
 	canceledCtx, cancel := context.WithCancel(ctx)
 	cancel()
@@ -238,12 +254,16 @@ func TestVerifyStepUpRetainsFailureCounterWhenDeleteFails(t *testing.T) {
 	sess, err := st.GetSessionByTokenHash(ctx, HashToken(loginRes.SessionToken))
 	require.NoError(t, err)
 
-	for range 4 {
+	for range 7 {
 		_, err = mgr.VerifyStepUp(ctx, sess.ID, adm.ID, "wrong-pwd", "", "pki.revoke")
 		require.ErrorIs(t, err, ErrInvalidCredentials)
+		var sfErr *StepUpFailureError
+		if errors.As(err, &sfErr) && sfErr.RetryAfter > 0 {
+			now = now.Add(sfErr.RetryAfter + time.Second)
+		}
 	}
 
-	// Simulate transient DB failure on the 5th attempt: counter must NOT reset.
+	// Simulate transient DB failure on the 8th attempt: counter must NOT reset.
 	wrapped.failDeleteSession.Store(true)
 	_, err = mgr.VerifyStepUp(ctx, sess.ID, adm.ID, "wrong-pwd", "", "pki.revoke")
 	require.ErrorIs(t, err, ErrStepUpSessionRevoked)
@@ -253,7 +273,8 @@ func TestVerifyStepUpRetainsFailureCounterWhenDeleteFails(t *testing.T) {
 	mgr.stepUpFailMu.Unlock()
 	assert.GreaterOrEqual(t, remaining, maxStepUpFailuresPerSession, "counter must not reset when session delete fails")
 
-	// Once DB recovers, the very next failed attempt immediately revokes and resets the counter.
+	// Once cooldown elapses and DB recovers, the very next failed attempt immediately revokes and resets the counter.
+	now = now.Add(6 * time.Minute)
 	wrapped.failDeleteSession.Store(false)
 	_, err = mgr.VerifyStepUp(ctx, sess.ID, adm.ID, "wrong-pwd", "", "pki.revoke")
 	require.ErrorIs(t, err, ErrStepUpSessionRevoked)

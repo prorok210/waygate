@@ -8,11 +8,11 @@ How `waygated` (Control Plane), `waygate-agent` (Node Agent), and `web/` (Admin 
 
 Waygate ships as two static Linux Go binaries (`CGO_ENABLED=0`, `amd64`/`arm64`) that stay outside the user data plane:
 
-- **`waygated` (Control Plane):** A single-instance service backed by PostgreSQL 16+ with three separate listeners:
+- **`waygated` (Control Plane):** Runs in **Active-Standby** mode backed by PostgreSQL 16+. Multiple replicas may share the same database; `internal/cluster` acquires a pinned PostgreSQL session-level advisory lock so exactly one leader runs background reconciliation, telemetry polling, alerts, and certificate renewals while standbys stay ready. Because leadership relies on a session-scoped lock, PostgreSQL must be accessed directly or via session-mode pooling with `max_conns >= 2` (transaction-mode poolers such as PgBouncer transaction pooling are unsupported). Each replica exposes three separate listeners:
   - **Admin/UI HTTP (`admin_listen`, default `127.0.0.1:8090`):** JSON REST API (`/api/v1/*`), SSE event stream, and embedded React/TypeScript SPA.
   - **Subscription HTTP (`sub_listen`, default `127.0.0.1:8091`):** Read-only subscription delivery (`/<sub_prefix>/<sub_token>`, `/healthz`) with no admin routes.
   - **Agent Reverse-Tunnel TLS (`agent_tunnel_listen`, disabled by default):** Optional TLS 1.3 listener accepting outbound `waygate-agent` tunnels (`tls://` or `wss://` carrying inner TLS 1.3 mTLS) and rate-limited one-time enrollment (`GET`/`POST /agent/enroll`).
-- **`waygate-agent` (Node Agent):** A lightweight per-node daemon with no database. In recommended **reverse mode**, it dials outbound to `waygated` with automatic reconnect and exposes zero inbound management ports. Legacy **direct mode** (`listen`) listens on `127.0.0.1:9223` for incoming control-plane connections.
+- **`waygate-agent` (Node Agent):** A lightweight per-node daemon with no database. It dials outbound to `waygated` with automatic reconnect and exposes zero inbound management ports. Legacy direct mode (`listen`) remains supported only for older deployments (see [`docs/DEPLOYMENT.md`](DEPLOYMENT.md#8-legacy--migration-notes)).
 
 Control-plane to agent communication uses HTTP/JSON over TLS 1.3 mTLS (unknown JSON fields are rejected). See [`docs/API.md`](API.md#4-node-agent-mtls-contract-agentv1) for the `/agent/v1/*` contract.
 
@@ -75,6 +75,12 @@ Every managed node can act as an entry, intermediate transit, or exit hop across
   - Hop `0` is always a managed node (client entry); hops `1..15` may mix nodes and gateways with no duplicates. In-use nodes and gateways cannot be deleted.
   - Egress modes: `direct` (outbound freedom or trailing gateway hops), `gateway` (exits through the bound gateway), or `blackhole` (blocked and excluded from subscriptions).
   - Inter-hop `transit_family`: `ipv4`, `ipv6`, `ipv6_prefer`, `ipv4_prefer` (dual-stack failover surfacing `DEGRADED` when the primary fails), `wg0` (disallowed immediately after a gateway hop), and `auto` on gateway hops. Node hops also accept primary and fallback transit inbound tags.
+  - **Multi-protocol transit (`transit_protocol`):** Hops may explicitly select `vless`, `anytls`, or `hysteria2` for inter-node transit links (validated against the target node's active core and inbounds).
+  - **Failover and latency pools:** Consecutive node hops sharing a `pool_group` are grouped under `pool_strategy` (`failover` prefers the primary member and falls back on degradation; `urltest` continuously selects the lowest-latency healthy member).
+- **Reusable Routing Profiles:** Named rule sets stored independently from chains and bound to managed nodes with deterministic priority (`0..10000`).
+  - **Xray L7 profiles:** Match domains, IPs, ports, protocols, or network (`tcp`/`udp`) and apply `gateway`, `block`, or `direct`.
+  - **HAProxy L4 profiles:** Match TLS SNI or source CIDRs and apply `reject`, `rate_limit` (stick-table connection/rate bounds), or `backend` routing.
+  - Xray and HAProxy rule fields are strictly separated by profile `core_type`, and profiles bound to nodes cannot be deleted until unbound.
 - **Single-count traffic accounting:** Entry hops tag clients as `<email>#c<chainID>`, while downstream nodes authenticate only the upstream hop with a per-hop transit UUID. `waygated` strips the chain suffix and reconciles cumulative baselines atomically in PostgreSQL so multi-hop traffic is counted once.
 
 ### Staged Compilation, Wave Apply & Probing
@@ -83,17 +89,18 @@ Editing a node, inbound, or chain never restarts proxy cores in the background:
 
 1. **Stage:** `waygated` validates topology and DNS/SSRF constraints, persists changes in PostgreSQL, and queues affected enabled nodes in `GET /api/v1/cluster/pending`.
 2. **Compile:** `POST /api/v1/cluster/apply` compiles the cluster snapshot into a core-agnostic graph and delegates rendering for each node to its core driver (`xray`, `singbox`, or `haproxy`), checking chained external gateways for cycles.
-3. **Apply in waves (`exit -> relay -> entry`):** Downstream hops update before upstream entries that depend on them, with independent branches running in parallel (up to 16 nodes per wave). If a downstream node fails validation or readiness, only its dependent upstream branch is skipped (`502` lists applied, failed, and skipped node IDs) while healthy branches complete.
+3. **Apply in waves (`exit -> relay -> entry`):** Downstream hops update before upstream entries that depend on them, with independent branches running in parallel (up to 16 nodes per wave). If a downstream node fails validation or readiness, only its dependent upstream branch is skipped while healthy branches finish, and the failure report lists applied, failed, and skipped nodes.
 4. **Drift & probes:** Agents report their running config hash independently from the last pushed hash, so failed applies or out-of-band edits show up as config drift. Stepwise probes (`POST /api/v1/chains/{id}/probe`) verify each hop transition and can run optional bounded TLS payload checks to catch mid-stream TLS payload stalls.
 
 ---
 
 ## 4. Subscriptions & Managed Subscription Mirrors
 
-- **Read-only subscription endpoint (`GET/HEAD /<sub_prefix>/<sub_token>`):** Serves `vless` (base64 URI list), `singbox` (1.12+ JSON), `clash` (Clash/Mihomo YAML), `xray` (client JSON), `json` (metadata), and a self-contained `html` portal (no external CDNs, inline SVG QR, copy and deep-link actions) with `Subscription-Userinfo` headers. Responses come from an in-memory TTL/revision cache invalidated whenever nodes, chains, gateways, or mirrors change.
-- **Managed Subscription Mirrors:** Reverse-tunnel nodes can host HTTPS subscription mirrors managed under **Subscriptions**. Requests are proxied over the mTLS reverse tunnel to `waygated`'s read-only `sub_listen` handler with no Admin API exposure. Dedicated mirror stream budgets keep bursts from starving control-plane RPCs, shedding excess traffic to a bounded `stale-if-error` cache (up to 7 days).
-- **Mirror listen modes:** `dedicated_port` (any free port on `none`/`haproxy`, or a non-conflicting TCP port on `xray`/`singbox`, leaving UDP-only `:443` inbounds usable) or `haproxy_sni` on `:443` (HAProxy forwards matching SNI via `PROXY v2` to agent loopback `:19443`).
-- **Certificates & failover:** Supports custom PEM or centralized ACME (`dns01` with DNS TXT propagation checks, or `alpn01` on `:443` with port-443 collision checks). Health checks and 30-day renewals run in independent loops so slow ACME requests never block health probing. Mirrors support optional Cloudflare DNS sync, 3-failure hysteresis (`active -> degraded -> error`), and automatic merging into subscription feeds.
+- **Read-only subscription endpoint (`GET/HEAD /<sub_prefix>/<sub_token>`):** Serves `vless` (base64 URI list), `singbox` (1.12+ JSON), `clash` (Clash/Mihomo YAML), `xray` (client JSON), `json` (metadata), and a self-contained `html` portal (no external CDNs, inline SVG QR, copy and deep-link actions) with `Subscription-Userinfo` headers. Responses stay cached and refresh automatically whenever nodes, chains, gateways, or mirrors change.
+- **Access groups & HWID device binding:** Subscriptions may belong to an **Access Group** that supplies a shared set of chains plus default traffic limits and reset schedules (`none`, `day`, `week`, `month`). Optional `X-HWID` tracking binds unique devices per subscription (storing only a SHA-256 hash and short display prefix, never raw IDs) in `off`, `warn`, or `enforce` mode against `max_devices`. `HEAD` requests stay side-effect free and do not consume device slots.
+- **Managed Subscription Mirrors:** Reverse-tunnel nodes can host HTTPS subscription mirrors managed under **Subscriptions**. Requests are proxied over the mTLS reverse tunnel to `waygated`'s read-only `sub_listen` handler with no Admin API exposure. Dedicated mirror stream budgets keep bursts from starving control-plane RPCs, falling back to a bounded `stale-if-error` cache (up to 7 days) during brief disconnects.
+- **Mirror listen modes:** `dedicated_port` (any free port on `none`/`haproxy`, or a non-conflicting TCP port on `xray`/`singbox`, leaving UDP-only `:443` inbounds usable) or `haproxy_sni` on `:443` (HAProxy forwards matching SNI via `PROXY v2` to the agent's local mirror listener).
+- **Certificates & failover:** Supports custom PEM or centralized ACME (`dns01` with authoritative DNS TXT verification, or `alpn01` on `:443` with collision checks). Health checks and 30-day renewals run independently so slow ACME calls never stall health probing. Mirrors support optional Cloudflare DNS sync, degraded-state transitions after repeated failures, and automatic inclusion in subscription feeds.
 
 ---
 
@@ -116,10 +123,10 @@ For listener isolation, RBAC, session/CSRF controls, mTLS enrollment pinning, ce
 
 Schema definitions, constraints, and indexes live in [`internal/store/migrations/`](../internal/store/migrations/) as versioned SQL migrations executed under a schema-scoped PostgreSQL advisory lock:
 
-- **Auth & audit:** `admins`, `sessions`, `audit_log`
+- **Auth, security & audit:** `admins`, `sessions`, `api_tokens`, `admin_webauthn_credentials`, `webauthn_challenges`, `audit_log`
 - **Cluster & TLS:** `nodes`, `node_join_tokens`, `node_tls_certs`, `revoked_cert_serials`
-- **Routing & gateways:** `external_gateways`, `chains`, `chain_hops`
-- **Users, subscriptions & traffic:** `users`, `subscriptions`, `subscription_chains`, `node_traffic_state`, `node_traffic_baselines`
+- **Routing, profiles & gateways:** `external_gateways`, `chains`, `chain_hops`, `routing_profiles`, `node_routing_profiles`
+- **Users, access groups, subscriptions & traffic:** `users`, `access_groups`, `access_group_chains`, `subscriptions`, `subscription_chains`, `subscription_devices`, `node_traffic_state`, `node_traffic_baselines`
 - **Managed mirrors & ACME:** `subscription_mirrors`, `acme_accounts`
 - **Observability & alerts:** `metric_samples`, `alert_rules`, `alert_events`, `alert_mutes`
 - **Settings, DNS & IP checks:** `app_settings`, `providers`, `ip_checks`

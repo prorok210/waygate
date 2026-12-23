@@ -37,6 +37,9 @@ const (
 	defaultSubProxyIdleTimeout  = 10 * time.Second
 	mirrorRateTTL               = 5 * time.Minute
 	maxMirrorRateEntries        = 4096
+	headerHWID                  = "X-HWID"
+	headerDeviceWarning         = "X-Waygate-Device-Warning"
+	maxMirrorHWIDHeaderLen      = 256
 )
 
 var (
@@ -906,6 +909,12 @@ func (m *MirrorServer) servePortHTTP(port int, w http.ResponseWriter, r *http.Re
 }
 
 func (m *MirrorServer) forwardOverTunnel(w http.ResponseWriter, r *http.Request, cm *compiledMirror, clientIP string) {
+	hwid, _, err := validateMirrorHWIDHeader(r.Header)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
 	upCtx, cancel := context.WithTimeout(r.Context(), m.proxyTimeout)
 	defer cancel()
 
@@ -923,7 +932,7 @@ func (m *MirrorServer) forwardOverTunnel(w http.ResponseWriter, r *http.Request,
 	}
 	upReq.Host = cm.hostHeader
 
-	copyMirrorRequestHeaders(upReq.Header, r.Header)
+	copyMirrorRequestHeaders(upReq.Header, r.Header, hwid)
 	upReq.Header.Set("X-Waygate-Mirror-Origin", cm.canonicalOrigin)
 	upReq.Header.Set("X-Forwarded-Proto", "https")
 	upReq.Header.Set("X-Forwarded-Host", cm.hostHeader)
@@ -1040,7 +1049,7 @@ func (m *MirrorServer) handleCacheableOKResponse(
 	resp *http.Response,
 	op *mirrorCacheOp,
 ) {
-	if strings.TrimSpace(resp.Header.Get("Content-Encoding")) != "" {
+	if isHWIDBoundResponse(resp.Header) || strings.TrimSpace(resp.Header.Get("Content-Encoding")) != "" {
 		m.cache.DeleteKey(op.lookup.key)
 		writeLiveMirrorResponse(w, r, resp)
 		return
@@ -1310,7 +1319,33 @@ func extractClientPeerIP(remoteAddr string) string {
 	return ""
 }
 
-func copyMirrorRequestHeaders(dst, src http.Header) {
+func validateMirrorHWIDHeader(src http.Header) (value string, present bool, err error) {
+	if src == nil {
+		return "", false, nil
+	}
+	vals := src.Values(headerHWID)
+	if len(vals) == 0 {
+		return "", false, nil
+	}
+	if len(vals) > 1 {
+		return "", true, errors.New("duplicate X-HWID header")
+	}
+	trimmed := strings.TrimSpace(vals[0])
+	if trimmed == "" {
+		return "", false, nil
+	}
+	if len(trimmed) > maxMirrorHWIDHeaderLen {
+		return "", true, errors.New("invalid X-HWID header")
+	}
+	for i := 0; i < len(trimmed); i++ {
+		if trimmed[i] < 0x20 || trimmed[i] == 0x7f {
+			return "", true, errors.New("invalid X-HWID header")
+		}
+	}
+	return trimmed, true, nil
+}
+
+func copyMirrorRequestHeaders(dst, src http.Header, validatedHWID string) {
 	for _, key := range []string{
 		"Accept",
 		"Accept-Encoding",
@@ -1322,6 +1357,9 @@ func copyMirrorRequestHeaders(dst, src http.Header) {
 		for _, v := range src.Values(key) {
 			dst.Add(key, v)
 		}
+	}
+	if validatedHWID != "" {
+		dst.Set(headerHWID, validatedHWID)
 	}
 }
 

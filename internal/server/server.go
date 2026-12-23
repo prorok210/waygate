@@ -700,6 +700,7 @@ func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*auth.Auth
 	if !ac.IsPAT && ac.SessionExtended {
 		if cookie, err := r.Cookie(auth.SessionCookieName); err == nil && strings.TrimSpace(cookie.Value) != "" {
 			auth.SetSessionCookie(w, r, cookie.Value, ac.Session.ExpiresAt, s.now(), s.cookieOptions())
+			auth.SetCSRFCookie(w, r, ac.Session.CSRFToken, ac.Session.ExpiresAt, s.now(), s.cookieOptions())
 		}
 	}
 	return ac, true

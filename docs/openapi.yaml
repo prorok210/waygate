@@ -1873,8 +1873,9 @@ paths:
         Owner-only endpoint requiring an active step-up window (`POST /api/v1/auth/step-up`).
         Records the certificate serial in the revocation list, immediately terminates
         matching live reverse-tunnel sessions, and evicts cached direct-mode mTLS clients.
-        When `serial_hex` is omitted, the serial is resolved from the node's active reverse-tunnel
-        session, local PKI certificate file, or persisted `last_cert_serial_hex` metadata.
+        When `serial_hex` is omitted, revokes all active (non-revoked) certificates recorded
+        for the node in the certificate ledger, immediately terminating matching live
+        reverse-tunnel sessions and evicting cached direct-mode mTLS clients.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1901,6 +1902,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "413":
           $ref: "#/components/responses/PayloadTooLarge"
         "500":
@@ -4126,9 +4129,9 @@ paths:
       operationId: testProvider
       summary: Test connectivity of a saved provider
       description: >-
-        Requires an active step-up verification window (`POST /api/v1/auth/step-up`). Decrypts the
-        stored provider configuration, executes a live `TestConnection` check, records a secret-free
-        `provider.test` audit event, and returns the connectivity status.
+        Decrypts the stored provider configuration, executes a live read-only `TestConnection`
+        check, records a secret-free `provider.test` audit event, and returns the connectivity
+        status. Does not require an active step-up window.
       security:
         - sessionCookie: []
           csrfHeader: []

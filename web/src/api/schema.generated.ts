@@ -1558,8 +1558,9 @@ export type paths = {
          * @description Owner-only endpoint requiring an active step-up window (`POST /api/v1/auth/step-up`).
          *     Records the certificate serial in the revocation list, immediately terminates
          *     matching live reverse-tunnel sessions, and evicts cached direct-mode mTLS clients.
-         *     When `serial_hex` is omitted, the serial is resolved from the node's active reverse-tunnel
-         *     session, local PKI certificate file, or persisted `last_cert_serial_hex` metadata.
+         *     When `serial_hex` is omitted, revokes all active (non-revoked) certificates recorded
+         *     for the node in the certificate ledger, immediately terminating matching live
+         *     reverse-tunnel sessions and evicting cached direct-mode mTLS clients.
          */
         post: operations["revokeNodePKICert"];
         delete?: never;
@@ -1782,7 +1783,7 @@ export type paths = {
         put?: never;
         /**
          * Test connectivity of a saved provider
-         * @description Requires an active step-up verification window (`POST /api/v1/auth/step-up`). Decrypts the stored provider configuration, executes a live `TestConnection` check, records a secret-free `provider.test` audit event, and returns the connectivity status.
+         * @description Decrypts the stored provider configuration, executes a live read-only `TestConnection` check, records a secret-free `provider.test` audit event, and returns the connectivity status. Does not require an active step-up window.
          */
         post: operations["testProvider"];
         delete?: never;
@@ -9786,6 +9787,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
             500: components["responses"]["InternalError"];
         };

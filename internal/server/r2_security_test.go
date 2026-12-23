@@ -220,29 +220,44 @@ func TestR2AdminResetPasswordFifthStepUpFailureRevokesSessionAndDisconnectsSSE(t
 		return env.srv.sseHub.ClientCount() == 1
 	}, 2*time.Second, 10*time.Millisecond)
 
-	// First 4 failed step-up attempts on reset-password return 400 and keep session/SSE alive.
-	for i := range 4 {
+	// First 7 failed step-up attempts on reset-password return 400 with remaining-attempts detail
+	// and keep session/SSE alive (progressive cooldown kicks in after failure 3).
+	for i := range 7 {
 		rec := env.doReq(http.MethodPost, "/api/v1/admins/"+targetIDStr+"/reset-password", map[string]any{
 			"new_password":     "FreshTargetPass#9999",
 			"current_password": "WrongOwnerPassword#1",
 		}, sess)
 		require.Equalf(t, http.StatusBadRequest, rec.Code, "attempt %d: %s", i+1, rec.Body.String())
+		rem := auth.MaxStepUpFailuresPerSession - (i + 1)
+		assert.Contains(t, rec.Body.String(), strconv.Itoa(rem)+" attempt")
+		if i == 2 {
+			// Rapid 4th attempt before cooldown elapses MUST be throttled with 429.
+			throttled := env.doReq(http.MethodPost, "/api/v1/admins/"+targetIDStr+"/reset-password", map[string]any{
+				"new_password":     "FreshTargetPass#9999",
+				"current_password": "WrongOwnerPassword#1",
+			}, sess)
+			require.Equal(t, http.StatusTooManyRequests, throttled.Code, throttled.Body.String())
+			assert.NotEmpty(t, throttled.Header().Get("Retry-After"))
+		}
+		if i >= 2 {
+			env.advance(6 * time.Minute)
+		}
 	}
-	assert.Equal(t, 1, env.srv.sseHub.ClientCount(), "SSE client must stay connected before 5th failure")
+	assert.Equal(t, 1, env.srv.sseHub.ClientCount(), "SSE client must stay connected before 8th failure")
 
-	// 5th consecutive failed attempt MUST return 401 session_revoked (never 500!), clear cookies, and drop SSE!
-	rec5 := env.doReq(http.MethodPost, "/api/v1/admins/"+targetIDStr+"/reset-password", map[string]any{
+	// 8th consecutive failed attempt MUST return 401 session_revoked (never 500!), clear cookies, and drop SSE!
+	rec8 := env.doReq(http.MethodPost, "/api/v1/admins/"+targetIDStr+"/reset-password", map[string]any{
 		"new_password":     "FreshTargetPass#9999",
 		"current_password": "WrongOwnerPassword#1",
 	}, sess)
-	require.Equal(t, http.StatusUnauthorized, rec5.Code, rec5.Body.String())
-	assert.Contains(t, rec5.Body.String(), "session_revoked")
-	assert.Contains(t, strings.Join(rec5.Header().Values("Set-Cookie"), ";"), "Max-Age=0")
+	require.Equal(t, http.StatusUnauthorized, rec8.Code, rec8.Body.String())
+	assert.Contains(t, rec8.Body.String(), "session_revoked")
+	assert.Contains(t, strings.Join(rec8.Header().Values("Set-Cookie"), ";"), "Max-Age=0")
 
 	select {
 	case <-sseDone:
 	case <-time.After(2 * time.Second):
-		t.Fatal("expected SSE connection to close on 5th failed reset-password step-up")
+		t.Fatal("expected SSE connection to close on 8th failed reset-password step-up")
 	}
 	assert.Equal(t, 0, env.srv.sseHub.ClientCount())
 
@@ -256,24 +271,28 @@ func TestR2ChangePasswordAndTOTPDisableCloseStepUpAndCrossSessionTOTPBackoffBypa
 		cfg.StepUpLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 100, Window: time.Minute, Now: cfg.Now})
 	})
 
-	// 1. 5 consecutive failed attempts on change-password (no TOTP yet) revoke the session.
+	// 1. 8 consecutive failed attempts on change-password (no TOTP yet) revoke the session.
 	s1 := env.fastLogin(t)
-	for i := range 4 {
+	for i := range 7 {
 		rec := env.doReq(http.MethodPost, "/api/v1/auth/change-password", map[string]string{
 			"current_password": "WrongPassword#12345",
 			"new_password":     "NewStrongPass#2026!",
 		}, s1)
 		require.Equalf(t, http.StatusBadRequest, rec.Code, "change-password attempt %d", i+1)
+		if i >= 2 {
+			env.advance(6 * time.Minute)
+		}
 	}
-	rec5 := env.doReq(http.MethodPost, "/api/v1/auth/change-password", map[string]string{
+	rec8 := env.doReq(http.MethodPost, "/api/v1/auth/change-password", map[string]string{
 		"current_password": "WrongPassword#12345",
 		"new_password":     "NewStrongPass#2026!",
 	}, s1)
-	require.Equal(t, http.StatusUnauthorized, rec5.Code, rec5.Body.String())
-	assert.Contains(t, rec5.Body.String(), "session_revoked")
+	require.Equal(t, http.StatusUnauthorized, rec8.Code, rec8.Body.String())
+	assert.Contains(t, rec8.Body.String(), "session_revoked")
 	assert.Equal(t, http.StatusUnauthorized, env.doReq(http.MethodGet, "/api/v1/auth/me", nil, s1).Code)
 
-	// 2. Enable TOTP on the admin account.
+	// 2. Enable TOTP on the admin account (advance past stepUpBackoff cooldown from step 1).
+	env.advance(6 * time.Minute)
 	s2 := env.fastLogin(t)
 	env.stepUp(t, s2)
 	setupRec := env.doReq(http.MethodPost, "/api/v1/auth/totp/setup", nil, s2)
@@ -307,25 +326,29 @@ func TestR2ChangePasswordAndTOTPDisableCloseStepUpAndCrossSessionTOTPBackoffBypa
 		return &clientSession{cookies: totpRec.Result().Cookies(), csrf: out.CSRFToken}
 	}
 
-	// 3. 5 consecutive failed password attempts on totp/disable revoke the session with 401 session_revoked.
+	// 3. 8 consecutive failed password attempts on totp/disable revoke the session with 401 session_revoked.
 	sDisable := loginWithTOTP()
-	for i := range 4 {
+	for i := range 7 {
 		rec := env.doReq(http.MethodPost, "/api/v1/auth/totp/disable", map[string]string{
 			"password": "WrongPassword#12345",
 			"code":     "000000",
 		}, sDisable)
 		require.Equalf(t, http.StatusBadRequest, rec.Code, "totp/disable attempt %d", i+1)
+		if i >= 2 {
+			env.advance(6 * time.Minute)
+		}
 	}
-	recDis5 := env.doReq(http.MethodPost, "/api/v1/auth/totp/disable", map[string]string{
+	recDis8 := env.doReq(http.MethodPost, "/api/v1/auth/totp/disable", map[string]string{
 		"password": "WrongPassword#12345",
 		"code":     "000000",
 	}, sDisable)
-	require.Equal(t, http.StatusUnauthorized, recDis5.Code, recDis5.Body.String())
-	assert.Contains(t, recDis5.Body.String(), "session_revoked")
+	require.Equal(t, http.StatusUnauthorized, recDis8.Code, recDis8.Body.String())
+	assert.Contains(t, recDis8.Body.String(), "session_revoked")
 	assert.Equal(t, http.StatusUnauthorized, env.doReq(http.MethodGet, "/api/v1/auth/me", nil, sDisable).Code)
 
 	// 4. Cross-session TOTP brute-force bypass closed: 3 bad TOTP codes via change-password on sessA
 	// + 2 bad TOTP codes via totp/disable on sessB MUST trip per-account totpBackoff -> sessC gets 429!
+	env.advance(6 * time.Minute)
 	sessA := loginWithTOTP()
 	sessB := loginWithTOTP()
 	sessC := loginWithTOTP()
@@ -339,6 +362,8 @@ func TestR2ChangePasswordAndTOTPDisableCloseStepUpAndCrossSessionTOTPBackoffBypa
 		require.Equalf(t, http.StatusBadRequest, rec.Code, "sessA change-password bad TOTP %d", i+1)
 	}
 	for i := range 2 {
+		// Advance past short stepUpBackoff cooldown so attempt reaches totpBackoff counter.
+		env.advance(20 * time.Second)
 		rec := env.doReq(http.MethodPost, "/api/v1/auth/totp/disable", map[string]string{
 			"password": env.adminPwd,
 			"code":     "000000",
@@ -581,8 +606,8 @@ func TestR2StepUpAuditAndAllowedCustomAPIOrigins(t *testing.T) {
 	provPath := "/api/v1/providers/" + strconv.FormatInt(created.ID, 10)
 	assert.Equal(t, http.StatusForbidden, env.doReq(http.MethodPatch, provPath, map[string]any{"name": "renamed"}, freshSess).Code)
 	assert.Equal(t, http.StatusForbidden, env.doReq(http.MethodDelete, provPath, nil, freshSess).Code)
-	assert.Equal(t, http.StatusForbidden, env.doReq(http.MethodPost, provPath+"/test", nil, freshSess).Code)
-	// Read-only zone listing for a saved provider_id works smoothly without step-up.
+	// Read-only saved-provider test and zone listing work smoothly without step-up.
+	assert.Equal(t, http.StatusOK, env.doReq(http.MethodPost, provPath+"/test", nil, freshSess).Code)
 	assert.Equal(t, http.StatusOK, env.doReq(http.MethodPost, "/api/v1/providers/zones", map[string]any{
 		"kind":        "cloudflare",
 		"provider_id": created.ID,

@@ -16,7 +16,16 @@ var (
 	ErrWebAuthnLimitReached = errors.New("store: maximum webauthn credentials reached")
 	// ErrWebAuthnSignCountRegression indicates an assertion sign_count did not strictly advance.
 	ErrWebAuthnSignCountRegression = errors.New("store: webauthn sign_count regression")
+	// ErrWebAuthnChallengeLimitReached indicates the global active unexpired challenge cap was reached.
+	ErrWebAuthnChallengeLimitReached = errors.New("store: maximum active webauthn challenges reached")
 )
+
+// MaxActiveWebAuthnChallenges bounds concurrent unexpired rows in webauthn_challenges.
+const MaxActiveWebAuthnChallenges = 2048
+
+// MaxActiveWebAuthnLoginChallenges bounds concurrent unexpired unauthenticated login challenges
+// so login floods reserve headroom for authenticated register and step_up ceremonies.
+const MaxActiveWebAuthnLoginChallenges = 1536
 
 //nolint:gosec // SQL column list, not hardcoded credentials
 const webAuthnCredentialSelectColumns = `id, admin_id, credential_id, public_key, sign_count, transports, backup_eligible, backup_state, aaguid, label, attestation_type, created_at, last_used_at`
@@ -308,37 +317,97 @@ func (s *Store) DeleteWebAuthnCredentialForAdmin(ctx context.Context, id, adminI
 	return requireAffected(tag)
 }
 
-// CreateWebAuthnChallenge performs bounded expired-row cleanup and stores a new single-use ceremony challenge.
+// CreateWebAuthnChallenge performs bounded expired-row cleanup, enforces the global active
+// unexpired challenge cap (MaxActiveWebAuthnChallenges), and stores a single-use challenge.
 func (s *Store) CreateWebAuthnChallenge(ctx context.Context, ch *WebAuthnChallenge, now time.Time) error {
+	return s.createWebAuthnChallengeWithLimit(ctx, ch, now, MaxActiveWebAuthnChallenges)
+}
+
+func validateAndNormalizeChallengeInput(s *Store, ch *WebAuthnChallenge, now time.Time) (normNow, createdAt, expiresAt time.Time, err error) {
 	if s == nil || s.pool == nil {
-		return fmt.Errorf("%w: store is not open", ErrInvalidInput)
+		return time.Time{}, time.Time{}, time.Time{}, fmt.Errorf("%w: store is not open", ErrInvalidInput)
 	}
 	if ch == nil || strings.TrimSpace(ch.ChallengeHash) == "" || !validWebAuthnPurpose(ch.Purpose) || strings.TrimSpace(ch.SessionDataJSON) == "" || ch.ExpiresAt.IsZero() {
-		return fmt.Errorf("%w: valid challenge_hash, purpose, session_data_json, and expires_at are required", ErrInvalidInput)
+		return time.Time{}, time.Time{}, time.Time{}, fmt.Errorf("%w: valid challenge_hash, purpose, session_data_json, and expires_at are required", ErrInvalidInput)
 	}
 	if (ch.AdminID != nil) != (ch.SessionID != nil) {
-		return fmt.Errorf("%w: admin_id and session_id must both be set or both be nil", ErrInvalidInput)
+		return time.Time{}, time.Time{}, time.Time{}, fmt.Errorf("%w: admin_id and session_id must both be set or both be nil", ErrInvalidInput)
 	}
 	if now.IsZero() {
-		now = nowUTC()
+		normNow = nowUTC()
 	} else {
-		now = utcTime(now)
+		normNow = utcTime(now)
 	}
-	createdAt := ch.CreatedAt
+	createdAt = ch.CreatedAt
 	if createdAt.IsZero() {
-		createdAt = now
+		createdAt = normNow
 	} else {
 		createdAt = utcTime(createdAt)
 	}
-	expiresAt := utcTime(ch.ExpiresAt)
-	_, _ = s.pool.Exec(ctx, `
+	return normNow, createdAt, utcTime(ch.ExpiresAt), nil
+}
+
+func checkWebAuthnChallengeCapsTx(ctx context.Context, tx pgx.Tx, purpose string, now time.Time, maxActive int) error {
+	if maxActive <= 0 {
+		return nil
+	}
+	var activeCount int
+	if err := tx.QueryRow(ctx, `SELECT COUNT(*) FROM webauthn_challenges WHERE expires_at > $1`, now).Scan(&activeCount); err != nil {
+		return mapDBError("store: count active webauthn challenges", err)
+	}
+	if activeCount >= maxActive {
+		return ErrWebAuthnChallengeLimitReached
+	}
+	if purpose == WebAuthnPurposeLogin {
+		loginCap := min(maxActive, MaxActiveWebAuthnLoginChallenges)
+		var loginCount int
+		if err := tx.QueryRow(ctx, `
+			SELECT COUNT(*) FROM webauthn_challenges WHERE expires_at > $1 AND purpose = $2`,
+			now, WebAuthnPurposeLogin).Scan(&loginCount); err != nil {
+			return mapDBError("store: count active login webauthn challenges", err)
+		}
+		if loginCount >= loginCap {
+			return ErrWebAuthnChallengeLimitReached
+		}
+	}
+	return nil
+}
+
+func (s *Store) createWebAuthnChallengeWithLimit(ctx context.Context, ch *WebAuthnChallenge, now time.Time, maxActive int) error {
+	normNow, createdAt, expiresAt, err := validateAndNormalizeChallengeInput(s, ch, now)
+	if err != nil {
+		return err
+	}
+	now = normNow
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("store: begin create webauthn challenge tx: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(ctx)
+		}
+	}()
+
+	// Serialize concurrent inserts per schema so bursts cannot overshoot caps under MVCC.
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('waygate:webauthn_challenges'), hashtext(current_schema()))`); err != nil {
+		return mapDBError("store: lock webauthn challenge cap", err)
+	}
+	if _, err := tx.Exec(ctx, `
 		DELETE FROM webauthn_challenges
 		WHERE id IN (
 			SELECT id FROM webauthn_challenges WHERE expires_at <= $1 LIMIT $2
-		)`, now, maxInlineExpiredChallengeCleanup)
+		)`, now, maxInlineExpiredChallengeCleanup); err != nil {
+		return mapDBError("store: prune expired webauthn challenges", err)
+	}
+	if err := checkWebAuthnChallengeCapsTx(ctx, tx, ch.Purpose, now, maxActive); err != nil {
+		return err
+	}
 
 	var id int64
-	err := s.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		INSERT INTO webauthn_challenges(
 			challenge_hash, purpose, admin_id, session_id, session_data_json, expires_at, created_at
 		) VALUES($1, $2, $3, $4, $5, $6, $7)
@@ -354,6 +423,10 @@ func (s *Store) CreateWebAuthnChallenge(ctx context.Context, ch *WebAuthnChallen
 	if err != nil {
 		return mapDBError("store: create webauthn challenge", err)
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("store: commit create webauthn challenge tx: %w", err)
+	}
+	committed = true
 	ch.ID = id
 	ch.ExpiresAt = expiresAt
 	ch.CreatedAt = createdAt

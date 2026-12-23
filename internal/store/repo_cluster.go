@@ -165,16 +165,13 @@ func validateDNSProviderBindingTx(ctx context.Context, tx pgx.Tx, providerID *in
 	if *providerID <= 0 {
 		return fmt.Errorf("%w: dns_provider_id must be a positive provider id", ErrInvalidInput)
 	}
-	var category string
-	err := tx.QueryRow(ctx, `SELECT category FROM providers WHERE id = $1 FOR SHARE`, *providerID).Scan(&category)
+	var one int
+	err := tx.QueryRow(ctx, `SELECT 1 FROM providers WHERE id = $1 FOR SHARE`, *providerID).Scan(&one)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return fmt.Errorf("%w: dns_provider_id references unknown provider %d", ErrInvalidInput, *providerID)
 		}
 		return mapDBError("store: validate node provider binding", err)
-	}
-	if category != "dns" {
-		return fmt.Errorf("%w: dns_provider_id provider %d has category %q, expected \"dns\"", ErrInvalidInput, *providerID, category)
 	}
 	return nil
 }
@@ -335,6 +332,9 @@ func (s *Store) CreateNodeWithSeal(ctx context.Context, n *Node, sealRealityKey 
 
 	id, err := insertNodeTx(ctx, tx, n)
 	if err != nil {
+		return err
+	}
+	if err := recordInitialNodeCertTx(ctx, tx, id, n); err != nil {
 		return err
 	}
 	if sealRealityKey != nil {
@@ -940,7 +940,8 @@ func (s *Store) UpdateNodeIPs(ctx context.Context, id int64, ipv4, ipv6 string) 
 }
 
 // UpdateNodeCertMetadata records the normalized lowercase hex serial and expiry timestamp
-// of the latest mTLS certificate issued for or observed from node id.
+// of the mTLS certificate issued for or observed from node id in node_certificates without
+// overwriting nodes.last_cert_serial_hex/last_cert_expires_at backwards with an older cert.
 func (s *Store) UpdateNodeCertMetadata(ctx context.Context, id int64, serialHex string, expiresAt *time.Time) error {
 	if id <= 0 {
 		return fmt.Errorf("%w: node id is required", ErrInvalidInput)
@@ -949,21 +950,37 @@ func (s *Store) UpdateNodeCertMetadata(ctx context.Context, id int64, serialHex 
 	if err != nil {
 		return err
 	}
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE nodes
-		SET last_cert_serial_hex = $1,
-		    last_cert_expires_at = COALESCE($2, last_cert_expires_at),
-		    updated_at = $3
-		WHERE id = $4`,
-		normSerial, utcPtrTime(expiresAt), nowUTC(), id)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return mapDBError("store: update node cert metadata", err)
+		return fmt.Errorf("store: begin update node cert metadata tx: %w", err)
 	}
-	return requireAffected(tag)
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(ctx)
+		}
+	}()
+	var (
+		curSerial string
+		curExp    *time.Time
+	)
+	if err := tx.QueryRow(ctx, `
+		SELECT last_cert_serial_hex, last_cert_expires_at
+		FROM nodes WHERE id = $1 FOR UPDATE`, id).Scan(&curSerial, &curExp); err != nil {
+		return mapDBError("store: lock node for cert metadata", err)
+	}
+	if err := upsertNodeCertMetadataTx(ctx, tx, id, curSerial, curExp, normSerial, time.Time{}, expiresAt); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("store: commit update node cert metadata tx: %w", err)
+	}
+	committed = true
+	return nil
 }
 
 // UpdateNodeCertMetadataByName records the normalized lowercase hex serial and expiry timestamp
-// of the latest mTLS certificate for the node with the given name.
+// of the mTLS certificate for the node with the given name without overwriting backwards.
 func (s *Store) UpdateNodeCertMetadataByName(ctx context.Context, name, serialHex string, expiresAt *time.Time) error {
 	trimmed := strings.TrimSpace(name)
 	if trimmed == "" {
@@ -973,17 +990,34 @@ func (s *Store) UpdateNodeCertMetadataByName(ctx context.Context, name, serialHe
 	if err != nil {
 		return err
 	}
-	tag, err := s.pool.Exec(ctx, `
-		UPDATE nodes
-		SET last_cert_serial_hex = $1,
-		    last_cert_expires_at = COALESCE($2, last_cert_expires_at),
-		    updated_at = $3
-		WHERE name = $4`,
-		normSerial, utcPtrTime(expiresAt), nowUTC(), trimmed)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return mapDBError("store: update node cert metadata by name", err)
+		return fmt.Errorf("store: begin update node cert metadata by name tx: %w", err)
 	}
-	return requireAffected(tag)
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(ctx)
+		}
+	}()
+	var (
+		id        int64
+		curSerial string
+		curExp    *time.Time
+	)
+	if err := tx.QueryRow(ctx, `
+		SELECT id, last_cert_serial_hex, last_cert_expires_at
+		FROM nodes WHERE name = $1 FOR UPDATE`, trimmed).Scan(&id, &curSerial, &curExp); err != nil {
+		return mapDBError("store: lock node by name for cert metadata", err)
+	}
+	if err := upsertNodeCertMetadataTx(ctx, tx, id, curSerial, curExp, normSerial, time.Time{}, expiresAt); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("store: commit update node cert metadata by name tx: %w", err)
+	}
+	committed = true
+	return nil
 }
 
 // DeleteNode removes a node by ID, returning ErrConflict if referenced by any chain hop.

@@ -400,7 +400,8 @@ run_non_root_join() {
     --token-stdin \
     --ca-sha256 "$ca_sha256" \
     --config-dir "$config_dir" \
-    --data-dir "$data_dir"
+    --data-dir "$data_dir" \
+    --pki-dir "${data_dir}/pki"
   if [ -n "$node_name" ]; then
     set -- "$@" --name "$node_name"
   fi
@@ -596,8 +597,8 @@ main() {
 
   ensure_agent_user "$data_dir"
   ensure_dir "$config_dir" "${AGENT_USER}:${AGENT_GROUP}" 0700
-  ensure_dir "${config_dir}/pki" "${AGENT_USER}:${AGENT_GROUP}" 0700
   ensure_dir "$data_dir" "${AGENT_USER}:${AGENT_GROUP}" 0700
+  ensure_dir "${data_dir}/pki" "${AGENT_USER}:${AGENT_GROUP}" 0700
   ensure_dir "${data_dir}/cores" "${AGENT_USER}:${AGENT_GROUP}" 0700
   ensure_dir "${data_dir}/runtime" "${AGENT_USER}:${AGENT_GROUP}" 0700
   ensure_dir "${data_dir}/runtime/xray" "${AGENT_USER}:${AGENT_GROUP}" 0700

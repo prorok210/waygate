@@ -8,15 +8,18 @@ For installation, reverse proxies, and TLS setup, see [`docs/DEPLOYMENT.md`](DEP
 
 ## Core Concepts Glossary
 
-- **Control Plane (`waygated`):** The single management server backed by PostgreSQL. It serves the Web UI and Admin API, stores topology and users, issues mTLS certificates, collects telemetry, and serves read-only client subscriptions. User proxy traffic never passes through it.
-- **Node Agent (`waygate-agent`):** A lightweight daemon installed on each VPN/proxy server. It has no database. It reports host metrics, runs route probes, manages certificates, and supervises at most one active proxy core on the host.
+- **Control Plane (`waygated`):** The management server backed by PostgreSQL (Active-Standby when multiple replicas share a database). It serves the Web UI and Admin API, stores topology and users, issues mTLS certificates, collects telemetry, and serves read-only client subscriptions. User proxy traffic never passes through it.
+- **Node Agent (`waygate-agent`):** A lightweight daemon installed on each VPN/proxy server with no database. It connects outbound to `waygated` over TLS 1.3 mTLS (so nodes expose zero inbound management ports), reports host metrics, runs route probes, manages certificates, and supervises at most one active proxy core on the host.
 - **Proxy Core:** The actual data-plane binary supervised by `waygate-agent`: `xray`, `singbox`, `haproxy`, or `none` (agent-only mode for monitoring, probing, or hosting subscription mirrors).
 - **Chain:** An ordered path of 1 to 16 hops from a client entry node to an egress target (`direct`, an external gateway, or `blackhole`). Hop `0` is always a managed node where end users connect.
+- **Hop Failover & Latency Pools:** Consecutive middle or exit node hops sharing a pool group automatically act as a resilient target group — either `failover` (prefer the primary hop, fall back when degraded) or `urltest` (continuously pick the lowest-latency healthy hop).
+- **Routing Profile:** A reusable rule set attached to managed nodes by priority. Xray profiles apply L7 rules (domain, IP, port, protocol, or network -> `gateway`, `block`, or `direct`). HAProxy profiles apply L4 rules (SNI or source CIDR -> `reject`, `rate_limit`, or `backend`).
 - **External Gateway:** A standalone outbound proxy (`vless`, `vmess`, `trojan`, `shadowsocks`, `socks`, `http`, or `wireguard`) that Waygate does not manage with an agent. You can attach it as a middle hop or as a chain's egress.
+- **Access Group:** A reusable bundle of chains plus default traffic limit and reset schedule. Assigning subscriptions to an access group lets you grant or adjust chain access for many subscriptions at once.
+- **HWID Device Binding:** Optional per-subscription device tracking using a client's `X-HWID` header. Waygate stores only a SHA-256 hash and short display prefix (never raw IDs), and lets you choose `off` (track only), `warn` (emit a warning header over `max_devices`), or `enforce` (reject new unbound devices above `max_devices`).
 - **Client Inbound vs Transit Inbound:** A *client inbound* accepts connections from end-user VPN apps on hop `0` (for example, VLESS on `:443`). A *transit inbound* accepts inter-hop traffic arriving from an upstream Waygate node and authenticates that hop with a per-hop transit UUID.
-- **Staged Apply / Pending Changes:** Editing nodes, inbounds, or chains saves your changes in PostgreSQL without restarting running proxy cores. Affected nodes appear under pending changes until you trigger **Apply**, which compiles the topology and pushes updates in waves from exit nodes back toward entry nodes.
+- **Staged Apply / Pending Changes:** Editing nodes, inbounds, routing profiles, or chains saves your changes in PostgreSQL without restarting running proxy cores. Affected nodes appear under pending changes until you trigger **Apply**, which compiles the topology and pushes updates in waves from exit nodes back toward entry nodes.
 - **Managed Subscription Mirror:** An HTTPS subscription endpoint hosted directly on a reverse-tunnel node. Clients hit the mirror, and the agent forwards read-only requests over mTLS back to `waygated` with a bounded stale-if-error cache in case the tunnel briefly drops.
-- **Reverse vs Direct mode:** In **reverse mode** (recommended), `waygate-agent` opens an outbound TLS 1.3 mTLS connection (`tls://` or `wss://`) to `waygated` so the node exposes zero inbound management ports. In legacy **direct mode** (`listen`), `waygated` dials in to port `9223` on each node.
 
 ---
 
@@ -28,7 +31,7 @@ Each managed node runs one active core at a time. You can mix different cores ac
 | --- | --- | --- | --- |
 | **Xray** (`xray`) | General-purpose entry, relay, and exit nodes | VLESS (`xhttp`, `vision`, `ws`, `grpc`, `httpupgrade`) with REALITY or TLS/ACME; full multi-inbound support | Restarts on config change; live user sync and per-user traffic stats |
 | **sing-box** (`singbox`) | UDP-first or modern multi-protocol nodes (`1.12+`) | Hysteria2, TUIC, AnyTLS, and VLESS; interoperable with Xray hops | Full process restart; traffic and online-IP stats when built with local APIs |
-| **HAProxy** (`haproxy`) | Lightweight L4 TCP/SNI relay edges | TCP/SNI passthrough relays and `haproxy_sni` mirror sharing on `:443` | Graceful `SIGUSR2` reload; host metrics only (no per-user stats) |
+| **HAProxy** (`haproxy`) | Lightweight L4 TCP/SNI relay edges | TCP/SNI passthrough relays and SNI-based mirror sharing on `:443` | Graceful `SIGUSR2` reload; host metrics only (no per-user stats) |
 | **None** (`none`) | Dedicated mirror hosts, probe nodes, or newly enrolled servers | Host telemetry, route probes, and HTTPS subscription mirrors without running a proxy | No proxy process |
 
 Pick **Xray** if you want the simplest default for VLESS + REALITY or TLS chains. Pick **sing-box** when you need Hysteria2, TUIC, or AnyTLS. Pick **HAProxy** for thin L4 relay boxes forwarding encrypted TCP streams to downstream Xray or sing-box nodes.
@@ -82,7 +85,7 @@ Before starting, make sure `waygated` is running and `WAYGATE_AGENT_TUNNEL_PUBLI
 ### 2. Install and Activate a Proxy Core
 
 1. Open the node in **Nodes** and go to its **Core** tab.
-2. Select a core driver (`xray`, `singbox`, or `haproxy`). For `xray` or `singbox`, click install to download a verified binary under `/var/lib/waygate-agent/cores/`.
+2. Select a core driver (`xray`, `singbox`, or `haproxy`). For `xray` or `singbox`, click install to download a verified binary onto the node.
    - If the node cannot reach GitHub directly, use the **Via Control Plane** delivery option.
 3. Configure at least one client inbound (for example VLESS + REALITY or TLS on port `443`). For a 2-hop chain, also add a transit inbound on the exit node.
 
@@ -103,8 +106,8 @@ Nothing restarts while you edit. When your node and chain are saved:
 
 ### 5. Create a User and Share a Subscription
 
-1. Open **Users & Subscriptions** and create a user.
-2. Create a subscription for that user, assign it to your chain, and set optional quota or expiry limits.
+1. Open **Users** and create a user.
+2. Open **Subscriptions** (or create a subscription from the user detail view), assign it to your chain or an **Access Group**, and set optional quota, expiry, or HWID device limits.
 3. Copy the subscription link or open its HTML portal URL to scan the inline QR code from a VLESS, sing-box, Clash/Mihomo, or Xray client.
 4. *(Optional)* Add one or more **Managed Subscription Mirrors** under **Subscriptions** so clients can fetch profiles through your reverse-tunnel nodes with automatic HTTPS and stale-cache fallback.
 
