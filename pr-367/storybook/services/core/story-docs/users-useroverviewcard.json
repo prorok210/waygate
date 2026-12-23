@@ -1,0 +1,169 @@
+{
+  "components": {
+    "users-useroverviewcard": {
+      "id": "users-useroverviewcard",
+      "name": "UserOverviewCard",
+      "path": "./src/modules/users/ui/UserOverviewCard.stories.tsx",
+      "import": "import { UserOverviewCard } from './UserOverviewCard';\nimport { MOCK_USERS, MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';",
+      "stories": {
+        "users-useroverviewcard--full-profile-multi-ip": {
+          "id": "users-useroverviewcard--full-profile-multi-ip",
+          "name": "Full Profile Multi Ip",
+          "snippet": "const FullProfileMultiIp = () => (\n  <UserOverviewCard\n    user={{\n      ...MOCK_USERS[0]!,\n      subscriptions_count: 2,\n      active_subscriptions_count: 2,\n      subscriptions: [\n        {\n          ...MOCK_SUBSCRIPTIONS[0]!,\n          connected_ip: '198.51.100.42, 203.0.113.77',\n        },\n        {\n          ...MOCK_SUBSCRIPTIONS[1]!,\n          id: 102,\n          user_id: 1,\n          name: 'iphone-travel',\n          xray_email: 'alice/iphone-travel',\n          connected_ip: '192.0.2.10',\n        },\n      ],\n    }}\n  />\n);",
+          "template": [
+            "const FullProfileMultiIp = () => (\n  <UserOverviewCard",
+            {
+              "kind": "attr",
+              "arg": "user",
+              "text": "\n    user={{\n      ...MOCK_USERS[0]!,\n      subscriptions_count: 2,\n      active_subscriptions_count: 2,\n      subscriptions: [\n        {\n          ...MOCK_SUBSCRIPTIONS[0]!,\n          connected_ip: '198.51.100.42, 203.0.113.77',\n        },\n        {\n          ...MOCK_SUBSCRIPTIONS[1]!,\n          id: 102,\n          user_id: 1,\n          name: 'iphone-travel',\n          xray_email: 'alice/iphone-travel',\n          connected_ip: '192.0.2.10',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "user"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_USERS[0]!` could not be resolved statically."
+        },
+        "users-useroverviewcard--sparse-minimal-profile": {
+          "id": "users-useroverviewcard--sparse-minimal-profile",
+          "name": "Sparse Minimal Profile",
+          "snippet": "const SparseMinimalProfile = () => (\n  <UserOverviewCard\n    user={{\n      ...MOCK_USERS[1]!,\n      display_name: '',\n      telegram_id: '',\n      note: '',\n      connected_ip: null,\n      total_traffic_limit_bytes: 0,\n      total_traffic_used_bytes: 1.5 * 1024 ** 3,\n      subscriptions: [],\n      subscriptions_count: 0,\n      active_subscriptions_count: 0,\n    }}\n  />\n);",
+          "template": [
+            "const SparseMinimalProfile = () => (\n  <UserOverviewCard",
+            {
+              "kind": "attr",
+              "arg": "user",
+              "text": "\n    user={{\n      ...MOCK_USERS[1]!,\n      display_name: '',\n      telegram_id: '',\n      note: '',\n      connected_ip: null,\n      total_traffic_limit_bytes: 0,\n      total_traffic_used_bytes: 1.5 * 1024 ** 3,\n      subscriptions: [],\n      subscriptions_count: 0,\n      active_subscriptions_count: 0,\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "user"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_USERS[1]!` could not be resolved statically."
+        },
+        "users-useroverviewcard--disabled-many-ips": {
+          "id": "users-useroverviewcard--disabled-many-ips",
+          "name": "Disabled Many Ips",
+          "snippet": "const DisabledManyIps = () => (\n  <UserOverviewCard\n    user={{\n      ...MOCK_USERS[2]!,\n      status: 'disabled',\n      subscriptions_count: 2,\n      active_subscriptions_count: 0,\n      subscriptions: [\n        {\n          ...MOCK_SUBSCRIPTIONS[2]!,\n          status: 'disabled',\n          connected_ip: '198.51.100.11, 198.51.100.12, 198.51.100.13, 203.0.113.44, 2001:db8::99',\n        },\n      ],\n    }}\n  />\n);",
+          "template": [
+            "const DisabledManyIps = () => (\n  <UserOverviewCard",
+            {
+              "kind": "attr",
+              "arg": "user",
+              "text": "\n    user={{\n      ...MOCK_USERS[2]!,\n      status: 'disabled',\n      subscriptions_count: 2,\n      active_subscriptions_count: 0,\n      subscriptions: [\n        {\n          ...MOCK_SUBSCRIPTIONS[2]!,\n          status: 'disabled',\n          connected_ip: '198.51.100.11, 198.51.100.12, 198.51.100.13, 203.0.113.44, 2001:db8::99',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "user"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_USERS[2]!` could not be resolved statically."
+        },
+        "users-useroverviewcard--long-values": {
+          "id": "users-useroverviewcard--long-values",
+          "name": "Long Values",
+          "snippet": "const LongValues = () => (\n  <UserOverviewCard\n    user={{\n      ...FULL_USER,\n      display_name: 'Alexandra Bartholomew-Kowalski (Platform SRE Lead EU-Central)',\n      telegram_id: '@alexandra_platform_sre_ops',\n      note: 'Primary corporate workstation + travel failover devices across EU and APAC gateways; do not auto-suspend during maintenance windows.',\n      subscriptions: [\n        {\n          ...MOCK_SUBSCRIPTIONS[0]!,\n          name: 'corporate-workstation-eu-primary',\n          connected_ip: '2001:db8:85a3:0:0:8a2e:370:7334',\n        },\n      ],\n    }}\n  />\n);",
+          "template": [
+            "const LongValues = () => (\n  <UserOverviewCard",
+            {
+              "kind": "attr",
+              "arg": "user",
+              "text": "\n    user={{\n      ...FULL_USER,\n      display_name: 'Alexandra Bartholomew-Kowalski (Platform SRE Lead EU-Central)',\n      telegram_id: '@alexandra_platform_sre_ops',\n      note: 'Primary corporate workstation + travel failover devices across EU and APAC gateways; do not auto-suspend during maintenance windows.',\n      subscriptions: [\n        {\n          ...MOCK_SUBSCRIPTIONS[0]!,\n          name: 'corporate-workstation-eu-primary',\n          connected_ip: '2001:db8:85a3:0:0:8a2e:370:7334',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "user"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...FULL_USER`, `FULL_USER` could not be resolved statically."
+        },
+        "users-useroverviewcard--mobile-viewport": {
+          "id": "users-useroverviewcard--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => (\n  <UserOverviewCard\n    user={{\n      ...MOCK_USERS[0]!,\n      subscriptions_count: 2,\n      active_subscriptions_count: 2,\n      subscriptions: [\n        {\n          ...MOCK_SUBSCRIPTIONS[0]!,\n          connected_ip: '198.51.100.42, 203.0.113.77',\n        },\n        {\n          ...MOCK_SUBSCRIPTIONS[1]!,\n          id: 102,\n          user_id: 1,\n          name: 'iphone-travel',\n          xray_email: 'alice/iphone-travel',\n          connected_ip: '192.0.2.10',\n        },\n      ],\n    }}\n  />\n);",
+          "template": [
+            "const MobileViewport = () => (\n  <UserOverviewCard",
+            {
+              "kind": "attr",
+              "arg": "user",
+              "text": "\n    user={{\n      ...MOCK_USERS[0]!,\n      subscriptions_count: 2,\n      active_subscriptions_count: 2,\n      subscriptions: [\n        {\n          ...MOCK_SUBSCRIPTIONS[0]!,\n          connected_ip: '198.51.100.42, 203.0.113.77',\n        },\n        {\n          ...MOCK_SUBSCRIPTIONS[1]!,\n          id: 102,\n          user_id: 1,\n          name: 'iphone-travel',\n          xray_email: 'alice/iphone-travel',\n          connected_ip: '192.0.2.10',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "user"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_USERS[0]!` could not be resolved statically."
+        },
+        "users-useroverviewcard--russian-locale": {
+          "id": "users-useroverviewcard--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <UserOverviewCard\n    user={{\n      ...MOCK_USERS[0]!,\n      subscriptions_count: 2,\n      active_subscriptions_count: 2,\n      subscriptions: [\n        {\n          ...MOCK_SUBSCRIPTIONS[0]!,\n          connected_ip: '198.51.100.42, 203.0.113.77',\n        },\n        {\n          ...MOCK_SUBSCRIPTIONS[1]!,\n          id: 102,\n          user_id: 1,\n          name: 'iphone-travel',\n          xray_email: 'alice/iphone-travel',\n          connected_ip: '192.0.2.10',\n        },\n      ],\n    }}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <UserOverviewCard",
+            {
+              "kind": "attr",
+              "arg": "user",
+              "text": "\n    user={{\n      ...MOCK_USERS[0]!,\n      subscriptions_count: 2,\n      active_subscriptions_count: 2,\n      subscriptions: [\n        {\n          ...MOCK_SUBSCRIPTIONS[0]!,\n          connected_ip: '198.51.100.42, 203.0.113.77',\n        },\n        {\n          ...MOCK_SUBSCRIPTIONS[1]!,\n          id: 102,\n          user_id: 1,\n          name: 'iphone-travel',\n          xray_email: 'alice/iphone-travel',\n          connected_ip: '192.0.2.10',\n        },\n      ],\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "user"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_USERS[0]!` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
