@@ -728,7 +728,7 @@ func parseOutboundDialerEdge(idx int, raw json.RawMessage) (string, string, erro
 	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
 		return "", "", fmt.Errorf("xray: outbound[%d] must be a single JSON object", idx)
 	}
-	tagVal, hasTag, err := lookupCaseInsensitiveField(obj, "tag")
+	tagVal, hasTag, err := LookupCaseInsensitiveField(obj, "tag")
 	if err != nil {
 		return "", "", fmt.Errorf("xray: outbound[%d]: %w", idx, err)
 	}
@@ -744,7 +744,7 @@ func parseOutboundDialerEdge(idx int, raw json.RawMessage) (string, string, erro
 }
 
 func extractDialerProxy(tag string, obj map[string]any) (string, error) {
-	streamVal, hasStream, err := lookupCaseInsensitiveField(obj, "streamSettings")
+	streamVal, hasStream, err := LookupCaseInsensitiveField(obj, "streamSettings")
 	if err != nil {
 		return "", fmt.Errorf("xray: outbound %q: %w", tag, err)
 	}
@@ -755,7 +755,7 @@ func extractDialerProxy(tag string, obj map[string]any) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("xray: outbound %q streamSettings must be a JSON object", tag)
 	}
-	sockoptVal, hasSockopt, err := lookupCaseInsensitiveField(streamMap, "sockopt")
+	sockoptVal, hasSockopt, err := LookupCaseInsensitiveField(streamMap, "sockopt")
 	if err != nil {
 		return "", fmt.Errorf("xray: outbound %q streamSettings: %w", tag, err)
 	}
@@ -766,7 +766,7 @@ func extractDialerProxy(tag string, obj map[string]any) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("xray: outbound %q streamSettings.sockopt must be a JSON object", tag)
 	}
-	dpVal, hasDP, err := lookupCaseInsensitiveField(sockoptMap, "dialerProxy")
+	dpVal, hasDP, err := LookupCaseInsensitiveField(sockoptMap, "dialerProxy")
 	if err != nil {
 		return "", fmt.Errorf("xray: outbound %q streamSettings.sockopt: %w", tag, err)
 	}
@@ -786,7 +786,9 @@ func extractDialerProxy(tag string, obj map[string]any) (string, error) {
 	return dp, nil
 }
 
-func lookupCaseInsensitiveField(m map[string]any, key string) (any, bool, error) {
+// LookupCaseInsensitiveField finds key in m using ASCII/Unicode case-insensitive
+// matching (mirroring Go encoding/json) and fails closed on case-colliding duplicates.
+func LookupCaseInsensitiveField(m map[string]any, key string) (any, bool, error) {
 	var found any
 	var matched bool
 	for k, v := range m {

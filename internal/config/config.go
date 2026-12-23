@@ -202,7 +202,8 @@ func (w SecurityWebhookConfig) LogValue() slog.Value {
 
 // CryptoConfig defines symmetric database encryption runtime behavior.
 type CryptoConfig struct {
-	StrictV2 bool `json:"strict_v2"`
+	StrictV2         bool `json:"strict_v2"`
+	StrictV2Explicit bool `json:"-"`
 }
 
 // String formats CryptoConfig safely.
@@ -1163,5 +1164,8 @@ func applyCryptoEnvOverrides(raw *rawConfig, lookup func(string) (string, bool))
 }
 
 func applyCryptoRaw(dst *CryptoConfig, src *rawCryptoConfig) {
-	applyOpt(&dst.StrictV2, src.StrictV2)
+	if src.StrictV2 != nil {
+		dst.StrictV2 = *src.StrictV2
+		dst.StrictV2Explicit = true
+	}
 }

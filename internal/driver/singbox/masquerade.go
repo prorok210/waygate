@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/prorok210/waygate/internal/topology"
+	"github.com/prorok210/waygate/internal/upstream"
 )
 
 const (
@@ -203,7 +204,7 @@ func validateSingboxMasqueradeString(inb *InboundConfig) error {
 	if topology.ContainsAnyControl(raw) {
 		return fmt.Errorf("xray: singbox client_inbound %q invalid masquerade URL", inb.Tag)
 	}
-	if strings.HasPrefix(raw, "file:") {
+	if strings.HasPrefix(strings.ToLower(raw), "file:") {
 		if err := validateSingboxMasqueradeFileURL(raw, inb.Tag); err != nil {
 			return err
 		}
@@ -230,10 +231,10 @@ func validateSingboxMasqueradeFileURL(raw, tag string) error {
 		return fmt.Errorf("xray: singbox client_inbound %q masquerade file:// URL must not include host, userinfo, query, or fragment", tag)
 	}
 	rawPath := strings.TrimPrefix(raw, "file://")
-	if err := topology.ValidateLocalFilePath(rawPath, "masquerade"); err != nil {
+	if err := topology.ValidateMasqueradeDir(rawPath, "masquerade"); err != nil {
 		return fmt.Errorf("xray: singbox client_inbound %q: %w", tag, err)
 	}
-	if err := topology.ValidateLocalFilePath(u.Path, "masquerade"); err != nil {
+	if err := topology.ValidateMasqueradeDir(u.Path, "masquerade"); err != nil {
 		return fmt.Errorf("xray: singbox client_inbound %q: %w", tag, err)
 	}
 	return nil
@@ -246,6 +247,12 @@ func validateSingboxMasqueradeProxyURL(raw, fieldName, tag string) error {
 	u, err := url.Parse(raw)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || strings.TrimSpace(u.Host) == "" {
 		return fmt.Errorf("xray: singbox client_inbound %q %s must be a valid http:// or https:// URL", tag, fieldName)
+	}
+	if u.User != nil {
+		return fmt.Errorf("xray: singbox client_inbound %q %s must not contain embedded userinfo", tag, fieldName)
+	}
+	if _, err := upstream.ValidateProbeURL(raw, upstream.ValidateOptions{}); err != nil {
+		return fmt.Errorf("xray: singbox client_inbound %q %s rejected: %w", tag, fieldName, err)
 	}
 	return nil
 }
@@ -269,7 +276,7 @@ func validateSingboxMasqueradeFileObj(m *Masquerade, tag string) error {
 		return fmt.Errorf("xray: singbox client_inbound %q masquerade type=file only allows directory", tag)
 	}
 	m.Directory = strings.TrimSpace(m.Directory)
-	if err := topology.ValidateLocalFilePath(m.Directory, "masquerade.directory"); err != nil {
+	if err := topology.ValidateMasqueradeDir(m.Directory, "masquerade.directory"); err != nil {
 		return fmt.Errorf("xray: singbox client_inbound %q: %w", tag, err)
 	}
 	return nil

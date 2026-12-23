@@ -1157,13 +1157,41 @@ func TestCryptoStrictV2ConfigAndEnv(t *testing.T) {
 	loaded, err := LoadWithEnv(cfgPath, noEnv)
 	require.NoError(t, err)
 	assert.True(t, loaded.Crypto.StrictV2)
+	assert.True(t, loaded.Crypto.StrictV2Explicit)
 	assert.Contains(t, loaded.String(), "Crypto:CryptoConfig{StrictV2:true}")
+
+	explicitFalsePath := filepath.Join(dir, "crypto-strict-false.json")
+	require.NoError(t, os.WriteFile(explicitFalsePath, []byte(`{
+		"database": {
+			"url": "postgres://waygate:waygate@127.0.0.1:5432/waygate?sslmode=disable"
+		},
+		"crypto": {
+			"strict_v2": false
+		}
+	}`), 0o600))
+	loadedFalse, err := LoadWithEnv(explicitFalsePath, noEnv)
+	require.NoError(t, err)
+	assert.False(t, loadedFalse.Crypto.StrictV2)
+	assert.True(t, loadedFalse.Crypto.StrictV2Explicit)
+
+	omittedPath := filepath.Join(dir, "crypto-omitted.json")
+	require.NoError(t, os.WriteFile(omittedPath, []byte(`{
+		"database": {
+			"url": "postgres://waygate:waygate@127.0.0.1:5432/waygate?sslmode=disable"
+		},
+		"crypto": {}
+	}`), 0o600))
+	loadedOmitted, err := LoadWithEnv(omittedPath, noEnv)
+	require.NoError(t, err)
+	assert.False(t, loadedOmitted.Crypto.StrictV2)
+	assert.False(t, loadedOmitted.Crypto.StrictV2Explicit)
 
 	overridden, err := LoadWithEnv(cfgPath, envWithTestDB(map[string]string{
 		"WAYGATE_CRYPTO_STRICT_V2": "false",
 	}))
 	require.NoError(t, err)
 	assert.False(t, overridden.Crypto.StrictV2)
+	assert.True(t, overridden.Crypto.StrictV2Explicit)
 
 	_, err = LoadWithEnv(cfgPath, envWithTestDB(map[string]string{
 		"WAYGATE_CRYPTO_STRICT_V2": "not-a-bool",

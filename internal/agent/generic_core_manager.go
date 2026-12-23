@@ -43,6 +43,7 @@ type GenericCoreHooks struct {
 	ValidateBytes        func(raw []byte) (string, error)
 	ValidateApply        func(raw []byte, expectedHash string) (string, error)
 	PreTestValidate      func(raw []byte) error
+	PreStartVerify       func(raw []byte) error
 	ParseInbounds        func(raw []byte) ([]string, error)
 	FormatTestErr        func(ctx context.Context, raw []byte, err error) string
 	ReadinessCheck       func(ctx context.Context) error
@@ -473,10 +474,34 @@ func (g *GenericCoreManager) finalizeAppliedConfig(ctx context.Context, rawConfi
 	return resp
 }
 
+func (g *GenericCoreManager) verifyDiskConfigBeforeStart() error {
+	if g.hooks.PreStartVerify == nil {
+		return nil
+	}
+	data, err := readFileNoSymlinkWithMaxPerm(g.configPath, proto.DefaultMaxBodyBytes, g.filePerm)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	return g.hooks.PreStartVerify(data)
+}
+
 // Restart restarts or reloads the core process, verifies readiness, and syncs tracked disk state.
 func (g *GenericCoreManager) Restart(ctx context.Context, req proto.RestartCoreRequest) (proto.RestartCoreResponse, error) {
 	g.applyMu.Lock()
 	defer g.applyMu.Unlock()
+
+	if err := g.verifyDiskConfigBeforeStart(); err != nil {
+		ver, _ := g.runner.Version(ctx)
+		return proto.RestartCoreResponse{
+			Restarted:   false,
+			CoreType:    g.hooks.CoreType,
+			CoreVersion: ver,
+			Error:       SanitizeError(err),
+		}, nil
+	}
 
 	var (
 		reloaded bool
@@ -634,6 +659,11 @@ func (g *GenericCoreManager) rollback(ctx context.Context, prevHash string, prev
 	lastGoodData, err := readFileNoSymlinkWithMaxPerm(g.lastGoodPath, proto.DefaultMaxBodyBytes, g.filePerm)
 	if err != nil {
 		return false, prevHash, fmt.Errorf("read last-good config: %w", err)
+	}
+	if g.hooks.PreStartVerify != nil {
+		if perr := g.hooks.PreStartVerify(lastGoodData); perr != nil {
+			return false, prevHash, fmt.Errorf("verify last-good config: %w", perr)
+		}
 	}
 	if err := writeFileAtomicWithMode(g.configPath, lastGoodData, g.dirPerm, g.filePerm); err != nil {
 		return false, prevHash, fmt.Errorf("restore active config: %w", err)

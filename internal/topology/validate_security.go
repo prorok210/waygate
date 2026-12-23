@@ -10,7 +10,13 @@ import (
 	"github.com/prorok210/waygate/internal/proto"
 )
 
-const maxLocalFilePathLen = 512
+const (
+	maxLocalFilePathLen = 512
+
+	// MasqueradeRootDir is the sole allowlisted local directory root for Hysteria 2 static masquerade files.
+	MasqueradeRootDir = "/var/lib/waygate-agent/masquerade"
+	tlsCertsRootDir   = "/var/lib/waygate-agent/tls-certs"
+)
 
 // NormalizeSecurityMode validates and normalizes client inbound security_mode.
 // Empty defaults to SecurityModeReality ("reality").
@@ -65,36 +71,63 @@ func NormalizeTLSALPN(raw []string) ([]string, error) {
 	return out, nil
 }
 
-// ValidateLocalFilePath validates an absolute local filesystem path for TLS certificate/key files
-// and static masquerade roots, rejecting traversal, Waygate internal config/PKI/state paths,
-// and sensitive host system locations.
+// ValidateLocalFilePath validates an absolute local filesystem path for TLS certificate/key files,
+// rejecting traversal, Waygate internal config/PKI/state paths, and sensitive host system locations.
 func ValidateLocalFilePath(raw, fieldName string) error {
-	if raw == "" || strings.TrimSpace(raw) != raw {
-		return fmt.Errorf("xray: %s must be a non-empty path without surrounding whitespace", fieldName)
+	clean, err := validateCleanAbsoluteLocalPath(raw, fieldName)
+	if err != nil {
+		return err
 	}
-	if len(raw) > maxLocalFilePathLen {
-		return fmt.Errorf("xray: %s exceeds maximum length %d", fieldName, maxLocalFilePathLen)
-	}
-	if ContainsAnyControl(raw) || strings.ContainsAny(raw, "\"'`\\;") {
-		return fmt.Errorf("xray: %s contains forbidden characters", fieldName)
-	}
-	if !strings.HasPrefix(raw, "/") {
-		return fmt.Errorf("xray: %s must be an absolute path starting with '/'", fieldName)
-	}
-	for _, seg := range strings.Split(raw, "/") {
-		if seg == ".." {
-			return fmt.Errorf("xray: %s must not contain '..' path traversal segments", fieldName)
-		}
-	}
-	clean := path.Clean(raw)
 	if isForbiddenLocalPath(clean) {
 		return fmt.Errorf("xray: %s references a forbidden Waygate internal or sensitive system path", fieldName)
 	}
 	return nil
 }
 
+// ValidateMasqueradeDir validates an absolute local directory path for static Hysteria 2 masquerade
+// serving. Only MasqueradeRootDir (/var/lib/waygate-agent/masquerade) itself and paths beneath it
+// are allowed; tls-certs and all other host directories are rejected fail-closed.
+func ValidateMasqueradeDir(raw, fieldName string) error {
+	clean, err := validateCleanAbsoluteLocalPath(raw, fieldName)
+	if err != nil {
+		return err
+	}
+	lower := strings.ToLower(clean)
+	if lower == tlsCertsRootDir || strings.HasPrefix(lower, tlsCertsRootDir+"/") {
+		return fmt.Errorf("xray: %s must not reference %s", fieldName, tlsCertsRootDir)
+	}
+	if clean != MasqueradeRootDir && !strings.HasPrefix(clean, MasqueradeRootDir+"/") {
+		return fmt.Errorf("xray: %s must be within %s/", fieldName, MasqueradeRootDir)
+	}
+	return nil
+}
+
+func validateCleanAbsoluteLocalPath(raw, fieldName string) (string, error) {
+	if raw == "" || strings.TrimSpace(raw) != raw {
+		return "", fmt.Errorf("xray: %s must be a non-empty path without surrounding whitespace", fieldName)
+	}
+	if len(raw) > maxLocalFilePathLen {
+		return "", fmt.Errorf("xray: %s exceeds maximum length %d", fieldName, maxLocalFilePathLen)
+	}
+	if ContainsAnyControl(raw) || strings.ContainsAny(raw, "\"'`\\;") {
+		return "", fmt.Errorf("xray: %s contains forbidden characters", fieldName)
+	}
+	if !strings.HasPrefix(raw, "/") {
+		return "", fmt.Errorf("xray: %s must be an absolute path starting with '/'", fieldName)
+	}
+	for _, seg := range strings.Split(raw, "/") {
+		if seg == ".." {
+			return "", fmt.Errorf("xray: %s must not contain '..' path traversal segments", fieldName)
+		}
+	}
+	return path.Clean(raw), nil
+}
+
 func isForbiddenLocalPath(clean string) bool {
 	lower := strings.ToLower(clean)
+	if lower == "/" || lower == "/etc" || lower == "/var/lib" {
+		return true
+	}
 	// Allow managed ACME certificates under /var/lib/waygate-agent/tls-certs/<domain>/...
 	if strings.HasPrefix(lower, "/var/lib/waygate-agent/tls-certs/") {
 		return false
