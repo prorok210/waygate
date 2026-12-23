@@ -297,6 +297,7 @@ func TestPerEndpointClientUUIDAcrossFormats(t *testing.T) {
 			PublicKey:   "test-reality-pubkey-example-0001",
 			ShortID:     "01020304",
 			Fingerprint: "chrome",
+			Transport:   TransportVision,
 			ClientUUID:  uuidChain1,
 		},
 		{
@@ -307,6 +308,7 @@ func TestPerEndpointClientUUIDAcrossFormats(t *testing.T) {
 			PublicKey:   "test-reality-pubkey-example-0001",
 			ShortID:     "01020304",
 			Fingerprint: "chrome",
+			Transport:   TransportVision,
 			ClientUUID:  uuidChain2,
 		},
 		{
@@ -317,6 +319,7 @@ func TestPerEndpointClientUUIDAcrossFormats(t *testing.T) {
 			PublicKey:   "test-reality-pubkey-example-0002",
 			ShortID:     "05060708",
 			Fingerprint: "chrome",
+			Transport:   TransportVision,
 		},
 	}
 
