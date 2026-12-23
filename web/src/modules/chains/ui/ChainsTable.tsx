@@ -63,6 +63,28 @@ export interface ChainsTableProps {
   onOpenChain: (chainId: number) => void;
   onProbeChain: (chainId: number) => void;
   onDeleteChain: (chain: Schemas['ChainDTO']) => void;
+  canMutate?: boolean;
+}
+
+function formatChainPathSummary(
+  chain: Schemas['ChainDTO'],
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
+  gatewaysById: ReadonlyMap<number, Schemas['GatewayDTO']>,
+): string {
+  const sorted = [...chain.hops].sort((a, b) => a.hop_order - b.hop_order);
+  const parts = sorted.map((hop) => {
+    if (hop.kind === 'gateway') {
+      const gw = hop.gateway_id !== null ? gatewaysById.get(hop.gateway_id) : undefined;
+      return gw?.name ?? `gw#${hop.gateway_id ?? '?'}`;
+    }
+    const node = hop.node_id !== null ? nodesById.get(hop.node_id) : undefined;
+    return node?.name ?? `node#${hop.node_id ?? '?'}`;
+  });
+  if (chain.egress_mode === 'gateway' && chain.gateway_id !== null) {
+    const egressGw = gatewaysById.get(chain.gateway_id);
+    if (egressGw?.name) parts.push(egressGw.name);
+  }
+  return parts.join(' → ');
 }
 
 export function ChainsTable({
@@ -86,6 +108,7 @@ export function ChainsTable({
   onOpenChain,
   onProbeChain,
   onDeleteChain,
+  canMutate = true,
 }: ChainsTableProps) {
   const { t } = useI18n();
   const plural = usePlural();
@@ -110,14 +133,23 @@ export function ChainsTable({
     {
       key: 'name',
       header: t('chains.colName'),
-      renderCell: (chain) => (
-        <TwoLineEntityCell
-          title={chain.name}
-          subtitle={chain.label || t('chains.noDisplayLabel')}
-          subtitleMono={false}
-          className="max-w-[170px] xl:max-w-none"
-        />
-      ),
+      renderCell: (chain) => {
+        const pathSummary = formatChainPathSummary(chain, nodesById, gatewaysById);
+        return (
+          <div className="flex max-w-[240px] flex-col gap-0.5 xl:max-w-[320px]">
+            <TwoLineEntityCell
+              title={chain.name}
+              subtitle={chain.label || t('chains.noDisplayLabel')}
+              subtitleMono={false}
+            />
+            {pathSummary ? (
+              <span translate="no" title={pathSummary} className="type-mono-sm truncate text-fg-muted">
+                {pathSummary}
+              </span>
+            ) : null}
+          </div>
+        );
+      },
     },
     {
       key: 'status',
@@ -134,7 +166,7 @@ export function ChainsTable({
       key: 'hops',
       header: t('chains.colHops'),
       renderCell: (chain) => (
-        <span className="type-table tabular-nums text-fg-secondary xl:whitespace-nowrap">
+        <span className="type-table min-w-[76px] whitespace-nowrap tabular-nums text-fg-secondary inline-block">
           {formatHops(chain.hops.length)}
         </span>
       ),
@@ -181,42 +213,46 @@ export function ChainsTable({
         </span>
       ),
     },
-    {
-      key: 'actions',
-      header: t('chains.colActions'),
-      align: 'right',
-      renderCell: (chain) => {
-        const isProbing = probingChainIds.has(chain.id);
-        return (
-          <div
-            className="flex flex-nowrap items-center justify-end gap-1"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <Button
-              variant="ghost"
-              size="sm"
-              className="whitespace-nowrap"
-              leftIcon={<Probe size={13} />}
-              loading={isProbing}
-              title={t('chains.rowActionProbe')}
-              onClick={() => onProbeChain(chain.id)}
-            >
-              {t('chains.rowActionProbe')}
-            </Button>
-            <Button
-              variant="danger-ghost"
-              size="sm"
-              className="size-8 p-0"
-              aria-label={t('common.delete')}
-              title={t('common.delete')}
-              onClick={() => onDeleteChain(chain)}
-            >
-              <DeleteChainIcon />
-            </Button>
-          </div>
-        );
-      },
-    },
+    ...(canMutate
+      ? [
+          {
+            key: 'actions',
+            header: t('chains.colActions'),
+            align: 'right' as const,
+            renderCell: (chain: Schemas['ChainDTO']) => {
+              const isProbing = probingChainIds.has(chain.id);
+              return (
+                <div
+                  className="flex flex-nowrap items-center justify-end gap-1"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="whitespace-nowrap"
+                    leftIcon={<Probe size={13} />}
+                    loading={isProbing}
+                    title={t('chains.rowActionProbe')}
+                    onClick={() => onProbeChain(chain.id)}
+                  >
+                    {t('chains.rowActionProbe')}
+                  </Button>
+                  <Button
+                    variant="danger-ghost"
+                    size="sm"
+                    className="size-8 p-0"
+                    aria-label={t('common.delete')}
+                    title={t('common.delete')}
+                    onClick={() => onDeleteChain(chain)}
+                  >
+                    <DeleteChainIcon />
+                  </Button>
+                </div>
+              );
+            },
+          },
+        ]
+      : []),
   ];
 
   const renderMobileCard = (chain: Schemas['ChainDTO']) => {
@@ -256,32 +292,34 @@ export function ChainsTable({
           </span>
         </div>
 
-        <div
-          className="flex items-center justify-end gap-1.5 border-t border-line-divider pt-2"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <Button
-            variant="ghost"
-            size="sm"
-            className="min-h-11 whitespace-nowrap"
-            leftIcon={<Probe size={13} />}
-            loading={isProbing}
-            title={t('chains.rowActionProbe')}
-            onClick={() => onProbeChain(chain.id)}
+        {canMutate ? (
+          <div
+            className="flex items-center justify-end gap-1.5 border-t border-line-divider pt-2"
+            onClick={(e) => e.stopPropagation()}
           >
-            {t('chains.rowActionProbe')}
-          </Button>
-          <Button
-            variant="danger-ghost"
-            size="sm"
-            className="min-h-11 min-w-11 p-0"
-            aria-label={t('common.delete')}
-            title={t('common.delete')}
-            onClick={() => onDeleteChain(chain)}
-          >
-            <DeleteChainIcon />
-          </Button>
-        </div>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="min-h-11 whitespace-nowrap"
+              leftIcon={<Probe size={13} />}
+              loading={isProbing}
+              title={t('chains.rowActionProbe')}
+              onClick={() => onProbeChain(chain.id)}
+            >
+              {t('chains.rowActionProbe')}
+            </Button>
+            <Button
+              variant="danger-ghost"
+              size="sm"
+              className="min-h-11 min-w-11 p-0"
+              aria-label={t('common.delete')}
+              title={t('common.delete')}
+              onClick={() => onDeleteChain(chain)}
+            >
+              <DeleteChainIcon />
+            </Button>
+          </div>
+        ) : null}
       </div>
     );
   };
@@ -358,11 +396,15 @@ export function ChainsTable({
           icon={<NavChains size={20} />}
           title={t('chains.emptyTitle')}
           description={t('chains.emptyDescription')}
-          primaryAction={{
-            label: t('chains.create'),
-            leftIcon: <Plus size={16} />,
-            onClick: onCreate,
-          }}
+          primaryAction={
+            canMutate
+              ? {
+                  label: t('chains.create'),
+                  leftIcon: <Plus size={16} />,
+                  onClick: onCreate,
+                }
+              : undefined
+          }
         />
       }
       filteredEmptyState={

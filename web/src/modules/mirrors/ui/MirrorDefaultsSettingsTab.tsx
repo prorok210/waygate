@@ -15,9 +15,13 @@ import { BoundZonesSection } from './BoundZonesSection';
 
 export interface MirrorDefaultsSettingsTabProps {
   onDirtyChange?: (dirty: boolean) => void;
+  canMutate?: boolean;
 }
 
-export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSettingsTabProps) {
+export function MirrorDefaultsSettingsTab({
+  onDirtyChange,
+  canMutate = true,
+}: MirrorDefaultsSettingsTabProps) {
   const { t } = useI18n();
   const state = useMirrorSettings(onDirtyChange);
 
@@ -299,29 +303,31 @@ export function MirrorDefaultsSettingsTab({ onDirtyChange }: MirrorDefaultsSetti
           ) : null}
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-divider pt-4">
-          {state.isDirty ? (
+        {canMutate ? (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-divider pt-4">
+            {state.isDirty ? (
+              <Button
+                type="button"
+                variant="secondary"
+                size="md"
+                disabled={state.isSaving}
+                onClick={state.handleDiscard}
+              >
+                {t('settings.discardChanges')}
+              </Button>
+            ) : null}
             <Button
-              type="button"
-              variant="secondary"
+              type="submit"
+              variant="primary"
               size="md"
-              disabled={state.isSaving}
-              onClick={state.handleDiscard}
+              loading={state.isSaving}
+              disabled={state.isSaving || !state.isDirty}
+              data-testid="save-mirror-settings-button"
             >
-              {t('settings.discardChanges')}
+              {t('mirrors.settings.saveButton')}
             </Button>
-          ) : null}
-          <Button
-            type="submit"
-            variant="primary"
-            size="md"
-            loading={state.isSaving}
-            disabled={state.isSaving || !state.isDirty}
-            data-testid="save-mirror-settings-button"
-          >
-            {t('mirrors.settings.saveButton')}
-          </Button>
-        </div>
+          </div>
+        ) : null}
       </section>
     </form>
   );

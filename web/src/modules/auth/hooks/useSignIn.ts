@@ -17,6 +17,35 @@ export interface AuthFormErrorState {
   retryAfterSec?: number | null;
 }
 
+type FieldErrorKey = 'auth.usernameRangeError' | 'auth.passwordRequiredError';
+type FormErrorStateInternal =
+  | {
+      kind: 'i18n';
+      severity: InlineAlertSeverity;
+      codeKey?:
+        | 'auth.authErrorCode'
+        | 'auth.rateLimitedCode'
+        | 'auth.authBusyCode'
+        | 'auth.unavailableCode'
+        | 'auth.networkErrorCode';
+      messageKey:
+        | 'auth.unexpectedAuthResponse'
+        | 'auth.invalidCredentials'
+        | 'auth.tooManyAttempts'
+        | 'auth.serviceBusyMessage'
+        | 'auth.serviceUnavailableMessage'
+        | 'auth.networkErrorMessage';
+      rawMessage?: string;
+      retryAfterSec?: number | null;
+    }
+  | {
+      kind: 'raw';
+      severity: InlineAlertSeverity;
+      code?: string;
+      message: string;
+      retryAfterSec?: number | null;
+    };
+
 export function useSignIn() {
   const { returnUrl: contextReturnUrl, setSession, setTotpChallenge } = useAuth();
   const [searchParams] = useSyncedSearchParams();
@@ -30,8 +59,11 @@ export function useSignIn() {
 
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
-  const [fieldErrors, setFieldErrors] = useState<{ username?: string; password?: string }>({});
-  const [formError, setFormError] = useState<AuthFormErrorState | null>(null);
+  const [fieldErrorKeys, setFieldErrorKeys] = useState<{
+    username?: FieldErrorKey;
+    password?: FieldErrorKey;
+  }>({});
+  const [rawFormError, setRawFormError] = useState<FormErrorStateInternal | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [cooldownSec, setCooldownSec] = useState(0);
 
@@ -50,15 +82,15 @@ export function useSignIn() {
 
   const handleUsernameChange = (next: string) => {
     setUsername(next);
-    if (fieldErrors.username) {
-      setFieldErrors((prev) => ({ ...prev, username: undefined }));
+    if (fieldErrorKeys.username) {
+      setFieldErrorKeys((prev) => ({ ...prev, username: undefined }));
     }
   };
 
   const handlePasswordChange = (next: string) => {
     setPassword(next);
-    if (fieldErrors.password) {
-      setFieldErrors((prev) => ({ ...prev, password: undefined }));
+    if (fieldErrorKeys.password) {
+      setFieldErrorKeys((prev) => ({ ...prev, password: undefined }));
     }
   };
 
@@ -67,17 +99,17 @@ export function useSignIn() {
     if (inFlightRef.current || submitting || cooldownSec > 0) return;
 
     const trimmedUsername = username.trim();
-    const nextFieldErrors: { username?: string; password?: string } = {};
+    const nextFieldErrors: { username?: FieldErrorKey; password?: FieldErrorKey } = {};
 
     if (trimmedUsername.length < 2 || trimmedUsername.length > 64) {
-      nextFieldErrors.username = t('auth.usernameRangeError');
+      nextFieldErrors.username = 'auth.usernameRangeError';
     }
     if (password.length === 0) {
-      nextFieldErrors.password = t('auth.passwordRequiredError');
+      nextFieldErrors.password = 'auth.passwordRequiredError';
     }
 
     if (nextFieldErrors.username || nextFieldErrors.password) {
-      setFieldErrors(nextFieldErrors);
+      setFieldErrorKeys(nextFieldErrors);
       if (nextFieldErrors.username) {
         usernameRef.current?.focus();
       } else {
@@ -87,8 +119,8 @@ export function useSignIn() {
     }
 
     inFlightRef.current = true;
-    setFieldErrors({});
-    setFormError(null);
+    setFieldErrorKeys({});
+    setRawFormError(null);
     setSubmitting(true);
 
     try {
@@ -110,50 +142,56 @@ export function useSignIn() {
         return;
       }
 
-      setFormError({
+      setRawFormError({
+        kind: 'i18n',
         severity: 'error',
-        code: t('auth.authErrorCode'),
-        message: t('auth.unexpectedAuthResponse'),
+        codeKey: 'auth.authErrorCode',
+        messageKey: 'auth.unexpectedAuthResponse',
       });
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.status === 401) {
-          setFormError({
+          setRawFormError({
+            kind: 'i18n',
             severity: 'error',
-            message: t('auth.invalidCredentials'),
+            messageKey: 'auth.invalidCredentials',
           });
           document.getElementById('login-password')?.focus();
         } else if (err.status === 429) {
           const waitSec = err.retryAfterSec ?? 60;
           setCooldownSec(waitSec);
-          setFormError({
+          setRawFormError({
+            kind: 'i18n',
             severity: 'warning',
-            code: t('auth.rateLimitedCode'),
-            message: t('auth.tooManyAttempts'),
+            codeKey: 'auth.rateLimitedCode',
+            messageKey: 'auth.tooManyAttempts',
             retryAfterSec: waitSec,
           });
         } else if (err.status === 503) {
-          setFormError({
+          setRawFormError({
+            kind: 'i18n',
             severity: 'warning',
-            code: err.code === 'service_busy' ? t('auth.authBusyCode') : t('auth.unavailableCode'),
-            message:
-              err.code === 'service_busy'
-                ? t('auth.serviceBusyMessage')
-                : err.error || t('auth.serviceUnavailableMessage'),
+            codeKey: err.code === 'service_busy' ? 'auth.authBusyCode' : 'auth.unavailableCode',
+            messageKey:
+              err.code === 'service_busy' ? 'auth.serviceBusyMessage' : 'auth.serviceUnavailableMessage',
+            rawMessage: err.code === 'service_busy' ? undefined : err.error || undefined,
             retryAfterSec: err.retryAfterSec,
           });
         } else {
-          setFormError({
+          setRawFormError({
+            kind: 'raw',
             severity: 'error',
             code: err.code.toUpperCase(),
             message: err.error,
           });
         }
       } else {
-        setFormError({
+        setRawFormError({
+          kind: 'i18n',
           severity: 'error',
-          code: t('auth.networkErrorCode'),
-          message: err instanceof Error ? err.message : t('auth.networkErrorMessage'),
+          codeKey: 'auth.networkErrorCode',
+          messageKey: 'auth.networkErrorMessage',
+          rawMessage: err instanceof Error ? err.message : undefined,
         });
       }
     } finally {
@@ -161,6 +199,27 @@ export function useSignIn() {
       setSubmitting(false);
     }
   };
+
+  const fieldErrors: { username?: string; password?: string } = {
+    ...(fieldErrorKeys.username ? { username: t(fieldErrorKeys.username) } : {}),
+    ...(fieldErrorKeys.password ? { password: t(fieldErrorKeys.password) } : {}),
+  };
+
+  const formError: AuthFormErrorState | null = rawFormError
+    ? rawFormError.kind === 'raw'
+      ? {
+          severity: rawFormError.severity,
+          code: rawFormError.code,
+          message: rawFormError.message,
+          retryAfterSec: rawFormError.retryAfterSec,
+        }
+      : {
+          severity: rawFormError.severity,
+          ...(rawFormError.codeKey ? { code: t(rawFormError.codeKey) } : {}),
+          message: rawFormError.rawMessage ?? t(rawFormError.messageKey),
+          retryAfterSec: rawFormError.retryAfterSec,
+        }
+    : null;
 
   return {
     returnUrl,

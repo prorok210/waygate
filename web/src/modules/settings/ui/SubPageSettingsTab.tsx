@@ -13,6 +13,7 @@ import {
   Textarea,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { useSubPagePreview } from '../hooks/useSubPagePreview';
 import { formatKiB } from '../model/settingsUtils';
 import { SUB_PAGE_APPS } from '../model/subPageTelegramUtils';
@@ -24,6 +25,7 @@ export interface SubPageSettingsTabProps {
 
 export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
   const { t, lang } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const state = useSubPagePreview(onDirtyChange);
 
   const handleSave = (event: FormEvent) => {
@@ -264,15 +266,17 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
         </div>
 
         <div className="flex flex-col-reverse gap-3 border-t border-line-divider pt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-          <Button
-            variant="danger-ghost"
-            size="md"
-            className="self-start sm:self-center"
-            disabled={state.isSaving || state.isResetting}
-            onClick={() => state.setResetDialogOpen(true)}
-          >
-            {t('settings.subPage.resetButton')}
-          </Button>
+          {canMutate ? (
+            <Button
+              variant="danger-ghost"
+              size="md"
+              className="self-start sm:self-center"
+              disabled={state.isSaving || state.isResetting}
+              onClick={() => state.setResetDialogOpen(true)}
+            >
+              {t('settings.subPage.resetButton')}
+            </Button>
+          ) : null}
 
           <div className="flex flex-wrap items-center justify-end gap-2 sm:ml-auto">
             <Button
@@ -283,9 +287,11 @@ export function SubPageSettingsTab({ onDirtyChange }: SubPageSettingsTabProps) {
             >
               {t('settings.subPage.refreshPreviewButton')}
             </Button>
-            <Button type="submit" variant="primary" size="md" loading={state.isSaving}>
-              {t('settings.subPage.saveButton')}
-            </Button>
+            {canMutate ? (
+              <Button type="submit" variant="primary" size="md" loading={state.isSaving}>
+                {t('settings.subPage.saveButton')}
+              </Button>
+            ) : null}
           </div>
         </div>
       </form>

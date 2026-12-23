@@ -101,6 +101,7 @@ export function I18nProvider({ initialLang, children }: I18nProviderProps) {
       discardChanges: t('common.discardChanges'),
       dismissNotification: t('common.toast.dismissAria'),
       optionalField: t('common.optional'),
+      breadcrumbAria: t('common.breadcrumbAria'),
     }),
     [t],
   );

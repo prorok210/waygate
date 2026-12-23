@@ -41,6 +41,7 @@ export interface NodeProvidersCardProps {
   onDnsProviderChange: (id: string) => void;
   onDnsMetaChange: (meta: Record<string, string>) => void;
   dnsSync?: NodeProvidersDnsSyncState;
+  canMutate?: boolean;
 }
 
 function collectMetaPairs(meta?: Record<string, string>): Array<{ key: string; value: string }> {
@@ -68,6 +69,7 @@ export function NodeProvidersCard({
   onDnsProviderChange,
   onDnsMetaChange,
   dnsSync,
+  canMutate = true,
 }: NodeProvidersCardProps) {
   const { t } = useI18n();
 
@@ -139,16 +141,18 @@ export function NodeProvidersCard({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h3 className="type-heading text-fg">{t('nodes.ipTab.dnsProviderTitle')}</h3>
 
-        <Button
-          type="button"
-          variant={!boundDnsProvider ? 'primary' : 'secondary'}
-          size="sm"
-          leftIcon={!boundDnsProvider ? <Plus size={14} /> : <EditIcon size={14} />}
-          data-testid="node-providers-edit-btn"
-          onClick={onStartEdit}
-        >
-          {!boundDnsProvider ? t('nodes.addDrawer.bindProviderButton') : t('common.edit')}
-        </Button>
+        {canMutate ? (
+          <Button
+            type="button"
+            variant={!boundDnsProvider ? 'primary' : 'secondary'}
+            size="sm"
+            leftIcon={!boundDnsProvider ? <Plus size={14} /> : <EditIcon size={14} />}
+            data-testid="node-providers-edit-btn"
+            onClick={onStartEdit}
+          >
+            {!boundDnsProvider ? t('nodes.addDrawer.bindProviderButton') : t('common.edit')}
+          </Button>
+        ) : null}
       </div>
 
       {!boundDnsProvider ? (
@@ -178,7 +182,7 @@ export function NodeProvidersCard({
 
               <div className="flex flex-wrap items-center gap-2">
                 <ProviderCapabilityBadges capabilities={boundDnsProvider.capabilities} />
-                {dnsSync && boundDnsProvider.capabilities.can_manage_dns ? (
+                {canMutate && dnsSync && boundDnsProvider.capabilities.can_manage_dns ? (
                   <Button
                     type="button"
                     variant="secondary"

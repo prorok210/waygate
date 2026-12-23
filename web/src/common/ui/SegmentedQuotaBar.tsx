@@ -67,13 +67,15 @@ export function SegmentedQuotaBar({
           <span key={idx} className={cn('h-1.5 rounded-full', getSegmentClass(idx))} />
         ))}
       </div>
-      <div className="flex items-center justify-between gap-2 text-[0.75rem]">
-        <span className="type-mono-sm text-fg-secondary">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-[0.75rem]">
+        <span className="type-mono-sm whitespace-nowrap text-fg-secondary">
           {isUnlimited
             ? `${usedFormatted} · ${unlimitedLabel}`
             : `${usedFormatted} / ${limitFormatted} (${pct}%)`}
         </span>
-        {resetPeriod ? <span className="type-meta text-fg-muted">{resetPeriod}</span> : null}
+        {resetPeriod ? (
+          <span className="type-meta whitespace-nowrap text-fg-muted">{resetPeriod}</span>
+        ) : null}
       </div>
     </div>
   );

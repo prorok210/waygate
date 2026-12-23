@@ -184,7 +184,7 @@ describe('NodesPage (S04)', () => {
     const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: 'Delete Node' }));
 
-    expect(await screen.findByText(/409 Conflict/i)).toBeInTheDocument();
+    expect(await screen.findByText('Cannot Delete Node')).toBeInTheDocument();
     const chainLink = screen.getByRole('link', { name: /eu-transit-01/i });
     expect(chainLink).toBeInTheDocument();
     expect(chainLink).toHaveAttribute('href', '/chains?chain=10');

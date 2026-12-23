@@ -59,7 +59,6 @@ function GatewayFormDrawerBody({
     isProbing,
     probeResult,
     probeError,
-    handleGeneratedRaw,
     handleProbe,
     handleSubmit,
   } = useGatewayForm({
@@ -90,6 +89,7 @@ function GatewayFormDrawerBody({
       open
       onOpenChange={onOpenChange}
       size="md"
+      className={mode === 'manual' ? 'max-h-[min(calc(100dvh-40px),760px)]' : undefined}
       title={
         isEdit && editingGateway
           ? t('gateways.formEditTitle', { name: editingGateway.name })
@@ -197,7 +197,6 @@ function GatewayFormDrawerBody({
             onChange={handleBuilderChange}
             externalError={builderError}
             onValidationError={setBuilderError}
-            onGenerateRawConfig={handleGeneratedRaw}
           />
         ) : (
           <form.Field name="rawConfig">

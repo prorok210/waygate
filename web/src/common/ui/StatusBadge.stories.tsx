@@ -21,7 +21,6 @@ const SHOWCASE_VARIANTS: readonly StatusVariant[] = [
   'limited',
   'critical',
   'warning',
-  'verifying',
   'xray',
   'haproxy',
   'singbox',

@@ -193,14 +193,14 @@ describe('SubscriptionDeliveryDrawer', () => {
     await screen.findByText(preview.formats.vless);
 
     const vlessTab = screen.getByRole('tab', { name: 'VLESS' });
-    const singboxTab = screen.getByRole('tab', { name: 'Sing-Box' });
+    const singboxTab = screen.getByRole('tab', { name: 'sing-box' });
     vlessTab.focus();
     await user.keyboard('{ArrowRight}');
     expect(singboxTab).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText(preview.formats.singbox)).toBeInTheDocument();
     expect(
       await screen.findByText(
-        'Sing-Box format does not natively support Xray XHTTP transport; use VLESS, Clash, or Xray JSON.',
+        'sing-box format does not natively support Xray XHTTP transport; use VLESS, Clash, or Xray JSON.',
       ),
     ).toBeInTheDocument();
 
@@ -433,7 +433,8 @@ describe('SubscriptionDeliveryDrawer', () => {
 
     // Set mirror as default for copy & QR
     await user.click(screen.getByRole('button', { name: 'Use as default for copy & QR' }));
-    expect(screen.getByRole('button', { name: 'Default for copy & QR' })).toBeDisabled();
+    expect(screen.getByText('Default for copy & QR')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Default for copy & QR' })).not.toBeInTheDocument();
     expect(window.localStorage.getItem('waygate.sub_delivery.default_origin')).toBe(
       'https://sub-ru.example.com',
     );

@@ -41,6 +41,7 @@ export interface AlertEventsTabProps {
   onClearFilters: () => void;
   onInspectEvent: (ev: Schemas['AlertEventDTO']) => void;
   onMuteEvent: (ev: Schemas['AlertEventDTO']) => void;
+  canMutate?: boolean;
 }
 
 function severityVariant(severity: Schemas['AlertEventDTO']['severity']): StatusVariant {
@@ -72,6 +73,7 @@ export function AlertEventsTab({
   onClearFilters,
   onInspectEvent,
   onMuteEvent,
+  canMutate = true,
 }: AlertEventsTabProps) {
   const { t } = useI18n();
   const plural = usePlural();
@@ -191,7 +193,7 @@ export function AlertEventsTab({
             {ev.state === 'firing' ? (
               mutedLabel ? (
                 <StatusBadge variant="muted" size="sm" label={mutedLabel} />
-              ) : (
+              ) : canMutate ? (
                 <Button
                   variant="ghost"
                   size="sm"
@@ -200,7 +202,7 @@ export function AlertEventsTab({
                 >
                   {t('alerts.events.actionMute')}
                 </Button>
-              )
+              ) : null
             ) : null}
             <Button
               variant="ghost"
@@ -286,7 +288,7 @@ export function AlertEventsTab({
                 {ev.state === 'firing' ? (
                   mutedLabel ? (
                     <StatusBadge variant="muted" size="sm" label={mutedLabel} />
-                  ) : (
+                  ) : canMutate ? (
                     <Button
                       variant="ghost"
                       size="sm"
@@ -297,7 +299,7 @@ export function AlertEventsTab({
                     >
                       {t('alerts.events.actionMute')}
                     </Button>
-                  )
+                  ) : null
                 ) : null}
                 <Button
                   variant="ghost"

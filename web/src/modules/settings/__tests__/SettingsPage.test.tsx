@@ -627,7 +627,7 @@ describe('SettingsPage (S17)', () => {
 
     expect(await screen.findByText('v2.4.0')).toBeInTheDocument();
     expect(screen.getByText('abc1234')).toBeInTheDocument();
-    expect(screen.getByText('Embedded (go:embed)')).toBeInTheDocument();
+    expect(screen.getByText('Embedded')).toBeInTheDocument();
 
     expect(await screen.findByText('PostgreSQL')).toBeInTheDocument();
     expect(screen.getByText('17.4')).toBeInTheDocument();

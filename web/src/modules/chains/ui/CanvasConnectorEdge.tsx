@@ -71,12 +71,11 @@ export function CanvasConnectorEdge({
           {edgeView.label ? (
             <Pill
               size="xs"
-              truncate
               translate="no"
               data-testid={`canvas-edge-pill-${edgeView.edgeIndex}`}
               data-probe-state={stateToDataAttr(edgeView.state)}
               title={edgeView.label}
-              className={cn('mono h-[22px]', edgeView.pillClass)}
+              className={cn('mono h-[22px] whitespace-nowrap', edgeView.pillClass)}
             >
               {edgeView.label}
             </Pill>

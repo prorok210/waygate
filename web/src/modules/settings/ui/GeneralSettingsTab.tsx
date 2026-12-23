@@ -3,6 +3,7 @@ import { Link } from '@tanstack/react-router';
 import { formatApiError } from '@/common/formatApiError';
 import { Button, FormField, InlineAlertBanner, Skeleton, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { useCombinedDirty } from '../hooks/useCombinedDirty';
 import { useGeneralSettings } from '../hooks/useGeneralSettings';
 import { ProbeSettingsCard } from './ProbeSettingsCard';
@@ -13,6 +14,7 @@ export interface GeneralSettingsTabProps {
 
 export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
   const { t, lang } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const { onGeneralDirtyChange, onProbeDirtyChange } = useCombinedDirty(onDirtyChange);
   const state = useGeneralSettings(onGeneralDirtyChange);
 
@@ -185,16 +187,18 @@ export function GeneralSettingsTab({ onDirtyChange }: GeneralSettingsTabProps) {
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-divider pt-4">
-            {state.isDirty ? (
-              <Button variant="secondary" size="md" disabled={state.isSaving} onClick={state.resetChanges}>
-                {t('settings.discardChanges')}
+          {canMutate ? (
+            <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-divider pt-4">
+              {state.isDirty ? (
+                <Button variant="secondary" size="md" disabled={state.isSaving} onClick={state.resetChanges}>
+                  {t('settings.discardChanges')}
+                </Button>
+              ) : null}
+              <Button type="submit" variant="primary" size="md" loading={state.isSaving}>
+                {t('settings.general.saveButton')}
               </Button>
-            ) : null}
-            <Button type="submit" variant="primary" size="md" loading={state.isSaving}>
-              {t('settings.general.saveButton')}
-            </Button>
-          </div>
+            </div>
+          ) : null}
         </section>
       </form>
 

@@ -14,6 +14,7 @@ import {
   Textarea,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { useCoreSettings } from '../hooks/useCoreSettings';
 import {
   FINGERPRINT_SUGGESTIONS,
@@ -88,6 +89,7 @@ function TemplateEditorCard({
 
 export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
   const { t, lang } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const state = useCoreSettings(onDirtyChange);
   const [expertOpen, setExpertOpen] = useState(false);
   const [prevHasTemplateError, setPrevHasTemplateError] = useState(false);
@@ -324,16 +326,18 @@ export function CoreSettingsTab({ onDirtyChange }: CoreSettingsTabProps) {
         ) : null}
       </section>
 
-      <div className="flex flex-wrap items-center justify-end gap-2">
-        {state.isDirty ? (
-          <Button variant="secondary" size="md" disabled={state.isSaving} onClick={state.resetChanges}>
-            {t('settings.discardChanges')}
+      {canMutate ? (
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {state.isDirty ? (
+            <Button variant="secondary" size="md" disabled={state.isSaving} onClick={state.resetChanges}>
+              {t('settings.discardChanges')}
+            </Button>
+          ) : null}
+          <Button type="submit" variant="primary" size="md" loading={state.isSaving}>
+            {t('settings.core.saveButton')}
           </Button>
-        ) : null}
-        <Button type="submit" variant="primary" size="md" loading={state.isSaving}>
-          {t('settings.core.saveButton')}
-        </Button>
-      </div>
+        </div>
+      ) : null}
     </form>
   );
 }

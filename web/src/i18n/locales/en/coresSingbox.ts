@@ -73,13 +73,13 @@ export const coresSingboxEn = {
   validationDuplicateTag: 'Duplicate inbound tag "{{tag}}".',
   validationInvalidPort: 'Inbound "{{tag}}" port must be between 1 and 65535.',
   validationDuplicatePort: 'Inbound "{{tag}}" duplicates port {{port}} on the same transport network.',
-  validationTransitPortCollision: 'TCP inbound "{{tag}}" port {{port}} collides with transit_port.',
+  validationTransitPortCollision: 'TCP inbound "{{tag}}" port {{port}} collides with the transit port.',
   validationProtocolRequiresTls: 'Inbound "{{tag}}" ({{protocol}}) requires security mode "tls".',
   validationTlsCertRequired: 'Inbound "{{tag}}" requires TLS certificate path.',
   validationTlsKeyRequired: 'Inbound "{{tag}}" requires TLS private key path.',
   validationInvalidPortHopping: 'Inbound "{{tag}}" port hopping range must look like "20000-20020".',
   validationObfsPasswordRequired: 'Inbound "{{tag}}" requires an obfs password when salamander is enabled.',
-  validationPositiveDuration: 'Must be a positive Go duration (for example 30s or 5m).',
+  validationPositiveDuration: 'Must be a positive duration (for example 30s or 5m).',
   validationMasqueradeUrl: 'Masquerade must be a valid http:// or https:// URL.',
   validationMasqueradeDirectory:
     'Enter an absolute local path (for example /var/lib/cover-site) without ".." or control characters.',
@@ -95,5 +95,5 @@ export const coresSingboxEn = {
   validationCoverTlsPortRange: 'Cover TLS port must be between 1 and 65535.',
   validationCoverTlsPortApiCollision: 'Cover TLS port {{port}} collides with a reserved loopback API port.',
   validationCoverTlsPortCollision:
-    'Cover TLS port {{port}} collides with transit_port or an enabled inbound.',
+    'Cover TLS port {{port}} collides with the transit port or an enabled inbound.',
 } as const;

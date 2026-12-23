@@ -17,6 +17,7 @@ export interface NodeMirrorsCompactListProps {
   node: Schemas['NodeDTO'];
   onAddMirror: () => void;
   onEditMirror: (mirror: MirrorRecordDTO) => void;
+  canMutate?: boolean;
 }
 
 function mirrorDotTone(status: string): 'ok' | 'warn' | 'crit' | 'info' | 'muted' {
@@ -37,7 +38,12 @@ function mirrorDotTone(status: string): 'ok' | 'warn' | 'crit' | 'info' | 'muted
 const MAX_COLLAPSED_MIRRORS_WHEN_OVERFLOW = 1;
 const MIRROR_OVERFLOW_THRESHOLD = 2;
 
-export function NodeMirrorsCompactList({ node, onAddMirror, onEditMirror }: NodeMirrorsCompactListProps) {
+export function NodeMirrorsCompactList({
+  node,
+  onAddMirror,
+  onEditMirror,
+  canMutate = true,
+}: NodeMirrorsCompactListProps) {
   const { t } = useI18n();
   const isReverse = node.connection_mode === 'reverse';
   const mirrorsQuery = useQuery({
@@ -65,17 +71,21 @@ export function NodeMirrorsCompactList({ node, onAddMirror, onEditMirror }: Node
             {mirrorsQuery.error instanceof Error ? mirrorsQuery.error.message : t('mirrors.loadError')}
           </span>
         ) : mirrors.length === 0 ? (
-          <button
-            type="button"
-            data-testid="node-make-mirror-button"
-            aria-label={t('mirrors.addMirror')}
-            title={t('mirrors.addMirror')}
-            onClick={onAddMirror}
-            className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-line-control px-2.5 py-1 text-[0.75rem] font-medium whitespace-nowrap text-fg-secondary transition-colors hover:border-accent-signal hover:text-accent-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-          >
-            <Plus size={12} aria-hidden="true" />
-            <span>{t('mirrors.addMirror')}</span>
-          </button>
+          canMutate ? (
+            <button
+              type="button"
+              data-testid="node-make-mirror-button"
+              aria-label={t('mirrors.addMirror')}
+              title={t('mirrors.addMirror')}
+              onClick={onAddMirror}
+              className="inline-flex cursor-pointer items-center gap-1 rounded-md border border-dashed border-line-control px-2.5 py-1 text-[0.75rem] font-medium whitespace-nowrap text-fg-secondary transition-colors hover:border-accent-signal hover:text-accent-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            >
+              <Plus size={12} aria-hidden="true" />
+              <span>{t('mirrors.addMirror')}</span>
+            </button>
+          ) : (
+            <span className="type-meta text-fg-muted">—</span>
+          )
         ) : (
           <>
             {visibleMirrors.map((mirror) => {
@@ -156,16 +166,18 @@ export function NodeMirrorsCompactList({ node, onAddMirror, onEditMirror }: Node
               </DropdownMenuRoot>
             ) : null}
 
-            <button
-              type="button"
-              data-testid="node-make-mirror-button"
-              aria-label={t('mirrors.addMirror')}
-              title={t('mirrors.addMirror')}
-              onClick={onAddMirror}
-              className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-dashed border-line-control bg-transparent text-fg-secondary transition-colors hover:border-accent-signal hover:text-accent-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-            >
-              <Plus size={12} aria-hidden="true" />
-            </button>
+            {canMutate ? (
+              <button
+                type="button"
+                data-testid="node-make-mirror-button"
+                aria-label={t('mirrors.addMirror')}
+                title={t('mirrors.addMirror')}
+                onClick={onAddMirror}
+                className="inline-flex size-7 shrink-0 cursor-pointer items-center justify-center rounded-md border border-dashed border-line-control bg-transparent text-fg-secondary transition-colors hover:border-accent-signal hover:text-accent-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+              >
+                <Plus size={12} aria-hidden="true" />
+              </button>
+            ) : null}
           </>
         )}
       </dd>

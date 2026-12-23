@@ -77,6 +77,7 @@ export function FloatingIconRail({
       if (!pinned && event.detail > 0) {
         setHovered(false);
         setFocused(false);
+        event.currentTarget.blur();
       }
     },
     [pinned],
@@ -107,6 +108,9 @@ export function FloatingIconRail({
           onMouseLeave={() => {
             setHovered(false);
           }}
+          onPointerLeave={() => {
+            setHovered(false);
+          }}
           onFocus={() => {
             if (!pinned) setFocused(true);
           }}
@@ -122,7 +126,7 @@ export function FloatingIconRail({
             }
           }}
           className={cn(
-            'flex h-[calc(100vh-3.5rem)] flex-col border-r bg-rail transition-[box-shadow,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
+            'flex h-[calc(100vh-3.5rem)] flex-col border-r bg-rail transition-[width,box-shadow,border-color] duration-200 ease-[cubic-bezier(0.22,1,0.36,1)]',
             pinned
               ? 'sticky top-14 w-[232px] border-line-hairline'
               : cn(

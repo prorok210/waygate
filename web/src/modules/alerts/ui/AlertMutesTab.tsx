@@ -22,6 +22,7 @@ export interface AlertMutesTabProps {
   onRetry: () => void;
   onCreateMute: () => void;
   onRequestUnmute: (mute: Schemas['AlertMuteDTO']) => void;
+  canMutate?: boolean;
 }
 
 export function AlertMutesTab({
@@ -31,6 +32,7 @@ export function AlertMutesTab({
   onRetry,
   onCreateMute,
   onRequestUnmute,
+  canMutate = true,
 }: AlertMutesTabProps) {
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
@@ -92,16 +94,20 @@ export function AlertMutesTab({
         </div>
       ),
     },
-    {
-      key: 'actions',
-      header: t('alerts.mutes.colActions'),
-      align: 'right',
-      renderCell: (mute) => (
-        <Button variant="danger-ghost" size="sm" onClick={() => onRequestUnmute(mute)}>
-          {t('alerts.mutes.actionUnmuteNow')}
-        </Button>
-      ),
-    },
+    ...(canMutate
+      ? [
+          {
+            key: 'actions',
+            header: t('alerts.mutes.colActions'),
+            align: 'right' as const,
+            renderCell: (mute: Schemas['AlertMuteDTO']) => (
+              <Button variant="danger-ghost" size="sm" onClick={() => onRequestUnmute(mute)}>
+                {t('alerts.mutes.actionUnmuteNow')}
+              </Button>
+            ),
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -157,28 +163,36 @@ export function AlertMutesTab({
                 : formatUtcTimestamp(mute.muted_until)}
             </p>
             {mute.reason ? <p className="type-meta text-fg-secondary">{mute.reason}</p> : null}
-            <div className="flex justify-end pt-1">
-              <Button variant="danger-ghost" size="sm" onClick={() => onRequestUnmute(mute)}>
-                {t('alerts.mutes.actionUnmuteNow')}
-              </Button>
-            </div>
+            {canMutate ? (
+              <div className="flex justify-end pt-1">
+                <Button variant="danger-ghost" size="sm" onClick={() => onRequestUnmute(mute)}>
+                  {t('alerts.mutes.actionUnmuteNow')}
+                </Button>
+              </div>
+            ) : null}
           </div>
         )}
         toolbar={
-          <Button variant="secondary" size="sm" leftIcon={<Plus size={14} />} onClick={onCreateMute}>
-            {t('alerts.newMute')}
-          </Button>
+          canMutate ? (
+            <Button variant="secondary" size="sm" leftIcon={<Plus size={14} />} onClick={onCreateMute}>
+              {t('alerts.newMute')}
+            </Button>
+          ) : undefined
         }
         emptyState={
           <EmptyState
             icon={<StatusMuted size={20} />}
             title={t('alerts.mutes.emptyTitle')}
             description={t('alerts.mutes.emptyDesc')}
-            primaryAction={{
-              label: t('alerts.newMute'),
-              onClick: onCreateMute,
-              leftIcon: <Plus size={14} />,
-            }}
+            primaryAction={
+              canMutate
+                ? {
+                    label: t('alerts.newMute'),
+                    onClick: onCreateMute,
+                    leftIcon: <Plus size={14} />,
+                  }
+                : undefined
+            }
           />
         }
       />

@@ -129,6 +129,7 @@ export const chainsEn = {
   edgeSkippedRelay: 'Skipped · —',
   edgeBreakLabel: 'Broken link',
   edgeDirectOk: 'Direct ✓',
+  edgeGatewayOk: 'Gateway ✓',
   edgeDropLabel: 'Drop',
   advancedUuidsToggle: 'Advanced Transit UUIDs ({{count}})',
   advancedUuidsHint: 'Leave blank to let the control plane generate transit credentials automatically.',
@@ -342,10 +343,22 @@ export const chainsEn = {
     entryPortInvalid: 'Entry port must be an integer between 0 (auto) and 65535.',
     gatewayRequired: 'Select an egress gateway when Egress Mode is Gateway.',
     gatewayNotFound: 'Egress gateway #{{id}} was not found.',
-    gatewayNotPermitted: 'Chain-level gateway_id is only permitted when Egress Mode is Gateway.',
+    gatewayNotPermitted: 'Chain-level egress gateway is only permitted when Egress Mode is Gateway.',
     hopsRange: 'Chain must contain between 1 and {{max}} hops (currently {{count}}).',
     hop0MustBeNode: 'Hop 0 must be a managed node.',
     needsTerminatingNode: 'Chain requires at least one Xray or sing-box node to terminate client sessions.',
+    haproxyProxyV2MismatchOn:
+      'Hop {{hop}} ({{node}}): PROXY protocol v2 is enabled, which conflicts with {{target}} (not accepting PROXY protocol).',
+    haproxyProxyV2MismatchOff:
+      'Hop {{hop}} ({{node}}): PROXY protocol v2 is disabled, which conflicts with {{target}} (requires PROXY protocol).',
+    haproxyMixedProxyV2Port:
+      'Hop {{hop}} ({{node}}): Port :{{port}} mixes upstream PROXY protocol v2 and plain TCP chains.',
+    haproxySniRoutingDisabledPort:
+      'Hop {{hop}} ({{node}}): Port :{{port}} is already used by another chain while SNI routing is turned off.',
+    haproxySniRequired:
+      'Hop {{hop}} ({{node}}): SNI routing on :{{port}} requires a non-empty SNI on {{target}}.',
+    haproxyDuplicateSni:
+      'Hop {{hop}} ({{node}}): Duplicate SNI "{{sni}}" on port :{{port}} (conflicts with chain "{{chain}}").',
   },
   rollbackConfirmed:
     'Rollback confirmed: database changes were reverted so live cluster state remains consistent. Adjust hops or node health and retry.',

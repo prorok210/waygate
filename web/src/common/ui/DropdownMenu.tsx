@@ -67,12 +67,12 @@ export const DropdownMenuContent = forwardRef<HTMLDivElement, DropdownMenuConten
         align={align}
         alignOffset={alignOffset}
         collisionPadding={collisionPadding}
-        className="z-[60]"
+        className="z-70"
       >
         <BaseMenu.Popup
           ref={ref}
           className={cn(
-            'z-[60] m-0 min-w-[180px] rounded-md border border-line-rim bg-elevated p-1.5 shadow-overlay',
+            'z-70 m-0 min-w-[180px] rounded-md border border-line-rim bg-elevated p-1.5 shadow-overlay',
             'focus-visible:outline-none focus-visible:shadow-overlay',
             className,
           )}

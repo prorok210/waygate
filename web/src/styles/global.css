@@ -320,6 +320,10 @@
   background: var(--accent-cta-gradient-hover);
 }
 
+.waygate-cta-primary:disabled {
+  box-shadow: none;
+}
+
 .waygate-kpi-active {
   background: var(--bg-kpi-active-gradient);
   border-color: var(--border-kpi-active);

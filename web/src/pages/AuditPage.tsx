@@ -188,7 +188,7 @@ export function AuditPage() {
           <span
             translate="no"
             title={summary}
-            className="type-mono-sm block max-w-[165px] truncate text-fg-secondary lg:max-w-[240px] xl:max-w-[380px]"
+            className="type-mono-sm block max-w-[220px] truncate text-fg-secondary lg:max-w-[300px] xl:max-w-[440px]"
           >
             {summary}
           </span>

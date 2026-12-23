@@ -102,7 +102,7 @@ export const providersRu = {
     'Удаление отвяжет {{count}} узл. (сбросив привязку провайдера): {{nodes}}. Вы можете отредактировать провайдера без удаления.',
   deleteUnboundDescription: 'Провайдер и его зашифрованные учётные данные будут безвозвратно удалены.',
   deleteConfirm: 'Удалить провайдера',
-  conflictTitle: 'Невозможно удалить провайдера · 409 Конфликт',
+  conflictTitle: 'Невозможно удалить провайдера',
   conflictFallbackTitle: 'Конфликт',
   cardCapabilitiesLabel: 'Возможности',
   configDialogCreateTitle: 'Настройка {{provider}}',

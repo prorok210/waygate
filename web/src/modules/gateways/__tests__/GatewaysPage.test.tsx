@@ -187,7 +187,7 @@ describe('GatewaysPage (S07)', () => {
     const alertDialog = await screen.findByRole('alertdialog');
     await user.click(within(alertDialog).getByRole('button', { name: 'Delete Gateway' }));
 
-    expect(await screen.findByText(/409 Conflict/i)).toBeInTheDocument();
+    expect(await screen.findByText('Cannot Delete Gateway')).toBeInTheDocument();
     const chainLink = screen.getByRole('link', { name: /relay-gw-chain/i });
     expect(chainLink).toBeInTheDocument();
     expect(chainLink).toHaveAttribute('href', '/chains?chain=7');

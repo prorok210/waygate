@@ -15,6 +15,8 @@ export interface SubscriptionMobileCardProps {
   onResetTraffic: (sub: Schemas['SubscriptionDTO']) => void;
   onEdit: (sub: Schemas['SubscriptionDTO']) => void;
   onDelete: (sub: Schemas['SubscriptionDTO']) => void;
+  onRotateToken?: (sub: Schemas['SubscriptionDTO']) => void;
+  canMutate?: boolean;
 }
 
 export function SubscriptionMobileCard({
@@ -25,6 +27,8 @@ export function SubscriptionMobileCard({
   onResetTraffic,
   onEdit,
   onDelete,
+  onRotateToken,
+  canMutate = true,
 }: SubscriptionMobileCardProps) {
   const { t } = useI18n();
 
@@ -76,21 +80,30 @@ export function SubscriptionMobileCard({
         >
           {t('subscriptions.delivery')}
         </Button>
-        <Button
-          variant="ghost"
-          size="sm"
-          className="min-h-11"
-          loading={resetting}
-          onClick={() => onResetTraffic(sub)}
-        >
-          {t('subscriptions.resetTraffic')}
-        </Button>
-        <Button variant="ghost" size="sm" className="min-h-11" onClick={() => onEdit(sub)}>
-          {t('common.edit')}
-        </Button>
-        <Button variant="danger-ghost" size="sm" className="min-h-11" onClick={() => onDelete(sub)}>
-          {t('common.delete')}
-        </Button>
+        {canMutate ? (
+          <>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="min-h-11"
+              loading={resetting}
+              onClick={() => onResetTraffic(sub)}
+            >
+              {t('subscriptions.resetTraffic')}
+            </Button>
+            <Button variant="ghost" size="sm" className="min-h-11" onClick={() => onEdit(sub)}>
+              {t('common.edit')}
+            </Button>
+            {onRotateToken ? (
+              <Button variant="ghost" size="sm" className="min-h-11" onClick={() => onRotateToken(sub)}>
+                {t('subscriptions.rotateToken')}
+              </Button>
+            ) : null}
+            <Button variant="danger-ghost" size="sm" className="min-h-11" onClick={() => onDelete(sub)}>
+              {t('common.delete')}
+            </Button>
+          </>
+        ) : null}
       </div>
     </div>
   );

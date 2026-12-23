@@ -703,15 +703,12 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await api.delete(`/api/v1/nodes/${xrayNoMuxNode.id}`);
       await api.delete(`/api/v1/nodes/${haRevNode.id}`);
 
-      // Alerts Rules page includes seeded Stage 2 mirror rules and New Custom Rule exposes mirror metrics
+      // Alerts Rules page includes seeded Stage 2 mirror rules and New Rule exposes mirror metrics
       await page.goto(`${isolated.baseURL}/alerts?tab=rules`);
       const alertsRulesTable = page.locator('table');
       await expect(alertsRulesTable).toContainText('Mirror down');
       await expect(alertsRulesTable).toContainText('Mirror TLS cert < 14d');
-      await page
-        .getByRole('button', { name: /New Custom Rule/i })
-        .first()
-        .click();
+      await page.getByRole('button', { name: 'New Rule', exact: true }).first().click();
       await page.locator('#rule-metric').click();
       await expect(page.getByRole('option', { name: /Mirror Down/i })).toBeVisible();
       await expect(page.getByRole('option', { name: /Mirror TLS Cert Expiry/i })).toBeVisible();

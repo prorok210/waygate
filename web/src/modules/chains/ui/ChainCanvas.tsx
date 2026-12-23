@@ -17,7 +17,6 @@ import {
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
-  CANVAS_COMPACT_AUTO_FIT_MIN_SCALE,
   CANVAS_EGRESS_WIDTH,
   CANVAS_ENTRY_WIDTH,
   CANVAS_MIN_SCALE,
@@ -120,6 +119,7 @@ export function ChainCanvas({
       skippedFail: t('chains.inlineProbeSkippedFail'),
       failedShort: t('chains.probeFailedShort'),
       directOk: t('chains.edgeDirectOk'),
+      gatewayOk: t('chains.edgeGatewayOk'),
       dropLabel: t('chains.edgeDropLabel'),
       privateOverlay: t('chains.transitPrivateShort'),
       unitMs: t('common.unitMs'),
@@ -219,7 +219,7 @@ export function ChainCanvas({
       ) : (
         <ZoomableCanvasViewport
           naturalWidth={naturalWidth}
-          minAutoFitScale={draft.hops.length <= 4 ? CANVAS_COMPACT_AUTO_FIT_MIN_SCALE : CANVAS_MIN_SCALE}
+          minAutoFitScale={CANVAS_MIN_SCALE}
           defaultContainerWidth={defaultContainerWidth}
           enableCanvasDropzone={isPaletteDragging}
           onScaleChange={onZoomScaleChange}
@@ -416,7 +416,12 @@ export function ChainCanvas({
       ) : null}
 
       {/* Plain-Language Graph Validation Banner */}
-      {!(suppressInitialErrors && analysis.hasErrors) ? (
+      {!(suppressInitialErrors && analysis.hasErrors) &&
+      !(
+        analysis.hasErrors &&
+        analysis.summaryDescriptor.kind === 'error' &&
+        analysis.summaryDescriptor.issue?.hopIndex !== undefined
+      ) ? (
         <InlineAlertBanner
           severity={analysis.hasErrors ? 'error' : draft.enabled ? 'success' : 'info'}
           message={formatLocalizedGraphSummary(analysis, t)}

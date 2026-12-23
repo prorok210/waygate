@@ -350,7 +350,7 @@ describe('AppShell live wiring', () => {
     expect(within(listbox).queryByRole('option', { name: /Cores & Templates/ })).not.toBeInTheDocument();
     expect(within(listbox).getByRole('option', { name: /^Subscriptions\b/ })).toBeInTheDocument();
     expect(
-      within(listbox).getByRole('option', { name: /^Create Chain.*Open Transit Patchbay builder/ }),
+      within(listbox).getByRole('option', { name: /^Create Chain.*Open chain route builder/ }),
     ).toBeInTheDocument();
     expect(within(listbox).queryByRole('option', { name: /\+ Create Chain/ })).not.toBeInTheDocument();
 

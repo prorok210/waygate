@@ -145,7 +145,7 @@ export function AdminsPage() {
         const deleteDisabled = Boolean(disabledReason);
 
         return (
-          <div className="flex flex-wrap items-center justify-end gap-1">
+          <div className="-mr-3 flex flex-wrap items-center justify-end gap-1">
             <Button
               variant="ghost"
               size="sm"
@@ -285,6 +285,24 @@ export function AdminsPage() {
           />
         }
       />
+
+      <section aria-label={t('admins.columns.role')} className="grid grid-cols-1 gap-3 md:grid-cols-3">
+        {(
+          [
+            { role: 'owner', label: t('admins.roles.owner'), desc: t('admins.roles.ownerDesc') },
+            { role: 'operator', label: t('admins.roles.operator'), desc: t('admins.roles.operatorDesc') },
+            { role: 'viewer', label: t('admins.roles.viewer'), desc: t('admins.roles.viewerDesc') },
+          ] as const
+        ).map((item) => (
+          <div
+            key={item.role}
+            className="flex flex-col gap-1 rounded-lg border border-line-hairline bg-surface px-4 py-3"
+          >
+            <span className="type-table font-semibold text-fg">{item.label}</span>
+            <p className="type-meta text-fg-secondary">{item.desc}</p>
+          </div>
+        ))}
+      </section>
 
       <CreateAdminDialog open={page.createOpen} onOpenChange={page.setCreateOpen} />
 

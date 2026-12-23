@@ -75,7 +75,7 @@ export const coresSingboxRu = {
   validationDuplicateTag: 'Дублирующийся тег входа «{{tag}}».',
   validationInvalidPort: 'Порт входа «{{tag}}» должен быть от 1 до 65535.',
   validationDuplicatePort: 'Вход «{{tag}}» дублирует порт {{port}} в той же транспортной сети.',
-  validationTransitPortCollision: 'TCP-вход «{{tag}}» на порту {{port}} конфликтует с transit_port.',
+  validationTransitPortCollision: 'TCP-вход «{{tag}}» на порту {{port}} конфликтует с транзитным портом.',
   validationProtocolRequiresTls: 'Вход «{{tag}}» ({{protocol}}) требует режим безопасности «tls».',
   validationTlsCertRequired: 'Для входа «{{tag}}» укажите путь к TLS-сертификату.',
   validationTlsKeyRequired: 'Для входа «{{tag}}» укажите путь к приватному TLS-ключу.',
@@ -97,5 +97,5 @@ export const coresSingboxRu = {
   validationCoverTlsPortRange: 'Порт Cover TLS должен быть от 1 до 65535.',
   validationCoverTlsPortApiCollision: 'Порт Cover TLS {{port}} конфликтует с зарезервированным API-портом.',
   validationCoverTlsPortCollision:
-    'Порт Cover TLS {{port}} конфликтует с transit_port или включённым входом.',
+    'Порт Cover TLS {{port}} конфликтует с транзитным портом или включённым входом.',
 } as const satisfies DeepStringify<typeof coresSingboxEn>;

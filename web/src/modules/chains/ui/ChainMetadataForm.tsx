@@ -77,7 +77,7 @@ export function ChainMetadataForm({
       aria-label={t('chains.metadataSectionTitle')}
       className="waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-4"
     >
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 items-start gap-4 md:grid-cols-2 xl:grid-cols-4">
         <FormField id="chain-name-input" label={t('chains.fieldChainName')} required error={nameError}>
           <TextInput
             id="chain-name-input"
@@ -201,8 +201,8 @@ export function ChainMetadataForm({
                   className={cn(
                     'waygate-touch-target h-8 rounded-sm border px-2.5 text-[0.8125rem] font-medium transition-[background-color,color,border-color] duration-150 ease-out',
                     active
-                      ? 'waygate-pill-active border-accent-signal/45 text-fg'
-                      : 'border-transparent text-fg-secondary hover:text-fg',
+                      ? 'border-accent-signal/55 bg-accent-tint/60 text-fg'
+                      : 'border-transparent bg-transparent text-fg-secondary hover:bg-elevated/60 hover:text-fg',
                   )}
                 >
                   {label}

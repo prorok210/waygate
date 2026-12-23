@@ -12,7 +12,6 @@ import {
   PillLabel,
   Plus,
   Search,
-  StatusNeutral,
   StatusOk,
   Tabs,
   TextInput,
@@ -101,33 +100,36 @@ function CatalogNodeItem({ node, inUse, onInsert }: CatalogNodeItemProps) {
             {node.name}
           </span>
         </div>
-        <div className="flex items-center gap-1.5 text-[0.6875rem] text-fg-muted">
-          <span className="inline-flex items-center gap-1">
-            {unconfigured ? (
-              <>
-                <StatusNeutral size={11} className="text-fg-muted" />
-                <span>{t('chains.catalogCoreNotConfigured')}</span>
-              </>
-            ) : coreType === 'haproxy' ? (
-              <>
-                <CoreHaproxy size={11} className="text-series-orchid" />
-                <span translate="no">HAProxy</span>
-              </>
-            ) : coreType === 'singbox' ? (
-              <>
-                <CoreSingbox size={11} className="text-series-violet" />
-                <span translate="no">sing-box</span>
-              </>
-            ) : (
-              <>
-                <CoreXray size={11} className="text-series-teal" />
-                <span translate="no">Xray</span>
-              </>
-            )}
-          </span>
-          <span translate="no" title={addrTitle} className="mono truncate">
-            · {addr}
-          </span>
+        <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[0.6875rem] text-fg-muted">
+          {unconfigured ? (
+            <span translate="no" title={addrTitle} className="mono break-all">
+              {addr}
+            </span>
+          ) : (
+            <>
+              <span className="inline-flex shrink-0 items-center gap-1">
+                {coreType === 'haproxy' ? (
+                  <>
+                    <CoreHaproxy size={11} className="text-series-orchid" />
+                    <span translate="no">HAProxy</span>
+                  </>
+                ) : coreType === 'singbox' ? (
+                  <>
+                    <CoreSingbox size={11} className="text-series-violet" />
+                    <span translate="no">sing-box</span>
+                  </>
+                ) : (
+                  <>
+                    <CoreXray size={11} className="text-series-teal" />
+                    <span translate="no">Xray</span>
+                  </>
+                )}
+              </span>
+              <span translate="no" title={addrTitle} className="mono break-all">
+                · {addr}
+              </span>
+            </>
+          )}
         </div>
         {unconfigured ? <span className="text-[0.6875rem] text-warn">{unconfiguredHint}</span> : null}
       </div>
@@ -255,11 +257,17 @@ export function ResourceCatalogPanel({
   const activeShown = activeTab === 'nodes' ? visibleNodes.length : visibleGateways.length;
   const activeTotal = activeTab === 'nodes' ? nodes.length : gateways.length;
 
-  const quickPills: ReadonlyArray<{ value: CatalogQuickFilter; label: string }> = [
-    { value: 'all', label: t('chains.catalogFilterAll') },
-    { value: 'online', label: t('chains.catalogFilterOnline') },
-    { value: 'wg0', label: t('chains.catalogFilterWg0') },
-  ];
+  const quickPills: ReadonlyArray<{ value: CatalogQuickFilter; label: string }> =
+    activeTab === 'gateways'
+      ? [
+          { value: 'all', label: t('chains.catalogFilterAll') },
+          { value: 'online', label: t('chains.catalogFilterOnline') },
+        ]
+      : [
+          { value: 'all', label: t('chains.catalogFilterAll') },
+          { value: 'online', label: t('chains.catalogFilterOnline') },
+          { value: 'wg0', label: t('chains.catalogFilterWg0') },
+        ];
 
   const renderNodesList = () =>
     visibleNodes.length === 0 ? (
@@ -352,7 +360,12 @@ export function ResourceCatalogPanel({
 
       <Tabs
         value={activeTab}
-        onValueChange={setActiveTab}
+        onValueChange={(next) => {
+          setActiveTab(next);
+          if (next === 'gateways' && quickFilter === 'wg0') {
+            setQuickFilter('all');
+          }
+        }}
         aria-label={t('chains.catalogTitle')}
         className="gap-2.5"
         listClassName="w-full"

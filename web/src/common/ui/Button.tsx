@@ -2,6 +2,7 @@ import { forwardRef } from 'react';
 import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from 'react';
 import { Button as BaseButton } from '@base-ui/react/button';
 import { cn } from '@/common/cn';
+import { useOverlayLabels } from '@/common/overlayLabels';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
 import { type ButtonSize, type ButtonVariant, getButtonClassName } from './buttonStyles';
 import { CloseIcon } from './icons/ActionIcons';
@@ -82,12 +83,13 @@ export interface CloseButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEl
 }
 
 export const CloseButton = forwardRef<HTMLButtonElement, CloseButtonProps>(
-  ({ 'aria-label': ariaLabel = 'Close', className, type = 'button', onClick, ...rest }, ref) => {
+  ({ 'aria-label': ariaLabel, className, type = 'button', onClick, ...rest }, ref) => {
+    const overlayLabels = useOverlayLabels();
     return (
       <BaseButton
         ref={ref}
         type={type}
-        aria-label={ariaLabel}
+        aria-label={ariaLabel ?? overlayLabels.close}
         onClick={
           onClick
             ? (event) => {

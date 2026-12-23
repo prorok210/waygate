@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { cn } from '@/common/cn';
+import { useOverlayLabels } from '@/common/overlayLabels';
 import { parseRouterTarget } from '@/common/router';
 
 export interface BreadcrumbSegment {
@@ -27,10 +28,14 @@ export function SubHeaderStrip({
   actions,
   className,
 }: SubHeaderStripProps) {
+  const overlayLabels = useOverlayLabels();
   return (
     <div className={cn('mt-1 flex flex-col gap-2', className)}>
       {breadcrumbs.length > 0 ? (
-        <nav aria-label="Breadcrumb" className="flex flex-wrap items-center gap-1.5 text-[0.75rem]">
+        <nav
+          aria-label={overlayLabels.breadcrumbAria}
+          className="flex flex-wrap items-center gap-1.5 text-[0.75rem]"
+        >
           {breadcrumbs.map((crumb, idx) => (
             <span key={`${crumb.label}-${idx}`} className="inline-flex items-center gap-1.5">
               {idx > 0 ? (

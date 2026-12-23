@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { Button, FormField, Select, TextInput } from '@/common/ui';
 import type { SelectOption } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { useProbeSettings } from '../hooks/useProbeSettings';
 
 export interface ProbeSettingsCardProps {
@@ -11,6 +12,7 @@ export interface ProbeSettingsCardProps {
 
 export function ProbeSettingsCard({ onDirtyChange }: ProbeSettingsCardProps) {
   const { t } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const state = useProbeSettings(onDirtyChange);
 
   const nodeOptions = useMemo<SelectOption[]>(() => {
@@ -82,16 +84,18 @@ export function ProbeSettingsCard({ onDirtyChange }: ProbeSettingsCardProps) {
           </FormField>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-divider pt-4">
-          {state.isDirty ? (
-            <Button variant="secondary" size="md" onClick={state.resetChanges}>
-              {t('settings.discardChanges')}
+        {canMutate ? (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-line-divider pt-4">
+            {state.isDirty ? (
+              <Button variant="secondary" size="md" onClick={state.resetChanges}>
+                {t('settings.discardChanges')}
+              </Button>
+            ) : null}
+            <Button type="submit" variant="primary" size="md">
+              {t('settings.probe.saveButton')}
             </Button>
-          ) : null}
-          <Button type="submit" variant="primary" size="md">
-            {t('settings.probe.saveButton')}
-          </Button>
-        </div>
+          </div>
+        ) : null}
       </section>
     </form>
   );

@@ -148,7 +148,7 @@ describe('AuditPage (S14)', () => {
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Audit Entry #77')).toBeInTheDocument();
-    expect(within(dialog).getByText('Metadata Payload (JSON)')).toBeInTheDocument();
+    expect(within(dialog).getByText('Metadata (JSON)')).toBeInTheDocument();
     expect(within(dialog).getByText(/"203\.0\.113\.105"/)).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Copy Meta JSON' })).toBeInTheDocument();
   });

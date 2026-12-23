@@ -13,6 +13,7 @@ import {
   TextInput,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { useTelegramSettings } from '../hooks/useTelegramSettings';
 
 export interface TelegramSettingsTabProps {
@@ -21,6 +22,7 @@ export interface TelegramSettingsTabProps {
 
 export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps) {
   const { t } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const state = useTelegramSettings(onDirtyChange);
 
   const handleSubmit = (event: FormEvent) => {
@@ -192,33 +194,35 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
             <p className="type-meta text-fg-secondary">{t('settings.telegram.allowedChatIdsHelper')}</p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <TextInput
-              id="telegram-chat-id-input"
-              name="chat_id_draft"
-              value={state.chatIdDraft}
-              onChange={(event) => state.handleChatIdDraftChange(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  state.handleAddChatId();
-                }
-              }}
-              monospace
-              spellCheck={false}
-              placeholder={t('settings.telegram.chatIdPlaceholder')}
-              hasError={Boolean(state.chatIdError)}
-              className="max-w-[260px]"
-            />
-            <Button
-              variant="secondary"
-              size="md"
-              leftIcon={<Plus size={15} />}
-              onClick={state.handleAddChatId}
-            >
-              {t('settings.telegram.addChatIdButton')}
-            </Button>
-          </div>
+          {canMutate ? (
+            <div className="flex flex-wrap items-center gap-2">
+              <TextInput
+                id="telegram-chat-id-input"
+                name="chat_id_draft"
+                value={state.chatIdDraft}
+                onChange={(event) => state.handleChatIdDraftChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter') {
+                    event.preventDefault();
+                    state.handleAddChatId();
+                  }
+                }}
+                monospace
+                spellCheck={false}
+                placeholder={t('settings.telegram.chatIdPlaceholder')}
+                hasError={Boolean(state.chatIdError)}
+                className="max-w-[260px]"
+              />
+              <Button
+                variant="secondary"
+                size="md"
+                leftIcon={<Plus size={15} />}
+                onClick={state.handleAddChatId}
+              >
+                {t('settings.telegram.addChatIdButton')}
+              </Button>
+            </div>
+          ) : null}
 
           {state.chatIdError ? (
             <p role="alert" className="type-meta text-crit">
@@ -239,14 +243,16 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
                   <PillLabel translate="no" className="mono text-[0.75rem] font-medium">
                     {chatId}
                   </PillLabel>
-                  <button
-                    type="button"
-                    aria-label={t('settings.telegram.removeChatIdAria', { id: chatId })}
-                    onClick={() => state.handleRemoveChatId(chatId)}
-                    className="waygate-touch-target grid size-6 place-items-center rounded-sm text-fg-secondary hover:bg-white/10 hover:text-fg"
-                  >
-                    <CloseIcon size={12} />
-                  </button>
+                  {canMutate ? (
+                    <button
+                      type="button"
+                      aria-label={t('settings.telegram.removeChatIdAria', { id: chatId })}
+                      onClick={() => state.handleRemoveChatId(chatId)}
+                      className="waygate-touch-target grid size-6 place-items-center rounded-sm text-fg-secondary hover:bg-white/10 hover:text-fg"
+                    >
+                      <CloseIcon size={12} />
+                    </button>
+                  ) : null}
                 </span>
               ))}
             </div>
@@ -255,27 +261,34 @@ export function TelegramSettingsTab({ onDirtyChange }: TelegramSettingsTabProps)
           )}
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-divider pt-4">
-          <Button
-            variant="secondary"
-            size="md"
-            loading={state.isTestingNotify}
-            onClick={state.triggerTestNotify}
-          >
-            {t('settings.telegram.testNotificationButton')}
-          </Button>
-
-          <div className="flex flex-wrap items-center gap-2">
-            {state.isDirty ? (
-              <Button variant="secondary" size="md" disabled={state.isSaving} onClick={state.resetAllDrafts}>
-                {t('settings.discardChanges')}
-              </Button>
-            ) : null}
-            <Button type="submit" variant="primary" size="md" loading={state.isSaving}>
-              {t('settings.telegram.saveButton')}
+        {canMutate ? (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-divider pt-4">
+            <Button
+              variant="secondary"
+              size="md"
+              loading={state.isTestingNotify}
+              onClick={state.triggerTestNotify}
+            >
+              {t('settings.telegram.testNotificationButton')}
             </Button>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {state.isDirty ? (
+                <Button
+                  variant="secondary"
+                  size="md"
+                  disabled={state.isSaving}
+                  onClick={state.resetAllDrafts}
+                >
+                  {t('settings.discardChanges')}
+                </Button>
+              ) : null}
+              <Button type="submit" variant="primary" size="md" loading={state.isSaving}>
+                {t('settings.telegram.saveButton')}
+              </Button>
+            </div>
           </div>
-        </div>
+        ) : null}
       </section>
     </form>
   );

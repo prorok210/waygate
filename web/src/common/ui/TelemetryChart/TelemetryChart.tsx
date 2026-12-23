@@ -273,8 +273,24 @@ export function TelemetryChart({
 
   const summaryAriaLabel = useMemo(() => {
     if (!stats) return `${title}: ${emptyTitle}.`;
-    return `${title} (${primaryLabel}): latest ${valueFormatter(stats.latest)}, minimum ${valueFormatter(stats.min)}, maximum ${valueFormatter(stats.max)}, ${resolvedAverageLabel} ${valueFormatter(windowAvg)}. Use Left and Right arrow keys to inspect samples.`;
-  }, [emptyTitle, primaryLabel, resolvedAverageLabel, stats, title, valueFormatter, windowAvg]);
+    return resolvedLabels.summaryAria
+      .replaceAll('{{title}}', title)
+      .replaceAll('{{primary}}', primaryLabel)
+      .replaceAll('{{latest}}', valueFormatter(stats.latest))
+      .replaceAll('{{min}}', valueFormatter(stats.min))
+      .replaceAll('{{max}}', valueFormatter(stats.max))
+      .replaceAll('{{avgLabel}}', resolvedAverageLabel)
+      .replaceAll('{{avg}}', valueFormatter(windowAvg));
+  }, [
+    emptyTitle,
+    primaryLabel,
+    resolvedAverageLabel,
+    resolvedLabels.summaryAria,
+    stats,
+    title,
+    valueFormatter,
+    windowAvg,
+  ]);
 
   const resolvedHeadlineDelta = useMemo(() => {
     if (headlineDelta !== undefined) return headlineDelta;

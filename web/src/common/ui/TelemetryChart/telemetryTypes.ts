@@ -18,6 +18,7 @@ export interface TelemetryChartLabels {
   windowAvg?: string;
   timeRange?: string;
   metric?: string;
+  summaryAria?: string;
 }
 
 export const DEFAULT_TELEMETRY_CHART_LABELS: Required<TelemetryChartLabels> = {
@@ -32,6 +33,8 @@ export const DEFAULT_TELEMETRY_CHART_LABELS: Required<TelemetryChartLabels> = {
   windowAvg: 'Window avg',
   timeRange: 'time range',
   metric: 'metric',
+  summaryAria:
+    '{{title}} ({{primary}}): latest {{latest}}, minimum {{min}}, maximum {{max}}, {{avgLabel}} {{avg}}. Use Left and Right arrow keys to inspect samples.',
 };
 
 export interface TelemetryChartHeadlineDelta {

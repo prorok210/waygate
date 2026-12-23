@@ -2,7 +2,7 @@ export const alertsEn = {
   breadcrumbSection: 'Operations',
   title: 'Alerts & Incident Triage',
   subtitle: 'Inspect alert transitions, configure threshold rules, and manage active mutes',
-  freshness: 'Live SSE {{sse}} · {{firing}} firing in window · {{mutes}} active mutes',
+  freshness: 'Stream {{sse}} · {{firing}} firing in window · {{mutes}} active mutes',
   newRule: 'New Rule',
   newCustomRule: 'New Custom Rule',
   newMute: 'Create Mute',
@@ -212,7 +212,7 @@ export const alertsEn = {
     subtitle:
       'Read-only configuration for inbound host security alerts (e.g., fail2ban, CrowdSec, or SSH guard). Secrets are never returned by the API.',
     disabledMessage:
-      'Inbound security webhook is currently disabled on the control plane. Requests to the endpoint return 503 service_unavailable until configured in server config.',
+      'Inbound security webhook is currently disabled on the control plane. Requests to the endpoint return HTTP 503 until configured in server config.',
     tileStatus: 'Status',
     tileEndpoint: 'Endpoint Path',
     tileAuthHeader: 'Auth Header',
@@ -222,6 +222,8 @@ export const alertsEn = {
     tileMaxBodyUnit: 'bytes',
     curlHeading: 'Example Synthetic Webhook Request',
     copyCurl: 'Copy curl Example',
+    copyValueAria: 'Copy {{label}}',
+    tileCopiedTitle: '{{label}} copied',
     copied: 'Copied',
     toastCopiedTitle: 'Webhook curl command copied',
     toastClipboardTitle: 'Clipboard unavailable',

@@ -12,6 +12,7 @@ export interface UserExpandedSubscriptionsProps {
   onAddSubscription: (user: Schemas['UserDTO']) => void;
   onOpenDelivery: (sub: Schemas['SubscriptionDTO']) => void;
   onEditSubscription: (sub: Schemas['SubscriptionDTO']) => void;
+  canMutate?: boolean;
 }
 
 export function UserExpandedSubscriptions({
@@ -23,6 +24,7 @@ export function UserExpandedSubscriptions({
   onAddSubscription,
   onOpenDelivery,
   onEditSubscription,
+  canMutate = true,
 }: UserExpandedSubscriptionsProps) {
   const { t } = useI18n();
 
@@ -54,14 +56,16 @@ export function UserExpandedSubscriptions({
         <span className="type-meta text-fg-secondary">
           {t('users.expanded.emptyDesc', { username: user.username })}
         </span>
-        <Button
-          variant="secondary"
-          size="sm"
-          leftIcon={<Plus size={12} />}
-          onClick={() => onAddSubscription(user)}
-        >
-          {t('users.addSubscriptionRow')}
-        </Button>
+        {canMutate ? (
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Plus size={12} />}
+            onClick={() => onAddSubscription(user)}
+          >
+            {t('users.addSubscriptionRow')}
+          </Button>
+        ) : null}
       </div>
     );
   }
@@ -129,14 +133,16 @@ export function UserExpandedSubscriptions({
               >
                 {t('subscriptions.delivery')}
               </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="whitespace-nowrap"
-                onClick={() => onEditSubscription(sub)}
-              >
-                {t('common.edit')}
-              </Button>
+              {canMutate ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="whitespace-nowrap"
+                  onClick={() => onEditSubscription(sub)}
+                >
+                  {t('common.edit')}
+                </Button>
+              ) : null}
             </div>
           </li>
         ))}

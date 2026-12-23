@@ -173,7 +173,7 @@ describe('UserDetailPage', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'Delete User' }));
-    expect(screen.getByText(/cascades deletion to all 1 owned subscription/i)).toBeInTheDocument();
+    expect(screen.getByText(/cascades deletion to 1 owned subscription\./i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Delete User' }));
 
     await waitFor(() => {

@@ -413,7 +413,7 @@ describe('AlertsPage (S11)', () => {
     renderAlertsPage('/alerts?tab=rules');
 
     await screen.findByRole('heading', { name: 'Alert Rules' });
-    await user.click(screen.getAllByRole('button', { name: 'New Custom Rule' })[0]!);
+    await user.click(screen.getByRole('button', { name: 'New Rule' }));
 
     const metricOptions = await getRadixSelectOptions(user, screen.getByLabelText(/Metric/));
     const operatorOptions = await getRadixSelectOptions(user, screen.getByLabelText(/Operator/));
@@ -606,7 +606,7 @@ describe('AlertsPage (S11)', () => {
     renderAlertsPage('/alerts?tab=rules');
     await screen.findByRole('heading', { name: 'Alert Rules' });
 
-    await user.click(screen.getAllByRole('button', { name: 'New Custom Rule' })[0]!);
+    await user.click(screen.getByRole('button', { name: 'New Rule' }));
     await user.type(screen.getByLabelText(/Rule Name/), 'empty-num-rule');
 
     const thresholdInput = screen.getByLabelText(/Threshold/);

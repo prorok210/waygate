@@ -41,7 +41,7 @@ export const chainsRu = {
   clientTerminationBilling: 'Терминация клиентов · Учёт',
   entryRelay: 'Входной релей',
   egressRole: 'Выход',
-  egressDropRole: 'Выход · Сброс',
+  egressDropRole: 'Выход · Блокировка',
   moveUp: 'Выше',
   moveDown: 'Ниже',
   moveLeft: 'Влево',
@@ -114,8 +114,8 @@ export const chainsRu = {
   terminationSummaryNone: 'Нет узла терминации',
   egressDirect: 'Прямой',
   egressDirectFull: 'Прямой выход',
-  egressBlackhole: 'Сброс',
-  egressBlackholeFull: 'Сброс трафика (Blackhole)',
+  egressBlackhole: 'Блокировка',
+  egressBlackholeFull: 'Блокировка трафика (Blackhole)',
   egressGateway: 'Шлюз',
   egressGatewayFull: 'Выход через шлюз',
   egressGatewayNamed: 'Шлюз ({{name}})',
@@ -134,7 +134,8 @@ export const chainsRu = {
   edgeSkippedRelay: 'Пропущен · —',
   edgeBreakLabel: 'Обрыв связи',
   edgeDirectOk: 'Прямой ✓',
-  edgeDropLabel: 'Сброс',
+  edgeGatewayOk: 'Шлюз ✓',
+  edgeDropLabel: 'Блокировка',
   advancedUuidsToggle: 'Дополнительные Transit UUID ({{count}})',
   advancedUuidsHint: 'Оставьте пустым для автоматической генерации транзитных учётных данных.',
   probePromptCollapsed:
@@ -143,9 +144,9 @@ export const chainsRu = {
   probeTableAria: 'Пошаговые результаты проверки для {{name}}',
   probeUrlAria: 'URL проверки (необязательно)',
   probeUrlPlaceholder: 'https://probe.example.com/trace',
-  probePayloadToggle: 'Проверка нагрузки (64 КиБ)',
+  probePayloadToggle: 'Тест передачи данных (64 КиБ)',
   probePayloadToggleAria: 'Включить проверку передачи 64 КиБ данных',
-  probePayloadSummaryTag: 'Нагрузка {{kib}} КиБ',
+  probePayloadSummaryTag: 'Передача {{kib}} КиБ',
   probeStageHandshake: 'Сбой handshake',
   probeStagePayloadStall: 'Зависание потока данных',
   probeStagePayloadStallBytes: 'Зависание потока данных ({{bytes}} Б)',
@@ -172,7 +173,7 @@ export const chainsRu = {
   probeRoleTermination: 'Терминация клиентов → {{family}}',
   probeRoleTransit: 'Транзитный хоп → {{family}}',
   probeRoleDirectTermination: 'Терминация клиентов → прямой',
-  probeRoleBlackhole: 'Сброс Blackhole',
+  probeRoleBlackhole: 'Блокировка (Blackhole)',
   probeRoleGatewayEgress: 'Выход через шлюз',
   probeDetailPassthrough: 'Транзитная пересылка',
   probeDetailAccounting: 'Граница учёта трафика',
@@ -331,7 +332,8 @@ export const chainsRu = {
   validation: {
     failed: 'Проверка графа маршрутизации не прошла.',
     disabled: 'Цепочка отключена; структура проверена без обновления активных узлов.',
-    blackhole: 'Режим сброса трафика активен · Клиентские сессии сбрасываются на выходе без пересылки.',
+    blackhole:
+      'Режим блокировки (Blackhole) активен · Клиентские сессии завершаются на выходе без пересылки.',
     validWithRelay:
       'Граф маршрутизации корректен · Входной релей {{relay}} направляет трафик на узел терминации {{term}} · Автооткат готов',
     validDirect:
@@ -349,6 +351,18 @@ export const chainsRu = {
     hopsRange: 'Цепочка должна содержать от 1 до {{max}} хопов (сейчас {{count}}).',
     hop0MustBeNode: 'Первый хоп (0) должен быть управляемым узлом.',
     needsTerminatingNode: 'Для терминации клиентов нужен хотя бы один узел с ядром Xray или sing-box.',
+    haproxyProxyV2MismatchOn:
+      'Хоп {{hop}} ({{node}}): включён PROXY protocol v2, что конфликтует с {{target}} (приём PROXY protocol выключен).',
+    haproxyProxyV2MismatchOff:
+      'Хоп {{hop}} ({{node}}): выключен PROXY protocol v2, что конфликтует с {{target}} (требуется PROXY protocol).',
+    haproxyMixedProxyV2Port:
+      'Хоп {{hop}} ({{node}}): порт :{{port}} смешивает цепочки с PROXY protocol v2 и без него.',
+    haproxySniRoutingDisabledPort:
+      'Хоп {{hop}} ({{node}}): порт :{{port}} уже занят другой цепочкой при отключённой SNI-маршрутизации.',
+    haproxySniRequired:
+      'Хоп {{hop}} ({{node}}): для SNI-маршрутизации на :{{port}} требуется непустой SNI на узле {{target}}.',
+    haproxyDuplicateSni:
+      'Хоп {{hop}} ({{node}}): дублируется SNI «{{sni}}» на порту :{{port}} (конфликт с цепочкой «{{chain}}»).',
   },
   rollbackConfirmed:
     'Откат подтверждён: изменения в базе отменены, состояние кластера сохранено. Проверьте хопы или доступность узлов и повторите попытку.',

@@ -129,7 +129,7 @@ function expectCenteredDialog(dialog: HTMLElement, size: 'md' | 'lg') {
   expect(dialog.className).toContain('left-1/2');
   expect(dialog.className).toContain('-translate-x-1/2');
   expect(dialog.className).toContain('-translate-y-1/2');
-  expect(dialog.className).toContain('z-50');
+  expect(dialog.className).toContain('z-60');
   expect(dialog.className).toContain(size === 'lg' ? 'max-w-[740px]' : 'max-w-[560px]');
   expect(dialog.className).not.toContain('inset-y-0');
   expect(dialog.className).not.toContain('right-0');
@@ -244,7 +244,7 @@ describe('Unified centered resource form dialogs', () => {
     await user.click(within(dialog).getByTestId('add-node-bind-provider-btn'));
 
     const menu = await screen.findByRole('menu');
-    expect(menu.className).toContain('z-[60]');
+    expect(menu.className).toContain('z-70');
 
     await user.click(within(menu).getByRole('menuitem', { name: /cf-dns-main/i }));
 

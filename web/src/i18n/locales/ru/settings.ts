@@ -30,7 +30,7 @@ export const settingsRu = {
     heading: 'Общие настройки и маршрутизация подписок',
     description: 'Задайте название профиля, интервал обновления и публичный базовый URL для подписок.',
     placeholderWarning:
-      'Базовый URL подписок использует заглушку. Укажите публичный HTTPS-источник (например, https://sub.example.com) или очистите поле для автоопределения.',
+      'Базовый URL подписок использует заглушку. Укажите публичный адрес (https://..., например https://sub.example.com) или очистите поле для автоопределения.',
     loadError: 'Не удалось загрузить общие настройки.',
     saveError: 'Не удалось сохранить общие настройки.',
     toastTitle: 'Общие настройки сохранены',
@@ -41,11 +41,10 @@ export const settingsRu = {
     updateHoursLabel: 'Интервал обновления профиля (часы)',
     updateHoursHelper: 'Рекомендуемая периодичность обновления в клиентах (1–720 часов).',
     subBaseUrlLabel: 'Базовый URL подписок',
-    subBaseUrlHelper:
-      'Публичный источник https:// (только схема и хост) либо оставьте пустым для автоопределения.',
+    subBaseUrlHelper: 'Публичный адрес (https://..., только схема и хост) либо пусто для автоопределения.',
     subBaseUrlPlaceholder: 'https://sub.example.com…',
     subPrefixLabel: 'Префикс пути подписок',
-    subPrefixHelper: 'Префикс маршрута слушателя подписок (например, /sub).',
+    subPrefixHelper: 'Префикс маршрута сервера подписок (например, /sub).',
     subPrefixPlaceholder: '/sub…',
     saveButton: 'Сохранить общие настройки',
     validation: {
@@ -55,14 +54,14 @@ export const settingsRu = {
       baseUrlProtocol:
         'Базовый URL подписок должен использовать https:// (или оставьте пустым для автоопределения).',
       baseUrlOriginOnly: 'Укажите только схему и хост (без пути, параметров или фрагмента).',
-      baseUrlInvalid: 'Введите корректный источник https://, например https://sub.example.com.',
+      baseUrlInvalid: 'Введите корректный адрес https://, например https://sub.example.com.',
       mirrorUrlsCount: 'Допускается не более 64 зеркальных URL.',
       mirrorUrlLength: 'Длина каждого зеркального URL не должна превышать 2 048 символов.',
       mirrorUrlProtocol: 'Каждый зеркальный URL должен использовать протокол https://.',
       mirrorUrlOriginOnly:
         'Зеркальный URL должен содержать только схему и хост (без пути, параметров и фрагмента).',
       mirrorUrlInvalid:
-        'Введите корректные https:// источники (по одному в строке), например https://sub-ru.example.com.',
+        'Введите корректные адреса https:// (по одному в строке), например https://sub-ru.example.com.',
       mirrorUrlDuplicate: 'Зеркальные URL должны быть уникальными и не дублировать основной базовый URL.',
       subPrefix: 'Префикс подписок должен содержать 1–128 символов без пробелов (например, /sub).',
     },
@@ -251,7 +250,7 @@ export const settingsRu = {
       apiBaseUrlScheme:
         'Базовый URL API должен использовать https:// (или http:// для локальных тестовых адресов).',
       apiBaseUrlOriginOnly: 'Укажите только схему и хост (без пути, параметров или фрагмента).',
-      apiBaseUrlInvalid: 'Введите корректный источник Telegram API, например https://api.telegram.org.',
+      apiBaseUrlInvalid: 'Введите корректный адрес Telegram API, например https://api.telegram.org.',
       chatIdEmpty: 'Введите ID чата Telegram.',
       chatIdFormat: 'ID чата должен быть целым числом со знаком (например, -1001234567890).',
       chatIdZero: 'ID чата должен быть ненулевым целым числом.',

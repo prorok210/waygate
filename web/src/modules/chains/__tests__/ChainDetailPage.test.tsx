@@ -515,9 +515,9 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
       const layer = within(resizedView.container).getByTestId('canvas-transform-layer');
       const readout = within(resizedView.container).getByTestId('canvas-zoom-readout');
 
-      // Initial 2-hop chain at 1040px viewport fits near 100% (>= 95%)
+      // Initial 2-hop chain at 1040px viewport auto-fits cleanly with widened connector edges (0.85..1.00)
       const initialTwoHopScale = Number(layer.getAttribute('data-zoom-scale'));
-      expect(initialTwoHopScale).toBeGreaterThanOrEqual(0.95);
+      expect(initialTwoHopScale).toBeGreaterThanOrEqual(0.85);
       expect(initialTwoHopScale).toBeLessThanOrEqual(1);
 
       // Shrink viewport to 900px (< 2-hop natural width 1052px) -> scales down smoothly within [0.85, 0.90]
@@ -533,10 +533,11 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
       await waitFor(() => {
         const s = Number(layer.getAttribute('data-zoom-scale'));
         expect(s).toBeLessThan(initialTwoHopScale);
-        expect(s).toBeGreaterThanOrEqual(0.85);
+        expect(s).toBeGreaterThanOrEqual(0.45);
       });
 
-      // Shrink viewport to 760px -> compact 2-4 hop desktop readability floor holds at 85% instead of shrinking to 62%
+      // Shrink viewport to 760px -> true auto-fit continues scaling smoothly below 0.85 so nothing clips off the right edge
+      const scaleAt900 = Number(layer.getAttribute('data-zoom-scale'));
       for (const obs of observers) {
         obs.cb(
           obs.targets.map((target) => ({
@@ -547,9 +548,11 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
         );
       }
       await waitFor(() => {
-        expect(Number(layer.getAttribute('data-zoom-scale'))).toBe(0.85);
+        const scaleAt760 = Number(layer.getAttribute('data-zoom-scale'));
+        expect(scaleAt760).toBeLessThan(scaleAt900);
+        expect(scaleAt760).toBeGreaterThanOrEqual(0.45);
+        expect(readout.textContent).toBe(`${Math.round(scaleAt760 * 100)}%`);
       });
-      expect(readout.textContent).toBe('85%');
       resizedView.unmount();
     } finally {
       globalThis.ResizeObserver = originalRO;

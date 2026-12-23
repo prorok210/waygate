@@ -76,7 +76,9 @@ export const subscriptionsRu = {
     deleteFailedTitle: 'Ошибка удаления',
     deleteFailedDesc: 'Не удалось удалить подписку.',
     rotatedTitle: 'Токен подписки обновлён',
-    rotatedDesc: 'Выпущена новая ссылка подписки для {{name}}. UUID сохранены.',
+    rotatedDesc: 'Выпущена новая ссылка подписки для {{name}}. Учётные данные VPN сохранены.',
+    rotatedWithCredsDesc:
+      'Выпущена новая ссылка подписки для {{name}}, активные учётные данные VPN отозваны и перевыпущены.',
     rotateFailedTitle: 'Ошибка обновления токена',
     rotateFailedDesc: 'Не удалось обновить токен подписки.',
     updateFailedTitle: 'Ошибка обновления',
@@ -144,6 +146,7 @@ export const subscriptionsRu = {
     viewerRestrictedTitle: 'Доступ к секретам подписки ограничен',
     viewerRestrictedDesc:
       'Токены, ссылки доставки, QR-коды и клиентские форматы скрыты для роли «Наблюдатель». Войдите как Оператор или Владелец, чтобы просматривать или обновлять ссылки.',
+    quotaAriaLabel: 'Квота трафика подписки',
     summaryAria: 'Сводка доставки подписки',
     openUserAria: 'Открыть пользователя {{username}}',
     expLabel: 'До {{date}}',

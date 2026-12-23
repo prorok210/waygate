@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatBps, formatBytes } from '@/common/format';
-import { Button, RingGauge } from '@/common/ui';
+import { Button, Key, RingGauge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { resolveSingboxTelemetrySupport } from '../model/coreInstall';
 import { classifyDiskUsage } from '../model/nodeTelemetry';
@@ -23,6 +23,7 @@ export interface NodeOverviewTabProps {
   onRefreshHostInfo?: () => void;
   canRevokeCert?: boolean;
   onRevokeCert?: () => void;
+  canMutate?: boolean;
 }
 
 export function NodeOverviewTab({
@@ -37,6 +38,7 @@ export function NodeOverviewTab({
   onRefreshHostInfo,
   canRevokeCert = false,
   onRevokeCert,
+  canMutate = true,
 }: NodeOverviewTabProps) {
   const { t } = useI18n();
   const { node, latest_metrics, xray_status, chains, dns_provider } = detail;
@@ -137,6 +139,7 @@ export function NodeOverviewTab({
           coreConfigured={coreConfigured}
           mirrorsSlot={mirrorsSlot}
           onOpenProvidersTab={onOpenProvidersTab}
+          canMutate={canMutate}
         />
       </div>
 
@@ -299,6 +302,28 @@ export function NodeOverviewTab({
           errorInfo={hostInfoError}
           onRefresh={onRefreshHostInfo}
         />
+      ) : null}
+
+      {canRevokeCert && onRevokeCert ? (
+        <section
+          aria-label={t('nodes.mtls.revokeButton')}
+          className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-crit/30 bg-crit-tint/15 px-5 py-3.5"
+        >
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span className="type-table font-semibold text-fg">{t('nodes.mtls.revokeButton')}</span>
+            <span className="type-meta text-fg-secondary">{t('nodes.mtls.revokeDialogSubtitle')}</span>
+          </div>
+          <Button
+            type="button"
+            variant="danger-outline"
+            size="sm"
+            leftIcon={<Key size={13} />}
+            data-testid="node-revoke-cert-btn"
+            onClick={onRevokeCert}
+          >
+            {t('nodes.mtls.revokeButton')}
+          </Button>
+        </section>
       ) : null}
     </div>
   );

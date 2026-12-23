@@ -36,6 +36,7 @@ export interface ProvidersTableProps {
   onTestConnection: (provider: Schemas['ProviderDTO']) => void;
   onEdit: (provider: Schemas['ProviderDTO']) => void;
   onDelete: (provider: Schemas['ProviderDTO']) => void;
+  canMutate?: boolean;
 }
 
 function ProviderConnectionCell({
@@ -85,6 +86,7 @@ export function ProvidersTable({
   onTestConnection,
   onEdit,
   onDelete,
+  canMutate = true,
 }: ProvidersTableProps) {
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
@@ -137,39 +139,43 @@ export function ProvidersTable({
         </span>
       ),
     },
-    {
-      key: 'actions',
-      header: t('providers.colActions'),
-      align: 'right',
-      stickyLast: true,
-      renderCell: (prov) => {
-        const testable = isTestSupported(prov);
-        return (
-          <div className="inline-flex flex-nowrap items-center justify-end gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              className="whitespace-nowrap"
-              leftIcon={<Probe size={12} />}
-              loading={Boolean(testingIds?.has(prov.id))}
-              disabled={!testable}
-              title={!testable ? t('providers.testUnsupportedTooltip') : undefined}
-              onClick={() => onTestConnection(prov)}
-            >
-              {t('providers.testConnection')}
-            </Button>
-            <Button
-              variant="danger-ghost"
-              size="sm"
-              className="whitespace-nowrap"
-              onClick={() => onDelete(prov)}
-            >
-              {t('providers.delete')}
-            </Button>
-          </div>
-        );
-      },
-    },
+    ...(canMutate
+      ? [
+          {
+            key: 'actions',
+            header: t('providers.colActions'),
+            align: 'right' as const,
+            stickyLast: true,
+            renderCell: (prov: Schemas['ProviderDTO']) => {
+              const testable = isTestSupported(prov);
+              return (
+                <div className="inline-flex flex-nowrap items-center justify-end gap-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="whitespace-nowrap"
+                    leftIcon={<Probe size={12} />}
+                    loading={Boolean(testingIds?.has(prov.id))}
+                    disabled={!testable}
+                    title={!testable ? t('providers.testUnsupportedTooltip') : undefined}
+                    onClick={() => onTestConnection(prov)}
+                  >
+                    {t('providers.testConnection')}
+                  </Button>
+                  <Button
+                    variant="danger-ghost"
+                    size="sm"
+                    className="whitespace-nowrap"
+                    onClick={() => onDelete(prov)}
+                  >
+                    {t('providers.delete')}
+                  </Button>
+                </div>
+              );
+            },
+          },
+        ]
+      : []),
   ];
 
   const renderMobileCard = (prov: Schemas['ProviderDTO']) => {
@@ -211,23 +217,25 @@ export function ProvidersTable({
           </p>
         ) : null}
 
-        <div className="flex flex-wrap items-center gap-2 border-t border-line-divider pt-2">
-          <Button
-            variant="secondary"
-            size="sm"
-            className="min-h-11 flex-1"
-            leftIcon={<Probe size={13} />}
-            loading={Boolean(testingIds?.has(prov.id))}
-            disabled={!testable}
-            title={!testable ? t('providers.testUnsupportedTooltip') : undefined}
-            onClick={() => onTestConnection(prov)}
-          >
-            {t('providers.testConnection')}
-          </Button>
-          <Button variant="danger-ghost" size="sm" className="min-h-11" onClick={() => onDelete(prov)}>
-            {t('providers.delete')}
-          </Button>
-        </div>
+        {canMutate ? (
+          <div className="flex flex-wrap items-center gap-2 border-t border-line-divider pt-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-h-11 flex-1"
+              leftIcon={<Probe size={13} />}
+              loading={Boolean(testingIds?.has(prov.id))}
+              disabled={!testable}
+              title={!testable ? t('providers.testUnsupportedTooltip') : undefined}
+              onClick={() => onTestConnection(prov)}
+            >
+              {t('providers.testConnection')}
+            </Button>
+            <Button variant="danger-ghost" size="sm" className="min-h-11" onClick={() => onDelete(prov)}>
+              {t('providers.delete')}
+            </Button>
+          </div>
+        ) : null}
       </div>
     );
   };
@@ -238,7 +246,7 @@ export function ProvidersTable({
       columns={columns}
       rows={providers}
       getRowKey={(p) => p.id}
-      onRowClick={onEdit}
+      onRowClick={canMutate ? onEdit : undefined}
       labels={tableLabels}
       loading={loading}
       error={error}
@@ -263,11 +271,15 @@ export function ProvidersTable({
           icon={<NavProviders size={20} />}
           title={t('providers.emptyTitle')}
           description={t('providers.emptyDescription')}
-          primaryAction={{
-            label: t('providers.add'),
-            leftIcon: <Plus size={16} />,
-            onClick: onAdd,
-          }}
+          primaryAction={
+            canMutate
+              ? {
+                  label: t('providers.add'),
+                  leftIcon: <Plus size={16} />,
+                  onClick: onAdd,
+                }
+              : undefined
+          }
         />
       }
       filteredEmptyState={

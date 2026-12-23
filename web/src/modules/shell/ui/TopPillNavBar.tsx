@@ -67,7 +67,7 @@ export function TopPillNavBar({
   const username = admin?.username ?? 'admin';
   const initials = getInitials(username);
   const hasTotp = Boolean(admin?.totp_enabled);
-  const isOwner = !admin || admin.role === 'owner';
+  const isOwner = admin?.role === 'owner';
 
   const adminMenuItems: DropdownMenuItemConfig[] = [
     {

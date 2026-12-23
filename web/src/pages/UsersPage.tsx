@@ -18,6 +18,7 @@ import {
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n, usePlural, useStatusLabel } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { chainsQueries } from '@/modules/chains';
 import { nodesQueries } from '@/modules/nodes';
 import { QuotaDisplay, SubscriptionDeliveryDrawer, SubscriptionFormDrawer } from '@/modules/subscriptions';
@@ -34,6 +35,7 @@ import type { UserStatusFilter } from '@/modules/users';
 
 export function UsersPage() {
   const { t } = useI18n();
+  const { canMutate } = useOptionalAuth();
   const plural = usePlural();
   const statusLabel = useStatusLabel();
   const tableLabels = useDataTableLabels();
@@ -122,20 +124,24 @@ export function UsersPage() {
         <UserIpActivityCell entries={buildUserIpActivity(user, page.subsByUserId.get(user.id))} />
       ),
     },
-    {
-      key: 'actions',
-      header: t('users.columns.actions'),
-      align: 'right',
-      renderCell: (user) => (
-        <UserRowActions
-          user={user}
-          layout="desktop"
-          onAddSubscription={page.openCreateSubscription}
-          onEdit={page.openEditUser}
-          onDelete={page.requestDeleteUser}
-        />
-      ),
-    },
+    ...(canMutate
+      ? [
+          {
+            key: 'actions',
+            header: t('users.columns.actions'),
+            align: 'right' as const,
+            renderCell: (user: Schemas['UserDTO']) => (
+              <UserRowActions
+                user={user}
+                layout="desktop"
+                onAddSubscription={page.openCreateSubscription}
+                onEdit={page.openEditUser}
+                onDelete={page.requestDeleteUser}
+              />
+            ),
+          },
+        ]
+      : []),
   ];
 
   const statusTabs: ReadonlyArray<{ value: UserStatusFilter; label: string; count: number }> = [
@@ -192,9 +198,11 @@ export function UsersPage() {
         title={t('users.title')}
         freshness={t('users.freshness', { total: page.allUsers.length, active: page.activeCount })}
         actions={
-          <Button variant="primary" size="md" leftIcon={<Plus size={16} />} onClick={page.openCreateUser}>
-            {t('users.newUser')}
-          </Button>
+          canMutate ? (
+            <Button variant="primary" size="md" leftIcon={<Plus size={16} />} onClick={page.openCreateUser}>
+              {t('users.newUser')}
+            </Button>
+          ) : undefined
         }
       />
 
@@ -222,6 +230,7 @@ export function UsersPage() {
               onAddSubscription={(target) => page.openCreateSubscription(target.id)}
               onOpenDelivery={(sub) => page.openDelivery(sub.id)}
               onEditSubscription={page.openEditSubscription}
+              canMutate={canMutate}
             />
           ),
         }}
@@ -272,13 +281,15 @@ export function UsersPage() {
                 limitBytes={user.total_traffic_limit_bytes}
               />
 
-              <UserRowActions
-                user={user}
-                layout="mobile"
-                onAddSubscription={page.openCreateSubscription}
-                onEdit={page.openEditUser}
-                onDelete={page.requestDeleteUser}
-              />
+              {canMutate ? (
+                <UserRowActions
+                  user={user}
+                  layout="mobile"
+                  onAddSubscription={page.openCreateSubscription}
+                  onEdit={page.openEditUser}
+                  onDelete={page.requestDeleteUser}
+                />
+              ) : null}
             </div>
           );
         }}
@@ -288,11 +299,15 @@ export function UsersPage() {
             headingLevel="h2"
             title={t('users.emptyTitle')}
             description={t('users.emptyDescription')}
-            primaryAction={{
-              label: t('users.newUser'),
-              leftIcon: <Plus size={16} />,
-              onClick: page.openCreateUser,
-            }}
+            primaryAction={
+              canMutate
+                ? {
+                    label: t('users.newUser'),
+                    leftIcon: <Plus size={16} />,
+                    onClick: page.openCreateUser,
+                  }
+                : undefined
+            }
           />
         }
         filteredEmptyState={

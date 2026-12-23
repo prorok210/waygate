@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect } from 'react';
 import type { ReactNode } from 'react';
 import type { QueryClient } from '@tanstack/react-query';
 import { QueryClientProvider, useQueryClient } from '@tanstack/react-query';
@@ -41,11 +41,6 @@ const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((m) => ({ de
 const AuthenticatedApp = lazy(
   withNamespaces(['live', 'cluster', 'alerts'], () =>
     import('./AuthenticatedApp').then((m) => ({ default: m.AuthenticatedApp })),
-  ),
-);
-const AddNodeDrawer = lazy(
-  withNamespaces(['nodes', 'providers'], () =>
-    import('@/modules/node-enrollment').then((m) => ({ default: m.AddNodeDrawer })),
   ),
 );
 const OverviewPage = lazy(
@@ -170,33 +165,7 @@ export function OverviewRouteView() {
 }
 
 export function NodesInventoryRoute() {
-  const [searchParams, updateParams] = useSyncedSearchParams();
-  const actionNew = searchParams.get('action') === 'new';
-  const [drawerMounted, setDrawerMounted] = useState(actionNew);
-
-  if (actionNew && !drawerMounted) {
-    setDrawerMounted(true);
-  }
-
-  const handleOpenChange = useCallback(
-    (open: boolean) => {
-      if (!open && actionNew) {
-        updateParams({ action: null }, { replace: true });
-      }
-    },
-    [actionNew, updateParams],
-  );
-
-  return (
-    <>
-      <NodesPage />
-      {drawerMounted ? (
-        <Suspense fallback={null}>
-          <AddNodeDrawer open={actionNew} onOpenChange={handleOpenChange} />
-        </Suspense>
-      ) : null}
-    </>
-  );
+  return <NodesPage />;
 }
 
 export function NodeDetailRouteView() {

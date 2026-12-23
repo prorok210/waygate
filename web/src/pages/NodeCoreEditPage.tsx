@@ -16,6 +16,7 @@ import {
   StatusBadge,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useOptionalAuth } from '@/modules/auth';
 import { chainsQueries } from '@/modules/chains';
 import {
   CoreInstallProgressBanner,
@@ -32,6 +33,7 @@ export function NodeCoreEditPage() {
   const navigate = useNavigate();
   const [searchParams] = useSyncedSearchParams();
   const { t } = useI18n();
+  const { canMutate } = useOptionalAuth();
 
   const [isDirty, setIsDirty] = useState(false);
   const [discardOpen, setDiscardOpen] = useState(false);
@@ -82,7 +84,7 @@ export function NodeCoreEditPage() {
   );
 
   const configuredForGuard = detailQuery.data ? isNodeCoreConfigured(detailQuery.data.node) : false;
-  const shouldBlockNav = isDirty && configuredForGuard;
+  const shouldBlockNav = canMutate && isDirty && configuredForGuard;
 
   const blocker = useBlocker({
     shouldBlockFn: () => shouldBlockNav && !allowLeaveRef.current,
@@ -92,6 +94,20 @@ export function NodeCoreEditPage() {
 
   const goBackToCoreTab = () => {
     allowLeaveRef.current = true;
+    if (!canMutate) {
+      return (
+        <EmptyState
+          icon={<NavNodes size={20} />}
+          title={t('nav.viewerBannerTitle')}
+          description={t('nav.viewerBannerDescription')}
+          primaryAction={{
+            label: t('nodes.detail.backToNodes'),
+            onClick: goBackToCoreTab,
+          }}
+        />
+      );
+    }
+
     if (validNodeId === null) {
       void navigate({ to: '/nodes' });
       return;
@@ -110,6 +126,20 @@ export function NodeCoreEditPage() {
     }
     goBackToCoreTab();
   };
+
+  if (!canMutate) {
+    return (
+      <EmptyState
+        icon={<NavNodes size={20} />}
+        title={t('nav.viewerBannerTitle')}
+        description={t('nav.viewerBannerDescription')}
+        primaryAction={{
+          label: t('nodes.detail.backToNodes'),
+          onClick: goBackToCoreTab,
+        }}
+      />
+    );
+  }
 
   if (validNodeId === null) {
     return (
@@ -191,7 +221,10 @@ export function NodeCoreEditPage() {
   return (
     <div data-testid="node-core-edit-page" className="flex flex-col gap-5">
       <header className="flex flex-col gap-2">
-        <nav aria-label="Breadcrumb" className="type-meta flex flex-wrap items-center gap-1.5 text-fg-muted">
+        <nav
+          aria-label={t('common.breadcrumbAria')}
+          className="type-meta flex flex-wrap items-center gap-1.5 text-fg-muted"
+        >
           <Link to="/nodes" className="transition-colors hover:text-fg">
             {t('nodes.title')}
           </Link>

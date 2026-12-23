@@ -130,7 +130,8 @@ export const WithMirrors = meta.story({
     await userEvent.click(canvas.getByRole('button', { name: /Mirror 1/i }));
     await expect(canvas.getByText(MIRROR_RU_URL)).toBeVisible();
     await userEvent.click(canvas.getByRole('button', { name: 'Use as default for copy & QR' }));
-    await expect(canvas.getByRole('button', { name: 'Default for copy & QR' })).toBeDisabled();
+    await expect(canvas.getByText('Default for copy & QR')).toBeVisible();
+    await expect(canvas.queryByRole('button', { name: 'Default for copy & QR' })).toBeNull();
   },
 });
 
