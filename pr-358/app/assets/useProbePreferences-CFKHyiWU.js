@@ -1,1 +1,0 @@
-import{r as e}from"./rolldown-runtime-BLXQ4ufn.js";import{o as t}from"./vendor-react-CG6Tgb39.js";import{i as n,o as r,r as i,t as a}from"./probePreferences-BdXM6XA-.js";var o=e(t(),1);function s(){return{preferences:(0,o.useSyncExternalStore)(n,i,()=>a),savePreferences:(0,o.useCallback)(e=>r(e),[])}}export{s as t};
