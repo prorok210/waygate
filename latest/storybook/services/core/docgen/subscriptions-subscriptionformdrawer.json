@@ -80,7 +80,7 @@
             "name": "subscription",
             "required": false,
             "type": {
-              "name": "{ chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; } | null | undefined"
+              "name": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; } | null | undefined"
             },
             "description": "",
             "defaultValue": null,
@@ -186,6 +186,30 @@
               }
             ]
           },
+          "accessGroups": {
+            "name": "accessGroups",
+            "required": false,
+            "type": {
+              "name": "readonly { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }[]",
+              "element": {
+                "name": "{ chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "[]"
+            },
+            "parent": {
+              "name": "SubscriptionFormDrawerProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionFormDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionFormDrawerProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionFormDrawer.tsx"
+              }
+            ]
+          },
           "chainsLoading": {
             "name": "chainsLoading",
             "required": false,
@@ -211,7 +235,7 @@
             "name": "onSuccess",
             "required": false,
             "type": {
-              "name": "(sub: { chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; }) => void"
+              "name": "(sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -280,11 +304,11 @@
           "type": {
             "required": false,
             "name": "other",
-            "value": "{ chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; } | null | undefined"
+            "value": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; } | null | undefined"
           },
           "table": {
             "type": {
-              "summary": "{ chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; } | null | undefined"
+              "summary": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; } | null | undefined"
             }
           }
         },
@@ -364,6 +388,27 @@
             }
           }
         },
+        "accessGroups": {
+          "name": "accessGroups",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }[]"
+            },
+            "defaultValue": {
+              "summary": "[]"
+            }
+          }
+        },
         "chainsLoading": {
           "name": "chainsLoading",
           "description": "",
@@ -386,11 +431,11 @@
           "type": {
             "required": false,
             "name": "function",
-            "value": "(sub: { chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; }) => void"
+            "value": "(sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }) => void"
           },
           "table": {
             "type": {
-              "summary": "(sub: { chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; }) => void"
+              "summary": "(sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }) => void"
             }
           }
         }
