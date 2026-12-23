@@ -389,7 +389,14 @@ func TestOpenAPISecurityRequirements(t *testing.T) {
 	requireSchemes("/api/v1/nodes/{id}/core/install", http.MethodPost, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/nodes/{id}/core/install/status", http.MethodGet, "sessionCookie")
 	requireSchemes("/api/v1/system/database", http.MethodGet, "sessionCookie")
+	requireSchemes("/api/v1/system/proxy-check", http.MethodGet, "sessionCookie")
+	requireSchemes("/api/v1/system/encryption-health", http.MethodGet, "sessionCookie")
 	requireSchemes("/api/v1/auth/step-up", http.MethodPost, "sessionCookie", "csrfHeader")
+	requireSchemes("/api/v1/auth/step-up/lock", http.MethodPost, "sessionCookie", "csrfHeader")
+	requireSchemes("/api/v1/auth/totp/recovery-codes/regenerate", http.MethodPost, "sessionCookie", "csrfHeader")
+	requireSchemes("/api/v1/api-tokens", http.MethodGet, "sessionCookie")
+	requireSchemes("/api/v1/api-tokens", http.MethodPost, "sessionCookie", "csrfHeader")
+	requireSchemes("/api/v1/api-tokens/{id}", http.MethodDelete, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/admins/{id}", http.MethodPatch, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/nodes/{id}/config/reveal-secrets", http.MethodPost, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/nodes/{id}/pki/revoke", http.MethodPost, "sessionCookie", "csrfHeader")
@@ -500,6 +507,25 @@ func testOpenAPIHealthAndAuth(t *testing.T, h *contractHarness) {
 	rotatedSess := &clientSession{cookies: enRec.Result().Cookies(), csrf: enResp.CSRFToken}
 	h.do(env, http.MethodGet, "/api/v1/auth/me", nil, rotatedSess, http.StatusOK)
 
+	// POST /api/v1/auth/totp/recovery-codes/regenerate (requires step-up with TOTP now enabled)
+	env.advance(35 * time.Second)
+	regenStepCode, err := auth.GenerateTOTPCode(setupResp.Secret, env.currentTime())
+	require.NoError(t, err)
+	h.do(env, http.MethodPost, "/api/v1/auth/step-up", map[string]any{
+		"password":  newPwd,
+		"totp_code": regenStepCode,
+	}, rotatedSess, http.StatusOK)
+	regenRec := h.do(env, http.MethodPost, "/api/v1/auth/totp/recovery-codes/regenerate", map[string]any{}, rotatedSess, http.StatusOK)
+	var regenResp TOTPRecoveryCodesResponse
+	require.NoError(t, json.Unmarshal(regenRec.Body.Bytes(), &regenResp))
+	require.Len(t, regenResp.RecoveryCodes, 8)
+
+	// POST /api/v1/auth/step-up/lock
+	lockRec := h.do(env, http.MethodPost, "/api/v1/auth/step-up/lock", map[string]any{}, rotatedSess, http.StatusOK)
+	var lockResp StepUpLockResponse
+	require.NoError(t, json.Unmarshal(lockRec.Body.Bytes(), &lockResp))
+	require.True(t, lockResp.OK)
+
 	// POST /api/v1/auth/login (with TOTP enabled -> challenge) + POST /api/v1/auth/totp
 	env.advance(35 * time.Second)
 	chRec := h.do(env, http.MethodPost, "/api/v1/auth/login", map[string]any{
@@ -522,10 +548,10 @@ func testOpenAPIHealthAndAuth(t *testing.T, h *contractHarness) {
 	require.True(t, verifiedResp.Authenticated)
 	sess = &clientSession{cookies: totpRec.Result().Cookies(), csrf: verifiedResp.CSRFToken}
 
-	// POST /api/v1/auth/totp/disable
+	// POST /api/v1/auth/totp/disable (using one of the regenerated recovery codes)
 	disRec := h.do(env, http.MethodPost, "/api/v1/auth/totp/disable", map[string]any{
 		"password": newPwd,
-		"code":     enResp.RecoveryCodes[0],
+		"code":     regenResp.RecoveryCodes[0],
 	}, sess, http.StatusOK)
 	var disResp TOTPDisableResponse
 	require.NoError(t, json.Unmarshal(disRec.Body.Bytes(), &disResp))
@@ -1651,6 +1677,22 @@ func testOpenAPIOpsAuditAndErrors(t *testing.T, h *contractHarness) {
 	assert.Equal(t, "ok", dbResp.Status)
 	assert.NotEmpty(t, dbResp.ServerVersion)
 	assert.GreaterOrEqual(t, dbResp.SchemaVersion, 1)
+
+	// 3b. GET /api/v1/system/proxy-check & GET /api/v1/system/encryption-health
+	h.do(env, http.MethodGet, "/api/v1/system/proxy-check", nil, sess, http.StatusOK)
+	h.do(env, http.MethodGet, "/api/v1/system/encryption-health", nil, sess, http.StatusOK)
+
+	// 3c. POST/GET/DELETE /api/v1/api-tokens (owner-only, step-up on create)
+	env.stepUp(t, sess)
+	patCreateRec := h.do(env, http.MethodPost, "/api/v1/api-tokens", map[string]any{
+		"name":   "contract-pat",
+		"scopes": []string{"read:nodes", "read:metrics"},
+	}, sess, http.StatusCreated)
+	var patCreated CreateAPITokenResponse
+	require.NoError(t, json.Unmarshal(patCreateRec.Body.Bytes(), &patCreated))
+	require.True(t, strings.HasPrefix(patCreated.Token, "wg_pat_"))
+	h.do(env, http.MethodGet, "/api/v1/api-tokens", nil, sess, http.StatusOK)
+	h.do(env, http.MethodDelete, "/api/v1/api-tokens/"+strconv.FormatInt(patCreated.APIToken.ID, 10), nil, sess, http.StatusOK)
 
 	// 4. GET /api/v1/audit
 	h.do(env, http.MethodGet, "/api/v1/audit?actor=admin&limit=20&offset=0", nil, sess, http.StatusOK)

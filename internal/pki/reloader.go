@@ -262,6 +262,21 @@ func (r *ClientTLSReloader) MinExpiryDays(now time.Time) float64 {
 	return minCertExpiryDays(cur.cert.Leaf, cur.caCerts, now)
 }
 
+// LeafCertInfo returns metadata and remaining validity for the loaded client leaf certificate only.
+func (r *ClientTLSReloader) LeafCertInfo(now time.Time) (subjectCN string, daysRemaining float64, ok bool) {
+	if r == nil {
+		return "", 0, false
+	}
+	cur := r.snap.Load()
+	if cur == nil || cur.cert.Leaf == nil {
+		return "", 0, false
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	return cur.cert.Leaf.Subject.CommonName, certExpiryDays(cur.cert.Leaf, now), true
+}
+
 func loadClientSnapshot(caPath, certPath, keyPath string, generation uint64) (*clientTLSSnapshot, error) {
 	caPEM, err := LoadCertPEM(caPath)
 	if err != nil {

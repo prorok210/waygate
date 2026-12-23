@@ -65,6 +65,7 @@ type ServerConfig struct {
 	ResolveNode               NodeResolver
 	EnrollHandler             EnrollHandler
 	SubProxyHandler           SubProxyHandlerFactory
+	CertRenewHandler          CertRenewHandler
 	IsCertRevoked             func(ctx context.Context, serialHex string) (bool, error)
 	TrustProxyClient          bool
 	TrustedProxies            []netip.Prefix
@@ -96,6 +97,7 @@ type Server struct {
 	resolveNode               NodeResolver
 	enrollHandler             EnrollHandler
 	subProxyHandler           SubProxyHandlerFactory
+	certRenewHandler          CertRenewHandler
 	isCertRevoked             func(ctx context.Context, serialHex string) (bool, error)
 	trustProxyClient          bool
 	trustedProxies            []netip.Prefix
@@ -148,6 +150,7 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		resolveNode:               cfg.ResolveNode,
 		enrollHandler:             cfg.EnrollHandler,
 		subProxyHandler:           cfg.SubProxyHandler,
+		certRenewHandler:          cfg.CertRenewHandler,
 		isCertRevoked:             cfg.IsCertRevoked,
 		trustProxyClient:          cfg.TrustProxyClient,
 		trustedProxies:            slices.Clone(cfg.TrustedProxies),
@@ -435,18 +438,29 @@ func (s *Server) checkPeerCertRevoked(ctx context.Context, cs tls.ConnectionStat
 	return false
 }
 
-func (s *Server) startSubProxyServer(nodeID int64, yamuxSess *yamux.Session) (*http.Server, chan struct{}) {
-	if s.subProxyHandler == nil {
+func (s *Server) startSubProxyServer(nodeID int64, agentIdentity string, yamuxSess *yamux.Session) (*http.Server, chan struct{}) {
+	var subHandler http.Handler
+	if s.subProxyHandler != nil {
+		subHandler = s.subProxyHandler(nodeID)
+	}
+	if subHandler == nil && s.certRenewHandler == nil {
 		return nil, nil
 	}
-	h := s.subProxyHandler(nodeID)
-	if h == nil {
-		return nil, nil
-	}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == PathTunnelCertRenew {
+			s.handleCertRenewHTTP(w, r, nodeID, agentIdentity)
+			return
+		}
+		if subHandler != nil {
+			subHandler.ServeHTTP(w, r)
+			return
+		}
+		writeTunnelJSONError(w, http.StatusNotFound, "not_found", "endpoint not found")
+	})
 	perNodeSubProxyBudget := NewStreamBudget(s.maxSubProxyStreamsPerNode)
 	subLn := NewBoundedListenerWithBudgets(yamuxSess, perNodeSubProxyBudget, s.globalSubProxyBudget)
 	srv := &http.Server{
-		Handler:           h,
+		Handler:           handler,
 		ReadHeaderTimeout: defaultHTTPReadHeader,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -460,6 +474,50 @@ func (s *Server) startSubProxyServer(nodeID int64, yamuxSess *yamux.Session) (*h
 		_ = srv.Serve(subLn)
 	}()
 	return srv, done
+}
+
+func (s *Server) handleCertRenewHTTP(w http.ResponseWriter, r *http.Request, nodeID int64, agentIdentity string) {
+	setTunnelSecurityHeaders(w)
+	if s.certRenewHandler == nil {
+		writeTunnelJSONError(w, http.StatusServiceUnavailable, "renew_unavailable", "certificate renewal is not enabled")
+		return
+	}
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", http.MethodPost)
+		writeTunnelJSONError(w, http.StatusMethodNotAllowed, "method_not_allowed", "method not allowed")
+		return
+	}
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxCertRenewBodyBytes))
+	if err != nil {
+		writeTunnelJSONError(w, http.StatusBadRequest, "bad_request", "request body unreadable or exceeds limit")
+		return
+	}
+	var req CertRenewRequest
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&req); err != nil {
+		writeTunnelJSONError(w, http.StatusBadRequest, "bad_request", "malformed JSON request body")
+		return
+	}
+	var trailing any
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		writeTunnelJSONError(w, http.StatusBadRequest, "bad_request", "unexpected trailing JSON data")
+		return
+	}
+	resp, statusCode, errCode, herr := s.certRenewHandler(r.Context(), nodeID, agentIdentity, req)
+	if herr != nil {
+		if statusCode == 0 {
+			statusCode = http.StatusForbidden
+		}
+		if errCode == "" {
+			errCode = "renew_rejected"
+		}
+		writeTunnelJSONError(w, statusCode, errCode, herr.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_ = json.NewEncoder(w).Encode(resp)
 }
 
 func (s *Server) serveVerifiedTunnelConn(
@@ -494,7 +552,7 @@ func (s *Server) serveVerifiedTunnelConn(
 		return
 	}
 	bounded := NewSession(yamuxSess, s.maxStreamsPerNode)
-	subProxySrv, subProxyDone := s.startSubProxyServer(nodeID, yamuxSess)
+	subProxySrv, subProxyDone := s.startSubProxyServer(nodeID, agentIdentity, yamuxSess)
 
 	peerSerial, peerExpiresAt := extractPeerCertInfo(cs)
 	token := s.registry.RegisterWithCertInfo(nodeID, agentIdentity, transport, remoteIP, peerSerial, peerExpiresAt, bounded)

@@ -216,6 +216,52 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/api-tokens": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List scoped API tokens
+         * @description Lists secret-free metadata for scoped personal access tokens (`wg_pat_...`). Requires `owner` role. Denied for API tokens.
+         */
+        get: operations["listAPITokens"];
+        put?: never;
+        /**
+         * Create a scoped API token
+         * @description Creates a cryptographically random scoped API token (`wg_pat_...`). Only the SHA-256 hash
+         *     and short non-secret display prefix are stored. The plaintext token is returned once with
+         *     `Cache-Control: no-store`. Requires `owner` role and active step-up verification. Denied for API tokens.
+         */
+        post: operations["createAPIToken"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/api-tokens/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Revoke a scoped API token
+         * @description Immediately revokes a scoped API token. Requires `owner` role. Denied for API tokens.
+         */
+        delete: operations["revokeAPIToken"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/audit": {
         parameters: {
             query?: never;
@@ -399,6 +445,26 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/step-up/lock": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Immediately clear step-up elevation on the current session
+         * @description Clears `step_up_expires_at` for the active session and records an audit entry. Denied for API tokens.
+         */
+        post: operations["lockStepUp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/totp": {
         parameters: {
             query?: never;
@@ -459,6 +525,28 @@ export type paths = {
          *     Requires an active step-up verification window, `Content-Type: application/json`, and is rate-limited.
          */
         post: operations["enableTOTP"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/totp/recovery-codes/regenerate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Regenerate TOTP recovery codes
+         * @description Atomically replaces all existing recovery codes for the authenticated admin inside a database
+         *     transaction. Requires an active step-up window. Plaintext codes are returned once with
+         *     `Cache-Control: no-store` and never logged. Denied for API tokens.
+         */
+        post: operations["regenerateTOTPRecoveryCodes"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1803,6 +1891,46 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system/encryption-health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Inspect envelope encryption health metadata
+         * @description Returns active `v2` key ID, `strict_v2` flag, keyring size, and legacy `v1` row counts without exposing key material or ciphertext. Requires `operator` or `owner` role. Denied for API tokens.
+         */
+        get: operations["getSystemEncryptionHealth"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system/proxy-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Run proxy trust and TLS self-check for the current request
+         * @description Inspects client IP resolution, `trusted_proxies` match, `X-Forwarded-Proto`, TLS state, and cookie policy. Requires `operator` or `owner` role. Denied for API tokens.
+         */
+        get: operations["getSystemProxyCheck"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/users": {
         parameters: {
             query?: never;
@@ -2087,6 +2215,42 @@ export type components = {
         };
         /** @enum {string} */
         AlertSeverity: "info" | "warning" | "critical";
+        APITokenDTO: {
+            /**
+             * Format: int64
+             * @example 1
+             */
+            admin_id: number;
+            /**
+             * @example [
+             *       "198.51.100.0/24"
+             *     ]
+             */
+            allowed_cidrs: string[];
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at?: string | null;
+            /**
+             * Format: int64
+             * @example 1
+             */
+            id: number;
+            /** Format: date-time */
+            last_used_at?: string | null;
+            /** @example ci-sync */
+            name: string;
+            /** Format: date-time */
+            revoked_at?: string | null;
+            scopes: components["schemas"]["APITokenScope"][];
+            /** @example wg_pat_AbCdEf */
+            token_prefix: string;
+        };
+        APITokenListResponse: {
+            items: components["schemas"]["APITokenDTO"][];
+        };
+        /** @enum {string} */
+        APITokenScope: "read:nodes" | "write:nodes" | "read:chains" | "write:chains" | "read:gateways" | "read:users" | "write:users" | "read:subscriptions" | "write:subscriptions" | "read:mirrors" | "read:metrics" | "read:alerts" | "read:audit" | "cluster:apply";
         AuditDTO: {
             /** @example node.create */
             action: string;
@@ -2652,6 +2816,29 @@ export type components = {
              */
             threshold: number;
         };
+        CreateAPITokenRequest: {
+            /**
+             * @example [
+             *       "198.51.100.0/24"
+             *     ]
+             */
+            allowed_cidrs?: string[];
+            /** Format: date-time */
+            expires_at?: string;
+            /** @example 90 */
+            expires_in_days?: number;
+            /** @example ci-sync */
+            name: string;
+            scopes: components["schemas"]["APITokenScope"][];
+        };
+        CreateAPITokenResponse: {
+            api_token: components["schemas"]["APITokenDTO"];
+            /**
+             * @description Plaintext API token (`wg_pat_...`), returned strictly once at creation.
+             * @example wg_pat_EXAMPLETOKENPLACEHOLDER
+             */
+            token: string;
+        };
         CreateChainRequest: {
             /** @description Optional named client inbound tag on the terminating node (`""` = default/primary inbound). */
             client_inbound_tag?: string;
@@ -2927,6 +3114,23 @@ export type components = {
         DetectedIPSource: "host_interface" | "tunnel_peer";
         /** @description Optional empty JSON object `{}` (body may also be omitted). */
         EmptyObject: Record<string, never>;
+        EncryptionHealthResponse: {
+            /** @example a1b2c3d4 */
+            active_key_id: string;
+            configured: boolean;
+            keyring_key_count: number;
+            legacy_v1_by_column: {
+                [key: string]: number;
+            };
+            legacy_v1_rows: number;
+            /**
+             * @example ok
+             * @enum {string}
+             */
+            status: "ok" | "warning";
+            strict_v2: boolean;
+            warnings: string[];
+        };
         ErrorEnvelope: {
             /**
              * @description Optional count of nodes successfully applied before a partial cluster apply failure.
@@ -3296,6 +3500,15 @@ export type components = {
             admin: components["schemas"]["AdminIdentity"];
             /** @example example-csrf-token */
             csrf_token: string;
+            /** @example 540 */
+            elevated_seconds_remaining: number;
+            /**
+             * Format: date-time
+             * @description Alias of step_up_expires_at indicating when session elevation expires (omitted when inactive).
+             */
+            elevated_until?: string;
+            /** @example 8 */
+            recovery_codes_remaining: number;
             /**
              * Format: date-time
              * @description UTC timestamp until which the current session's step-up grace window remains valid (omitted when inactive).
@@ -4556,6 +4769,29 @@ export type components = {
         ProviderZonesResponse: {
             items: components["schemas"]["ProviderZoneDTO"][];
         };
+        ProxyTLSSelfCheckResponse: {
+            /** @example 198.51.100.10 */
+            detected_client_ip: string;
+            direct_tls: boolean;
+            effective_https: boolean;
+            forwarded_for_present: boolean;
+            /** @example https */
+            forwarded_proto: string;
+            /** @example 127.0.0.1 */
+            remote_addr: string;
+            secure_cookie_resolved: boolean;
+            /** @enum {string} */
+            secure_cookies_policy: "auto" | "always" | "never";
+            /**
+             * @example ok
+             * @enum {string}
+             */
+            status: "ok" | "warning";
+            trust_proxy_client: boolean;
+            trusted_proxies_count: number;
+            via_trusted_proxy: boolean;
+            warnings: string[];
+        };
         ReadyResponse: {
             /**
              * @example ready
@@ -4983,6 +5219,12 @@ export type components = {
              */
             reason: string;
         };
+        StepUpLockResponse: {
+            /** @example 0 */
+            elevated_seconds_remaining: number;
+            /** @example true */
+            ok: boolean;
+        };
         StepUpRequest: {
             /** Format: password */
             password: string;
@@ -4993,6 +5235,13 @@ export type components = {
             totp_code?: string;
         };
         StepUpResponse: {
+            /** @example 600 */
+            elevated_seconds_remaining: number;
+            /**
+             * Format: date-time
+             * @description UTC timestamp until which step-up elevation stays active.
+             */
+            elevated_until: string;
             /** @example true */
             ok: boolean;
             /**
@@ -5273,6 +5522,12 @@ export type components = {
             recovery_codes: string[];
             /** @example true */
             totp_enabled: boolean;
+        };
+        TOTPRecoveryCodesResponse: {
+            /** @description Freshly generated one-time recovery codes (returned once). */
+            recovery_codes: string[];
+            /** @example 8 */
+            recovery_codes_remaining: number;
         };
         TOTPSetupResponse: {
             /** @example otpauth://totp/Waygate:admin?secret=EXAMPLEBASE32SECRET&issuer=Waygate&algorithm=SHA1&digits=6&period=30 */
@@ -6364,6 +6619,84 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    listAPITokens: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Scoped API tokens list. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["APITokenListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createAPIToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateAPITokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Scoped API token created (plaintext returned once). */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreateAPITokenResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    revokeAPIToken: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description API token revoked. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OKResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     listAuditLogs: {
         parameters: {
             query?: {
@@ -6626,6 +6959,33 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    lockStepUp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EmptyObject"];
+            };
+        };
+        responses: {
+            /** @description Step-up elevation cleared immediately. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StepUpLockResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     verifyTOTP: {
         parameters: {
             query?: never;
@@ -6720,6 +7080,35 @@ export interface operations {
             413: components["responses"]["PayloadTooLarge"];
             415: components["responses"]["UnsupportedMediaType"];
             429: components["responses"]["TooManyRequests"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    regenerateTOTPRecoveryCodes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["EmptyObject"];
+            };
+        };
+        responses: {
+            /** @description New recovery codes generated and persisted atomically. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TOTPRecoveryCodesResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };
@@ -9342,6 +9731,52 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getSystemEncryptionHealth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Encryption health summary. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EncryptionHealthResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getSystemProxyCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Proxy and TLS diagnostic snapshot. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProxyTLSSelfCheckResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalError"];
         };
     };

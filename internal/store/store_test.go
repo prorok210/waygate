@@ -93,7 +93,7 @@ func TestOpenValidationPoolAndDatabaseInfo(t *testing.T) {
 	assert.Equal(t, "postgresql", info.Engine)
 	assert.Equal(t, "ok", info.Status)
 	assert.NotEmpty(t, info.ServerVersion)
-	assert.Equal(t, 14, info.SchemaVersion)
+	assert.Equal(t, 15, info.SchemaVersion)
 	assert.Equal(t, int32(4), info.Pool.MaxConns)
 
 	// Verify session TimeZone is normalized to UTC.
@@ -143,7 +143,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 14, ver)
+	require.Equal(t, 15, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -249,7 +249,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 14, gotVer)
+	require.Equal(t, 15, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1748,6 +1748,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{12, "0012_admin_username_ci_unique.sql"},
 		{13, "0013_node_cert_serial.sql"},
 		{14, "0014_traffic_indexes.sql"},
+		{15, "0015_api_tokens.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1762,7 +1763,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 14, ver)
+	require.Equal(t, 15, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -2342,7 +2343,7 @@ func TestMigration0009UpgradeFromLegacyVMProviders(t *testing.T) {
 
 	ver, err := upgraded.SchemaVersion(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 14, ver)
+	assert.Equal(t, 15, ver)
 
 	// Legacy VM provider deleted, DNS provider preserved.
 	provs, err := upgraded.ListProviders(ctx)

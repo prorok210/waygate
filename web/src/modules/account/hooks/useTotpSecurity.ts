@@ -11,7 +11,7 @@ import { isValidSixDigitCode, toSafeSvgDataUrl } from '../model/accountUtils';
 import type { AccountApiErrorState } from './useChangePassword';
 
 export function useTotpSecurity() {
-  const { admin, csrfToken, setSession } = useAuth();
+  const { admin, csrfToken, recoveryCodesRemaining, setRecoveryCodesRemaining, setSession } = useAuth();
   const { toast } = useToast();
   const { t } = useI18n();
   const queryClient = useQueryClient();
@@ -20,6 +20,7 @@ export function useTotpSecurity() {
   const [verificationCode, setVerificationCode] = useState('');
   const [setupError, setSetupError] = useState<{ code?: string; message: string } | null>(null);
   const [enableError, setEnableError] = useState<AccountApiErrorState | null>(null);
+  const [regenerateError, setRegenerateError] = useState<AccountApiErrorState | null>(null);
   const [copiedField, setCopiedField] = useState<'secret' | 'uri' | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const [disableDialogOpen, setDisableDialogOpen] = useState(false);
@@ -66,6 +67,8 @@ export function useTotpSecurity() {
       setSetupData(null);
       setVerificationCode('');
       setEnableError(null);
+      setRegenerateError(null);
+      setRecoveryCodesRemaining(res.recovery_codes.length);
       setRecoveryCodes(res.recovery_codes);
       toast({
         severity: 'success',
@@ -83,6 +86,34 @@ export function useTotpSecurity() {
       } else {
         setEnableError({
           message: err instanceof Error ? err.message : t('account.totp.enableFallbackError'),
+        });
+      }
+    },
+  });
+
+  const regenerateMutation = useMutation({
+    ...accountMutations.regenerateRecoveryCodes(),
+    onSuccess: (res) => {
+      setRegenerateError(null);
+      setRecoveryCodesRemaining(res.recovery_codes_remaining);
+      setRecoveryCodes(res.recovery_codes);
+      void queryClient.invalidateQueries({ queryKey: authKeys.me() });
+      toast({
+        severity: 'success',
+        title: t('account.totp.regeneratedToastTitle'),
+        description: t('account.totp.regeneratedToastDescription', { count: res.recovery_codes.length }),
+      });
+    },
+    onError: (err) => {
+      if (err instanceof ApiError) {
+        setRegenerateError({
+          code: err.code,
+          message: err.error,
+          retryAfterSec: err.retryAfterSec,
+        });
+      } else {
+        setRegenerateError({
+          message: err instanceof Error ? err.message : t('account.totp.regenerateFallbackError'),
         });
       }
     },
@@ -114,12 +145,14 @@ export function useTotpSecurity() {
 
   return {
     isTotpEnabled: Boolean(admin?.totp_enabled),
+    recoveryCodesRemaining,
     setupData,
     qrDataUrl: setupData?.qr_svg ? toSafeSvgDataUrl(setupData.qr_svg) : null,
     verificationCode,
     setVerificationCode,
     setupError,
     enableError,
+    regenerateError,
     copiedField,
     recoveryCodes,
     clearRecoveryCodes: () => setRecoveryCodes(null),
@@ -127,7 +160,9 @@ export function useTotpSecurity() {
     setDisableDialogOpen,
     isSettingUp: setupMutation.isPending,
     isEnabling: enableMutation.isPending,
+    isRegenerating: regenerateMutation.isPending,
     startSetup: () => setupMutation.mutate(),
+    regenerateRecoveryCodes: () => regenerateMutation.mutate(),
     cancelSetup,
     handleCopy,
     submitEnable,

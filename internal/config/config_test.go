@@ -1275,3 +1275,42 @@ func TestAllowedCustomAPIOriginsConfig(t *testing.T) {
 	cTooMany.AllowedCustomAPIOrigins = tooMany
 	require.ErrorIs(t, cTooMany.Validate(), ErrInvalidConfig)
 }
+
+func TestSessionMaxTTLHoursValidationAndEnv(t *testing.T) {
+	cfg := defaultValidConfig()
+	assert.Equal(t, DefaultSessionMaxTTLHours, cfg.SessionMaxTTLHours)
+	assert.Equal(t, time.Duration(DefaultSessionMaxTTLHours)*time.Hour, cfg.SessionMaxTTL())
+
+	// Env override sets both idle and absolute max TTL.
+	loaded, err := LoadWithEnv("", envWithTestDB(map[string]string{
+		"WAYGATE_SESSION_TTL_HOURS":     "12",
+		"WAYGATE_SESSION_MAX_TTL_HOURS": "72",
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, 12*time.Hour, loaded.SessionTTL())
+	assert.Equal(t, 72*time.Hour, loaded.SessionMaxTTL())
+
+	// Explicit session_max_ttl_hours smaller than session_ttl_hours fails closed.
+	_, err = LoadWithEnv("", envWithTestDB(map[string]string{
+		"WAYGATE_SESSION_TTL_HOURS":     "48",
+		"WAYGATE_SESSION_MAX_TTL_HOURS": "24",
+	}))
+	require.ErrorIs(t, err, ErrInvalidConfig)
+
+	// Legacy configs that raise session_ttl_hours above default 168h without setting session_max_ttl_hours auto-clamp.
+	clamped, err := LoadWithEnv("", envWithTestDB(map[string]string{
+		"WAYGATE_SESSION_TTL_HOURS": "240",
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, 240*time.Hour, clamped.SessionTTL())
+	assert.Equal(t, 240*time.Hour, clamped.SessionMaxTTL())
+
+	// Out-of-range session_max_ttl_hours fails closed.
+	bad := defaultValidConfig()
+	bad.SessionMaxTTLHours = MaxSessionMaxTTLHours + 1
+	require.ErrorIs(t, bad.Validate(), ErrInvalidConfig)
+
+	badZero := defaultValidConfig()
+	badZero.SessionMaxTTLHours = 0
+	require.ErrorIs(t, badZero.Validate(), ErrInvalidConfig)
+}

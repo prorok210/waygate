@@ -31,6 +31,8 @@ const (
 	CSRFTokenBytes               = 32
 	ChallengeTokenBytes          = 32
 	DefaultSessionTTL            = 24 * time.Hour
+	DefaultSessionMaxTTL         = 7 * 24 * time.Hour
+	DefaultSessionTouchInterval  = 5 * time.Minute
 	DefaultChallengeTTL          = 5 * time.Minute
 	DefaultStepUpGraceWindow     = 10 * time.Minute
 	MaxUserAgentRunes            = 256

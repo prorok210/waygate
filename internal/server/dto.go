@@ -61,15 +61,70 @@ type LoginResponse struct {
 
 // MeResponse is returned by GET /api/v1/auth/me.
 type MeResponse struct {
-	Admin           auth.AdminIdentity `json:"admin"`
-	CSRFToken       string             `json:"csrf_token"`
-	StepUpExpiresAt *time.Time         `json:"step_up_expires_at,omitempty"`
+	Admin                    auth.AdminIdentity `json:"admin"`
+	CSRFToken                string             `json:"csrf_token"`
+	StepUpExpiresAt          *time.Time         `json:"step_up_expires_at,omitempty"`
+	ElevatedUntil            *time.Time         `json:"elevated_until,omitempty"`
+	ElevatedSecondsRemaining int                `json:"elevated_seconds_remaining"`
+	RecoveryCodesRemaining   int                `json:"recovery_codes_remaining"`
 }
 
 // StepUpResponse is returned by POST /api/v1/auth/step-up.
 type StepUpResponse struct {
-	OK              bool      `json:"ok"`
-	StepUpExpiresAt time.Time `json:"step_up_expires_at"`
+	OK                       bool      `json:"ok"`
+	StepUpExpiresAt          time.Time `json:"step_up_expires_at"`
+	ElevatedUntil            time.Time `json:"elevated_until"`
+	ElevatedSecondsRemaining int       `json:"elevated_seconds_remaining"`
+}
+
+// StepUpLockResponse is returned by POST /api/v1/auth/step-up/lock.
+type StepUpLockResponse struct {
+	OK                       bool `json:"ok"`
+	ElevatedSecondsRemaining int  `json:"elevated_seconds_remaining"`
+}
+
+// TOTPRecoveryCodesResponse is returned by POST /api/v1/auth/totp/recovery-codes/regenerate.
+type TOTPRecoveryCodesResponse struct {
+	RecoveryCodes          []string `json:"recovery_codes"`
+	RecoveryCodesRemaining int      `json:"recovery_codes_remaining"`
+}
+
+// APITokenDTO is the secret-free representation of a scoped API token.
+type APITokenDTO = auth.APITokenInfo
+
+// CreateAPITokenResponse is returned (201 Created) once when creating a scoped API token.
+type CreateAPITokenResponse struct {
+	Token    string      `json:"token"`
+	APIToken APITokenDTO `json:"api_token"`
+}
+
+// ProxyTLSSelfCheckResponse reports proxy trust and TLS header diagnostics for the current request.
+type ProxyTLSSelfCheckResponse struct {
+	Status               string   `json:"status"`
+	DetectedClientIP     string   `json:"detected_client_ip"`
+	RemoteAddr           string   `json:"remote_addr"`
+	TrustProxyClient     bool     `json:"trust_proxy_client"`
+	ViaTrustedProxy      bool     `json:"via_trusted_proxy"`
+	TrustedProxiesCount  int      `json:"trusted_proxies_count"`
+	DirectTLS            bool     `json:"direct_tls"`
+	ForwardedProto       string   `json:"forwarded_proto"`
+	ForwardedForPresent  bool     `json:"forwarded_for_present"`
+	EffectiveHTTPS       bool     `json:"effective_https"`
+	SecureCookiesPolicy  string   `json:"secure_cookies_policy"`
+	SecureCookieResolved bool     `json:"secure_cookie_resolved"`
+	Warnings             []string `json:"warnings"`
+}
+
+// EncryptionHealthResponse reports database envelope encryption posture without exposing key material.
+type EncryptionHealthResponse struct {
+	Status           string         `json:"status"`
+	Configured       bool           `json:"configured"`
+	ActiveKeyID      string         `json:"active_key_id"`
+	StrictV2         bool           `json:"strict_v2"`
+	KeyringKeyCount  int            `json:"keyring_key_count"`
+	LegacyV1Rows     int            `json:"legacy_v1_rows"`
+	LegacyV1ByColumn map[string]int `json:"legacy_v1_by_column"`
+	Warnings         []string       `json:"warnings"`
 }
 
 // TOTPSetupResponse is returned by POST /api/v1/auth/totp/setup.

@@ -32,7 +32,63 @@ export const MOCK_ME: Schemas['MeResponse'] = {
     totp_enabled: true,
   },
   csrf_token: 'example-csrf-token-waygate',
+  elevated_seconds_remaining: 0,
+  recovery_codes_remaining: 8,
 };
+
+export const MOCK_PROXY_CHECK: Schemas['ProxyTLSSelfCheckResponse'] = {
+  status: 'ok',
+  detected_client_ip: '198.51.100.10',
+  remote_addr: '127.0.0.1',
+  trust_proxy_client: true,
+  via_trusted_proxy: true,
+  trusted_proxies_count: 2,
+  direct_tls: false,
+  forwarded_proto: 'https',
+  forwarded_for_present: true,
+  effective_https: true,
+  secure_cookies_policy: 'auto',
+  secure_cookie_resolved: true,
+  warnings: [],
+};
+
+export const MOCK_ENCRYPTION_HEALTH: Schemas['EncryptionHealthResponse'] = {
+  status: 'ok',
+  configured: true,
+  active_key_id: 'k2-9f4c1a0b',
+  strict_v2: true,
+  keyring_key_count: 1,
+  legacy_v1_rows: 0,
+  legacy_v1_by_column: {},
+  warnings: [],
+};
+
+export const MOCK_API_TOKENS: Schemas['APITokenDTO'][] = [
+  {
+    id: 1,
+    admin_id: 1,
+    name: 'ci-cluster-sync',
+    token_prefix: 'wg_pat_CI01ab',
+    scopes: ['read:nodes', 'read:chains', 'cluster:apply'],
+    allowed_cidrs: ['198.51.100.0/24'],
+    created_at: '2026-11-20T10:00:00Z',
+    last_used_at: '2026-12-02T14:40:00Z',
+    expires_at: '2027-02-20T10:00:00Z',
+    revoked_at: null,
+  },
+  {
+    id: 2,
+    admin_id: 1,
+    name: 'metrics-scraper',
+    token_prefix: 'wg_pat_MT99cd',
+    scopes: ['read:metrics', 'read:alerts'],
+    allowed_cidrs: [],
+    created_at: '2026-11-01T08:15:00Z',
+    last_used_at: null,
+    expires_at: null,
+    revoked_at: '2026-11-28T18:00:00Z',
+  },
+];
 
 export const MOCK_SESSIONS: Schemas['SessionInfoDTO'][] = [
   {

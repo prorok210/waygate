@@ -12,6 +12,8 @@ export const accountApi = {
     unwrapOpenApi(openapiClient.POST('/api/v1/auth/totp/enable', { body })),
   disableTotp: (body: Schemas['TOTPDisableRequest']) =>
     unwrapOpenApi(openapiClient.POST('/api/v1/auth/totp/disable', { body })),
+  regenerateRecoveryCodes: () =>
+    unwrapOpenApi(openapiClient.POST('/api/v1/auth/totp/recovery-codes/regenerate', { body: {} })),
   changePassword: (body: Schemas['ChangePasswordRequest']) =>
     unwrapOpenApi(openapiClient.POST('/api/v1/auth/change-password', { body })),
   listSessions: (options?: RequestOptions) =>

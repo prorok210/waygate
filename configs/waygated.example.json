@@ -30,6 +30,7 @@
   "transit_payload_probe_bytes": 0,
   "transit_payload_probe_url": "",
   "session_ttl_hours": 24,
+  "session_max_ttl_hours": 168,
   "secure_cookies": "auto",
   "trust_proxy_client": false,
   "trusted_proxies": [

@@ -50,6 +50,51 @@ func ClientIP(r *http.Request, trustProxy bool, trustedProxies ...netip.Prefix) 
 	return "unknown"
 }
 
+// ExactClientAddr extracts the trusted-proxy-aware client IP address without IPv6 /64 bucketing
+// (used for CIDR allow-lists and diagnostics). Returns an invalid netip.Addr when unavailable.
+func ExactClientAddr(r *http.Request, trustProxy bool, trustedProxies ...netip.Prefix) netip.Addr {
+	if r == nil {
+		return netip.Addr{}
+	}
+	remoteIP := ParseRemoteIP(r.RemoteAddr)
+	if trustProxy && IsTrustedProxyIP(remoteIP, trustedProxies) {
+		if len(r.Header.Values("X-Forwarded-For")) > 0 {
+			if ip, ok := extractClientXFF(r.Header, trustedProxies); ok {
+				return ip.Unmap()
+			}
+			if remoteIP.IsValid() {
+				return remoteIP.Unmap()
+			}
+			return netip.Addr{}
+		}
+		if xri, ok := extractRightmostXRealIP(r.Header); ok {
+			return xri.Unmap()
+		}
+	}
+	if remoteIP.IsValid() {
+		return remoteIP.Unmap()
+	}
+	return netip.Addr{}
+}
+
+// RightmostForwardedProto returns the rightmost non-empty X-Forwarded-Proto token, or "".
+func RightmostForwardedProto(r *http.Request) string {
+	if r == nil {
+		return ""
+	}
+	vals := r.Header.Values("X-Forwarded-Proto")
+	if len(vals) == 0 {
+		return ""
+	}
+	parts := strings.Split(vals[len(vals)-1], ",")
+	for i := len(parts) - 1; i >= 0; i-- {
+		if tok := strings.TrimSpace(parts[i]); tok != "" {
+			return strings.ToLower(tok)
+		}
+	}
+	return ""
+}
+
 // IsSecureRequest reports whether r arrived over direct TLS or via a trusted reverse proxy
 // advertising X-Forwarded-Proto: https (rightmost value wins, fail-closed on trailing empty value).
 func IsSecureRequest(r *http.Request, trustProxy bool, trustedProxies ...netip.Prefix) bool {

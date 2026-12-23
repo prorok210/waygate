@@ -32,6 +32,7 @@ const (
 	DefaultAgentTimeoutSec                = 15
 	DefaultProbeURL                       = "https://api.ipify.org"
 	DefaultSessionTTLHours                = 24
+	DefaultSessionMaxTTLHours             = 168 // 7 days absolute max session lifetime
 	DefaultSecureCookies                  = "auto"
 	DefaultTelegramAPIBaseURL             = "https://api.telegram.org"
 	DefaultSecurityWebhookRateLimitPerMin = 30
@@ -50,6 +51,7 @@ const (
 	MaxAgentTimeoutSec                = 60
 	MinSessionTTLHours                = 1
 	MaxSessionTTLHours                = 720
+	MaxSessionMaxTTLHours             = 2160 // 90 days absolute ceiling
 	MinSecurityWebhookRateLimitPerMin = 1
 	MaxSecurityWebhookRateLimitPerMin = 600
 	MinSecurityWebhookSecretBytes     = 16
@@ -251,6 +253,7 @@ type Config struct {
 	TransitPayloadProbeURL         string `json:"transit_payload_probe_url,omitempty"`
 
 	SessionTTLHours         int      `json:"session_ttl_hours"`
+	SessionMaxTTLHours      int      `json:"session_max_ttl_hours"`
 	SecureCookies           string   `json:"secure_cookies"`
 	TrustProxyClient        bool     `json:"trust_proxy_client"`
 	TrustedProxies          []string `json:"trusted_proxies"`
@@ -285,6 +288,7 @@ func Default() Config {
 		AgentTimeoutSec:      DefaultAgentTimeoutSec,
 		ProbeURL:             DefaultProbeURL,
 		SessionTTLHours:      DefaultSessionTTLHours,
+		SessionMaxTTLHours:   DefaultSessionMaxTTLHours,
 		SecureCookies:        DefaultSecureCookies,
 		TrustProxyClient:     false,
 		TrustedProxies:       DefaultTrustedProxies(),
@@ -529,6 +533,12 @@ func (c *Config) validateAuth() error {
 	if err := validateIntRange("session_ttl_hours", c.SessionTTLHours, MinSessionTTLHours, MaxSessionTTLHours); err != nil {
 		return err
 	}
+	if err := validateIntRange("session_max_ttl_hours", c.SessionMaxTTLHours, MinSessionTTLHours, MaxSessionMaxTTLHours); err != nil {
+		return err
+	}
+	if c.SessionMaxTTLHours < c.SessionTTLHours {
+		return fmt.Errorf("%w: session_max_ttl_hours (%d) must be >= session_ttl_hours (%d)", ErrInvalidConfig, c.SessionMaxTTLHours, c.SessionTTLHours)
+	}
 	c.SecureCookies = strings.ToLower(strings.TrimSpace(c.SecureCookies))
 	switch c.SecureCookies {
 	case "auto", "always", "never":
@@ -739,6 +749,11 @@ func (c *Config) SessionTTL() time.Duration {
 	return time.Duration(c.SessionTTLHours) * time.Hour
 }
 
+// SessionMaxTTL returns SessionMaxTTLHours as a time.Duration.
+func (c *Config) SessionMaxTTL() time.Duration {
+	return time.Duration(c.SessionMaxTTLHours) * time.Hour
+}
+
 type rawTelegramConfig struct {
 	Enabled        *bool    `json:"enabled"`
 	BotTokenFile   *string  `json:"bot_token_file"`
@@ -787,6 +802,7 @@ type rawConfig struct {
 	TransitPayloadProbeBytes       *int                      `json:"transit_payload_probe_bytes"`
 	TransitPayloadProbeURL         *string                   `json:"transit_payload_probe_url"`
 	SessionTTLHours                *int                      `json:"session_ttl_hours"`
+	SessionMaxTTLHours             *int                      `json:"session_max_ttl_hours"`
 	SecureCookies                  *string                   `json:"secure_cookies"`
 	TrustProxyClient               *bool                     `json:"trust_proxy_client"`
 	TrustedProxies                 *[]string                 `json:"trusted_proxies"`
@@ -905,6 +921,7 @@ func applyIntEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) er
 		{"WAYGATE_TRANSIT_PAYLOAD_PROBE_INTERVAL_SEC", &raw.TransitPayloadProbeIntervalSec},
 		{"WAYGATE_TRANSIT_PAYLOAD_PROBE_BYTES", &raw.TransitPayloadProbeBytes},
 		{"WAYGATE_SESSION_TTL_HOURS", &raw.SessionTTLHours},
+		{"WAYGATE_SESSION_MAX_TTL_HOURS", &raw.SessionMaxTTLHours},
 	}
 	for _, b := range bindings {
 		v, ok := lookup(b.env)
@@ -1106,6 +1123,12 @@ func materializeConfig(raw rawConfig) Config {
 	applyOpt(&cfg.TransitPayloadProbeBytes, raw.TransitPayloadProbeBytes)
 	applyOpt(&cfg.TransitPayloadProbeURL, raw.TransitPayloadProbeURL)
 	applyOpt(&cfg.SessionTTLHours, raw.SessionTTLHours)
+	if raw.SessionMaxTTLHours != nil {
+		cfg.SessionMaxTTLHours = *raw.SessionMaxTTLHours
+	} else if cfg.SessionMaxTTLHours < cfg.SessionTTLHours {
+		// Preserve backwards compatibility when session_ttl_hours exceeds 7d default without explicit max.
+		cfg.SessionMaxTTLHours = cfg.SessionTTLHours
+	}
 	applyOpt(&cfg.SecureCookies, raw.SecureCookies)
 	applyOpt(&cfg.TrustProxyClient, raw.TrustProxyClient)
 	if raw.TrustedProxies != nil {

@@ -70,7 +70,7 @@ export function useStepUpDialog({ requiresTotp, onVerify, onSuccess, onCancel }:
 
     try {
       const res = onVerify ? await onVerify(payload) : await authApi.stepUp(payload);
-      onSuccess(res?.step_up_expires_at);
+      onSuccess(res?.elevated_until ?? res?.step_up_expires_at);
     } catch (err) {
       if (err instanceof ApiError) {
         if (err.code === 'invalid_credentials') {

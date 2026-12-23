@@ -124,3 +124,43 @@ export const LightTheme = meta.story({
     await expect(document.documentElement.getAttribute('data-theme')).toBe('light');
   },
 });
+
+export const ElevatedSession = meta.story({
+  args: {
+    elevatedUntil: new Date(Date.now() + 9 * 60_000).toISOString(),
+    onLockStepUp: fn(),
+  },
+  play: async ({ canvas }) => {
+    await expect(canvas.getByTestId('elevated-session-pill')).toBeVisible();
+    await expect(canvas.getByTestId('elevated-session-pill')).toHaveTextContent(/Elevated/i);
+    await expect(canvas.getByTestId('elevated-session-pill')).toHaveTextContent(/Lock now/i);
+  },
+});
+
+export const ElevatedSessionMobile = meta.story({
+  args: {
+    elevatedUntil: new Date(Date.now() + 9 * 60_000).toISOString(),
+    onLockStepUp: fn(),
+  },
+  parameters: {
+    viewport: {
+      options: {
+        mobile390: {
+          name: 'Mobile 390×844',
+          styles: { width: '390px', height: '844px' },
+          type: 'mobile',
+        },
+      },
+    },
+  },
+  globals: {
+    viewport: { value: 'mobile390', isRotated: false },
+  },
+  play: async ({ canvas }) => {
+    const pill = canvas.getByTestId('elevated-session-pill');
+    const header = canvas.getByRole('banner');
+    await expect(pill).toBeVisible();
+    await expect(pill.getBoundingClientRect().height).toBeGreaterThanOrEqual(36);
+    await expect(header.scrollWidth).toBeLessThanOrEqual(header.clientWidth + 1);
+  },
+});

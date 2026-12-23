@@ -189,6 +189,14 @@ func (b *Box) StrictV2() bool {
 	return b.strictV2.Load()
 }
 
+// KeyringSize returns the total number of distinct encryption keys loaded in this Box keyring.
+func (b *Box) KeyringSize() int {
+	if b == nil {
+		return 0
+	}
+	return len(b.keysByKID)
+}
+
 // FormatAAD builds a canonical "<table>:<column>:<row_id>" AAD string.
 // Returns "" if any component is empty so callers fail closed on EncryptStringV2 / EncryptBytesV2.
 func FormatAAD(table, column, rowID string) string {

@@ -291,6 +291,19 @@ func ConsumeRecoveryCode(hashesJSON, candidate string) (string, bool, error) {
 	return string(out), true, nil
 }
 
+// CountRecoveryCodes returns the number of unused recovery code hashes stored in hashesJSON.
+func CountRecoveryCodes(hashesJSON string) (int, error) {
+	trimmed := strings.TrimSpace(hashesJSON)
+	if trimmed == "" || trimmed == "[]" {
+		return 0, nil
+	}
+	var entries []recoveryHashEntry
+	if err := json.Unmarshal([]byte(trimmed), &entries); err != nil {
+		return 0, fmt.Errorf("auth: decode recovery hashes: %w", err)
+	}
+	return len(entries), nil
+}
+
 func normalizeRecoveryCode(raw string) (string, bool) {
 	trimmed := strings.ToUpper(strings.TrimSpace(raw))
 	cleaned := strings.NewReplacer("-", "", " ", "").Replace(trimmed)

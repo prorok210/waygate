@@ -4,6 +4,7 @@ import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { ConfirmDialog, RouterRedirect, SubHeaderStrip, Tabs } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { AdminsSettingsTab } from '@/modules/admins';
+import { ApiTokensSettingsTab } from '@/modules/apiTokens';
 import { useOptionalAuth } from '@/modules/auth';
 import { useDirtyGuard } from '@/modules/live';
 import {
@@ -34,7 +35,8 @@ export function SettingsPage() {
     setTabDirty(dirty);
   }, []);
 
-  const tabTracksDirty = activeTab !== 'system' && activeTab !== 'dns' && activeTab !== 'admins';
+  const tabTracksDirty =
+    activeTab !== 'system' && activeTab !== 'dns' && activeTab !== 'admins' && activeTab !== 'api-tokens';
   const isDirty = !isLegacyMirrorsTab && tabTracksDirty && tabDirty;
 
   useDirtyGuard({
@@ -106,6 +108,16 @@ export function SettingsPage() {
             value: 'admins' as const,
             label: t('settings.tabs.admins'),
             content: <AdminsSettingsTab embedded />,
+          },
+        ]
+      : []),
+    ...(isOwner || activeTab === 'api-tokens'
+      ? [
+          {
+            id: 'settings-tab-api-tokens',
+            value: 'api-tokens' as const,
+            label: t('settings.tabs.apiTokens'),
+            content: <ApiTokensSettingsTab />,
           },
         ]
       : []),

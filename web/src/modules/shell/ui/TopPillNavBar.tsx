@@ -18,10 +18,13 @@ import {
 } from '@/common/ui';
 import type { DropdownMenuItemConfig } from '@/common/ui';
 import { LangSwitcher, useI18n, usePlural } from '@/i18n';
+import { ElevatedSessionPill } from './ElevatedSessionPill';
 import { ShellLiveStatus, ShellLiveStatusCompactButton } from './ShellLiveStatus';
 
 export interface TopPillNavBarProps {
   admin: Schemas['AdminIdentity'] | null;
+  elevatedUntil?: string | null;
+  onLockStepUp?: () => Promise<void> | void;
   sseState: SSEConnectionState;
   ssePaused?: boolean;
   onTogglePauseSSE?: () => void;
@@ -49,6 +52,8 @@ function getInitials(username: string): string {
 
 export function TopPillNavBar({
   admin,
+  elevatedUntil = null,
+  onLockStepUp,
   sseState,
   ssePaused,
   onTogglePauseSSE,
@@ -144,7 +149,11 @@ export function TopPillNavBar({
       </div>
 
       {/* Right utility cluster */}
-      <div className="flex shrink-0 items-center gap-2 sm:gap-1.5">
+      <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
+        {elevatedUntil && onLockStepUp ? (
+          <ElevatedSessionPill elevatedUntil={elevatedUntil} onLockNow={onLockStepUp} />
+        ) : null}
+
         {/* Compact inline Live connection indicator (Desktop/Tablet) */}
         <ShellLiveStatus
           state={sseState}

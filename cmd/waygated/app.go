@@ -531,10 +531,11 @@ func (a *App) initCoreStorage() error {
 	}
 
 	authMgr, err := auth.NewManager(auth.ManagerConfig{
-		Store:      st,
-		Cipher:     box,
-		SessionTTL: a.cfg.SessionTTL(),
-		Now:        a.clock,
+		Store:         st,
+		Cipher:        box,
+		SessionTTL:    a.cfg.SessionTTL(),
+		SessionMaxTTL: a.cfg.SessionMaxTTL(),
+		Now:           a.clock,
 	})
 	if err != nil {
 		_ = st.Close()
@@ -1184,6 +1185,15 @@ func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn, tunn
 	}
 	if a.revocationWatcher != nil {
 		a.spawnLoop(func() { a.revocationWatcher.Run(runCtx) })
+	}
+	if a.store != nil {
+		a.spawnLoop(func() {
+			_ = a.store.WatchAdminUnlocks(runCtx, func(username string) {
+				if a.adminSrv != nil {
+					a.adminSrv.UnlockAdminByUsername(runCtx, username)
+				}
+			})
+		})
 	}
 	if !a.disableMetricsCollector {
 		a.spawnLoop(func() { _ = a.collector.Run(runCtx) })

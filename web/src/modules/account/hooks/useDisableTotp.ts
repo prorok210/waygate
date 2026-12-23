@@ -9,7 +9,7 @@ import { accountKeys } from '../api/account.queries';
 import type { AccountApiErrorState } from './useChangePassword';
 
 export function useDisableTotp(onOpenChange: (open: boolean) => void) {
-  const { admin, csrfToken, setSession } = useAuth();
+  const { admin, csrfToken, setRecoveryCodesRemaining, setSession } = useAuth();
   const { toast } = useToast();
   const { t } = useI18n();
   const queryClient = useQueryClient();
@@ -43,6 +43,7 @@ export function useDisableTotp(onOpenChange: (open: boolean) => void) {
           res.csrf_token ?? csrfToken ?? '',
         );
       }
+      setRecoveryCodesRemaining(0);
       void queryClient.invalidateQueries({ queryKey: authKeys.me() });
       void queryClient.invalidateQueries({ queryKey: accountKeys.sessions() });
       toast({

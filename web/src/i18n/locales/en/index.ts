@@ -2,6 +2,7 @@ import type { DeepStringify } from '../../types';
 import { accountEn } from './account';
 import { adminsEn } from './admins';
 import { alertsEn } from './alerts';
+import { apiTokensEn } from './apiTokens';
 import { auditEn } from './audit';
 import { authEn } from './auth';
 import { chainsEn } from './chains';
@@ -42,6 +43,7 @@ export const en = {
   settings: settingsEn,
   mirrors: mirrorsEn,
   admins: adminsEn,
+  apiTokens: apiTokensEn,
   account: accountEn,
 } as const;
 

@@ -125,6 +125,35 @@ describe('SettingsPage (S17)', () => {
           },
         });
       }
+      if (url.endsWith('/api/v1/system/proxy-check')) {
+        return jsonResponse({
+          status: 'ok',
+          detected_client_ip: '198.51.100.10',
+          remote_addr: '127.0.0.1',
+          trust_proxy_client: true,
+          via_trusted_proxy: true,
+          trusted_proxies_count: 2,
+          direct_tls: false,
+          forwarded_proto: 'https',
+          forwarded_for_present: true,
+          effective_https: true,
+          secure_cookies_policy: 'auto',
+          secure_cookie_resolved: true,
+          warnings: [],
+        });
+      }
+      if (url.endsWith('/api/v1/system/encryption-health')) {
+        return jsonResponse({
+          status: 'ok',
+          configured: true,
+          active_key_id: 'k2-test',
+          strict_v2: true,
+          keyring_key_count: 1,
+          legacy_v1_rows: 0,
+          legacy_v1_by_column: {},
+          warnings: [],
+        });
+      }
       return jsonResponse({});
     });
 
@@ -647,7 +676,8 @@ describe('SettingsPage (S17)', () => {
     expect(screen.getByText('4 idle · 6 total')).toBeInTheDocument();
     expect(screen.getByText(/pg_dump/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    const dbRegion = screen.getByRole('region', { name: 'PostgreSQL Database' });
+    await user.click(within(dbRegion).getByRole('button', { name: 'Refresh' }));
 
     await waitFor(() => {
       expect(

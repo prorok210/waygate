@@ -50,6 +50,9 @@ func (s *Server) handleRoute(m *http.ServeMux, pattern string, policy routePolic
 		if !ok {
 			return
 		}
+		if !s.enforcePATPolicy(w, r, ac, pattern) {
+			return
+		}
 		if !s.requireRole(w, ac, minRole) {
 			return
 		}

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -117,6 +118,7 @@ func (a *App) initReverseTunnel(o *appOptions) error {
 		ResolveNode:      a.resolveTunnelNode,
 		EnrollHandler:    a.handleAgentEnroll,
 		SubProxyHandler:  subProxyFactory,
+		CertRenewHandler: a.handleTunnelCertRenew,
 		IsCertRevoked:    a.store.IsCertSerialRevoked,
 		TrustProxyClient: a.cfg.TrustProxyClient,
 		TrustedProxies:   trustedProxies,
@@ -422,6 +424,79 @@ func applyTunnelPeerDetectedIP(status *store.NodeRuntimeStatus, node *store.Node
 }
 
 var errEnrollPKIUnavailable = errors.New("internal CA is not available")
+
+func extractSignedCertMeta(signedCert *x509.Certificate) (string, time.Time, *time.Time) {
+	if signedCert == nil {
+		return "", time.Time{}, nil
+	}
+	var serialHex string
+	if signedCert.SerialNumber != nil {
+		if norm, nerr := store.NormalizeCertSerialHex(signedCert.SerialNumber.Text(16)); nerr == nil {
+			serialHex = norm
+		}
+	}
+	var notAfter time.Time
+	var notAfterPtr *time.Time
+	if !signedCert.NotAfter.IsZero() {
+		notAfter = signedCert.NotAfter.UTC()
+		notAfterPtr = &notAfter
+	}
+	return serialHex, notAfter, notAfterPtr
+}
+
+func (a *App) handleTunnelCertRenew(ctx context.Context, nodeID int64, agentIdentity string, req tunnel.CertRenewRequest) (*tunnel.CertRenewResponse, int, string, error) {
+	csrPEM := []byte(strings.TrimSpace(req.CSRPEM))
+	if len(csrPEM) == 0 {
+		return nil, http.StatusBadRequest, "bad_request", errors.New("csr_pem is required")
+	}
+	csrCN, err := tunnel.ParseAndVerifyCSRSubject(csrPEM)
+	if err != nil {
+		return nil, http.StatusBadRequest, "invalid_csr", errors.New("invalid ECDSA P-256 CSR")
+	}
+	if csrCN != agentIdentity {
+		_ = a.authMgr.Audit().Record(ctx, "agent:"+agentIdentity, "node.cert.renew.denied", "node", strconv.FormatInt(nodeID, 10), map[string]any{
+			"reason":   "cn_mismatch",
+			"csr_cn":   csrCN,
+			"agent_id": agentIdentity,
+		})
+		return nil, http.StatusForbidden, "cn_mismatch", errors.New("CSR common name does not match authenticated node identity")
+	}
+	node, err := a.store.GetNodeByID(ctx, nodeID)
+	if err != nil || node == nil || node.ConnectionMode != store.NodeConnectionModeReverse || !node.Enabled || node.AgentID != agentIdentity {
+		return nil, http.StatusForbidden, "forbidden", errors.New("node is not eligible for certificate renewal")
+	}
+	ca, err := pki.LoadCA(filepath.Join(a.cfg.PKIDir, "ca.crt"), filepath.Join(a.cfg.PKIDir, "ca.key"))
+	if err != nil {
+		return nil, http.StatusServiceUnavailable, "pki_unavailable", errors.New("internal CA is not available")
+	}
+	defer crypto.SecureZero(ca.KeyPEM)
+
+	certPEM, signedCert, err := pki.SignNodeClientCSR(
+		ca,
+		csrPEM,
+		agentIdentity,
+		pki.WithValidity(tunnel.DefaultRenewedCertValidity),
+		pki.WithClock(a.clock),
+	)
+	if err != nil {
+		return nil, http.StatusInternalServerError, "sign_failed", errors.New("failed to sign renewed certificate")
+	}
+	serialHex, notAfter, notAfterPtr := extractSignedCertMeta(signedCert)
+	if err := a.store.UpdateNodeCertMetadata(ctx, node.ID, serialHex, notAfterPtr); err != nil {
+		return nil, http.StatusInternalServerError, "metadata_update_failed", errors.New("failed to persist renewed certificate metadata")
+	}
+	_ = a.authMgr.Audit().Record(ctx, "agent:"+agentIdentity, "node.cert.renewed", "node", strconv.FormatInt(node.ID, 10), map[string]any{
+		"agent_id":             agentIdentity,
+		"cert_serial":          serialHex,
+		"previous_cert_serial": node.LastCertSerialHex,
+		"not_after":            notAfter.Format(time.RFC3339),
+	})
+	return &tunnel.CertRenewResponse{
+		NodeCertPEM: string(certPEM),
+		SerialHex:   serialHex,
+		NotAfter:    notAfter,
+	}, http.StatusOK, "", nil
+}
 
 func (a *App) handleAgentEnroll(ctx context.Context, req tunnel.EnrollRequest, remoteIP string) (*tunnel.EnrollResponse, int, string, error) {
 	rawToken := strings.TrimSpace(req.Token)

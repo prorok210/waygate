@@ -645,6 +645,47 @@ func (s *Store) ListActiveSessionsByAdminID(ctx context.Context, adminID int64, 
 	return out, nil
 }
 
+// ReplaceAdminRecoveryCodes atomically replaces an admin's encrypted recovery code hashes
+// inside a PostgreSQL transaction, verifying TOTP is enabled so a failed update never leaves 0 codes.
+func (s *Store) ReplaceAdminRecoveryCodes(ctx context.Context, adminID int64, recoveryHashesJSON string) error {
+	if adminID <= 0 {
+		return fmt.Errorf("%w: admin id must be > 0", ErrInvalidInput)
+	}
+	if strings.TrimSpace(recoveryHashesJSON) == "" || strings.TrimSpace(recoveryHashesJSON) == "[]" {
+		return fmt.Errorf("%w: recovery_hashes_json must not be empty", ErrInvalidInput)
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("store: begin replace recovery codes tx: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(ctx)
+		}
+	}()
+
+	var totpEnabled bool
+	if err := tx.QueryRow(ctx, `SELECT totp_enabled FROM admins WHERE id = $1 FOR UPDATE`, adminID).Scan(&totpEnabled); err != nil {
+		return mapDBError("store: lock admin for recovery code regenerate", err)
+	}
+	if !totpEnabled {
+		return fmt.Errorf("%w: TOTP is not enabled for admin", ErrInvalidInput)
+	}
+	tag, err := tx.Exec(ctx, `UPDATE admins SET recovery_hashes_json = $1, updated_at = $2 WHERE id = $3`, recoveryHashesJSON, nowUTC(), adminID)
+	if err != nil {
+		return mapDBError("store: replace recovery codes", err)
+	}
+	if err := requireAffected(tag); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("store: commit replace recovery codes tx: %w", err)
+	}
+	committed = true
+	return nil
+}
+
 // TouchSession updates last_seen_at for a session.
 func (s *Store) TouchSession(ctx context.Context, id int64, seenAt time.Time) error {
 	if seenAt.IsZero() {
@@ -657,6 +698,114 @@ func (s *Store) TouchSession(ctx context.Context, id int64, seenAt time.Time) er
 		return mapDBError("store: touch session", err)
 	}
 	return requireAffected(tag)
+}
+
+// TouchSessionAndExtend updates last_seen_at and extends expires_at atomically for sliding session TTLs.
+func (s *Store) TouchSessionAndExtend(ctx context.Context, id int64, seenAt, expiresAt time.Time) error {
+	if seenAt.IsZero() {
+		seenAt = nowUTC()
+	} else {
+		seenAt = utcTime(seenAt)
+	}
+	if expiresAt.IsZero() {
+		return fmt.Errorf("%w: session expires_at is required", ErrInvalidInput)
+	}
+	tag, err := s.pool.Exec(ctx, `UPDATE sessions SET last_seen_at = $1, expires_at = $2 WHERE id = $3`, seenAt, utcTime(expiresAt), id)
+	if err != nil {
+		return mapDBError("store: touch and extend session", err)
+	}
+	return requireAffected(tag)
+}
+
+// ClearSessionStepUpExpiresAt immediately clears step-up elevation on a specific session belonging to adminID.
+func (s *Store) ClearSessionStepUpExpiresAt(ctx context.Context, sessionID, adminID int64) error {
+	if sessionID <= 0 || adminID <= 0 {
+		return fmt.Errorf("%w: session_id and admin_id are required", ErrInvalidInput)
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE sessions SET step_up_expires_at = NULL WHERE id = $1 AND admin_id = $2`,
+		sessionID, adminID)
+	if err != nil {
+		return mapDBError("store: clear session step_up_expires_at", err)
+	}
+	return requireAffected(tag)
+}
+
+// AdminUnlockNotifyChannel is the PostgreSQL LISTEN/NOTIFY channel emitted by CLI break-glass unlocks.
+const AdminUnlockNotifyChannel = "waygate_admin_unlocks"
+
+const adminUnlockChannelExpr = `CASE WHEN current_schema() = 'public' THEN '` + AdminUnlockNotifyChannel + `' ELSE 'waygate_adm_unl_' || left(md5(current_schema()), 16) END`
+
+// NotifyAdminUnlock publishes a break-glass unlock notification so running waygated instances clear in-memory backoff counters.
+func (s *Store) NotifyAdminUnlock(ctx context.Context, username string) error {
+	if s == nil || s.pool == nil {
+		return fmt.Errorf("%w: store is not open", ErrInvalidInput)
+	}
+	clean := strings.ToLower(strings.TrimSpace(username))
+	if clean == "" {
+		return fmt.Errorf("%w: username is required", ErrInvalidInput)
+	}
+	_, err := s.pool.Exec(ctx, `SELECT pg_notify(`+adminUnlockChannelExpr+`, $1)`, clean)
+	if err != nil {
+		return mapDBError("store: notify admin unlock", err)
+	}
+	return nil
+}
+
+// WatchAdminUnlocks listens on PostgreSQL LISTEN/NOTIFY for break-glass unlock events until ctx is canceled.
+func (s *Store) WatchAdminUnlocks(ctx context.Context, onUnlock func(username string)) error {
+	if s == nil || s.pool == nil {
+		return fmt.Errorf("%w: store is not open", ErrInvalidInput)
+	}
+	if onUnlock == nil {
+		return nil
+	}
+	const reconnectBackoff = time.Second
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		_ = s.listenAdminUnlocksOnce(ctx, onUnlock)
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		timer := time.NewTimer(reconnectBackoff)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		case <-timer.C:
+		}
+	}
+}
+
+func (s *Store) listenAdminUnlocksOnce(ctx context.Context, onUnlock func(username string)) error {
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		_ = conn.Conn().Close(closeCtx)
+		cancel()
+		conn.Release()
+	}()
+	var channel string
+	if err := conn.QueryRow(ctx, `SELECT `+adminUnlockChannelExpr).Scan(&channel); err != nil {
+		return err
+	}
+	if _, err := conn.Exec(ctx, `LISTEN `+pgx.Identifier{channel}.Sanitize()); err != nil {
+		return err
+	}
+	for {
+		notif, err := conn.Conn().WaitForNotification(ctx)
+		if err != nil {
+			return err
+		}
+		if notif != nil && strings.TrimSpace(notif.Payload) != "" {
+			onUnlock(strings.ToLower(strings.TrimSpace(notif.Payload)))
+		}
+	}
 }
 
 // SetSessionStepUpExpiresAt records a step-up authentication grace-window expiry on a
