@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import { hasDirtyGuardForNode, hasDirtyGuardForScope } from '@/api/dirtyGuards';
 import {
   alertsKeys,
   clusterKeys,
@@ -9,7 +10,7 @@ import {
   nodesKeys,
   subscriptionsKeys,
 } from '@/api/queryKeys';
-import { SSEClient, hasDirtyGuardForNode, type SSEConnectionState } from '@/api/sseClient';
+import { SSEClient, type SSEConnectionState } from '@/api/sseClient';
 import type { Schemas, SSEEventMap, SSEEventType } from '@/api/types';
 import {
   SSEConnectionStateContext,
@@ -182,13 +183,17 @@ export function SSEProvider({
             (prev) => (prev ? { ...prev, active_alerts_count: ev.active_alerts_count } : undefined),
           );
         } else if (eventType === 'mirrors.updated') {
-          coalescer.schedule(mirrorsKeys.all());
-          coalescer.schedule(subscriptionsKeys.all());
+          if (!hasDirtyGuardForScope('subscription')) {
+            coalescer.schedule(mirrorsKeys.all());
+            coalescer.schedule(subscriptionsKeys.all());
+          }
         } else if (eventType === 'node_tls_certs.updated') {
           const ev = payload as Partial<Schemas['SSENodeTLSCertsUpdatedEvent']> | null | undefined;
           if (typeof ev?.node_id === 'number' && Number.isInteger(ev.node_id) && ev.node_id > 0) {
-            coalescer.schedule(nodesKeys.tlsCerts(ev.node_id), true);
-          } else {
+            if (!hasDirtyGuardForNode(ev.node_id)) {
+              coalescer.schedule(nodesKeys.tlsCerts(ev.node_id), true);
+            }
+          } else if (!hasDirtyGuardForScope('node')) {
             coalescer.schedule(nodesKeys.tlsCertsAll());
           }
         } else if (eventType === 'cluster_pending') {
@@ -204,8 +209,12 @@ export function SSEProvider({
         void queryClient.invalidateQueries({ queryKey: metricsKeys.summary(), exact: true });
         void queryClient.invalidateQueries({ queryKey: nodesKeys.lists() });
         void queryClient.invalidateQueries({ queryKey: alertsKeys.eventsAll() });
-        void queryClient.invalidateQueries({ queryKey: mirrorsKeys.all() });
-        void queryClient.invalidateQueries({ queryKey: nodesKeys.tlsCertsAll() });
+        if (!hasDirtyGuardForScope('subscription')) {
+          void queryClient.invalidateQueries({ queryKey: mirrorsKeys.all() });
+        }
+        if (!hasDirtyGuardForScope('node')) {
+          void queryClient.invalidateQueries({ queryKey: nodesKeys.tlsCertsAll() });
+        }
         void queryClient.invalidateQueries({ queryKey: clusterKeys.pending(), exact: true });
       },
       onUnauthorized,
