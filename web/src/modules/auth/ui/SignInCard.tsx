@@ -119,7 +119,7 @@ export function SignInCard({ className }: SignInCardProps = {}) {
         <div className="flex flex-col gap-3">
           <div className="flex items-center gap-3 text-fg-muted">
             <span className="h-px flex-1 bg-line-hairline" />
-            <span className="type-meta">{t('auth.passkeyDivider')}</span>
+            <span className="type-meta">{t('auth.passkeyDividerBelow')}</span>
             <span className="h-px flex-1 bg-line-hairline" />
           </div>
           <Button

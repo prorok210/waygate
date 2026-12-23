@@ -142,7 +142,8 @@ type NodeConfig struct {
 	RealitySNI   string
 	RealityDest  string
 	CoverTLSPort int
-	// ExitSNIMux is legacy/deprecated in favor of the managed SNI-mux sidecar supervised by DualProcessSupervisor.
+	// ExitSNIMux places the primary client listener on DirectPort instead of port 443
+	// so it can run behind an external SNI multiplexer.
 	ExitSNIMux                  bool
 	DirectPort                  int
 	TransitPort                 int

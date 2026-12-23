@@ -33,14 +33,16 @@ function LocationProbe() {
 function AuthTestHarness({
   initialPath = '/login',
   skipInitialBoot = true,
+  initialPasskeysEnabled = false,
 }: {
   initialPath?: string;
   skipInitialBoot?: boolean;
+  initialPasskeysEnabled?: boolean;
 }) {
   return (
     <I18nProvider initialLang="en">
       <ToastProvider>
-        <AuthProvider skipInitialBoot={skipInitialBoot}>
+        <AuthProvider skipInitialBoot={skipInitialBoot} initialPasskeysEnabled={initialPasskeysEnabled}>
           <TestMemoryRouter
             initialEntries={[initialPath]}
             routes={[
@@ -610,5 +612,42 @@ describe('Auth screens (S00, S01, S02)', () => {
       challenge_token: 'paste-challenge-token',
       code: '482910',
     });
+  });
+
+  it('SignInPage displays passkey divider below password form in EN and RU', async () => {
+    const user = userEvent.setup({ delay: null });
+    const pkcDesc = Object.getOwnPropertyDescriptor(window, 'PublicKeyCredential');
+    const credsDesc = Object.getOwnPropertyDescriptor(navigator, 'credentials');
+    Object.defineProperty(window, 'PublicKeyCredential', { value: class MockPKC {}, configurable: true });
+    Object.defineProperty(navigator, 'credentials', {
+      value: { create: vi.fn(), get: vi.fn() },
+      configurable: true,
+    });
+
+    try {
+      render(<AuthTestHarness initialPath="/login" skipInitialBoot initialPasskeysEnabled />);
+
+      const signInBtn = screen.getByRole('button', { name: 'Sign In' });
+      const divider = screen.getByText('or use passkey');
+      const passkeyBtn = screen.getByRole('button', { name: 'Sign in with Passkey' });
+
+      expect(signInBtn.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(divider.compareDocumentPosition(passkeyBtn) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+      await user.click(screen.getByRole('radio', { name: /Русский|RU/i }));
+      expect(screen.getByText('или войдите по ключу')).toBeInTheDocument();
+      expect(screen.queryByText('или введите пароль')).not.toBeInTheDocument();
+    } finally {
+      if (pkcDesc) {
+        Object.defineProperty(window, 'PublicKeyCredential', pkcDesc);
+      } else {
+        delete (window as unknown as { PublicKeyCredential?: unknown }).PublicKeyCredential;
+      }
+      if (credsDesc) {
+        Object.defineProperty(navigator, 'credentials', credsDesc);
+      } else {
+        delete (navigator as unknown as { credentials?: unknown }).credentials;
+      }
+    }
   });
 });

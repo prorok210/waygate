@@ -30,7 +30,7 @@ function findBlockingChainsForGateway(
     if (usedAtChain || usedAtHop) {
       matches.push({
         label: `${chain.name} (${chain.enabled ? enabledLabel : disabledLabel})`,
-        to: `/chains?chain=${chain.id}`,
+        to: `/chains/${chain.id}`,
       });
     }
   }

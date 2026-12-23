@@ -128,7 +128,7 @@ func main() {
 
 func run(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		_, _ = fmt.Fprintln(stderr, "usage: waygate-agent <version|serve|join>")
+		_, _ = fmt.Fprintln(stderr, "usage: waygate-agent <version|serve|join|upgrade>")
 		return 2
 	}
 
@@ -139,21 +139,21 @@ func run(args []string, stdout, stderr io.Writer) int {
 	case "serve":
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
-		if err := runServe(ctx, args[1:], os.Getenv, stderr); err != nil {
-			_, _ = fmt.Fprintf(stderr, "waygate-agent: %s\n", agent.SanitizeError(err))
-			return 1
-		}
-		return 0
+		return handleServeExit(runServe(ctx, args[1:], os.Getenv, stderr), stderr)
 	case "join":
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
-		if err := runJoin(ctx, args[1:], os.Getenv, stdout, stderr); err != nil {
+		return handleServeExit(runJoin(ctx, args[1:], os.Getenv, stdout, stderr), stderr)
+	case "upgrade":
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		if err := runUpgrade(ctx, args[1:], stdout, stderr); err != nil {
 			_, _ = fmt.Fprintf(stderr, "waygate-agent: %s\n", agent.SanitizeError(err))
 			return 1
 		}
 		return 0
 	default:
-		_, _ = fmt.Fprintln(stderr, "usage: waygate-agent <version|serve|join>")
+		_, _ = fmt.Fprintln(stderr, "usage: waygate-agent <version|serve|join|upgrade>")
 		return 2
 	}
 }
@@ -766,7 +766,7 @@ func buildCoreRuntime(cfg AgentConfig, errLog *log.Logger) (*agent.CoreControlle
 	return coreCtrl, coreInstaller, sup, nil
 }
 
-func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, *agent.CoreController, *pki.ServerTLSReloader, io.Closer, error) {
+func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger, requestRestart func()) (*agent.Server, *agent.CoreController, *pki.ServerTLSReloader, io.Closer, error) {
 	reloader, err := pki.NewServerTLSReloader(
 		cfg.CACertPath,
 		cfg.ServerCertPath,
@@ -776,44 +776,47 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 	if err != nil {
 		return nil, nil, nil, nil, fmt.Errorf("load mTLS certificates: %w", err)
 	}
-
 	coreCtrl, coreInstaller, sup, err := buildCoreRuntime(cfg, errLog)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
+	cleanup := multiCloser{coreInstaller, coreCtrl, sup}
+	srv, acmeSrv, err := buildDirectAgentServer(cfg, reloader, coreCtrl, coreInstaller, errLog, requestRestart)
+	if err != nil {
+		_ = cleanup.Close()
+		return nil, nil, nil, nil, err
+	}
+	return srv, coreCtrl, reloader, multiCloser{coreInstaller, coreCtrl, sup, acmeChallengeCloser{acmeSrv}}, nil
+}
 
+func buildDirectAgentServer(
+	cfg AgentConfig,
+	reloader *pki.ServerTLSReloader,
+	coreCtrl *agent.CoreController,
+	coreInstaller *agent.CoreInstaller,
+	errLog *log.Logger,
+	requestRestart func(),
+) (*agent.Server, *agent.MirrorServer, error) {
 	probeLauncher := &agent.ExecProbeLauncher{XrayBin: cfg.XrayBin, CoresDir: cfg.CoresDir}
 	prober, err := agent.NewProber(agent.ProberConfig{
 		Launcher:        probeLauncher,
 		DefaultProbeURL: cfg.ProbeDefaultURL,
 	})
 	if err != nil {
-		_ = coreInstaller.Close()
-		_ = coreCtrl.Close()
-		_ = sup.Close()
-		return nil, nil, nil, nil, err
+		return nil, nil, err
 	}
-	transitProber := agent.NewTransitProber(agent.TransitProberConfig{Launcher: probeLauncher})
-
-	sysMetrics := agent.NewSysMetricsCollector(agent.SysMetricsConfig{
-		ProcRoot: cfg.ProcRoot,
-		DiskPath: cfg.DiskPath,
-	})
-
-	tlsCertStore, err := agent.NewTLSCertStore(agent.TLSCertStoreConfig{
-		CertsDir: cfg.TLSCertsDir,
-	})
+	tlsCertStore, err := agent.NewTLSCertStore(agent.TLSCertStoreConfig{CertsDir: cfg.TLSCertsDir})
 	if err != nil {
-		_ = coreInstaller.Close()
-		_ = coreCtrl.Close()
-		_ = sup.Close()
-		return nil, nil, nil, nil, err
+		return nil, nil, err
+	}
+	selfUpdater, err := newAgentSelfUpdater()
+	if err != nil {
+		return nil, nil, err
 	}
 	acmeChallengeSrv := agent.NewMirrorServer(agent.MirrorServerConfig{
 		ListenHost: cfg.MirrorListenHost,
 		ErrorLog:   errLog,
 	})
-
 	srv, err := agent.NewServer(agent.ServerConfig{
 		ListenAddr:    cfg.ListenAddr,
 		Role:          cfg.Role,
@@ -821,26 +824,26 @@ func buildServerFromConfig(cfg AgentConfig, errLog *log.Logger) (*agent.Server, 
 		TLSConfig:     reloader.TLSConfig(),
 		CoreManager:   coreCtrl,
 		CoreInstaller: coreInstaller,
-		SysMetrics:    sysMetrics,
+		SysMetrics:    agent.NewSysMetricsCollector(agent.SysMetricsConfig{ProcRoot: cfg.ProcRoot, DiskPath: cfg.DiskPath}),
 		Prober:        prober,
-		TransitProber: transitProber,
+		TransitProber: agent.NewTransitProber(agent.TransitProberConfig{Launcher: probeLauncher}),
 		CertExpiryFn: func() *float64 {
 			days := reloader.MinExpiryDays(time.Now().UTC())
 			return &days
 		},
-		ErrorLog:      errLog,
-		TLSCertStore:  tlsCertStore,
-		TLSCertsDir:   cfg.TLSCertsDir,
-		ACMEChallenge: acmeChallengeSrv,
+		ErrorLog:       errLog,
+		TLSCertStore:   tlsCertStore,
+		TLSCertsDir:    cfg.TLSCertsDir,
+		ACMEChallenge:  acmeChallengeSrv,
+		SelfUpdater:    selfUpdater,
+		KeepCoreOnExit: cfg.KeepCoreOnExit,
+		RequestRestart: requestRestart,
 	})
 	if err != nil {
 		closeACMEChallengeServer(acmeChallengeSrv)
-		_ = coreInstaller.Close()
-		_ = coreCtrl.Close()
-		_ = sup.Close()
-		return nil, nil, nil, nil, err
+		return nil, nil, err
 	}
-	return srv, coreCtrl, reloader, multiCloser{coreInstaller, coreCtrl, sup, acmeChallengeCloser{acmeChallengeSrv}}, nil
+	return srv, acmeChallengeSrv, nil
 }
 
 type multiCloser []io.Closer
@@ -885,19 +888,21 @@ func runServe(ctx context.Context, args []string, getenv func(string) string, st
 	if cfg.Mode == agentModeReverse {
 		return runReverseServe(ctx, cfg, errLog, stderr)
 	}
-	srv, coreCtrl, reloader, closer, err := buildServerFromConfig(cfg, errLog)
+	serveCtx, cancelServe, restartRequested, requestRestart := newServeRestartContext(ctx)
+	defer cancelServe()
+	srv, coreCtrl, reloader, closer, err := buildServerFromConfig(cfg, errLog, requestRestart)
 	if err != nil {
 		return err
 	}
 	defer func() {
 		_ = closer.Close()
 	}()
-	coreCtrl.StartRuntime(ctx)
+	coreCtrl.StartRuntime(serveCtx)
 
 	sighupCh := make(chan os.Signal, 1)
 	signal.Notify(sighupCh, syscall.SIGHUP)
 	sighupDone := make(chan struct{})
-	reloadCtx, cancelReload := context.WithCancel(ctx)
+	reloadCtx, cancelReload := context.WithCancel(serveCtx)
 	go func() {
 		defer close(sighupDone)
 		defer signal.Stop(sighupCh)
@@ -919,5 +924,9 @@ func runServe(ctx context.Context, args []string, getenv func(string) string, st
 		<-sighupDone
 	}()
 
-	return srv.ListenAndServe(ctx)
+	err = srv.ListenAndServe(serveCtx)
+	if restartRequested.Load() {
+		return errSelfUpdateRestart
+	}
+	return err
 }

@@ -3,7 +3,7 @@ import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatHostPort } from '@/common/format';
 import { blockNonDigitKeyDown } from '@/common/numericInput';
-import { FormField, Select, TextInput } from '@/common/ui';
+import { FormField, SegmentedControl, Select, Switch, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainDraft } from '../model/chainDraft';
 import { getNodeClientInbounds, resolveNodeClientInbound } from '../model/clientInboundValidation';
@@ -135,41 +135,29 @@ export function ChainMetadataForm({
         </FormField>
 
         <div className="flex flex-col gap-1.5">
-          <span className="type-table min-h-[1.25rem] leading-tight text-fg">
+          <label htmlFor="chain-enabled-switch" className="type-table min-h-[1.25rem] leading-tight text-fg">
             {t('chains.fieldEnabledLabel')}
-          </span>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={draft.enabled}
-            disabled={!canMutate}
-            data-testid="chain-enabled-switch"
-            onClick={() => onEnabledChange(!draft.enabled)}
+          </label>
+          <div
             className={cn(
-              'waygate-touch-target inline-flex h-11 items-center justify-between gap-3 rounded-md border px-3 text-left transition-[border-color,background-color] duration-150 disabled:cursor-not-allowed disabled:opacity-60 md:h-10',
+              'inline-flex h-11 items-center justify-between gap-3 rounded-md border px-3 transition-[border-color,background-color] duration-150 md:h-10',
               draft.enabled
                 ? 'border-ok/40 bg-ok-tint/50 text-fg'
                 : 'border-line-control bg-input text-fg-secondary',
+              !canMutate && 'opacity-60',
             )}
           >
             <span className="type-table font-medium">
               {draft.enabled ? t('common.enabled') : t('common.disabled')}
             </span>
-            <span
-              aria-hidden="true"
-              className={cn(
-                'relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-150',
-                draft.enabled ? 'border-ok/50 bg-ok/30' : 'border-line-rim bg-elevated',
-              )}
-            >
-              <span
-                className={cn(
-                  'inline-block size-3.5 rounded-full transition-transform duration-150',
-                  draft.enabled ? 'translate-x-4 bg-ok' : 'translate-x-0.5 bg-fg-muted',
-                )}
-              />
-            </span>
-          </button>
+            <Switch
+              id="chain-enabled-switch"
+              data-testid="chain-enabled-switch"
+              checked={draft.enabled}
+              disabled={!canMutate}
+              onCheckedChange={onEnabledChange}
+            />
+          </div>
         </div>
       </div>
 
@@ -186,38 +174,19 @@ export function ChainMetadataForm({
               *
             </span>
           </span>
-          <div
-            role="group"
+          <SegmentedControl<Schemas['ChainEgressMode']>
             aria-label={t('chains.fieldEgressMode')}
-            className="grid grid-cols-3 gap-1 rounded-md border border-line-control bg-input p-1"
-          >
-            {(['direct', 'gateway', 'blackhole'] as const).map((mode) => {
-              const active = draft.egressMode === mode;
-              const label =
-                mode === 'direct'
-                  ? t('chains.egressDirect')
-                  : mode === 'gateway'
-                    ? t('chains.egressGateway')
-                    : t('chains.egressBlackhole');
-              return (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-pressed={active}
-                  disabled={!canMutate}
-                  onClick={() => onEgressModeChange(mode)}
-                  className={cn(
-                    'waygate-touch-target h-8 rounded-sm border px-2.5 text-[0.8125rem] font-medium transition-[background-color,color,border-color] duration-150 ease-out disabled:cursor-not-allowed disabled:opacity-60',
-                    active
-                      ? 'border-accent-signal/55 bg-accent-tint/60 text-fg'
-                      : 'border-transparent bg-transparent text-fg-secondary hover:bg-elevated/60 hover:text-fg',
-                  )}
-                >
-                  {label}
-                </button>
-              );
-            })}
-          </div>
+            fullWidth
+            size="md"
+            disabled={!canMutate}
+            value={draft.egressMode}
+            onValueChange={onEgressModeChange}
+            options={[
+              { value: 'direct', label: t('chains.egressDirect') },
+              { value: 'gateway', label: t('chains.egressGateway') },
+              { value: 'blackhole', label: t('chains.egressBlackhole') },
+            ]}
+          />
         </div>
 
         {draft.egressMode === 'gateway' ? (

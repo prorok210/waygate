@@ -120,7 +120,7 @@ export function ProviderBoundNodesCell({
                       e.stopPropagation();
                       onSelectNode(node);
                     }}
-                    className="type-mono-sm flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1 text-left text-fg transition-colors hover:bg-white/6 focus-visible:outline-2 focus-visible:outline-focus-ring"
+                    className="type-mono-sm flex w-full items-center justify-between gap-2 rounded-sm px-2 py-1 text-left text-fg transition-colors hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-focus-ring"
                   >
                     <span className="min-w-0 truncate">{node.name}</span>
                   </button>

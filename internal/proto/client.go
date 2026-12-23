@@ -800,6 +800,44 @@ func (c *AgentClient) GetCoreInstallStatus(ctx context.Context) (*InstallCoreSta
 	return &resp, nil
 }
 
+// SelfUpdate calls POST /agent/v1/self-update using the transfer client timeout
+// so the agent can download, verify, smoke-check, and atomically swap its binary.
+func (c *AgentClient) SelfUpdate(ctx context.Context, req *SelfUpdateRequest) (*SelfUpdateResponse, error) {
+	if c == nil || c.transferClient == nil {
+		return nil, ErrInvalidClientConfig
+	}
+	if ctx == nil {
+		return nil, fmt.Errorf("%w: context is required", ErrInvalidRequest)
+	}
+	if req == nil {
+		return nil, fmt.Errorf("%w: self-update request is required", ErrInvalidRequest)
+	}
+	ver := strings.TrimSpace(req.Version)
+	if ver != req.Version {
+		return nil, fmt.Errorf("%w: version must not contain surrounding whitespace", ErrInvalidRequest)
+	}
+	if strings.ContainsAny(ver, `/\`) || strings.Contains(ver, "..") {
+		return nil, fmt.Errorf("%w: version contains forbidden path characters", ErrInvalidRequest)
+	}
+	payload := &SelfUpdateRequest{
+		Version: ver,
+		Restart: req.Restart,
+	}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("%w: failed to encode request", ErrInvalidRequest)
+	}
+	httpReq, err := c.buildAgentJSONRequest(ctx, http.MethodPost, PathSelfUpdate, encoded, true, false, nil)
+	if err != nil {
+		return nil, err
+	}
+	var resp SelfUpdateResponse
+	if _, err := c.executeRequestWithLimit(c.transferClient, httpReq, PathSelfUpdate, c.maxResponseBytes, &resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
+}
+
 func validateInstallCoreRequest(req *InstallCoreRequest) (*InstallCoreRequest, error) {
 	if req == nil {
 		return nil, fmt.Errorf("%w: install core request is required", ErrInvalidRequest)

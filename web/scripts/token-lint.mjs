@@ -68,6 +68,194 @@ const TW_ARBITRARY_RADIUS_RE = /\brounded(?:-[trblsexy]{1,2})?-\[\d+(?:\.\d+)?(?
 
 const TW_ARBITRARY_SHADOW_RE = /\b(?:drop-)?shadow-\[[^\]\n]+\]/gi;
 
+const TW_PALETTE_NAMES =
+  'slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose';
+
+const TW_COLOR_PREFIX =
+  '(?:bg|text|border(?:-[trblsexy])?|outline|ring|fill|stroke|accent|caret|divide|decoration|placeholder|from|via|to|shadow)';
+
+const TW_TOKEN_PREFIX =
+  '(?:bg|text|border(?:-[trblsexy])?|outline|ring|fill|stroke|accent|caret|divide|decoration|placeholder|from|via|to)';
+
+const TW_OPACITY_SUFFIX = '(?:\\/(?:[0-9]+|\\[[^\\]\\n]+\\]))?';
+
+// Bare bg-white is permitted solely for high-contrast QR code quiet zones;
+// all opacity-modified white/black utilities, bg-black, text/border white/black,
+// and raw Tailwind palette names are forbidden.
+const TW_NAMED_COLOR_RE = new RegExp(
+  `(?:^|[\\s'"\`(:!])((?:${TW_COLOR_PREFIX})-(?:(?:${TW_PALETTE_NAMES})(?:-(?:50|100|200|300|400|500|600|700|800|900|950))?${TW_OPACITY_SUFFIX}|(?:white|black)\\/(?:[0-9]+|\\[[^\\]\\n]+\\]))|(?:border(?:-[trblsexy])?|text|outline|ring|fill|stroke|accent|caret|divide|decoration|placeholder|from|via|to|shadow)-(?:white|black)|bg-black)(?=$|[\\s'"\`):;!])`,
+  'g',
+);
+
+const TW_TOKEN_CLASS_RE = new RegExp(
+  `(?:^|[\\s'"\`(:!])((${TW_TOKEN_PREFIX})-([a-z][a-z0-9-]*)${TW_OPACITY_SUFFIX})(?=$|[\\s'"\`):;!])`,
+  'g',
+);
+
+const TW_NAMED_COLOR_NAME_RE = new RegExp(
+  `^(?:white|black|(?:${TW_PALETTE_NAMES})(?:-(?:50|100|200|300|400|500|600|700|800|900|950))?)$`,
+);
+
+const TW_BUILTIN_UTILITY_NAMES = new Set([
+  'transparent',
+  'current',
+  'inherit',
+  'auto',
+  'none',
+  'solid',
+  'dashed',
+  'dotted',
+  'double',
+  'hidden',
+  'collapse',
+  'separate',
+  'fixed',
+  'local',
+  'scroll',
+  'clip',
+  'contain',
+  'cover',
+  'no-repeat',
+  'repeat',
+  'center',
+  'top',
+  'bottom',
+  'left',
+  'right',
+  'xs',
+  'sm',
+  'base',
+  'lg',
+  'xl',
+  '2xl',
+  '3xl',
+  '4xl',
+  '5xl',
+  '6xl',
+  '7xl',
+  '8xl',
+  '9xl',
+  'wrap',
+  'nowrap',
+  'balance',
+  'pretty',
+  'ellipsis',
+  '0',
+  '1',
+  '2',
+  '4',
+  '8',
+  'x',
+  'y',
+  't',
+  'b',
+  'l',
+  'r',
+  's',
+  'e',
+  'spacing',
+  'inset',
+  'offset',
+  'reverse',
+  'wavy',
+  'from-font',
+  'slice',
+  'clone',
+  'underline',
+  'overline',
+  'line-through',
+  'no-underline',
+  'thick',
+  'thin',
+  'medium',
+  'round',
+  'square',
+  'butt',
+]);
+
+const TW_BUILTIN_PREFIX_RE =
+  /^(?:gradient-|linear-|radial-|conic-|repeat-|origin-|opacity-|blend-|shadow-|decoration-|align-|overflow-|spacing-|offset-|inset-|t-|b-|l-|r-|x-|y-|s-|e-|size-|clip-|pos-)/;
+
+export function extractThemeColorTokens(tokensCss) {
+  const themeMatch = tokensCss.match(/@theme\s*\{([\s\S]*?)\r?\n\}/);
+  if (!themeMatch) {
+    return new Set();
+  }
+  return new Set([...themeMatch[1].matchAll(/--color-([a-z0-9-]+)\s*:/gi)].map((m) => m[1]));
+}
+
+export async function loadThemeColorTokens(rootDir = webRoot) {
+  const tokensPath = path.resolve(rootDir, 'src/styles/tokens.css');
+  const css = await fs.readFile(tokensPath, 'utf8');
+  return extractThemeColorTokens(css);
+}
+
+function collectGroupMatches(masked, regex, rule, filePath, seen) {
+  const results = [];
+  regex.lastIndex = 0;
+  let match;
+  while ((match = regex.exec(masked)) !== null) {
+    const snippet = match[1];
+    const startOffset = match.index + match[0].indexOf(snippet);
+    const { line, col } = getLineCol(masked, startOffset);
+    const dedupKey = `${rule}:${line}:${col}`;
+    if (!seen.has(dedupKey)) {
+      seen.add(dedupKey);
+      results.push({ file: filePath, line, col, rule, snippet });
+    }
+  }
+  return results;
+}
+
+const NON_TOKEN_EXACT_MATCHES = new Set([
+  'fill-rule',
+  'fill-opacity',
+  'stroke-width',
+  'stroke-linecap',
+  'stroke-linejoin',
+  'stroke-opacity',
+]);
+
+const TEST_ID_ATTR_BEFORE_RE = /data-testid\s*=\s*['"`]$/;
+
+function collectUnknownColorTokens(masked, filePath, seen, colorTokens) {
+  if (!colorTokens || colorTokens.size === 0) {
+    return [];
+  }
+  const results = [];
+  TW_TOKEN_CLASS_RE.lastIndex = 0;
+  let match;
+  while ((match = TW_TOKEN_CLASS_RE.exec(masked)) !== null) {
+    const fullClass = match[1];
+    const name = match[3];
+    const startOffset = match.index + match[0].indexOf(fullClass);
+    const before = masked.slice(Math.max(0, startOffset - 24), startOffset);
+    if (
+      NON_TOKEN_EXACT_MATCHES.has(fullClass) ||
+      TEST_ID_ATTR_BEFORE_RE.test(before) ||
+      colorTokens.has(name) ||
+      TW_NAMED_COLOR_NAME_RE.test(name) ||
+      TW_BUILTIN_UTILITY_NAMES.has(name) ||
+      TW_BUILTIN_PREFIX_RE.test(name)
+    ) {
+      continue;
+    }
+    const { line, col } = getLineCol(masked, startOffset);
+    const dedupKey = `no-unknown-color-token:${line}:${col}`;
+    if (!seen.has(dedupKey)) {
+      seen.add(dedupKey);
+      results.push({
+        file: filePath,
+        line,
+        col,
+        rule: 'no-unknown-color-token',
+        snippet: fullClass,
+      });
+    }
+  }
+  return results;
+}
+
 function collectMatches(masked, regex, rule, filePath, seen) {
   const results = [];
   regex.lastIndex = 0;
@@ -89,7 +277,7 @@ function collectMatches(masked, regex, rule, filePath, seen) {
   return results;
 }
 
-export function lintSource(content, filePath) {
+export function lintSource(content, filePath, { colorTokens } = {}) {
   const ext = path.extname(filePath).toLowerCase();
   if (!SCANNABLE_EXTS.has(ext)) {
     return [];
@@ -106,6 +294,10 @@ export function lintSource(content, filePath) {
 
   violations.push(...collectMatches(masked, TW_ARBITRARY_SHADOW_RE, 'no-arbitrary-shadow', filePath, seen));
   violations.push(...collectMatches(masked, TW_ARBITRARY_RADIUS_RE, 'no-arbitrary-radius', filePath, seen));
+  violations.push(
+    ...collectGroupMatches(masked, TW_NAMED_COLOR_RE, 'no-named-tailwind-color', filePath, seen),
+  );
+  violations.push(...collectUnknownColorTokens(masked, filePath, seen, colorTokens));
 
   // Avoid double-reporting arbitrary shadow as arbitrary color
   const maskedWithoutShadows = masked.replace(TW_ARBITRARY_SHADOW_RE, replaceWithSpaces);
@@ -172,6 +364,12 @@ async function walkFiles(targetPath, rootDir, out) {
 }
 
 export async function runTokenLint({ rootDir = webRoot, scopes = [] } = {}) {
+  const colorTokens = await loadThemeColorTokens(rootDir);
+  if (colorTokens.size === 0) {
+    throw new Error(
+      'token-lint failed: could not extract any --color-* tokens from src/styles/tokens.css @theme block.',
+    );
+  }
   const targets =
     scopes.length > 0 ? scopes.map((s) => path.resolve(rootDir, s)) : [path.resolve(rootDir, 'src')];
 
@@ -188,7 +386,7 @@ export async function runTokenLint({ rootDir = webRoot, scopes = [] } = {}) {
   const violations = [];
   for (const [rel, abs] of [...uniqueFiles.entries()].sort((a, b) => a[0].localeCompare(b[0]))) {
     const content = await fs.readFile(abs, 'utf8');
-    violations.push(...lintSource(content, rel));
+    violations.push(...lintSource(content, rel, { colorTokens }));
   }
 
   return {

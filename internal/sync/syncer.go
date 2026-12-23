@@ -205,9 +205,8 @@ type ClusterSyncer struct {
 	transitCacheMu sync.RWMutex
 	transitCache   map[int64]transitEvalResult
 
-	beforeStatusReloadHook   func(userID int64) // test-only hook for deterministic TOCTOU tests
-	beforePendingComputeHook func()             // test-only hook for deterministic singleflight tests
-	coreDownload             coreDownloadHooks  // test-only hooks for proxy_via_cp download tests
+	beforePendingComputeHook func()            // test-only hook for deterministic singleflight tests
+	coreDownload             coreDownloadHooks // test-only hooks for proxy_via_cp download tests
 
 	nodeLocksMu         sync.Mutex
 	nodeLocks           map[int64]*nodeLockEntry
@@ -937,10 +936,6 @@ func (s *ClusterSyncer) SetOnTokenDeactivated(fn func(token string)) {
 
 func (s *ClusterSyncer) ApplyNodeTraffic(ctx context.Context, ts int64, nodes []metrics.NodeTrafficSnapshot) error {
 	return s.getQuotas().ApplyNodeTraffic(ctx, ts, nodes)
-}
-
-func (s *ClusterSyncer) ApplyTrafficAndQuotas(ctx context.Context, deltas []metrics.TrafficDelta, now time.Time) error {
-	return s.getQuotas().ApplyTrafficAndQuotas(ctx, deltas, now)
 }
 
 func (s *ClusterSyncer) InstallNodeCore(ctx context.Context, nodeID int64, req CoreInstallRequest) (*CoreInstallResult, error) {

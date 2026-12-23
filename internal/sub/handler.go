@@ -839,9 +839,19 @@ func (h *subHandler) lookupProfile(w http.ResponseWriter, r *http.Request, token
 	return profile, true
 }
 
+func resolveHTMLRequestLang(r *http.Request) string {
+	if r != nil {
+		if q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("lang"))); q == LangEN || q == LangRU {
+			return q
+		}
+		return r.Header.Get("Accept-Language")
+	}
+	return ""
+}
+
 func (h *subHandler) serveInactiveProfile(w http.ResponseWriter, r *http.Request, profile *Profile, format Format, now time.Time) {
 	if format == FormatHTML {
-		htmlBody, csp, renderErr := RenderHTMLWithCSP(profile, now, r.Header.Get("Accept-Language"))
+		htmlBody, csp, renderErr := RenderHTMLWithCSP(profile, now, resolveHTMLRequestLang(r))
 		if renderErr != nil {
 			h.logEvent(r.Context(), slog.LevelError, "subscription_render_failed", "format", string(format))
 			writePlainError(w, r, http.StatusInternalServerError, "internal server error\n")
@@ -1059,7 +1069,7 @@ func (h *subHandler) renderActiveFormat(
 		return []byte(out), "application/yaml; charset=utf-8", "", "", true
 
 	case FormatHTML:
-		out, htmlCSP, err := RenderHTMLWithCSP(profile, now, r.Header.Get("Accept-Language"))
+		out, htmlCSP, err := RenderHTMLWithCSP(profile, now, resolveHTMLRequestLang(r))
 		if err != nil {
 			h.writeRenderError(w, r, format)
 			return nil, "", "", "", false

@@ -108,8 +108,8 @@ export function NodeConfigWorkbench({
         onReloadLatest={wb.handleReloadLatest}
       />
 
-      <div className="waygate-card overflow-hidden rounded-lg border border-line-hairline bg-surface">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line-divider bg-elevated/45 px-5">
+      <div className="waygate-card overflow-x-clip rounded-lg border border-line-hairline bg-surface">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-t-lg border-b border-line-divider bg-elevated/45 px-5">
           <SegmentedControl<Schemas['NodeConfigMode']>
             variant="underline"
             aria-label={t('nodes.configModes.ariaLabel')}
@@ -225,9 +225,9 @@ export function NodeConfigWorkbench({
         <div
           data-testid={wb.isDirty && !wb.isInitialSetup ? 'sticky-save-bar' : undefined}
           className={cn(
-            'flex flex-wrap items-center justify-between gap-3 border-t border-line-divider px-5 py-3',
+            'flex flex-wrap items-center justify-between gap-3 rounded-b-lg border-t border-line-divider px-5 py-3',
             wb.isDirty && !wb.isInitialSetup
-              ? 'sticky bottom-[4.75rem] z-20 border-warn/40 bg-elevated/95 shadow-overlay backdrop-blur-md lg:bottom-0'
+              ? 'sticky bottom-[calc(3.9375rem+max(6px,env(safe-area-inset-bottom)))] z-20 border-warn/40 bg-elevated/95 shadow-overlay backdrop-blur-md lg:bottom-0'
               : 'bg-elevated/45',
           )}
         >

@@ -17,6 +17,9 @@ function readStoredTheme(): ThemeMode {
   } catch {
     // Ignore storage access errors in restricted contexts.
   }
+  if (typeof window.matchMedia === 'function' && window.matchMedia('(prefers-color-scheme: light)').matches) {
+    return 'light';
+  }
   return 'dark';
 }
 

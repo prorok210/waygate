@@ -317,6 +317,8 @@ export const nodesEn = {
     cpuLabel: 'CPU',
     memoryTitle: 'Memory Usage',
     memoryLabel: 'RAM',
+    swapLabel: 'SWAP',
+    diskLabel: 'DISK',
     networkTitle: 'Network Throughput',
     networkRxLabel: 'RX',
     networkTxLabel: 'TX (dashed)',

@@ -1,5 +1,16 @@
-import { useState } from 'react';
-import { Button, Drawer, FormField, InlineAlertBanner, Select, Switch, TextInput } from '@/common/ui';
+import { useMemo, useState } from 'react';
+import type { Schemas } from '@/api/types';
+import { formatHostPort } from '@/common/format';
+import {
+  Button,
+  Combobox,
+  Drawer,
+  FormField,
+  InlineAlertBanner,
+  Select,
+  Switch,
+  TextInput,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
   type RoutingCoreType,
@@ -18,6 +29,12 @@ export interface RoutingProfileDrawerProps {
   editing: RoutingProfileDTO | null;
   saving: boolean;
   errorMessage: string | null;
+  gateways?: readonly Schemas['GatewayDTO'][];
+  nodes?: readonly Schemas['NodeDTO'][];
+  gatewaysLoading?: boolean;
+  gatewaysError?: boolean;
+  nodesLoading?: boolean;
+  nodesError?: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: (payload: {
     name: string;
@@ -26,6 +43,16 @@ export interface RoutingProfileDrawerProps {
     enabled: boolean;
     rules: ReturnType<typeof toRoutingRuleConfig>[];
   }) => void;
+}
+
+function serializeDraftForDirty(draft: RoutingProfileDraft): string {
+  return JSON.stringify({
+    name: draft.name,
+    coreType: draft.coreType,
+    description: draft.description,
+    enabled: draft.enabled,
+    rules: draft.rules.map(({ clientKey: _clientKey, ...rest }) => rest),
+  });
 }
 
 function initialDraft(editing: RoutingProfileDTO | null): RoutingProfileDraft {
@@ -44,12 +71,47 @@ export function RoutingProfileDrawer({
   editing,
   saving,
   errorMessage,
+  gateways = [],
+  nodes = [],
+  gatewaysLoading = false,
+  gatewaysError = false,
+  nodesLoading = false,
+  nodesError = false,
   onOpenChange,
   onSubmit,
 }: RoutingProfileDrawerProps) {
   const { t } = useI18n();
-  const [draft, setDraft] = useState<RoutingProfileDraft>(() => initialDraft(editing));
+  const [baselineDraft] = useState<RoutingProfileDraft>(() => initialDraft(editing));
+  const [draft, setDraft] = useState<RoutingProfileDraft>(baselineDraft);
   const [localError, setLocalError] = useState<string | null>(null);
+
+  const baselineSnapshot = useMemo(() => serializeDraftForDirty(baselineDraft), [baselineDraft]);
+  const isDirty = useMemo(
+    () => serializeDraftForDirty(draft) !== baselineSnapshot,
+    [draft, baselineSnapshot],
+  );
+
+  const gatewayOptions = useMemo(
+    () =>
+      gateways.map((gw) => ({
+        value: String(gw.id),
+        label: gw.name,
+        description: `${gw.protocol} · ${formatHostPort(gw.summary?.host, gw.summary?.port ?? 443) || '—'}`,
+        keywords: `${gw.id} ${gw.protocol} ${gw.summary?.host ?? ''}`,
+      })),
+    [gateways],
+  );
+
+  const nodeOptions = useMemo(
+    () =>
+      nodes.map((node) => ({
+        value: String(node.id),
+        label: node.name,
+        description: [node.core_type, node.public_ipv4 || node.public_domain].filter(Boolean).join(' · '),
+        keywords: `${node.id} ${node.core_type} ${node.public_ipv4 ?? ''} ${node.public_domain ?? ''}`,
+      })),
+    [nodes],
+  );
 
   const updateRule = (idx: number, patch: Partial<RoutingRuleDraft>) => {
     setDraft((prev) => ({
@@ -88,22 +150,28 @@ export function RoutingProfileDrawer({
 
   const actions = getAllowedActions(draft.coreType);
 
+  const handleDrawerOpenChange = (nextOpen: boolean) => {
+    if (!nextOpen && saving) return;
+    onOpenChange(nextOpen);
+  };
+
   return (
     <Drawer
       open={open}
-      onOpenChange={onOpenChange}
+      onOpenChange={handleDrawerOpenChange}
+      dirty={isDirty}
       title={editing ? t('routingProfiles.editTitle') : t('routingProfiles.createTitle')}
       subtitle={t('routingProfiles.drawerSubtitle')}
-      footer={
+      footer={({ requestClose }) => (
         <div className="flex items-center justify-end gap-2">
-          <Button variant="secondary" onClick={() => onOpenChange(false)} className="min-h-10">
+          <Button variant="secondary" onClick={requestClose} disabled={saving} className="min-h-10">
             {t('routingProfiles.cancelButton')}
           </Button>
           <Button variant="primary" onClick={handleSave} disabled={saving} className="min-h-10">
             {editing ? t('routingProfiles.saveButton') : t('routingProfiles.createButton')}
           </Button>
         </div>
-      }
+      )}
     >
       <div className="flex flex-col gap-4">
         {localError || errorMessage ? (
@@ -177,7 +245,7 @@ export function RoutingProfileDrawer({
           {draft.rules.map((rule, idx) => (
             <div
               key={rule.clientKey}
-              className="flex flex-col gap-2.5 rounded-md border border-line-divider bg-surface-raised p-3"
+              className="flex flex-col gap-2.5 rounded-md border border-line-hairline bg-capsule p-3"
             >
               <div className="flex items-center justify-between gap-2">
                 <div className="grid flex-1 grid-cols-1 gap-2 sm:grid-cols-2">
@@ -253,11 +321,22 @@ export function RoutingProfileDrawer({
                   </FormField>
                   {rule.action === 'gateway' ? (
                     <FormField id={`rp-r-${idx}-gw`} label={t('routingProfiles.gatewayIdLabel')} required>
-                      <TextInput
+                      <Combobox
                         id={`rp-r-${idx}-gw`}
-                        monospace
                         value={rule.gatewayId}
-                        onChange={(e) => updateRule(idx, { gatewayId: e.target.value })}
+                        selectedLabel={rule.gatewayId ? `#${rule.gatewayId}` : undefined}
+                        options={gatewayOptions}
+                        placeholder={t('routingProfiles.gatewayPlaceholder')}
+                        emptyText={
+                          gatewaysLoading
+                            ? t('routingProfiles.loadingOptions')
+                            : gatewaysError
+                              ? t('routingProfiles.loadGatewaysError')
+                              : t('routingProfiles.emptyGateways')
+                        }
+                        clearLabel={t('routingProfiles.clearSelectionAria')}
+                        toggleLabel={t('routingProfiles.toggleOptionsAria')}
+                        onValueChange={(next) => updateRule(idx, { gatewayId: next })}
                       />
                     </FormField>
                   ) : null}
@@ -308,11 +387,22 @@ export function RoutingProfileDrawer({
                   </FormField>
                   {rule.action === 'backend' ? (
                     <FormField id={`rp-r-${idx}-bk`} label={t('routingProfiles.backendNodeIdLabel')} required>
-                      <TextInput
+                      <Combobox
                         id={`rp-r-${idx}-bk`}
-                        monospace
                         value={rule.backendNodeId}
-                        onChange={(e) => updateRule(idx, { backendNodeId: e.target.value })}
+                        selectedLabel={rule.backendNodeId ? `#${rule.backendNodeId}` : undefined}
+                        options={nodeOptions}
+                        placeholder={t('routingProfiles.backendNodePlaceholder')}
+                        emptyText={
+                          nodesLoading
+                            ? t('routingProfiles.loadingOptions')
+                            : nodesError
+                              ? t('routingProfiles.loadNodesError')
+                              : t('routingProfiles.emptyNodes')
+                        }
+                        clearLabel={t('routingProfiles.clearSelectionAria')}
+                        toggleLabel={t('routingProfiles.toggleOptionsAria')}
+                        onValueChange={(next) => updateRule(idx, { backendNodeId: next })}
                       />
                     </FormField>
                   ) : null}

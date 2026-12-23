@@ -5,7 +5,7 @@ import type { Schemas } from '@/api/types';
 import { useI18n } from '@/i18n';
 import { useDirtyGuard } from '@/modules/live';
 import { nodesKeys, nodesQueries } from '@/modules/nodes';
-import { formatConfigForDisplay, stableJson } from '../model/configSyntax';
+import { stableJson } from '../model/configSyntax';
 import {
   cloneConfigObject,
   hasRedactedSecrets,
@@ -22,10 +22,12 @@ import {
   replaceShortIdInConfig,
   resolveEditorJsonError,
   resolveWorkbenchDriverState,
+  resolveWorkbenchTemplateState,
   supportsTopLevelShortIds,
 } from '../model/workbenchValidation';
 import { useNodeWorkbenchDnsZones } from './useNodeWorkbenchDnsZones';
 import { useWorkbenchClipboard } from './useWorkbenchClipboard';
+import { useWorkbenchDraftState } from './useWorkbenchDraftState';
 import { useWorkbenchFieldDrafts } from './useWorkbenchFieldDrafts';
 import { useWorkbenchMutations } from './useWorkbenchMutations';
 
@@ -60,15 +62,20 @@ export function useNodeConfigWorkbench({
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [pendingCoreSwitchApply, setPendingCoreSwitchApply] = useState<boolean | null>(null);
 
-  const [draftOverrides, setDraftOverrides] = useState<{
-    nodeId: number;
-    mode?: Schemas['NodeConfigMode'];
-    coreType?: string;
-    coreConfig?: Record<string, unknown>;
-    template?: string;
-  } | null>(null);
-  const [previewResult, setPreviewResult] = useState<Schemas['NodeConfigPreviewDTO'] | null>(null);
-  const [validationResult, setValidationResult] = useState<Schemas['NodeConfigValidationDTO'] | null>(null);
+  const {
+    activeOverrides,
+    setDraftOverrides,
+    previewResult,
+    setPreviewResult,
+    validationResult,
+    setValidationResult,
+    previewSeqRef,
+    clearPreview,
+    resetDraftState,
+    updateCoreConfig,
+    updateTemplate,
+    updateMode,
+  } = useWorkbenchDraftState(nodeId);
   const configQuery = useQuery({
     ...nodesQueries.config(nodeId, revealSecrets),
     placeholderData: (prev) => (prev?.node_id === nodeId ? prev : undefined),
@@ -76,8 +83,6 @@ export function useNodeConfigWorkbench({
   const coresQuery = useQuery(nodesQueries.cores());
   const snapshot: Schemas['NodeConfigSnapshotDTO'] | undefined = configQuery.data;
   const cores = useMemo(() => coresQuery.data?.items ?? [], [coresQuery.data]);
-
-  const activeOverrides = draftOverrides?.nodeId === nodeId ? draftOverrides : null;
   const { savedCoreType, isInitialSetup, draftMode, draftCoreType, isCoreChanging } =
     resolveWorkbenchDriverState({
       snapshot,
@@ -110,46 +115,31 @@ export function useNodeConfigWorkbench({
     [draftCoreConfig, snapshot],
   );
 
-  const rawFallbackText = useMemo(() => {
-    if (draftMode !== 'raw') return '';
-    if (previewResult?.rendered_config) {
-      return formatConfigForDisplay(previewResult.rendered_config, configFormat);
-    }
-    if ((snapshot?.config_template ?? '').trim().length > 0 && !hasBuilderEdits) return '';
-    return formatConfigForDisplay(snapshot?.rendered_config ?? '', configFormat);
-  }, [draftMode, previewResult, snapshot, hasBuilderEdits, configFormat]);
+  const { rawFallbackText, draftTemplate, hasTemplateOverride } = useMemo(
+    () =>
+      resolveWorkbenchTemplateState({
+        snapshot,
+        previewResult,
+        draftMode,
+        overrideTemplate: activeOverrides?.template,
+        hasBuilderEdits,
+        configFormat,
+      }),
+    [snapshot, previewResult, draftMode, activeOverrides?.template, hasBuilderEdits, configFormat],
+  );
 
-  const draftTemplate: string =
-    activeOverrides?.template !== undefined
-      ? activeOverrides.template
-      : previewResult?.rendered_config && draftMode === 'raw'
-        ? formatConfigForDisplay(previewResult.rendered_config, configFormat)
-        : (snapshot?.config_template ?? '') || rawFallbackText;
-
-  const setDraftCoreConfig = (updater: (prev: Record<string, unknown>) => Record<string, unknown>) => {
-    setPreviewResult(null);
-    setDraftOverrides((prev) => {
-      const base = prev?.nodeId === nodeId ? prev : { nodeId };
-      return {
-        ...base,
-        nodeId,
-        coreConfig: updater(base.coreConfig ?? initialDriverConfig),
-        template: undefined,
-      };
-    });
-  };
+  const setDraftCoreConfig = (updater: (prev: Record<string, unknown>) => Record<string, unknown>) =>
+    updateCoreConfig(initialDriverConfig, updater);
 
   const fieldDrafts = useWorkbenchFieldDrafts({
     nodeId,
     activeCoreSpec,
-    onClearPreview: () => setPreviewResult(null),
+    onClearPreview: clearPreview,
     onUpdateCoreConfig: setDraftCoreConfig,
   });
 
-  const setDraftTemplate = (template: string) => {
-    setPreviewResult(null);
-    setDraftOverrides((prev) => ({ ...(prev?.nodeId === nodeId ? prev : { nodeId }), nodeId, template }));
-  };
+  const setDraftTemplate = (template: string) =>
+    updateTemplate(template, activeOverrides?.rawBaseline ?? rawFallbackText);
 
   const isJsonEditor = isJsonEditorMode(draftCoreType, draftMode, cores);
   const { editorJsonError } = useMemo(
@@ -164,6 +154,7 @@ export function useNodeConfigWorkbench({
     [draftMode, draftTemplate, isJsonEditor],
   );
 
+  const rawBaseline = activeOverrides?.rawBaseline ?? rawFallbackText;
   const isDirty = useMemo(
     () =>
       computeWorkbenchDirty({
@@ -172,10 +163,21 @@ export function useNodeConfigWorkbench({
         draftMode,
         draftCoreType,
         draftTemplate,
+        hasTemplateOverride,
+        rawFallbackText: rawBaseline,
         managedJsonError: null,
         draftCoreConfig,
       }),
-    [snapshot, isInitialSetup, draftMode, draftCoreType, draftTemplate, draftCoreConfig],
+    [
+      snapshot,
+      isInitialSetup,
+      draftMode,
+      draftCoreType,
+      draftTemplate,
+      hasTemplateOverride,
+      rawBaseline,
+      draftCoreConfig,
+    ],
   );
 
   useEffect(() => {
@@ -214,11 +216,11 @@ export function useNodeConfigWorkbench({
         previewResult,
         draftMode,
         draftTemplate,
-        hasTemplateOverride: activeOverrides?.template !== undefined,
+        hasTemplateOverride,
         isDirty,
         configFormat,
       }),
-    [snapshot, previewResult, draftMode, draftTemplate, activeOverrides?.template, isDirty, configFormat],
+    [snapshot, previewResult, draftMode, draftTemplate, hasTemplateOverride, isDirty, configFormat],
   );
   const { candidateText, secretsMasked } = diffState;
 
@@ -238,7 +240,7 @@ export function useNodeConfigWorkbench({
         return revealSecrets;
       }
     }
-    setPreviewResult(null);
+    clearPreview();
     if (nextReveal && activeOverrides?.template && hasRedactedSecrets(activeOverrides.template)) {
       setDraftOverrides((curr) => {
         if (!curr || curr.nodeId !== nodeId) return curr;
@@ -287,13 +289,13 @@ export function useNodeConfigWorkbench({
     node,
     revealSecrets,
     savedCoreType,
+    previewSeqRef,
     validateBeforeAction,
     buildPayload,
     onSetPreviewResult: setPreviewResult,
     onSetValidationResult: setValidationResult,
     onResetDraftState: () => {
-      setPreviewResult(null);
-      setDraftOverrides(null);
+      resetDraftState();
       fieldDrafts.clearFieldRawDrafts();
       dirtyGuard.clearRemoteUpdate();
     },
@@ -305,7 +307,7 @@ export function useNodeConfigWorkbench({
         setDraftCoreConfig((prev) => replaceShortIdInConfig(prev, shortId, draftCoreType));
         return;
       }
-      setPreviewResult(null);
+      clearPreview();
     },
   });
 
@@ -323,7 +325,7 @@ export function useNodeConfigWorkbench({
       const needsRenderFromBuilder =
         hasBuilderEdits || isInitialSetup || !(snapshot?.config_template ?? '').trim();
       if (needsRenderFromBuilder && draftMode === 'managed' && !validateBeforeAction()) return;
-      setDraftOverrides((prev) => ({ ...(prev?.nodeId === nodeId ? prev : { nodeId }), nodeId, mode }));
+      updateMode(mode, false);
       if (needsRenderFromBuilder && !previewResult) {
         mutations.runPreviewSilent({
           config_mode: 'managed',
@@ -333,8 +335,7 @@ export function useNodeConfigWorkbench({
       }
       return;
     }
-    setPreviewResult(null);
-    setDraftOverrides((prev) => ({ ...(prev?.nodeId === nodeId ? prev : { nodeId }), nodeId, mode }));
+    updateMode(mode, true);
   };
 
   const openPreview = () => {
@@ -354,21 +355,11 @@ export function useNodeConfigWorkbench({
       });
     }
   };
-  const handleFormatJson = () => formatJsonWithToast(draftTemplate, setDraftTemplate);
-  const handleCopyCandidate = () => copyTextWithToast(candidateText, secretsMasked);
-  const handleCopyPreview = (text: string, isConfig: boolean) =>
-    copyTextWithToast(
-      text,
-      isConfig ? secretsMasked : false,
-      isConfig ? undefined : t('nodes.workbench.previewSubscriptionCopied'),
-    );
-  const handleCopyEditor = () =>
-    copyTextWithToast(draftTemplate, hasRedactedSecrets(draftTemplate) || snapshotHasMaskedCustomTemplate);
   const handleReloadLatest = () => {
     dirtyGuard.clearRemoteUpdate();
     setDraftOverrides(null);
     fieldDrafts.clearFieldRawDrafts();
-    setPreviewResult(null);
+    clearPreview();
     setValidationResult(null);
     void queryClient.invalidateQueries({ queryKey: nodesKeys.config(nodeId, revealSecrets) });
   };
@@ -403,7 +394,7 @@ export function useNodeConfigWorkbench({
     editorJsonError,
     isJsonEditor,
     handleEditorTextChange: setDraftTemplate,
-    handleFormatJson,
+    handleFormatJson: () => formatJsonWithToast(draftTemplate, setDraftTemplate),
     revealSecrets,
     handleToggleRevealSecrets,
     diffOpen,
@@ -432,9 +423,15 @@ export function useNodeConfigWorkbench({
     configFormat,
     renderedFilename,
     ...diffState,
-    handleCopyCandidate,
-    handleCopyPreview,
-    handleCopyEditor,
+    handleCopyCandidate: () => copyTextWithToast(candidateText, secretsMasked),
+    handleCopyPreview: (text: string, isConfig: boolean) =>
+      copyTextWithToast(
+        text,
+        isConfig ? secretsMasked : false,
+        isConfig ? undefined : t('nodes.workbench.previewSubscriptionCopied'),
+      ),
+    handleCopyEditor: () =>
+      copyTextWithToast(draftTemplate, hasRedactedSecrets(draftTemplate) || snapshotHasMaskedCustomTemplate),
     ...fieldDrafts,
     ...mutations,
     ...dnsZonesState,

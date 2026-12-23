@@ -102,6 +102,7 @@ export const authRu = {
   passkeyVerifyButton: 'Подтвердить ключом доступа',
   passkeyVerifying: 'Ожидание ключа доступа…',
   passkeyDivider: 'или введите пароль',
+  passkeyDividerBelow: 'или войдите по ключу',
   passkeyCancelled: 'Запрос ключа доступа отменён или истекло время ожидания.',
   passkeyFailed: 'Не удалось подтвердить ключ доступа. Повторите или используйте пароль.',
   passkeyCloneWarning: 'Ключ доступа отклонён из-за несоответствия счётчика подписей.',
