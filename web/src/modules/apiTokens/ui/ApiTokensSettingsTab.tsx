@@ -65,6 +65,15 @@ export function ApiTokensSettingsTab() {
       ),
     },
     {
+      key: 'role',
+      header: t('apiTokens.columns.role'),
+      renderCell: (row) => (
+        <Pill size="sm" className="bg-capsule text-fg-secondary">
+          {t(`apiTokens.roles.${row.role}`)}
+        </Pill>
+      ),
+    },
+    {
       key: 'scopes',
       header: t('apiTokens.columns.scopes'),
       renderCell: (row) => (
@@ -148,6 +157,9 @@ export function ApiTokensSettingsTab() {
       </div>
 
       <div className="flex flex-wrap gap-1">
+        <Pill size="sm" className="bg-capsule text-fg">
+          {t(`apiTokens.roles.${row.role}`)}
+        </Pill>
         {row.scopes.map((scope) => (
           <Pill key={scope} size="sm" translate="no" className="mono bg-capsule text-fg-secondary">
             {scope}

@@ -4,8 +4,8 @@ import { Button, Dialog, FormField, InlineAlertBanner, Select, TextInput, Textar
 import type { SelectOption } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useCreateApiToken } from '../hooks/useCreateApiToken';
-import { API_TOKEN_EXPIRY_PRESETS, API_TOKEN_SCOPE_GROUPS } from '../model/apiTokenUtils';
-import type { ApiTokenExpiryPreset, CreateApiTokenFieldError } from '../model/apiTokenUtils';
+import { API_TOKEN_EXPIRY_PRESETS, API_TOKEN_ROLES, API_TOKEN_SCOPE_GROUPS } from '../model/apiTokenUtils';
+import type { ApiTokenExpiryPreset, ApiTokenRole, CreateApiTokenFieldError } from '../model/apiTokenUtils';
 
 export interface CreateApiTokenDialogProps {
   open: boolean;
@@ -30,8 +30,15 @@ export function CreateApiTokenDialog({ open, onOpenChange, onCreated }: CreateAp
         return t('apiTokens.validation.scopesRequired');
       case 'invalidCidr':
         return t('apiTokens.validation.invalidCidr');
+      case 'noExpiryConfirmRequired':
+        return t('apiTokens.validation.noExpiryConfirmRequired');
     }
   };
+
+  const roleOptions: SelectOption[] = API_TOKEN_ROLES.map((role) => ({
+    value: role,
+    label: t(`apiTokens.roles.${role}`),
+  }));
 
   const expiryOptions: SelectOption[] = API_TOKEN_EXPIRY_PRESETS.map((preset) => ({
     value: preset,
@@ -75,22 +82,36 @@ export function CreateApiTokenDialog({ open, onOpenChange, onCreated }: CreateAp
       ) : null}
 
       <form id={FORM_ID} onSubmit={handleSubmit} className="flex flex-col gap-4" noValidate>
+        <FormField
+          id="create-api-token-name"
+          label={t('apiTokens.createDialog.nameLabel')}
+          required
+          error={translateFieldError(state.fieldErrors.name)}
+          helperText={t('apiTokens.createDialog.nameHelper')}
+        >
+          <TextInput
+            id="create-api-token-name"
+            name="name"
+            value={state.name}
+            onChange={(event) => state.setName(event.target.value)}
+            placeholder={t('apiTokens.createDialog.namePlaceholder')}
+            autoComplete="off"
+            hasError={Boolean(state.fieldErrors.name)}
+          />
+        </FormField>
+
         <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
           <FormField
-            id="create-api-token-name"
-            label={t('apiTokens.createDialog.nameLabel')}
-            required
-            error={translateFieldError(state.fieldErrors.name)}
-            helperText={t('apiTokens.createDialog.nameHelper')}
+            id="create-api-token-role"
+            label={t('apiTokens.createDialog.roleLabel')}
+            helperText={t('apiTokens.createDialog.roleHelper')}
           >
-            <TextInput
-              id="create-api-token-name"
-              name="name"
-              value={state.name}
-              onChange={(event) => state.setName(event.target.value)}
-              placeholder={t('apiTokens.createDialog.namePlaceholder')}
-              autoComplete="off"
-              hasError={Boolean(state.fieldErrors.name)}
+            <Select
+              id="create-api-token-role"
+              value={state.role}
+              options={roleOptions}
+              disabled={state.isPending}
+              onValueChange={(next) => state.setRole(next as ApiTokenRole)}
             />
           </FormField>
 
@@ -108,6 +129,28 @@ export function CreateApiTokenDialog({ open, onOpenChange, onCreated }: CreateAp
             />
           </FormField>
         </div>
+
+        {state.expiryPreset === 'never' ? (
+          <div className="flex flex-col gap-2.5 rounded-md border border-line-hairline bg-input p-3.5">
+            <InlineAlertBanner severity="warning" message={t('apiTokens.createDialog.noExpiryWarning')} />
+            <label className="waygate-touch-target flex cursor-pointer items-center gap-2 rounded-sm border border-line-hairline bg-surface px-2.5 py-2 hover:border-line-control">
+              <input
+                id="create-api-token-no-expiry-confirm"
+                type="checkbox"
+                checked={state.confirmNoExpiry}
+                disabled={state.isPending}
+                onChange={(event) => state.setConfirmNoExpiry(event.target.checked)}
+                className="size-4 shrink-0 accent-accent"
+              />
+              <span className="type-meta text-fg">{t('apiTokens.createDialog.noExpiryConfirmLabel')}</span>
+            </label>
+            {state.fieldErrors.confirm_no_expiry ? (
+              <p className="type-meta text-crit">
+                {translateFieldError(state.fieldErrors.confirm_no_expiry)}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
 
         <fieldset className="flex flex-col gap-2.5 rounded-md border border-line-hairline bg-input p-3.5">
           <legend className="type-table px-1 font-medium text-fg">

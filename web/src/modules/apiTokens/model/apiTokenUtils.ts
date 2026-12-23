@@ -2,6 +2,10 @@ import type { Schemas } from '@/api/types';
 
 export type ApiTokenScope = Schemas['APITokenScope'];
 
+export type ApiTokenRole = Schemas['APITokenDTO']['role'];
+
+export const API_TOKEN_ROLES: readonly ApiTokenRole[] = ['viewer', 'operator', 'owner'] as const;
+
 export type ApiTokenExpiryPreset = '30' | '90' | '180' | '365' | 'never';
 
 export interface ApiTokenScopeGroup {
@@ -74,18 +78,23 @@ function isValidCIDRToken(token: string): boolean {
   return false;
 }
 
-export type CreateApiTokenFieldError = 'nameRequired' | 'nameLength' | 'scopesRequired' | 'invalidCidr';
+export type CreateApiTokenFieldError =
+  'nameRequired' | 'nameLength' | 'scopesRequired' | 'invalidCidr' | 'noExpiryConfirmRequired';
 
 export interface CreateApiTokenValidationResult {
-  errors: Partial<Record<'name' | 'scopes' | 'allowed_cidrs', CreateApiTokenFieldError>>;
+  errors: Partial<
+    Record<'name' | 'scopes' | 'allowed_cidrs' | 'confirm_no_expiry', CreateApiTokenFieldError>
+  >;
   payload: Schemas['CreateAPITokenRequest'] | null;
 }
 
 export function validateCreateApiTokenForm(input: {
   name: string;
+  role: ApiTokenRole;
   scopes: readonly ApiTokenScope[];
   allowedCidrsRaw: string;
   expiryPreset: ApiTokenExpiryPreset;
+  confirmNoExpiry?: boolean;
 }): CreateApiTokenValidationResult {
   const errors: CreateApiTokenValidationResult['errors'] = {};
   const trimmedName = input.name.trim();
@@ -105,12 +114,17 @@ export function validateCreateApiTokenForm(input: {
     errors.allowed_cidrs = 'invalidCidr';
   }
 
+  if (input.expiryPreset === 'never' && !input.confirmNoExpiry) {
+    errors.confirm_no_expiry = 'noExpiryConfirmRequired';
+  }
+
   if (Object.keys(errors).length > 0) {
     return { errors, payload: null };
   }
 
   const payload: Schemas['CreateAPITokenRequest'] = {
     name: trimmedName,
+    role: input.role,
     scopes: uniqueScopes,
     ...(cidrs.length > 0 ? { allowed_cidrs: cidrs } : {}),
     ...(input.expiryPreset !== 'never' ? { expires_in_days: Number(input.expiryPreset) } : {}),

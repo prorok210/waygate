@@ -155,6 +155,7 @@ curl -fsS --max-time 3 -X POST "https://panel.example.com/api/v1/alerts/webhook/
 | `POST /agent/v1/core/install` | Start async `xray`/`singbox` download & verified install (`202 Accepted`, `409` on conflict) |
 | `POST /agent/v1/core/install/upload` | Streaming mTLS upload (`<= 64 MiB`, `X-Waygate-Core-*` headers) for `proxy_via_cp` installs |
 | `GET /agent/v1/core/install/status` | Poll async install state and progress |
+| `POST /agent/v1/self-update` | Checksum-verified atomic `waygate-agent` self-update from allowlisted GitHub releases (`<exe>.prev` rollback backup; optional delayed graceful exit respecting `--keep-core-on-exit` / `409` when busy) |
 | `PUT /agent/v1/mirrors/sync` | Reconcile enabled HTTPS mirror listeners and certs (optional cache flush headers) |
 | `POST /agent/v1/mirrors/acme-challenge` | Install (`set`) or remove (`clear`) an ephemeral in-memory TLS-ALPN-01 challenge cert |
 | `POST /agent/v1/mirrors/cache/invalidate` | Evict cached stale subscription snapshots for one SHA-256 `token_hash` |

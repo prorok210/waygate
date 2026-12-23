@@ -67,6 +67,7 @@ type APIToken struct {
 	Name         string
 	TokenPrefix  string
 	TokenHash    string
+	Role         string
 	Scopes       []string
 	AllowedCIDRs []string
 	ExpiresAt    *time.Time

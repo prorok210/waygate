@@ -35,7 +35,6 @@ import (
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
-	"github.com/prorok210/waygate/internal/server/gen"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/topology"
@@ -366,32 +365,40 @@ func TestOpenAPIContractAllAdminResources(t *testing.T) {
 func TestOpenAPISecurityRequirements(t *testing.T) {
 	doc := loadAndValidateOpenAPISpec(t)
 
-	requireSchemes := func(path, method string, want ...string) {
+	requireSchemeSets := func(path, method string, wantSets ...[]string) {
 		t.Helper()
 		item := doc.Paths.Find(path)
 		require.NotNil(t, item, "missing path %s", path)
 		op := item.GetOperation(method)
 		require.NotNil(t, op, "missing operation %s %s", method, path)
 		require.NotNil(t, op.Security, "missing security requirements on %s %s", method, path)
-		require.Len(t, *op.Security, 1, "expected single security requirement object on %s %s", method, path)
+		require.Len(t, *op.Security, len(wantSets), "security requirement count mismatch on %s %s", method, path)
 
-		got := make([]string, 0, len((*op.Security)[0]))
-		for k := range (*op.Security)[0] {
-			got = append(got, k)
+		for i, want := range wantSets {
+			got := make([]string, 0, len((*op.Security)[i]))
+			for k := range (*op.Security)[i] {
+				got = append(got, k)
+			}
+			assert.ElementsMatch(t, want, got, "security schemes mismatch on %s %s[%d]", method, path, i)
 		}
-		assert.ElementsMatch(t, want, got, "security schemes mismatch on %s %s", method, path)
 	}
 
+	requireSchemes := func(path, method string, want ...string) {
+		t.Helper()
+		requireSchemeSets(path, method, want)
+	}
+
+	require.Contains(t, doc.Components.SecuritySchemes, "apiTokenBearer")
 	requireSchemes("/api/v1/alerts/webhook/security", http.MethodPost, "webhookBearer")
 	requireSchemes("/api/v1/alerts/webhook/security/status", http.MethodGet, "sessionCookie")
-	requireSchemes("/api/v1/alerts/mutes", http.MethodGet, "sessionCookie")
+	requireSchemeSets("/api/v1/alerts/mutes", http.MethodGet, []string{"sessionCookie"}, []string{"apiTokenBearer"})
 	requireSchemes("/api/v1/alerts/mutes", http.MethodPost, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/alerts/mutes/{id}", http.MethodDelete, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/events/stream", http.MethodGet, "sessionCookie")
-	requireSchemes("/api/v1/cluster/pending", http.MethodGet, "sessionCookie")
-	requireSchemes("/api/v1/cluster/apply", http.MethodPost, "sessionCookie", "csrfHeader")
+	requireSchemeSets("/api/v1/cluster/pending", http.MethodGet, []string{"sessionCookie"}, []string{"apiTokenBearer"})
+	requireSchemeSets("/api/v1/cluster/apply", http.MethodPost, []string{"sessionCookie", "csrfHeader"}, []string{"apiTokenBearer"})
 	requireSchemes("/api/v1/nodes/{id}/core/install", http.MethodPost, "sessionCookie", "csrfHeader")
-	requireSchemes("/api/v1/nodes/{id}/core/install/status", http.MethodGet, "sessionCookie")
+	requireSchemeSets("/api/v1/nodes/{id}/core/install/status", http.MethodGet, []string{"sessionCookie"}, []string{"apiTokenBearer"})
 	requireSchemes("/api/v1/system/database", http.MethodGet, "sessionCookie")
 	requireSchemes("/api/v1/system/proxy-check", http.MethodGet, "sessionCookie")
 	requireSchemes("/api/v1/system/encryption-health", http.MethodGet, "sessionCookie")
@@ -404,6 +411,35 @@ func TestOpenAPISecurityRequirements(t *testing.T) {
 	requireSchemes("/api/v1/admins/{id}", http.MethodPatch, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/nodes/{id}/config/reveal-secrets", http.MethodPost, "sessionCookie", "csrfHeader")
 	requireSchemes("/api/v1/nodes/{id}/pki/revoke", http.MethodPost, "sessionCookie", "csrfHeader")
+
+	// Verify exact parity between apiTokenBearer in OpenAPI and pat_policy.go (+ GET /api/v1/search),
+	// and confirm zero undeclared tags or bare operations remain.
+	declaredTags := make(map[string]struct{}, len(doc.Tags))
+	for _, tag := range doc.Tags {
+		declaredTags[tag.Name] = struct{}{}
+	}
+	for path, item := range doc.Paths.Map() {
+		for method, op := range item.Operations() {
+			assert.NotEmpty(t, strings.TrimSpace(op.Description), "operation %s %s must have a description", method, path)
+			for _, tag := range op.Tags {
+				_, ok := declaredTags[tag]
+				assert.True(t, ok, "operation %s %s uses undeclared tag %q", method, path, tag)
+			}
+			_, patAllowed := patRouteScopes[path][method]
+			if path == "/api/v1/search" && method == http.MethodGet {
+				patAllowed = true
+			}
+			hasPATScheme := false
+			if op.Security != nil {
+				for _, req := range *op.Security {
+					if _, ok := req["apiTokenBearer"]; ok {
+						hasPATScheme = true
+					}
+				}
+			}
+			assert.Equal(t, patAllowed, hasPATScheme, "apiTokenBearer mismatch vs pat_policy.go on %s %s", method, path)
+		}
+	}
 
 	readyItem := doc.Paths.Find("/api/v1/ready")
 	require.NotNil(t, readyItem, "missing path /api/v1/ready")
@@ -1182,9 +1218,9 @@ func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 		"default_reset_strategy":      "month",
 		"chain_ids":                   []int64{},
 	}, sess, http.StatusCreated)
-	var agDTO gen.AccessGroupDTO
+	var agDTO AccessGroupDTO
 	require.NoError(t, json.Unmarshal(agRec.Body.Bytes(), &agDTO))
-	agIDStr := strconv.FormatInt(agDTO.Id, 10)
+	agIDStr := strconv.FormatInt(agDTO.ID, 10)
 	h.do(env, http.MethodGet, "/api/v1/access-groups", nil, sess, http.StatusOK)
 	h.do(env, http.MethodGet, "/api/v1/access-groups/"+agIDStr, nil, sess, http.StatusOK)
 	h.do(env, http.MethodPatch, "/api/v1/access-groups/"+agIDStr, map[string]any{"description": "Updated"}, sess, http.StatusOK)
@@ -1193,7 +1229,7 @@ func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 	h.do(env, http.MethodPost, "/api/v1/subscriptions/bulk", map[string]any{
 		"subscription_ids": []int64{subDTO.ID},
 		"action":           "assign_access_group",
-		"access_group_id":  agDTO.Id,
+		"access_group_id":  agDTO.ID,
 	}, sess, http.StatusOK)
 	h.do(env, http.MethodPost, "/api/v1/subscriptions/bulk", map[string]any{
 		"subscription_ids": []int64{subDTO.ID},

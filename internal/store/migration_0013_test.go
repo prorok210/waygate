@@ -27,7 +27,7 @@ func TestMigration0013NodeCertSerialAndExpiryMetadata(t *testing.T) {
 	require.NoError(t, st.Migrate(ctx))
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 19, ver)
+	assert.Equal(t, 20, ver)
 
 	legacyNode, err := st.GetNodeByID(ctx, legacyNodeID)
 	require.NoError(t, err)

@@ -148,6 +148,9 @@ type Profile struct {
 	SubscriptionURL       string
 	MirrorURLs            []string
 	ActiveSubscriptionURL string
+	MaxDevices            int
+	ActiveDevices         int
+	HWIDMode              string
 	Endpoints             []Endpoint
 }
 

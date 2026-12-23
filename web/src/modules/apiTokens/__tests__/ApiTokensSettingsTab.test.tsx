@@ -60,6 +60,7 @@ describe('ApiTokensSettingsTab', () => {
               admin_id: 1,
               name: 'existing-ci',
               token_prefix: 'wg_pat_ex07',
+              role: 'operator',
               scopes: ['read:nodes'],
               allowed_cidrs: ['198.51.100.0/24'],
               created_at: '2026-12-01T00:00:00Z',
@@ -73,11 +74,13 @@ describe('ApiTokensSettingsTab', () => {
       if (url.endsWith('/api/v1/api-tokens') && method === 'POST') {
         const body = JSON.parse(String(init?.body ?? '{}')) as {
           name: string;
+          role?: string;
           scopes: string[];
           allowed_cidrs?: string[];
           expires_in_days?: number;
         };
         expect(body.name).toBe('deploy-bot');
+        expect(body.role).toBe('viewer');
         expect(body.allowed_cidrs).toEqual(['198.51.100.10/32']);
         expect(body.expires_in_days).toBe(90);
         return jsonResponse(
@@ -87,6 +90,7 @@ describe('ApiTokensSettingsTab', () => {
               admin_id: 1,
               name: 'deploy-bot',
               token_prefix: 'wg_pat_dep08',
+              role: body.role ?? 'viewer',
               scopes: body.scopes,
               allowed_cidrs: body.allowed_cidrs ?? [],
               created_at: '2026-12-02T00:00:00Z',
@@ -146,5 +150,65 @@ describe('ApiTokensSettingsTab', () => {
 
     expect(await screen.findByText('Enter valid IPv4/IPv6 addresses or non-/0 CIDR ranges.')).toBeVisible();
     expect(fetchSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires explicit confirmation before creating a non-expiring token and allows submitting once checked', async () => {
+    const user = userEvent.setup({ delay: null });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      const method = init?.method ?? 'GET';
+      if (url.endsWith('/api/v1/api-tokens') && method === 'GET') {
+        return jsonResponse({ items: [] });
+      }
+      if (url.endsWith('/api/v1/api-tokens') && method === 'POST') {
+        const body = JSON.parse(String(init?.body ?? '{}')) as {
+          name: string;
+          role: string;
+          scopes: string[];
+          expires_in_days?: number;
+        };
+        expect(body.name).toBe('long-lived-bot');
+        expect(body.role).toBe('viewer');
+        expect(body.expires_in_days).toBeUndefined();
+        return jsonResponse(
+          {
+            api_token: {
+              id: 9,
+              admin_id: 1,
+              name: 'long-lived-bot',
+              token_prefix: 'wg_pat_ll09',
+              role: body.role,
+              scopes: body.scopes,
+              allowed_cidrs: [],
+              created_at: '2026-12-02T00:00:00Z',
+              last_used_at: null,
+              expires_at: null,
+              revoked_at: null,
+            },
+            token: 'wg_pat_ll09_EXAMPLE_TEST_VALUE_ONLY',
+          },
+          201,
+        );
+      }
+      return jsonResponse({}, 404);
+    });
+
+    renderTab('owner');
+    await screen.findByText('No API tokens issued');
+    await user.click(screen.getAllByRole('button', { name: 'Create Token' })[0]!);
+    await user.type(screen.getByLabelText(/Token Name/i), 'long-lived-bot');
+
+    await user.click(screen.getByRole('combobox', { name: /Expiration/i }));
+    await user.click(await screen.findByRole('option', { name: 'No expiration' }));
+
+    await user.click(screen.getByRole('button', { name: 'Generate Token' }));
+    expect(await screen.findByText('Confirm that you want to create a non-expiring token.')).toBeVisible();
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+
+    await user.click(screen.getByLabelText(/I understand this token will not expire automatically/i));
+    await user.click(screen.getByRole('button', { name: 'Generate Token' }));
+    expect(await screen.findByTestId('revealed-api-token')).toHaveTextContent(
+      'wg_pat_ll09_EXAMPLE_TEST_VALUE_ONLY',
+    );
   });
 });

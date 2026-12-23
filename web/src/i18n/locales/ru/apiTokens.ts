@@ -27,12 +27,18 @@ export const apiTokensRu = {
   },
   columns: {
     name: 'Название / префикс',
+    role: 'Роль',
     scopes: 'Права (scopes)',
     cidrs: 'Разрешённые CIDR',
     status: 'Статус',
     lastUsed: 'Последнее использование',
     expires: 'Истекает',
     actions: 'Действия',
+  },
+  roles: {
+    viewer: 'Наблюдатель',
+    operator: 'Оператор',
+    owner: 'Владелец',
   },
   scopeGroups: {
     nodes: 'Узлы',
@@ -55,8 +61,13 @@ export const apiTokensRu = {
     nameLabel: 'Название токена',
     nameHelper: 'Понятная метка для автоматизации (1–64 символа).',
     namePlaceholder: 'ci-cluster-sync…',
+    roleLabel: 'Предел роли',
+    roleHelper: 'Ограничивает доступ к маршрутам, даже если выбраны более широкие права.',
     expiryLabel: 'Срок действия',
     expiryHelper: 'Когда токен истечёт автоматически.',
+    noExpiryWarning:
+      'Бессрочные токены действуют до ручного отзыва. По возможности выбирайте срок 90 дней или другой ограниченный период.',
+    noExpiryConfirmLabel: 'Я понимаю, что токен не истечёт автоматически, и сохраню его надёжно',
     scopesLabel: 'Области доступа (scopes)',
     scopesHelper: 'Выберите только минимально необходимые разрешения.',
     cidrsLabel: 'Разрешённые IP / CIDR',
@@ -89,6 +100,7 @@ export const apiTokensRu = {
     nameLength: 'Название токена не должно превышать 64 символа.',
     scopesRequired: 'Выберите хотя бы одну область доступа.',
     invalidCidr: 'Введите корректные IPv4/IPv6-адреса или CIDR-подсети (кроме /0).',
+    noExpiryConfirmRequired: 'Подтвердите создание бессрочного токена.',
   },
   toasts: {
     createdTitle: 'API-токен выпущен',

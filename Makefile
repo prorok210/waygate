@@ -90,14 +90,12 @@ lint-embedweb: ## Run golangci-lint with -tags embedweb on affected packages (re
 	@test -f web/dist/index.html || { echo "web/dist/index.html is missing; run 'make web-build' first" >&2; exit 1; }
 	$(GO) tool -modfile=tools/go.mod golangci-lint run --build-tags embedweb $(EMBEDWEB_PKGS)
 
-generate: ## Generate test mocks with mockery and OpenAPI strict-server pilot code
+generate: ## Generate test mocks with mockery
 	$(GO) tool -modfile=tools/go.mod mockery
-	$(GO) tool -modfile=tools/go.mod oapi-codegen -config internal/server/gen/oapi-codegen.yaml docs/openapi.yaml
 
-generate-check: ## Verify generated mocks and OpenAPI strict-server code have zero uncommitted drift
+generate-check: ## Verify generated mocks have zero uncommitted drift
 	$(GO) tool -modfile=tools/go.mod mockery
-	$(GO) tool -modfile=tools/go.mod oapi-codegen -config internal/server/gen/oapi-codegen.yaml docs/openapi.yaml
-	@if [ -n "$$(git status --porcelain -- 'internal/**/mock_*_test.go' 'internal/server/gen/*.gen.go')" ] || ! git diff --exit-code -- 'internal/**/mock_*_test.go' 'internal/server/gen/*.gen.go'; then \
+	@if [ -n "$$(git status --porcelain -- 'internal/**/mock_*_test.go')" ] || ! git diff --exit-code -- 'internal/**/mock_*_test.go'; then \
 		echo "Generated files are out of date; run 'make generate' and commit the changes." >&2; \
 		exit 1; \
 	fi

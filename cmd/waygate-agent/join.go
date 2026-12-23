@@ -579,12 +579,15 @@ func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, s
 	mirrorSrv := newReverseMirrorServer(cfg, bridge, errLog)
 	defer closeReverseMirrorServer(mirrorSrv)
 
-	srv, coreCtrl, closer, err := buildTunnelAgentServer(cfg, reloader, mirrorSrv, errLog)
+	serveCtx, cancelServe, restartRequested, requestRestart := newServeRestartContext(ctx)
+	defer cancelServe()
+
+	srv, coreCtrl, closer, err := buildTunnelAgentServer(cfg, reloader, mirrorSrv, errLog, requestRestart)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = closer.Close() }()
-	coreCtrl.StartRuntime(ctx)
+	coreCtrl.StartRuntime(serveCtx)
 
 	renewTriggerCh := make(chan struct{}, 1)
 	keepAlive := time.Duration(cfg.TunnelKeepaliveSec) * time.Second
@@ -613,11 +616,11 @@ func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, s
 		return fmt.Errorf("init reverse tunnel client: %w", err)
 	}
 	bridge.SetClient(tunnelClient)
-	if err := mirrorSrv.Start(ctx); err != nil {
+	if err := mirrorSrv.Start(serveCtx); err != nil {
 		errLog.Printf("mirror state restore warning: %s", agent.SanitizeError(err))
 	}
 
-	reloadCtx, cancelReload := context.WithCancel(ctx)
+	reloadCtx, cancelReload := context.WithCancel(serveCtx)
 	sighupDone := startSIGHUPReloadLoop(reloadCtx, reloader, tunnelClient, mirrorSrv, errLog)
 	renewDone := startCertRenewLoop(reloadCtx, certPath, keyPath, reloader, tunnelClient, renewTriggerCh, errLog, slogger, cfg.DataDir)
 	defer func() {
@@ -626,7 +629,11 @@ func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, s
 		<-renewDone
 	}()
 
-	return tunnelClient.Run(ctx, srv.ServeTunnel)
+	err = tunnelClient.Run(serveCtx, srv.ServeTunnel)
+	if restartRequested.Load() {
+		return errSelfUpdateRestart
+	}
+	return err
 }
 
 func startSIGHUPReloadLoop(
@@ -718,7 +725,7 @@ func startCertRenewLoop(
 	return done
 }
 
-func buildTunnelAgentServer(cfg AgentConfig, reloader *pki.ClientTLSReloader, mirrorSrv *agent.MirrorServer, errLog *log.Logger) (*agent.Server, *agent.CoreController, io.Closer, error) {
+func buildTunnelAgentServer(cfg AgentConfig, reloader *pki.ClientTLSReloader, mirrorSrv *agent.MirrorServer, errLog *log.Logger, requestRestart func()) (*agent.Server, *agent.CoreController, io.Closer, error) {
 	coreCtrl, coreInstaller, sup, err := buildCoreRuntime(cfg, errLog)
 	if err != nil {
 		return nil, nil, nil, err
@@ -750,6 +757,13 @@ func buildTunnelAgentServer(cfg AgentConfig, reloader *pki.ClientTLSReloader, mi
 		_ = sup.Close()
 		return nil, nil, nil, err
 	}
+	selfUpdater, err := newAgentSelfUpdater()
+	if err != nil {
+		_ = coreInstaller.Close()
+		_ = coreCtrl.Close()
+		_ = sup.Close()
+		return nil, nil, nil, err
+	}
 
 	srv, err := agent.NewServer(agent.ServerConfig{
 		TunnelOnly:    true,
@@ -764,10 +778,13 @@ func buildTunnelAgentServer(cfg AgentConfig, reloader *pki.ClientTLSReloader, mi
 			days := reloader.MinExpiryDays(time.Now().UTC())
 			return &days
 		},
-		ErrorLog:     errLog,
-		MirrorServer: mirrorSrv,
-		TLSCertStore: tlsCertStore,
-		TLSCertsDir:  cfg.TLSCertsDir,
+		ErrorLog:       errLog,
+		MirrorServer:   mirrorSrv,
+		TLSCertStore:   tlsCertStore,
+		TLSCertsDir:    cfg.TLSCertsDir,
+		SelfUpdater:    selfUpdater,
+		KeepCoreOnExit: cfg.KeepCoreOnExit,
+		RequestRestart: requestRestart,
 	})
 	if err != nil {
 		_ = coreInstaller.Close()

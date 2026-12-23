@@ -9,10 +9,16 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List reusable access groups (squads) */
+        /**
+         * List reusable access groups (squads)
+         * @description Lists reusable access groups (squads) with default quota settings and chain bindings. Requires `viewer+` (PAT scope: `read:subscriptions`).
+         */
         get: operations["listAccessGroups"];
         put?: never;
-        /** Create a reusable access group */
+        /**
+         * Create a reusable access group
+         * @description Creates a reusable access group (squad) and marks cluster pending state updated. Requires `operator+` (PAT scope: `write:subscriptions`).
+         */
         post: operations["createAccessGroup"];
         delete?: never;
         options?: never;
@@ -27,15 +33,24 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get an access group by ID */
+        /**
+         * Get an access group by ID
+         * @description Returns a single access group (squad) by ID. Requires `viewer+` (PAT scope: `read:subscriptions`).
+         */
         get: operations["getAccessGroup"];
         put?: never;
         post?: never;
-        /** Delete an unassigned access group */
+        /**
+         * Delete an unassigned access group
+         * @description Deletes an unassigned access group (`409` if still referenced by subscriptions). Requires `operator+` (PAT scope: `write:subscriptions`).
+         */
         delete: operations["deleteAccessGroup"];
         options?: never;
         head?: never;
-        /** Update an access group and propagate chain membership changes */
+        /**
+         * Update an access group and propagate chain membership changes
+         * @description Partially updates an access group and invalidates cached member subscription tokens. Requires `operator+` (PAT scope: `write:subscriptions`).
+         */
         patch: operations["updateAccessGroup"];
         trace?: never;
     };
@@ -117,7 +132,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List alert events */
+        /**
+         * List alert events
+         * @description Lists firing and resolved alert events with rule and node metadata. Requires `viewer+` (PAT scope: `read:alerts`).
+         */
         get: operations["listAlertEvents"];
         put?: never;
         post?: never;
@@ -178,10 +196,16 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List alert rules */
+        /**
+         * List alert rules
+         * @description Lists configured built-in and custom threshold alert rules. Requires `viewer+` (PAT scope: `read:alerts`).
+         */
         get: operations["listAlertRules"];
         put?: never;
-        /** Create an alert rule */
+        /**
+         * Create an alert rule
+         * @description Creates a custom threshold alert rule. Requires `operator+`; denied for PATs.
+         */
         post: operations["createAlertRule"];
         delete?: never;
         options?: never;
@@ -199,7 +223,10 @@ export type paths = {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete an alert rule */
+        /**
+         * Delete an alert rule
+         * @description Deletes a custom alert rule. Requires `operator+`; denied for PATs.
+         */
         delete: operations["deleteAlertRule"];
         options?: never;
         head?: never;
@@ -306,7 +333,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Query immutable audit log entries */
+        /**
+         * Query immutable audit log entries
+         * @description Queries immutable sanitized operator audit log entries with optional actor/action filters. Requires `viewer+` (PAT scope: `read:audit`).
+         */
         get: operations["listAuditLogs"];
         put?: never;
         post?: never;
@@ -370,7 +400,10 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Revoke current session and clear cookies */
+        /**
+         * Revoke current session and clear cookies
+         * @description Revokes the caller's active session and clears session/CSRF cookies. Requires any authenticated role (`viewer+`); denied for PATs.
+         */
         post: operations["logout"];
         delete?: never;
         options?: never;
@@ -777,10 +810,16 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List routing chains */
+        /**
+         * List routing chains
+         * @description Lists multi-hop routing chains and their ordered hop definitions. Requires `viewer+` (PAT scope: `read:chains`).
+         */
         get: operations["listChains"];
         put?: never;
-        /** Create a routing chain */
+        /**
+         * Create a routing chain
+         * @description Creates a multi-hop routing chain and marks cluster reconciliation pending. Requires `operator+` (PAT scope: `write:chains`).
+         */
         post: operations["createChain"];
         delete?: never;
         options?: never;
@@ -795,15 +834,24 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get a routing chain by ID */
+        /**
+         * Get a routing chain by ID
+         * @description Returns a single routing chain and its ordered hops by ID. Requires `viewer+` (PAT scope: `read:chains`).
+         */
         get: operations["getChain"];
         put?: never;
         post?: never;
-        /** Delete a routing chain */
+        /**
+         * Delete a routing chain
+         * @description Deletes a routing chain and marks affected nodes pending reconciliation. Requires `operator+` (PAT scope: `write:chains`).
+         */
         delete: operations["deleteChain"];
         options?: never;
         head?: never;
-        /** Update a routing chain */
+        /**
+         * Update a routing chain
+         * @description Partially updates a routing chain and marks affected nodes pending reconciliation. Requires `operator+` (PAT scope: `write:chains`).
+         */
         patch: operations["updateChain"];
         trace?: never;
     };
@@ -816,7 +864,10 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Probe transit hops and optional gateway egress for a routing chain */
+        /**
+         * Probe transit hops and optional gateway egress for a routing chain
+         * @description Runs stepwise transit-hop and optional egress probes for a routing chain. Requires `operator+` (PAT scope: `read:chains`).
+         */
         post: operations["probeChain"];
         delete?: never;
         options?: never;
@@ -833,7 +884,10 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Dry-run validate a routing chain topology against the current cluster graph */
+        /**
+         * Dry-run validate a routing chain topology against the current cluster graph
+         * @description Dry-run compiles and validates a candidate routing chain topology against the current cluster graph without persisting changes. Requires `viewer+` (PAT scope: `read:chains`).
+         */
         post: operations["validateChainTopology"];
         delete?: never;
         options?: never;
@@ -892,7 +946,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List registered proxy and relay core drivers */
+        /**
+         * List registered proxy and relay core drivers
+         * @description Returns registered proxy/relay core drivers, capabilities, and field schemas. Requires `viewer+` (PAT scope: `read:nodes`).
+         */
         get: operations["listCores"];
         put?: never;
         post?: never;
@@ -946,7 +1003,10 @@ export type paths = {
          */
         get: operations["listGateways"];
         put?: never;
-        /** Create an external gateway */
+        /**
+         * Create an external gateway
+         * @description Creates a standalone external proxy gateway (credentials encrypted at rest). Requires `operator+`; denied for PATs.
+         */
         post: operations["createGateway"];
         delete?: never;
         options?: never;
@@ -961,7 +1021,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get an external gateway by ID */
+        /**
+         * Get an external gateway by ID
+         * @description Returns secret-free external gateway metadata and latest probe status. Requires `viewer+` (PAT scope: `read:gateways`).
+         */
         get: operations["getGateway"];
         put?: never;
         post?: never;
@@ -972,7 +1035,10 @@ export type paths = {
         delete: operations["deleteGateway"];
         options?: never;
         head?: never;
-        /** Update an external gateway */
+        /**
+         * Update an external gateway
+         * @description Partially updates an external gateway configuration and marks dependent chains pending. Requires `operator+`; denied for PATs.
+         */
         patch: operations["updateGateway"];
         trace?: never;
     };
@@ -985,7 +1051,10 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Probe an external gateway from a cluster node */
+        /**
+         * Probe an external gateway from a cluster node
+         * @description Probes an external gateway from a selected cluster node via its mTLS agent. Requires `operator+`; denied for PATs.
+         */
         post: operations["probeGateway"];
         delete?: never;
         options?: never;
@@ -1042,7 +1111,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List public IP health probe records */
+        /**
+         * List public IP health probe records
+         * @description Lists recorded public IPv4/IPv6 health probe results. Requires `viewer+` (PAT scope: `read:metrics`).
+         */
         get: operations["listIPChecks"];
         put?: never;
         post?: never;
@@ -1079,7 +1151,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get cluster-wide health and metrics summary */
+        /**
+         * Get cluster-wide health and metrics summary
+         * @description Returns cluster-wide node health, active alert count, and user/subscription totals. Requires `viewer+` (PAT scope: `read:metrics`).
+         */
         get: operations["getMetricsSummary"];
         put?: never;
         post?: never;
@@ -1096,7 +1171,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get bucketed time-series metrics for a node */
+        /**
+         * Get bucketed time-series metrics for a node
+         * @description Returns bucketed CPU, memory, network, disk, load, and active-user time series for a node. Requires `viewer+` (PAT scope: `read:metrics`).
+         */
         get: operations["getMetricsTimeseries"];
         put?: never;
         post?: never;
@@ -1137,11 +1215,17 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get a managed subscription mirror by ID */
+        /**
+         * Get a managed subscription mirror by ID
+         * @description Returns a managed subscription mirror configuration and health status by ID. Requires `viewer+` (PAT scope: `read:mirrors`).
+         */
         get: operations["getMirror"];
         put?: never;
         post?: never;
-        /** Delete a managed subscription mirror */
+        /**
+         * Delete a managed subscription mirror
+         * @description Deletes a managed subscription mirror and cleans up its deployment state. Requires `operator+`; denied for PATs.
+         */
         delete: operations["deleteMirror"];
         options?: never;
         head?: never;
@@ -1161,7 +1245,10 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Trigger an immediate health check for a managed mirror */
+        /**
+         * Trigger an immediate health check for a managed mirror
+         * @description Triggers an immediate health check against a managed subscription mirror. Requires `operator+`; denied for PATs.
+         */
         post: operations["checkMirror"];
         delete?: never;
         options?: never;
@@ -1178,7 +1265,10 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Issue or renew an ACME TLS certificate for a managed mirror */
+        /**
+         * Issue or renew an ACME TLS certificate for a managed mirror
+         * @description Issues or renews the ACME TLS certificate for a managed subscription mirror. Requires `operator+`; denied for PATs.
+         */
         post: operations["renewMirror"];
         delete?: never;
         options?: never;
@@ -1195,7 +1285,10 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Run preflight readiness checks for a mirror configuration */
+        /**
+         * Run preflight readiness checks for a mirror configuration
+         * @description Runs DNS, host, and port readiness preflight checks for a candidate managed mirror configuration. Requires `operator+`; denied for PATs.
+         */
         post: operations["preflightMirror"];
         delete?: never;
         options?: never;
@@ -1210,7 +1303,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List one-time node reverse-tunnel enrollment tokens and tunnel listener metadata */
+        /**
+         * List one-time node reverse-tunnel enrollment tokens and tunnel listener metadata
+         * @description Lists secret-free metadata for one-time reverse-tunnel enrollment tokens and tunnel settings. Requires `viewer+`; denied for PATs.
+         */
         get: operations["listNodeJoinTokens"];
         put?: never;
         /**
@@ -1241,7 +1337,10 @@ export type paths = {
         get?: never;
         put?: never;
         post?: never;
-        /** Revoke an unused node join token */
+        /**
+         * Revoke an unused node join token
+         * @description Revokes an unused one-time reverse-tunnel node join token. Requires `operator+`; denied for PATs.
+         */
         delete: operations["revokeNodeJoinToken"];
         options?: never;
         head?: never;
@@ -1255,10 +1354,16 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List cluster nodes */
+        /**
+         * List cluster nodes
+         * @description Lists cluster nodes with runtime, tunnel, and drift status (filtered optionally by `enabled`). Requires `viewer+` (PAT scope: `read:nodes`).
+         */
         get: operations["listNodes"];
         put?: never;
-        /** Register a new cluster node */
+        /**
+         * Register a new cluster node
+         * @description Registers a new managed cluster node. Requires `operator+` (`owner`, `allow_unsafe_raw_config`, and step-up for `config_mode: raw`; PAT scope: `write:nodes`, managed mode only).
+         */
         post: operations["createNode"];
         delete?: never;
         options?: never;
@@ -1276,7 +1381,10 @@ export type paths = {
         get?: never;
         put?: never;
         post?: never;
-        /** Delete a cluster node */
+        /**
+         * Delete a cluster node
+         * @description Deletes a cluster node and associated metadata. Requires `operator+` (`owner`, `allow_unsafe_raw_config`, and step-up for `config_mode: raw`; PAT scope: `write:nodes`, managed mode only).
+         */
         delete: operations["deleteNode"];
         options?: never;
         head?: never;
@@ -1342,7 +1450,10 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Reset node config_mode to managed and clear stored template/raw overrides */
+        /**
+         * Reset node config_mode to managed and clear stored template/raw overrides
+         * @description Resets node `config_mode` back to `managed` and clears stored template/raw overrides. Requires `operator+` (`owner`, `allow_unsafe_raw_config`, and step-up when resetting from `raw`); denied for PATs.
+         */
         post: operations["resetNodeConfig"];
         delete?: never;
         options?: never;
@@ -1493,7 +1604,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get aggregated node detail view (DNS provider, active core status, mTLS cert, chains, metrics) */
+        /**
+         * Get aggregated node detail view (DNS provider, active core status, mTLS cert, chains, metrics)
+         * @description Returns aggregated node detail including bound DNS provider, active core state, mTLS cert metadata, chains, metrics, and IP checks. Requires `viewer+` (PAT scope: `read:nodes`).
+         */
         get: operations["getNodeDetail"];
         put?: never;
         post?: never;
@@ -1534,7 +1648,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Query live host telemetry from a node's mTLS agent */
+        /**
+         * Query live host telemetry from a node's mTLS agent
+         * @description Queries live host hardware, OS, and network telemetry from the node agent over mTLS. Requires `viewer+` (PAT scope: `read:nodes`).
+         */
         get: operations["getNodeHostInfo"];
         put?: never;
         post?: never;
@@ -1578,7 +1695,10 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Restart active core service on a node */
+        /**
+         * Restart active core service on a node
+         * @description Restarts the active core service on a node over mTLS. Requires `operator+` (PAT scope: `write:nodes`).
+         */
         post: operations["restartNode"];
         delete?: never;
         options?: never;
@@ -1595,9 +1715,15 @@ export type paths = {
             };
             cookie?: never;
         };
-        /** List routing profile bindings for a node */
+        /**
+         * List routing profile bindings for a node
+         * @description Lists routing profile bindings attached to a node. Requires `viewer+` (PAT scope: `read:nodes`).
+         */
         get: operations["listNodeRoutingProfiles"];
-        /** Replace routing profile bindings for a node */
+        /**
+         * Replace routing profile bindings for a node
+         * @description Replaces the ordered set of routing profile bindings attached to a node. Requires `operator+` (PAT scope: `write:nodes`).
+         */
         put: operations["replaceNodeRoutingProfiles"];
         post?: never;
         delete?: never;
@@ -1615,7 +1741,10 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Render and push active core configuration to a node */
+        /**
+         * Render and push active core configuration to a node
+         * @description Renders and pushes the active proxy core configuration to a node over mTLS with dry-run validation and rollback. Requires `operator+` (`owner`, `allow_unsafe_raw_config`, and step-up for `raw` nodes; PAT scope: `write:nodes`, managed mode only).
+         */
         post: operations["syncNode"];
         delete?: never;
         options?: never;
@@ -1630,7 +1759,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List managed ACME TLS certificates associated with a node */
+        /**
+         * List managed ACME TLS certificates associated with a node
+         * @description Lists managed ACME TLS certificates associated with a node. Requires `viewer+` (PAT scope: `read:nodes`).
+         */
         get: operations["listNodeTLSCerts"];
         put?: never;
         post?: never;
@@ -1649,7 +1781,10 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Manually issue or renew a node-scoped ACME TLS certificate and sync to agent */
+        /**
+         * Manually issue or renew a node-scoped ACME TLS certificate and sync to agent
+         * @description Manually issues or renews a node-scoped ACME TLS certificate and syncs it to the agent. Requires `operator+`; denied for PATs.
+         */
         post: operations["renewNodeTLSCert"];
         delete?: never;
         options?: never;
@@ -1882,10 +2017,16 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List reusable routing profiles */
+        /**
+         * List reusable routing profiles
+         * @description Lists reusable core-aware routing profiles (Xray L7 / HAProxy L4). Requires `viewer+` (PAT scope: `read:chains`).
+         */
         get: operations["listRoutingProfiles"];
         put?: never;
-        /** Create a reusable routing profile */
+        /**
+         * Create a reusable routing profile
+         * @description Creates a reusable routing profile. Requires `operator+` (PAT scope: `write:chains`).
+         */
         post: operations["createRoutingProfile"];
         delete?: never;
         options?: never;
@@ -1902,15 +2043,24 @@ export type paths = {
             };
             cookie?: never;
         };
-        /** Get a routing profile by ID */
+        /**
+         * Get a routing profile by ID
+         * @description Returns a single routing profile by ID. Requires `viewer+` (PAT scope: `read:chains`).
+         */
         get: operations["getRoutingProfile"];
         put?: never;
         post?: never;
-        /** Delete an unbound routing profile */
+        /**
+         * Delete an unbound routing profile
+         * @description Deletes an unbound routing profile (`409` if bound to nodes). Requires `operator+` (PAT scope: `write:chains`).
+         */
         delete: operations["deleteRoutingProfile"];
         options?: never;
         head?: never;
-        /** Update a routing profile */
+        /**
+         * Update a routing profile
+         * @description Partially updates a routing profile and marks bound nodes pending reconciliation. Requires `operator+` (PAT scope: `write:chains`).
+         */
         patch: operations["updateRoutingProfile"];
         trace?: never;
     };
@@ -1921,7 +2071,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Bounded RBAC/PAT-scoped server-side search across cluster entities */
+        /**
+         * Bounded RBAC/PAT-scoped server-side search across cluster entities
+         * @description Runs bounded server-side search across nodes, chains, gateways, users, and subscriptions (rejects duplicate query params). Requires `viewer+` (PAT requires at least one matching `read:*` scope).
+         */
         get: operations["searchEntities"];
         put?: never;
         post?: never;
@@ -1938,9 +2091,15 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get global core transport defaults and default client subscription templates */
+        /**
+         * Get global core transport defaults and default client subscription templates
+         * @description Returns global core transport defaults and default client subscription templates. Requires `viewer+`; denied for PATs.
+         */
         get: operations["getCoreSettings"];
-        /** Update global core transport defaults and default client subscription templates */
+        /**
+         * Update global core transport defaults and default client subscription templates
+         * @description Updates global core transport defaults and default client subscription templates. Requires `owner`; denied for PATs.
+         */
         put: operations["updateCoreSettings"];
         post?: never;
         delete?: never;
@@ -1956,9 +2115,15 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get effective general profile and subscription settings */
+        /**
+         * Get effective general profile and subscription settings
+         * @description Returns effective general profile and subscription URL settings. Requires `viewer+`; denied for PATs.
+         */
         get: operations["getGeneralSettings"];
-        /** Update general profile and subscription settings live */
+        /**
+         * Update general profile and subscription settings live
+         * @description Updates general profile and subscription URL settings live. Requires `owner`; denied for PATs.
+         */
         put: operations["updateGeneralSettings"];
         post?: never;
         delete?: never;
@@ -1974,9 +2139,15 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get bound mirror DNS zones and deployment defaults */
+        /**
+         * Get bound mirror DNS zones and deployment defaults
+         * @description Returns bound mirror DNS zones and deployment defaults. Requires `viewer+`; denied for PATs.
+         */
         get: operations["getMirrorSettings"];
-        /** Update bound mirror DNS zones and deployment defaults */
+        /**
+         * Update bound mirror DNS zones and deployment defaults
+         * @description Updates bound mirror DNS zones and deployment defaults. Requires `owner`; denied for PATs.
+         */
         put: operations["updateMirrorSettings"];
         post?: never;
         delete?: never;
@@ -1992,7 +2163,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get effective subscription landing page configuration */
+        /**
+         * Get effective subscription landing page configuration
+         * @description Returns effective subscription landing page appearance and template settings. Requires `viewer+`; denied for PATs.
+         */
         get: operations["getSubscriptionPageSettings"];
         /**
          * Update subscription landing page configuration live
@@ -2015,7 +2189,10 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Render an HTML + CSP preview of the subscription landing page */
+        /**
+         * Render an HTML + CSP preview of the subscription landing page
+         * @description Renders a sandboxed HTML + CSP preview of the subscription landing page. Requires `operator+`; denied for PATs.
+         */
         post: operations["previewSubscriptionPage"];
         delete?: never;
         options?: never;
@@ -2032,7 +2209,10 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Reset database subscription page overrides back to default/file fallback */
+        /**
+         * Reset database subscription page overrides back to default/file fallback
+         * @description Resets database subscription landing page overrides back to default/file fallback. Requires `owner`; denied for PATs.
+         */
         post: operations["resetSubscriptionPageSettings"];
         delete?: never;
         options?: never;
@@ -2047,7 +2227,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** Get Telegram bot settings (token never returned) */
+        /**
+         * Get Telegram bot settings (token never returned)
+         * @description Returns Telegram alert/bot runtime settings (bot token is never returned). Requires `viewer+`; denied for PATs.
+         */
         get: operations["getTelegramSettings"];
         /**
          * Update Telegram bot settings and hot-reload the live Telegram bot
@@ -2101,7 +2284,10 @@ export type paths = {
         get: operations["getSubscription"];
         put?: never;
         post?: never;
-        /** Delete a VPN subscription */
+        /**
+         * Delete a VPN subscription
+         * @description Deletes a VPN subscription profile and marks pending cluster reconciliation. Requires `operator+` (PAT scope: `write:subscriptions`).
+         */
         delete: operations["deleteSubscription"];
         options?: never;
         head?: never;
@@ -2121,7 +2307,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List hashed HWID devices observed for a subscription */
+        /**
+         * List hashed HWID devices observed for a subscription
+         * @description Lists hashed HWID device bindings recorded for a subscription without exposing raw identifiers. Requires `viewer+` (PAT scope: `read:subscriptions`).
+         */
         get: operations["listSubscriptionDevices"];
         put?: never;
         post?: never;
@@ -2141,7 +2330,10 @@ export type paths = {
         get?: never;
         put?: never;
         post?: never;
-        /** Revoke a recorded HWID device binding for a subscription */
+        /**
+         * Revoke a recorded HWID device binding for a subscription
+         * @description Removes a recorded HWID device binding slot from a subscription. Requires `operator+` (PAT scope: `write:subscriptions`).
+         */
         delete: operations["deleteSubscriptionDevice"];
         options?: never;
         head?: never;
@@ -2203,7 +2395,10 @@ export type paths = {
         };
         get?: never;
         put?: never;
-        /** Execute a bounded atomic bulk action over up to 200 subscriptions */
+        /**
+         * Execute a bounded atomic bulk action over up to 200 subscriptions
+         * @description Atomically applies an access-group, chain, expiry, traffic-reset, or status update to up to 200 subscriptions. Requires `operator+` (PAT scope: `write:subscriptions`).
+         */
         post: operations["bulkUpdateSubscriptions"];
         delete?: never;
         options?: never;
@@ -2280,7 +2475,10 @@ export type paths = {
             path?: never;
             cookie?: never;
         };
-        /** List VPN user accounts with subscription summaries */
+        /**
+         * List VPN user accounts with subscription summaries
+         * @description Lists VPN user accounts with aggregated subscription counts and traffic totals. Requires `viewer+` (PAT scope: `read:users`).
+         */
         get: operations["listUsers"];
         put?: never;
         /**
@@ -2310,7 +2508,10 @@ export type paths = {
         get: operations["getUser"];
         put?: never;
         post?: never;
-        /** Delete a VPN user account and all owned subscriptions */
+        /**
+         * Delete a VPN user account and all owned subscriptions
+         * @description Deletes a VPN user account and cascades to all owned subscriptions. Requires `operator+` (PAT scope: `write:users`).
+         */
         delete: operations["deleteUser"];
         options?: never;
         head?: never;
@@ -2614,6 +2815,12 @@ export type components = {
             name: string;
             /** Format: date-time */
             revoked_at?: string | null;
+            /**
+             * @description Effective RBAC role ceiling bound to this token.
+             * @example viewer
+             * @enum {string}
+             */
+            role: "owner" | "operator" | "viewer";
             scopes: components["schemas"]["APITokenScope"][];
             /** @example wg_pat_AbCdEf */
             token_prefix: string;
@@ -3263,6 +3470,13 @@ export type components = {
             expires_in_days?: number;
             /** @example ci-sync */
             name: string;
+            /**
+             * @description RBAC role ceiling for this token (must not exceed the creating admin's role). Defaults to `owner` when omitted for backward compatibility.
+             * @default owner
+             * @example viewer
+             * @enum {string}
+             */
+            role: "owner" | "operator" | "viewer";
             scopes: components["schemas"]["APITokenScope"][];
         };
         CreateAPITokenResponse: {

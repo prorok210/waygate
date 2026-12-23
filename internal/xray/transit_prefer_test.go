@@ -150,11 +150,11 @@ func TestPreferTransitFamilyXrayBalancerFallbackAndObservatory(t *testing.T) {
 }
 
 func TestPreferTransitFamilyL4DualStackListenersAndFailClosed(t *testing.T) {
-	ha := makeHAProxyTestNode(11, "ha-edge", "192.0.2.11", "2001:db8::11", "10.250.0.11", `{"send_proxy_v2":true}`)
-	ha2 := makeHAProxyTestNode(12, "ha-edge-2", "192.0.2.12", "2001:db8::12", "10.250.0.12", `{"send_proxy_v2":true}`)
-	ha3 := makeHAProxyTestNode(13, "ha-edge-3", "192.0.2.13", "2001:db8::13", "10.250.0.13", `{"send_proxy_v2":true}`)
-	ha4 := makeHAProxyTestNode(14, "ha-edge-4", "192.0.2.14", "2001:db8::14", "10.250.0.14", `{"send_proxy_v2":true}`)
-	ha5 := makeHAProxyTestNode(15, "ha-edge-5", "192.0.2.15", "2001:db8::15", "10.250.0.15", `{"send_proxy_v2":true}`)
+	ha := makeHAProxyTestNode(11, "ha-edge", "192.0.2.11", "2001:db8::11", "10.250.0.11")
+	ha2 := makeHAProxyTestNode(12, "ha-edge-2", "192.0.2.12", "2001:db8::12", "10.250.0.12")
+	ha3 := makeHAProxyTestNode(13, "ha-edge-3", "192.0.2.13", "2001:db8::13", "10.250.0.13")
+	ha4 := makeHAProxyTestNode(14, "ha-edge-4", "192.0.2.14", "2001:db8::14", "10.250.0.14")
+	ha5 := makeHAProxyTestNode(15, "ha-edge-5", "192.0.2.15", "2001:db8::15", "10.250.0.15")
 	xrTerm := makeUniversalNode(t, 2, "xr-term", "198.51.100.20", "2001:db8::20")
 	xrTerm.WGIP = "10.250.0.2"
 

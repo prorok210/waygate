@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/auth"
-	"github.com/prorok210/waygate/internal/server/gen"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 )
@@ -112,10 +111,10 @@ func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 	}, ownerSess)
 	require.Equal(t, http.StatusCreated, createGRec.Code, createGRec.Body.String())
 	expectClusterPending("access_group.create")
-	var ag gen.AccessGroupDTO
+	var ag AccessGroupDTO
 	require.NoError(t, json.Unmarshal(createGRec.Body.Bytes(), &ag))
 	assert.Equal(t, "gold-squad", ag.Name)
-	assert.Equal(t, []int64{chain1.ID}, ag.ChainIds)
+	assert.Equal(t, []int64{chain1.ID}, ag.ChainIDs)
 
 	listGRec := env.doReq(http.MethodGet, "/api/v1/access-groups", nil, viewerSess)
 	require.Equal(t, http.StatusOK, listGRec.Code)
@@ -124,7 +123,7 @@ func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 	sub1Rec := env.doReq(http.MethodPost, "/api/v1/subscriptions", map[string]any{
 		"user_id":         user.ID,
 		"name":            "phone",
-		"access_group_id": ag.Id,
+		"access_group_id": ag.ID,
 		"max_devices":     2,
 		"hwid_mode":       "enforce",
 	}, ownerSess)
@@ -132,7 +131,7 @@ func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 	var sub1 SubscriptionDTO
 	require.NoError(t, json.Unmarshal(sub1Rec.Body.Bytes(), &sub1))
 	require.NotNil(t, sub1.AccessGroupID)
-	assert.Equal(t, ag.Id, *sub1.AccessGroupID)
+	assert.Equal(t, ag.ID, *sub1.AccessGroupID)
 	assert.Equal(t, "gold-squad", sub1.AccessGroupName)
 	assert.Equal(t, int64(25<<30), sub1.TrafficLimitBytes)
 	assert.Equal(t, "month", sub1.TrafficResetStrategy)
@@ -148,11 +147,11 @@ func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 	require.NoError(t, json.Unmarshal(sub2Rec.Body.Bytes(), &sub2))
 
 	// Deleting assigned group returns 409 Conflict.
-	delConflict := env.doReq(http.MethodDelete, "/api/v1/access-groups/"+strconv.FormatInt(ag.Id, 10), nil, ownerSess)
+	delConflict := env.doReq(http.MethodDelete, "/api/v1/access-groups/"+strconv.FormatInt(ag.ID, 10), nil, ownerSess)
 	assert.Equal(t, http.StatusConflict, delConflict.Code)
 
 	// Updating group's chains propagates to effective_chain_ids and SubProvider.
-	patchGRec := env.doReq(http.MethodPatch, "/api/v1/access-groups/"+strconv.FormatInt(ag.Id, 10), map[string]any{
+	patchGRec := env.doReq(http.MethodPatch, "/api/v1/access-groups/"+strconv.FormatInt(ag.ID, 10), map[string]any{
 		"chain_ids": []int64{chain1.ID, chain2.ID},
 	}, ownerSess)
 	require.Equal(t, http.StatusOK, patchGRec.Code, patchGRec.Body.String())
@@ -179,7 +178,7 @@ func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 	require.NotEmpty(t, snap.AccessGroupChains)
 	foundGroupChain := false
 	for _, link := range snap.AccessGroupChains {
-		if link.GroupID == ag.Id && link.ChainID == chain2.ID {
+		if link.GroupID == ag.ID && link.ChainID == chain2.ID {
 			foundGroupChain = true
 		}
 	}
@@ -198,7 +197,7 @@ func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 
 	require.NoError(t, st.AddSubscriptionTraffic(ctx, sub1.ID, 5000))
 	for _, payload := range []map[string]any{
-		{"subscription_ids": []int64{sub1.ID, sub2.ID}, "action": "assign_access_group", "access_group_id": ag.Id},
+		{"subscription_ids": []int64{sub1.ID, sub2.ID}, "action": "assign_access_group", "access_group_id": ag.ID},
 		{"subscription_ids": []int64{sub1.ID, sub2.ID}, "action": "set_chains", "chain_ids": []int64{chain2.ID}},
 		{"subscription_ids": []int64{sub1.ID, sub2.ID}, "action": "extend_expiry_days", "extend_days": 30},
 		{"subscription_ids": []int64{sub1.ID, sub2.ID}, "action": "reset_traffic"},
@@ -279,12 +278,12 @@ func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 	require.Equal(t, http.StatusOK, devListRec.Code, devListRec.Body.String())
 	assert.NotContains(t, devListRec.Body.String(), rawHWID)
 	assert.NotContains(t, devListRec.Body.String(), hashHex)
-	var devResp gen.SubscriptionDevicesResponse
+	var devResp SubscriptionDevicesResponse
 	require.NoError(t, json.Unmarshal(devListRec.Body.Bytes(), &devResp))
 	require.Len(t, devResp.Items, 1)
-	assert.Equal(t, hashHex[:8], devResp.Items[0].HwidPrefix)
+	assert.Equal(t, hashHex[:8], devResp.Items[0].HWIDPrefix)
 
-	delDevRec := env.doReq(http.MethodDelete, "/api/v1/subscriptions/"+strconv.FormatInt(sub1.ID, 10)+"/devices/"+strconv.FormatInt(devResp.Items[0].Id, 10), nil, ownerSess)
+	delDevRec := env.doReq(http.MethodDelete, "/api/v1/subscriptions/"+strconv.FormatInt(sub1.ID, 10)+"/devices/"+strconv.FormatInt(devResp.Items[0].ID, 10), nil, ownerSess)
 	require.Equal(t, http.StatusOK, delDevRec.Code)
 
 	// 4. Server-side search with PAT scope isolation.
@@ -302,7 +301,7 @@ func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 
 	searchPAT := env.doBearer(http.MethodGet, "/api/v1/search?q=eu&limit=5", patNodes.Token, nil)
 	require.Equal(t, http.StatusOK, searchPAT.Code, searchPAT.Body.String())
-	var sr gen.SearchResponse
+	var sr SearchResponse
 	require.NoError(t, json.Unmarshal(searchPAT.Body.Bytes(), &sr))
 	assert.NotEmpty(t, sr.Nodes)
 	assert.Empty(t, sr.Chains, "nodes-only PAT must not receive chains")
@@ -340,9 +339,9 @@ func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 	}, ownerSess)
 	require.Equal(t, http.StatusCreated, createTmpGRec.Code, createTmpGRec.Body.String())
 	expectClusterPending("tmp access_group.create")
-	var tmpG gen.AccessGroupDTO
+	var tmpG AccessGroupDTO
 	require.NoError(t, json.Unmarshal(createTmpGRec.Body.Bytes(), &tmpG))
-	delTmpGRec := env.doReq(http.MethodDelete, "/api/v1/access-groups/"+strconv.FormatInt(tmpG.Id, 10), nil, ownerSess)
+	delTmpGRec := env.doReq(http.MethodDelete, "/api/v1/access-groups/"+strconv.FormatInt(tmpG.ID, 10), nil, ownerSess)
 	require.Equal(t, http.StatusOK, delTmpGRec.Code, delTmpGRec.Body.String())
 	expectClusterPending("access_group.delete")
 
@@ -361,7 +360,7 @@ func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 		},
 	}, viewerSess)
 	require.Equal(t, http.StatusOK, valBad.Code, valBad.Body.String())
-	var badResp gen.ValidateChainResponse
+	var badResp ValidateChainResponse
 	require.NoError(t, json.Unmarshal(valBad.Body.Bytes(), &badResp))
 	assert.False(t, badResp.Valid)
 	require.NotEmpty(t, badResp.Issues)
@@ -376,9 +375,9 @@ func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
 		},
 	}, viewerSess)
 	require.Equal(t, http.StatusOK, valGood.Code, valGood.Body.String())
-	var goodResp gen.ValidateChainResponse
+	var goodResp ValidateChainResponse
 	require.NoError(t, json.Unmarshal(valGood.Body.Bytes(), &goodResp))
 	assert.True(t, goodResp.Valid)
 	assert.NotEmpty(t, goodResp.Issues, "expected single-hop direct warning")
-	assert.Equal(t, gen.Warning, goodResp.Issues[0].Severity)
+	assert.Equal(t, issueSeverityWarning, goodResp.Issues[0].Severity)
 }

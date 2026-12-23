@@ -51,8 +51,11 @@ export function RevealApiTokenDialog({ open, response, onClose }: RevealApiToken
           </code>
         </div>
 
-        {response?.api_token.scopes.length ? (
+        {response?.api_token ? (
           <div className="flex flex-wrap items-center gap-1.5">
+            <Pill size="sm" className="bg-capsule text-fg">
+              {t(`apiTokens.roles.${response.api_token.role}`)}
+            </Pill>
             {response.api_token.scopes.map((scope) => (
               <Pill key={scope} size="sm" translate="no" className="mono bg-capsule text-fg-secondary">
                 {scope}

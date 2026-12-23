@@ -110,9 +110,11 @@ func TestTelegramPollingGatedByLeadershipAndRestartsAcrossFlaps(t *testing.T) {
 	cancel1()
 	<-done1
 
+	// Allow any HTTP request already in flight before cancellation to finish before snapshotting.
+	time.Sleep(150 * time.Millisecond)
 	afterStop := pollCount.Load()
-	time.Sleep(100 * time.Millisecond)
-	assert.Equal(t, afterStop, pollCount.Load(), "polling must stop immediately after leadership loss")
+	time.Sleep(150 * time.Millisecond)
+	assert.Equal(t, afterStop, pollCount.Load(), "polling must remain stopped after leadership loss")
 
 	// Second leadership term restarts polling cleanly (verifies m.botStop was cleared on Stop).
 	ctx2, cancel2 := context.WithCancel(context.Background())

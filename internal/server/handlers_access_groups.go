@@ -3,84 +3,158 @@ package server
 import (
 	"context"
 	"errors"
+	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/prorok210/waygate/internal/auth"
-	"github.com/prorok210/waygate/internal/server/gen"
 	"github.com/prorok210/waygate/internal/store"
 )
 
-func accessGroupToDTO(g store.AccessGroup) gen.AccessGroupDTO {
+// AccessGroupDTO represents a reusable subscription access group (squad).
+type AccessGroupDTO struct {
+	ID                       int64     `json:"id"`
+	Name                     string    `json:"name"`
+	Description              string    `json:"description"`
+	DefaultTrafficLimitBytes int64     `json:"default_traffic_limit_bytes"`
+	DefaultResetStrategy     string    `json:"default_reset_strategy"`
+	ChainIDs                 []int64   `json:"chain_ids"`
+	SubscriptionCount        int       `json:"subscription_count"`
+	CreatedAt                time.Time `json:"created_at"`
+	UpdatedAt                time.Time `json:"updated_at"`
+}
+
+type createAccessGroupRequest struct {
+	Name                     string   `json:"name"`
+	Description              *string  `json:"description,omitempty"`
+	DefaultTrafficLimitBytes *int64   `json:"default_traffic_limit_bytes,omitempty"`
+	DefaultResetStrategy     *string  `json:"default_reset_strategy,omitempty"`
+	ChainIDs                 *[]int64 `json:"chain_ids,omitempty"`
+}
+
+type patchAccessGroupRequest struct {
+	Name                     *string  `json:"name,omitempty"`
+	Description              *string  `json:"description,omitempty"`
+	DefaultTrafficLimitBytes *int64   `json:"default_traffic_limit_bytes,omitempty"`
+	DefaultResetStrategy     *string  `json:"default_reset_strategy,omitempty"`
+	ChainIDs                 *[]int64 `json:"chain_ids,omitempty"`
+}
+
+func accessGroupToDTO(g store.AccessGroup) AccessGroupDTO {
 	chainIDs := g.ChainIDs
 	if chainIDs == nil {
 		chainIDs = []int64{}
 	}
-	return gen.AccessGroupDTO{
-		Id:                       g.ID,
+	return AccessGroupDTO{
+		ID:                       g.ID,
 		Name:                     g.Name,
 		Description:              g.Description,
 		DefaultTrafficLimitBytes: g.DefaultTrafficLimitBytes,
-		DefaultResetStrategy:     gen.TrafficResetStrategy(g.DefaultResetStrategy),
-		ChainIds:                 chainIDs,
+		DefaultResetStrategy:     g.DefaultResetStrategy,
+		ChainIDs:                 chainIDs,
 		SubscriptionCount:        g.SubscriptionCount,
 		CreatedAt:                g.CreatedAt,
 		UpdatedAt:                g.UpdatedAt,
 	}
 }
 
-func (s *Server) accessGroupList(ctx context.Context) (gen.ListAccessGroupsResponseObject, error) {
-	items, err := s.store.ListAccessGroups(ctx)
-	if err != nil {
-		return nil, err
+func (s *Server) routeAccessGroups(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
 	}
-	out := make([]gen.AccessGroupDTO, 0, len(items))
+	switch r.Method {
+	case http.MethodGet:
+		s.handleListAccessGroups(w, r)
+	case http.MethodPost:
+		s.handleCreateAccessGroup(w, r, ac)
+	default:
+		writeMethodNotAllowed(w, http.MethodGet, http.MethodPost)
+	}
+}
+
+func (s *Server) routeAccessGroupByID(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	id, err := parsePositiveID(r.PathValue("id"))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", "invalid access group id")
+		return
+	}
+	switch r.Method {
+	case http.MethodGet:
+		s.handleGetAccessGroup(w, r, id)
+	case http.MethodPatch:
+		s.handleUpdateAccessGroup(w, r, ac, id)
+	case http.MethodDelete:
+		s.handleDeleteAccessGroup(w, r, ac, id)
+	default:
+		writeMethodNotAllowed(w, http.MethodGet, http.MethodPatch, http.MethodDelete)
+	}
+}
+
+func (s *Server) handleListAccessGroups(w http.ResponseWriter, r *http.Request) {
+	items, err := s.store.ListAccessGroups(r.Context())
+	if err != nil {
+		s.effectiveLogger().ErrorContext(r.Context(), "failed to list access groups", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to load access groups")
+		return
+	}
+	out := make([]AccessGroupDTO, 0, len(items))
 	for _, g := range items {
 		out = append(out, accessGroupToDTO(g))
 	}
-	return gen.ListAccessGroups200JSONResponse{Items: out}, nil
+	writeList(w, out)
 }
 
-func (s *Server) accessGroupGet(ctx context.Context, id int64) (gen.GetAccessGroupResponseObject, error) {
-	if id <= 0 {
-		return gen.GetAccessGroup400JSONResponse{BadRequestJSONResponse: badReqErr("invalid access group id")}, nil
-	}
-	g, err := s.store.GetAccessGroupByID(ctx, id)
+func (s *Server) handleGetAccessGroup(w http.ResponseWriter, r *http.Request, id int64) {
+	g, err := s.store.GetAccessGroupByID(r.Context(), id)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return gen.GetAccessGroup404JSONResponse{NotFoundJSONResponse: notFoundErr("access group not found")}, nil
-		}
-		return gen.GetAccessGroup500JSONResponse{InternalErrorJSONResponse: internalErr("failed to load access group")}, nil
+		writeStoreError(w, err, "access group not found", "")
+		return
 	}
-	return gen.GetAccessGroup200JSONResponse(accessGroupToDTO(*g)), nil
+	writeJSON(w, http.StatusOK, accessGroupToDTO(*g))
 }
 
-func (s *Server) accessGroupCreate(ctx context.Context, ac *auth.AuthContext, body *gen.CreateAccessGroupRequest) (gen.CreateAccessGroupResponseObject, error) {
-	if body == nil {
-		return gen.CreateAccessGroup400JSONResponse{BadRequestJSONResponse: badReqErr("request body is required")}, nil
+func (s *Server) handleCreateAccessGroup(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext) {
+	if requireJSONContentType(w, r) {
+		return
 	}
-	g, err := s.buildAccessGroupFromCreate(ctx, body)
+	var req createAccessGroupRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	g, err := s.buildAccessGroupFromCreate(r.Context(), &req)
 	if err != nil {
-		return gen.CreateAccessGroup400JSONResponse{BadRequestJSONResponse: badReqErr(err.Error())}, nil
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
 	}
-	if err := s.store.CreateAccessGroup(ctx, g); err != nil {
+	if err := s.store.CreateAccessGroup(r.Context(), g); err != nil {
 		if errors.Is(err, store.ErrConflict) {
-			return gen.CreateAccessGroup409JSONResponse{ConflictJSONResponse: conflictErr("access group name already exists")}, nil
+			writeError(w, http.StatusConflict, "conflict", "access group name already exists")
+			return
 		}
 		if errors.Is(err, store.ErrInvalidInput) {
-			return gen.CreateAccessGroup400JSONResponse{BadRequestJSONResponse: badReqErr("invalid access group input")}, nil
+			writeError(w, http.StatusBadRequest, "bad_request", "invalid access group input")
+			return
 		}
-		return gen.CreateAccessGroup500JSONResponse{InternalErrorJSONResponse: internalErr("failed to create access group")}, nil
+		s.effectiveLogger().ErrorContext(r.Context(), "failed to create access group", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to create access group")
+		return
 	}
 	s.publishClusterPendingUpdated()
-	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "access_group.create", "access_group", strconv.FormatInt(g.ID, 10), map[string]any{
+	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "access_group.create", "access_group", strconv.FormatInt(g.ID, 10), map[string]any{
 		"name":      g.Name,
 		"chain_ids": g.ChainIDs,
 	})
-	return gen.CreateAccessGroup201JSONResponse(accessGroupToDTO(*g)), nil
+	writeJSON(w, http.StatusCreated, accessGroupToDTO(*g))
 }
 
-func (s *Server) buildAccessGroupFromCreate(ctx context.Context, body *gen.CreateAccessGroupRequest) (*store.AccessGroup, error) {
+func (s *Server) buildAccessGroupFromCreate(ctx context.Context, body *createAccessGroupRequest) (*store.AccessGroup, error) {
 	name, err := validateSafeName(body.Name, 64, "name")
 	if err != nil {
 		return nil, err
@@ -100,15 +174,15 @@ func (s *Server) buildAccessGroupFromCreate(ctx context.Context, body *gen.Creat
 		limitBytes = *body.DefaultTrafficLimitBytes
 	}
 	strategy := "none"
-	if body.DefaultResetStrategy != nil && strings.TrimSpace(string(*body.DefaultResetStrategy)) != "" {
-		strategy = strings.TrimSpace(string(*body.DefaultResetStrategy))
+	if body.DefaultResetStrategy != nil && strings.TrimSpace(*body.DefaultResetStrategy) != "" {
+		strategy = strings.TrimSpace(*body.DefaultResetStrategy)
 		if !isValidTrafficResetStrategy(strategy) {
 			return nil, errors.New("invalid default_reset_strategy")
 		}
 	}
 	var chainIDs []int64
-	if body.ChainIds != nil {
-		chainIDs, _, err = s.validateExplicitChainIDs(ctx, *body.ChainIds)
+	if body.ChainIDs != nil {
+		chainIDs, _, err = s.validateExplicitChainIDs(ctx, *body.ChainIDs)
 		if err != nil {
 			return nil, err
 		}
@@ -122,45 +196,44 @@ func (s *Server) buildAccessGroupFromCreate(ctx context.Context, body *gen.Creat
 	}, nil
 }
 
-func (s *Server) accessGroupUpdate(ctx context.Context, ac *auth.AuthContext, id int64, body *gen.PatchAccessGroupRequest) (gen.UpdateAccessGroupResponseObject, error) {
-	if id <= 0 || body == nil {
-		return gen.UpdateAccessGroup400JSONResponse{BadRequestJSONResponse: badReqErr("invalid access group update request")}, nil
+func (s *Server) handleUpdateAccessGroup(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
+	if requireJSONContentType(w, r) {
+		return
 	}
-	g, err := s.store.GetAccessGroupByID(ctx, id)
+	var req patchAccessGroupRequest
+	if err := decodeStrictJSON(w, r, &req, false); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	g, err := s.store.GetAccessGroupByID(r.Context(), id)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return gen.UpdateAccessGroup404JSONResponse{NotFoundJSONResponse: notFoundErr("access group not found")}, nil
-		}
-		return gen.UpdateAccessGroup500JSONResponse{InternalErrorJSONResponse: internalErr("failed to load access group")}, nil
+		writeStoreError(w, err, "access group not found", "")
+		return
 	}
-	if err := s.applyAccessGroupPatch(ctx, g, body); err != nil {
-		return gen.UpdateAccessGroup400JSONResponse{BadRequestJSONResponse: badReqErr(err.Error())}, nil
+	if err := s.applyAccessGroupPatch(r.Context(), g, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
 	}
-	if err := s.store.UpdateAccessGroup(ctx, g); err != nil {
-		if errors.Is(err, store.ErrConflict) {
-			return gen.UpdateAccessGroup409JSONResponse{ConflictJSONResponse: conflictErr("access group name already exists")}, nil
-		}
-		if errors.Is(err, store.ErrNotFound) {
-			return gen.UpdateAccessGroup404JSONResponse{NotFoundJSONResponse: notFoundErr("access group not found")}, nil
-		}
-		return gen.UpdateAccessGroup500JSONResponse{InternalErrorJSONResponse: internalErr("failed to update access group")}, nil
+	if err := s.store.UpdateAccessGroup(r.Context(), g); err != nil {
+		writeStoreError(w, err, "access group not found", "access group name already exists")
+		return
 	}
-	if tokens, tokErr := s.store.ListSubscriptionTokensByAccessGroupID(ctx, g.ID); tokErr == nil {
+	if tokens, tokErr := s.store.ListSubscriptionTokensByAccessGroupID(r.Context(), g.ID); tokErr == nil {
 		for _, tok := range tokens {
 			s.invalidateMirrorTokenCache(tok)
 		}
 	} else {
-		s.effectiveLogger().WarnContext(ctx, "failed to list access group member tokens for mirror cache invalidation", "group_id", g.ID, "error", tokErr)
+		s.effectiveLogger().WarnContext(r.Context(), "failed to list access group member tokens for mirror cache invalidation", "group_id", g.ID, "error", tokErr)
 	}
 	s.publishClusterPendingUpdated()
-	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "access_group.update", "access_group", strconv.FormatInt(g.ID, 10), map[string]any{
+	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "access_group.update", "access_group", strconv.FormatInt(g.ID, 10), map[string]any{
 		"name":      g.Name,
 		"chain_ids": g.ChainIDs,
 	})
-	return gen.UpdateAccessGroup200JSONResponse(accessGroupToDTO(*g)), nil
+	writeJSON(w, http.StatusOK, accessGroupToDTO(*g))
 }
 
-func (s *Server) applyAccessGroupPatch(ctx context.Context, g *store.AccessGroup, body *gen.PatchAccessGroupRequest) error {
+func (s *Server) applyAccessGroupPatch(ctx context.Context, g *store.AccessGroup, body *patchAccessGroupRequest) error {
 	if body.Name != nil {
 		name, err := validateSafeName(*body.Name, 64, "name")
 		if err != nil {
@@ -182,14 +255,14 @@ func (s *Server) applyAccessGroupPatch(ctx context.Context, g *store.AccessGroup
 		g.DefaultTrafficLimitBytes = *body.DefaultTrafficLimitBytes
 	}
 	if body.DefaultResetStrategy != nil {
-		strategy := strings.TrimSpace(string(*body.DefaultResetStrategy))
+		strategy := strings.TrimSpace(*body.DefaultResetStrategy)
 		if !isValidTrafficResetStrategy(strategy) {
 			return errors.New("invalid default_reset_strategy")
 		}
 		g.DefaultResetStrategy = strategy
 	}
-	if body.ChainIds != nil {
-		ids, _, err := s.validateExplicitChainIDs(ctx, *body.ChainIds)
+	if body.ChainIDs != nil {
+		ids, _, err := s.validateExplicitChainIDs(ctx, *body.ChainIDs)
 		if err != nil {
 			return err
 		}
@@ -198,34 +271,25 @@ func (s *Server) applyAccessGroupPatch(ctx context.Context, g *store.AccessGroup
 	return nil
 }
 
-func (s *Server) accessGroupDelete(ctx context.Context, ac *auth.AuthContext, id int64) (gen.DeleteAccessGroupResponseObject, error) {
-	if id <= 0 {
-		return gen.DeleteAccessGroup400JSONResponse{BadRequestJSONResponse: badReqErr("invalid access group id")}, nil
-	}
-	existing, err := s.store.GetAccessGroupByID(ctx, id)
+func (s *Server) handleDeleteAccessGroup(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, id int64) {
+	existing, err := s.store.GetAccessGroupByID(r.Context(), id)
 	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return gen.DeleteAccessGroup404JSONResponse{NotFoundJSONResponse: notFoundErr("access group not found")}, nil
-		}
-		return gen.DeleteAccessGroup500JSONResponse{InternalErrorJSONResponse: internalErr("failed to load access group")}, nil
+		writeStoreError(w, err, "access group not found", "")
+		return
 	}
 	if existing.SubscriptionCount > 0 {
-		return gen.DeleteAccessGroup409JSONResponse{ConflictJSONResponse: conflictErr("access group is still assigned to subscriptions")}, nil
+		writeError(w, http.StatusConflict, "conflict", "access group is still assigned to subscriptions")
+		return
 	}
-	if err := s.store.DeleteAccessGroup(ctx, id); err != nil {
-		if errors.Is(err, store.ErrConflict) {
-			return gen.DeleteAccessGroup409JSONResponse{ConflictJSONResponse: conflictErr("access group is still assigned to subscriptions")}, nil
-		}
-		if errors.Is(err, store.ErrNotFound) {
-			return gen.DeleteAccessGroup404JSONResponse{NotFoundJSONResponse: notFoundErr("access group not found")}, nil
-		}
-		return gen.DeleteAccessGroup500JSONResponse{InternalErrorJSONResponse: internalErr("failed to delete access group")}, nil
+	if err := s.store.DeleteAccessGroup(r.Context(), id); err != nil {
+		writeStoreError(w, err, "access group not found", "access group is still assigned to subscriptions")
+		return
 	}
 	s.publishClusterPendingUpdated()
-	_ = s.auth.Audit().Record(ctx, ac.Admin.Username, "access_group.delete", "access_group", strconv.FormatInt(id, 10), map[string]any{
+	_ = s.auth.Audit().Record(r.Context(), ac.Admin.Username, "access_group.delete", "access_group", strconv.FormatInt(id, 10), map[string]any{
 		"name": existing.Name,
 	})
-	return gen.DeleteAccessGroup200JSONResponse{Ok: true}, nil
+	writeJSON(w, http.StatusOK, OKResponse{OK: true})
 }
 
 func (s *Server) validateSubscriptionAccessGroupID(ctx context.Context, groupID *int64) (*store.AccessGroup, error) {
@@ -243,24 +307,4 @@ func (s *Server) validateSubscriptionAccessGroupID(ctx context.Context, groupID 
 		return nil, err
 	}
 	return ag, nil
-}
-
-func badReqErr(msg string) gen.BadRequestJSONResponse {
-	return gen.BadRequestJSONResponse(gen.ErrorEnvelope{Code: "bad_request", Error: msg})
-}
-
-func notFoundErr(msg string) gen.NotFoundJSONResponse {
-	return gen.NotFoundJSONResponse(gen.ErrorEnvelope{Code: "not_found", Error: msg})
-}
-
-func conflictErr(msg string) gen.ConflictJSONResponse {
-	return gen.ConflictJSONResponse(gen.ErrorEnvelope{Code: "conflict", Error: msg})
-}
-
-func forbiddenErr(code, msg string) gen.ForbiddenJSONResponse {
-	return gen.ForbiddenJSONResponse(gen.ErrorEnvelope{Code: code, Error: msg})
-}
-
-func internalErr(msg string) gen.InternalErrorJSONResponse {
-	return gen.InternalErrorJSONResponse(gen.ErrorEnvelope{Code: "internal_error", Error: msg})
 }

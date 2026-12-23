@@ -24,12 +24,18 @@ export const apiTokensEn = {
   },
   columns: {
     name: 'Name / Prefix',
+    role: 'Role',
     scopes: 'Scopes',
     cidrs: 'Allowed CIDRs',
     status: 'Status',
     lastUsed: 'Last Used',
     expires: 'Expires',
     actions: 'Actions',
+  },
+  roles: {
+    viewer: 'Viewer',
+    operator: 'Operator',
+    owner: 'Owner',
   },
   scopeGroups: {
     nodes: 'Nodes',
@@ -52,8 +58,13 @@ export const apiTokensEn = {
     nameLabel: 'Token Name',
     nameHelper: 'Descriptive label for automation (1–64 characters).',
     namePlaceholder: 'ci-cluster-sync…',
+    roleLabel: 'Role Ceiling',
+    roleHelper: 'Caps endpoint access even if broader scopes are selected.',
     expiryLabel: 'Expiration',
     expiryHelper: 'Choose when this token expires automatically.',
+    noExpiryWarning:
+      'Non-expiring tokens remain valid until manually revoked. Prefer 90 days or another bounded lifetime whenever possible.',
+    noExpiryConfirmLabel: 'I understand this token will not expire automatically and will store it securely',
     scopesLabel: 'Permission Scopes',
     scopesHelper: 'Select only the minimum permissions required.',
     cidrsLabel: 'Allowed IP / CIDR List',
@@ -85,6 +96,7 @@ export const apiTokensEn = {
     nameLength: 'Token name must be 64 characters or fewer.',
     scopesRequired: 'Select at least one permission scope.',
     invalidCidr: 'Enter valid IPv4/IPv6 addresses or non-/0 CIDR ranges.',
+    noExpiryConfirmRequired: 'Confirm that you want to create a non-expiring token.',
   },
   toasts: {
     createdTitle: 'API token issued',

@@ -320,6 +320,62 @@ for md in "${md_files[@]}"; do
   done < <(extract_local_links "$md")
 done
 
+# 4. Verify every operation tag in docs/openapi.yaml is declared in the top-level tags list.
+if [ -f "docs/openapi.yaml" ]; then
+  undeclared_tags="$(LC_ALL=C awk '
+    /^tags:/ { in_tags = 1; in_paths = 0; next }
+    /^paths:/ { in_tags = 0; in_paths = 1; next }
+    /^[a-zA-Z]/ { in_tags = 0; in_paths = 0; next }
+    in_tags && /^  - name:[[:space:]]*/ {
+      t = $0
+      sub(/^  - name:[[:space:]]*/, "", t)
+      gsub(/^["'\'']|["'\'']$/, "", t)
+      sub(/[[:space:]]+$/, "", t)
+      declared[t] = 1
+      next
+    }
+    in_paths && /^      tags:[[:space:]]*\[/ {
+      line = $0
+      sub(/^      tags:[[:space:]]*\[/, "", line)
+      sub(/\].*$/, "", line)
+      n = split(line, arr, ",")
+      for (i = 1; i <= n; i++) {
+        t = arr[i]
+        gsub(/^[[:space:]]+|[[:space:]]+$/, "", t)
+        gsub(/^["'\'']|["'\'']$/, "", t)
+        if (t != "" && !(t in declared)) {
+          missing[t] = 1
+        }
+      }
+      in_op_tags = 0
+      next
+    }
+    in_paths && /^      tags:[[:space:]]*$/ {
+      in_op_tags = 1
+      next
+    }
+    in_paths && in_op_tags && /^        - / {
+      t = $0
+      sub(/^        - /, "", t)
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", t)
+      gsub(/^["'\'']|["'\'']$/, "", t)
+      if (t != "" && !(t in declared)) {
+        missing[t] = 1
+      }
+      next
+    }
+    in_paths && in_op_tags {
+      in_op_tags = 0
+    }
+    END {
+      for (t in missing) print t
+    }
+  ' docs/openapi.yaml | LC_ALL=C sort)"
+  if [ -n "$undeclared_tags" ]; then
+    fail "undeclared OpenAPI tag(s) used in docs/openapi.yaml: $(printf '%s' "$undeclared_tags" | tr '\n' ' ')"
+  fi
+fi
+
 if [ "$failures" -gt 0 ]; then
   printf 'docs-check: %d check(s) failed.\n' "$failures" >&2
   exit 1

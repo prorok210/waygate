@@ -7,7 +7,12 @@ import { useI18n } from '@/i18n';
 import { apiTokensMutations } from '../api/apiTokens.mutations';
 import { apiTokensKeys } from '../api/apiTokens.queries';
 import { validateCreateApiTokenForm } from '../model/apiTokenUtils';
-import type { ApiTokenExpiryPreset, ApiTokenScope, CreateApiTokenFieldError } from '../model/apiTokenUtils';
+import type {
+  ApiTokenExpiryPreset,
+  ApiTokenRole,
+  ApiTokenScope,
+  CreateApiTokenFieldError,
+} from '../model/apiTokenUtils';
 
 export interface CreateApiTokenError {
   code?: string;
@@ -24,19 +29,23 @@ export function useCreateApiToken(
   const queryClient = useQueryClient();
 
   const [name, setName] = useState('');
+  const [role, setRole] = useState<ApiTokenRole>('viewer');
   const [scopes, setScopes] = useState<ApiTokenScope[]>(['read:nodes', 'read:metrics']);
   const [allowedCidrsRaw, setAllowedCidrsRaw] = useState('');
   const [expiryPreset, setExpiryPreset] = useState<ApiTokenExpiryPreset>('90');
+  const [confirmNoExpiry, setConfirmNoExpiry] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<
-    Partial<Record<'name' | 'scopes' | 'allowed_cidrs', CreateApiTokenFieldError>>
+    Partial<Record<'name' | 'scopes' | 'allowed_cidrs' | 'confirm_no_expiry', CreateApiTokenFieldError>>
   >({});
   const [apiError, setApiError] = useState<CreateApiTokenError | null>(null);
 
   const reset = () => {
     setName('');
+    setRole('viewer');
     setScopes(['read:nodes', 'read:metrics']);
     setAllowedCidrsRaw('');
     setExpiryPreset('90');
+    setConfirmNoExpiry(false);
     setFieldErrors({});
     setApiError(null);
   };
@@ -85,9 +94,11 @@ export function useCreateApiToken(
   const submit = () => {
     const result = validateCreateApiTokenForm({
       name,
+      role,
       scopes,
       allowedCidrsRaw,
       expiryPreset,
+      confirmNoExpiry,
     });
     setFieldErrors(result.errors);
     if (!result.payload) return;
@@ -101,6 +112,8 @@ export function useCreateApiToken(
       setName(val);
       setFieldErrors((prev) => ({ ...prev, name: undefined }));
     },
+    role,
+    setRole,
     scopes,
     toggleScope,
     allowedCidrsRaw,
@@ -109,7 +122,18 @@ export function useCreateApiToken(
       setFieldErrors((prev) => ({ ...prev, allowed_cidrs: undefined }));
     },
     expiryPreset,
-    setExpiryPreset,
+    setExpiryPreset: (next: ApiTokenExpiryPreset) => {
+      setExpiryPreset(next);
+      if (next !== 'never') {
+        setConfirmNoExpiry(false);
+      }
+      setFieldErrors((prev) => ({ ...prev, confirm_no_expiry: undefined }));
+    },
+    confirmNoExpiry,
+    setConfirmNoExpiry: (checked: boolean) => {
+      setConfirmNoExpiry(checked);
+      setFieldErrors((prev) => ({ ...prev, confirm_no_expiry: undefined }));
+    },
     fieldErrors,
     apiError,
     isDirty,
