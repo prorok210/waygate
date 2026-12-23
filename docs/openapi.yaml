@@ -3,36 +3,17 @@ info:
   title: Waygate Admin API
   version: 1.0.0
   description: |
-    Authoritative HTTP/JSON contract for the Waygate Admin Control Plane (`/api/v1/*`)
+    HTTP/JSON contract for the Waygate Admin Control Plane (`/api/v1/*`)
     served by `waygated` and consumed by the embedded Web UI.
 
-    ### Network & Listener Isolation
-    - The Admin/UI listener defaults to loopback (`127.0.0.1:8090`, never binds publicly by default)
-      and can be configured to bind `:port`, `0.0.0.0:port`, `[::]:port`, or any valid literal
-      private/public IP address (distinct from `sub_listen`).
-    - When `trust_proxy_client` is enabled, proxy headers (`X-Forwarded-Proto`, `X-Real-IP`,
-      `X-Forwarded-For`) are honored strictly from peers matching `trusted_proxies` CIDRs
-      (defaulting to `["127.0.0.0/8", "::1/128"]`).
-    - It is physically separated from the read-only Subscription listener (`127.0.0.1:8091`), which
-      exposes zero admin routes, and the optional TLS 1.3 Agent Reverse-Tunnel listener
-      (`agent_tunnel_listen`), which exposes only agent tunnel and enrollment routes.
-    - All `/api` and `/api/*` requests are routed strictly to the API mux and never fall through to SPA HTML.
+    For listener isolation, RBAC matrices, step-up routes, rate limits, and
+    `curl` examples, see [`docs/API.md`](API.md). For authentication, mTLS,
+    encryption at rest, and security headers, see [`docs/SECURITY_MODEL.md`](SECURITY_MODEL.md).
 
-    ### Security, Cookies, CSRF & Strict JSON
-    - Session authentication uses the `waygate_session` cookie (`HttpOnly; SameSite=Strict; Path=/`).
-    - All unsafe HTTP methods (`POST`, `PUT`, `PATCH`, `DELETE`) enforce same-origin validation
-      (`Origin`, `Sec-Fetch-Site`, `Referer`) and, on authenticated routes, constant-time validation
-      of the `X-Waygate-CSRF` header against the active session token.
-    - Request JSON bodies are bounded to **1 MiB** (`413 payload_too_large`), reject unknown fields
-      and trailing tokens (`400 bad_request`), and use UTC RFC 3339 timestamps.
-    - All API responses set `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`,
-      `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`,
-      `Permissions-Policy: camera=(), microphone=(), geolocation=()`,
-      `Cross-Origin-Opener-Policy: same-origin`, and `Strict-Transport-Security` when served over HTTPS.
-    - Role-based access control (`owner` / `operator` / `viewer`) is enforced fail-closed across all
-      authenticated `/api/v1/*` routes (`403 forbidden` when a caller lacks the required role).
-    - Password hashes, encrypted secrets, and plaintext provider credentials are never
-      returned in API responses or recorded in the audit log.
+    Request JSON bodies are capped at 1 MiB, reject unknown fields and trailing
+    tokens, and use UTC RFC 3339 timestamps. Authentication uses the
+    `waygate_session` cookie (`HttpOnly; SameSite=Strict; Path=/`), with
+    same-origin checks and `X-Waygate-CSRF` required on unsafe authenticated requests.
 
 servers:
   - url: /

@@ -222,8 +222,19 @@ func TestHandler_FormatSelectionMatrix(t *testing.T) {
 			wantCT:     "text/html; charset=utf-8",
 		},
 		{
-			name:       "auto_vpn_client_with_html_accept_still_vless",
+			name:       "auto_hiddify_client_clash_with_html_accept",
 			ua:         "HiddifyNext/2.0.5",
+			accept:     "text/html, */*",
+			wantStatus: http.StatusOK,
+			wantCT:     "application/yaml; charset=utf-8",
+			checkBody: func(t *testing.T, body string) {
+				assert.Contains(t, body, "proxy-groups:")
+				assert.Contains(t, body, "rules:")
+			},
+		},
+		{
+			name:       "auto_vpn_client_with_html_accept_still_vless",
+			ua:         "Streisand/1.1.0",
 			accept:     "text/html, */*",
 			wantStatus: http.StatusOK,
 			wantCT:     "text/plain; charset=utf-8",
@@ -271,6 +282,18 @@ func TestHandler_FormatSelectionMatrix(t *testing.T) {
 		{
 			name:       "invalid_format_duplicate",
 			query:      "?format=vless&format=clash",
+			wantStatus: http.StatusBadRequest,
+			wantCT:     "text/plain; charset=utf-8",
+		},
+		{
+			name:       "invalid_singbox_compat_unknown",
+			query:      "?format=singbox&singbox_compat=1.8",
+			wantStatus: http.StatusBadRequest,
+			wantCT:     "text/plain; charset=utf-8",
+		},
+		{
+			name:       "invalid_singbox_compat_duplicate",
+			query:      "?singbox_compat=1.11&singbox_compat=1.12",
 			wantStatus: http.StatusBadRequest,
 			wantCT:     "text/plain; charset=utf-8",
 		},
@@ -653,8 +676,8 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 		},
 	}
 
-	// Default (non-strict): explicit ?format=singbox serves sing-box 1.12 JSON with warning
-	// header for XHTTP and without warning for non-XHTTP transports.
+	// Default (non-strict): explicit ?format=singbox on XHTTP-only serves valid sing-box 1.12 JSON
+	// with XHTTP endpoints omitted (no silent rewrite to type="http") and warning header set.
 	hDefault, err := NewHandler("/s", prov, WithClock(func() time.Time { return now }))
 	require.NoError(t, err, "NewHandler(default)")
 
@@ -662,7 +685,11 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 	hDefault.ServeHTTP(recXHTTP, httptest.NewRequest(http.MethodGet, "/s/"+xhttpProf.SubToken+"?format=singbox", nil))
 	require.Equal(t, http.StatusOK, recXHTTP.Code)
 	assert.Equal(t, WarningSingBoxXHTTPUnsupported, recXHTTP.Header().Get(HeaderFormatWarning))
-	assertSingBox112Schema(t, recXHTTP.Body.Bytes())
+	xhttpDoc := assertSingBox112Schema(t, recXHTTP.Body.Bytes())
+	for _, item := range requireSubSlice(t, xhttpDoc["outbounds"]) {
+		ob := requireSubMap(t, item)
+		assert.NotEqual(t, "vless", ob["type"], "XHTTP endpoint must not be silently rewritten to type=http")
+	}
 
 	recTCP := httptest.NewRecorder()
 	hDefault.ServeHTTP(recTCP, httptest.NewRequest(http.MethodGet, "/s/"+tcpProf.SubToken+"?format=singbox", nil))
@@ -806,7 +833,7 @@ func TestResolveFormatForProfile(t *testing.T) {
 		visionProf.Endpoints[i].Transport = TransportVision
 	}
 
-	for _, ua := range []string{"sing-box/1.12.0", "SFA/1.12.0 (Android)", "SFI/1.12.0 (iOS)"} {
+	for _, ua := range []string{"sing-box/1.12.0", "SFA/1.12.0 (Android)", "SFI/1.12.0 (iOS)", "SFM/1.12.0 (macOS)", "SFT/1.12.0 (tvOS)"} {
 		req := httptest.NewRequest(http.MethodGet, "/s/tok", nil)
 		req.Header.Set("User-Agent", ua)
 
@@ -820,6 +847,12 @@ func TestResolveFormatForProfile(t *testing.T) {
 
 		got, err = ResolveFormatForProfile(req, visionProf)
 		require.NoErrorf(t, err, "ResolveFormatForProfile(ua=%q, vision)", ua)
+		assert.Equal(t, FormatSingBox, got)
+
+		mixedProf := sampleActiveProfile(now)
+		mixedProf.Endpoints = append(mixedProf.Endpoints, tcpProf.Endpoints[0])
+		got, err = ResolveFormatForProfile(req, mixedProf)
+		require.NoErrorf(t, err, "ResolveFormatForProfile(ua=%q, mixed)", ua)
 		assert.Equal(t, FormatSingBox, got)
 	}
 

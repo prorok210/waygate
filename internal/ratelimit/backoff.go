@@ -183,6 +183,14 @@ func (b *AccountBackoff) Reset(account string) {
 	b.mu.Unlock()
 }
 
+// IdleReset returns the configured inactivity window after which failure tracking expires.
+func (b *AccountBackoff) IdleReset() time.Duration {
+	if b == nil || b.idleReset <= 0 {
+		return DefaultBackoffIdleReset
+	}
+	return b.idleReset
+}
+
 // Len returns the number of currently tracked accounts.
 func (b *AccountBackoff) Len() int {
 	if b == nil {

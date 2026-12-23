@@ -353,6 +353,9 @@ func (s *Server) routeGatewayRawProbe(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if !s.checkGatewayProbeRateLimit(w, ac.Admin.ID) {
+		return
+	}
 	var req probeRawGatewayRequest
 	if err := decodeStrictJSON(w, r, &req, false); err != nil {
 		handleDecodeError(w, err)
@@ -370,6 +373,9 @@ func (s *Server) routeGatewayRawProbe(w http.ResponseWriter, r *http.Request) {
 func (s *Server) routeGatewayProbe(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requirePostAuth(w, r)
 	if !ok {
+		return
+	}
+	if !s.checkGatewayProbeRateLimit(w, ac.Admin.ID) {
 		return
 	}
 	id, err := parsePositiveID(r.PathValue("id"))

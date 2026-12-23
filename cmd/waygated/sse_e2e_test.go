@@ -208,21 +208,23 @@ func TestAppSSEEndToEndAndFastShutdown(t *testing.T) {
 
 	ctx := context.Background()
 	priv, pub, sid := generateTestRealityKeyPair(t)
-	encPriv, err := app.box.EncryptString(priv)
-	require.NoError(t, err)
 	node := &store.Node{
 		Name:                 "eu-sse-1",
 		AgentAddr:            "10.250.0.41:9223",
 		PublicIPv4:           "198.51.100.41",
 		RealitySNI:           "www.example.com",
 		RealityDest:          "www.example.com:443",
-		RealityPrivateKeyEnc: encPriv,
+		RealityPrivateKeyEnc: "pending",
 		RealityPublicKey:     pub,
 		RealityShortID:       sid,
 		ClientTransport:      "xhttp",
 		Enabled:              true,
 	}
 	require.NoError(t, app.Store().CreateNode(ctx, node))
+	encPriv, err := app.box.EncryptStringV2(priv, store.AADNodeRealityPrivateKey(node.ID))
+	require.NoError(t, err)
+	node.RealityPrivateKeyEnc = encPriv
+	require.NoError(t, app.Store().UpdateNode(ctx, node))
 
 	// Ensure a node_down alert rule exists (duration 0 so transition fires immediately).
 	require.NoError(t, app.Store().CreateAlertRule(ctx, &store.AlertRule{
@@ -403,21 +405,23 @@ func TestAppSSECollectorNaNInfAndGRPCSecretSanitization(t *testing.T) {
 
 	ctx := context.Background()
 	priv, pub, sid := generateTestRealityKeyPair(t)
-	encPriv, err := app.box.EncryptString(priv)
-	require.NoError(t, err)
 	node := &store.Node{
 		Name:                 "eu-sse-san",
 		AgentAddr:            "10.250.0.42:9223",
 		PublicIPv4:           "198.51.100.42",
 		RealitySNI:           "www.example.com",
 		RealityDest:          "www.example.com:443",
-		RealityPrivateKeyEnc: encPriv,
+		RealityPrivateKeyEnc: "pending",
 		RealityPublicKey:     pub,
 		RealityShortID:       sid,
 		ClientTransport:      "xhttp",
 		Enabled:              true,
 	}
 	require.NoError(t, app.Store().CreateNode(ctx, node))
+	encPriv, err := app.box.EncryptStringV2(priv, store.AADNodeRealityPrivateKey(node.ID))
+	require.NoError(t, err)
+	node.RealityPrivateKeyEnc = encPriv
+	require.NoError(t, app.Store().UpdateNode(ctx, node))
 	require.NoError(t, app.Store().CreateAlertRule(ctx, &store.AlertRule{
 		Name:      "SSE CPU > 50%",
 		Metric:    metrics.MetricCPUPct,

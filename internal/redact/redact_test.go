@@ -222,3 +222,27 @@ func TestContainsSecretDetectsNewProxySchemes(t *testing.T) {
 	assert.False(t, ContainsSecret("acme wait dns-01 authorization: status 400: NXDOMAIN"))
 	assert.False(t, ContainsSecret("/sub/short"))
 }
+
+func TestSetSubPrefixRedactsCustomPathAndZeroAllocsWhenUnchanged(t *testing.T) {
+	t.Cleanup(func() { SetSubPrefix("") })
+
+	SetSubPrefix("/custom-feed/")
+	assert.Equal(t, "custom-feed", CurrentSubPrefix())
+	assert.True(t, ContainsSecret("https://sub.example.com/custom-feed/AbCdEf0123456789xyz"))
+	masked := MaskDiagnostic("GET https://sub.example.com/custom-feed/AbCdEf0123456789xyz?format=singbox", 256)
+	assert.Contains(t, masked, "/custom-feed/[redacted]?format=singbox")
+	assert.NotContains(t, masked, "AbCdEf0123456789xyz")
+
+	allocs := testing.AllocsPerRun(100, func() {
+		SetSubPrefix("/custom-feed/")
+	})
+	assert.Zero(t, allocs)
+
+	// Default /sub/ remains masked even with a custom prefix active.
+	assert.True(t, ContainsSecret("https://sub.example.com/sub/AbCdEf0123456789xyz"))
+
+	// Resetting to "sub" or "" clears custom matcher.
+	SetSubPrefix("sub")
+	assert.Empty(t, CurrentSubPrefix())
+	assert.False(t, ContainsSecret("https://sub.example.com/custom-feed/AbCdEf0123456789xyz"))
+}

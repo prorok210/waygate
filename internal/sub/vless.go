@@ -194,6 +194,18 @@ func buildAnyTLSURI(fallbackSecret string, ep normalizedEndpoint) string {
 	if ep.tlsInsecure {
 		q.Set("insecure", "1")
 	}
+	if ep.supportsUTLS() && ep.fingerprint != "" {
+		q.Set("fp", ep.fingerprint)
+	}
+	if ep.idleSessionCheckInterval != "" {
+		q.Set("idle_session_check_interval", ep.idleSessionCheckInterval)
+	}
+	if ep.idleSessionTimeout != "" {
+		q.Set("idle_session_timeout", ep.idleSessionTimeout)
+	}
+	if ep.minIdleSession > 0 {
+		q.Set("min_idle_session", strconv.Itoa(ep.minIdleSession))
+	}
 	var b strings.Builder
 	b.WriteString("anytls://")
 	b.WriteString(url.User(secret).String())

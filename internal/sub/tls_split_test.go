@@ -101,12 +101,13 @@ func TestRenderAllFormatsTLSCDNAndXHTTPSplitDownloadSettings(t *testing.T) {
 	assert.Contains(t, clashText, `- "http/1.1"`)
 	assert.NotContains(t, clashText, "reality-opts:")
 
-	// 3. Sing-box JSON (TLS + ALPN preserved cleanly).
+	// 3. Sing-box JSON (XHTTP endpoint filtered out; TLS Vision + ALPN preserved cleanly).
 	sbBytes, err := RenderSingBoxAt(profile, now)
 	require.NoError(t, err)
 	var sbDoc map[string]any
 	require.NoError(t, json.Unmarshal(sbBytes, &sbDoc))
-	assert.Contains(t, string(sbBytes), `"server_name": "origin.example.com"`)
+	assert.NotContains(t, string(sbBytes), `"origin.example.com"`)
+	assert.Contains(t, string(sbBytes), `"server_name": "vision.example.com"`)
 	assert.Contains(t, string(sbBytes), `"alpn"`)
 
 	// 4. Xray JSON client config (tlsSettings + xhttpSettings.extra.downloadSettings).

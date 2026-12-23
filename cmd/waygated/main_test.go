@@ -536,14 +536,16 @@ func TestSecureCookiesAndAdapters(t *testing.T) {
 		})
 		sharedClient := &http.Client{Transport: sharedRT, Timeout: 5 * time.Second}
 
-		encCfg, err := app.box.EncryptString(`{"api_token":"test-cf-token-shared-rt","zone_id":"zone-example-01"}`)
-		require.NoError(t, err, "EncryptString")
 		prov := &store.Provider{
 			Name:      "cf-shared",
 			Kind:      ipmgmt.ProviderKindCloudflare,
-			ConfigEnc: encCfg,
+			ConfigEnc: "pending",
 		}
 		require.NoError(t, app.store.CreateProvider(context.Background(), prov), "CreateProvider")
+		encCfg, err := app.box.EncryptStringV2(`{"api_token":"test-cf-token-shared-rt","zone_id":"zone-example-01"}`, store.AADProviderConfig(prov.ID))
+		require.NoError(t, err, "EncryptStringV2")
+		prov.ConfigEnc = encCfg
+		require.NoError(t, app.store.UpdateProvider(context.Background(), prov), "UpdateProvider")
 
 		resolver := &ipProviderResolverAdapter{
 			store:      app.store,
@@ -801,11 +803,6 @@ func TestWaveBAdaptersAndRetentionLoops(t *testing.T) {
 
 		ctx := context.Background()
 		priv, pub, sid := generateTestRealityKeyPair(t)
-		encPriv, err := app.box.EncryptString(priv)
-		if err != nil {
-			_ = app.Close(ctx)
-			require.NoError(t, err, "EncryptString")
-		}
 		node := &store.Node{
 			Name:                 "exit-loop",
 			AgentAddr:            "10.250.0.1:9223",
@@ -815,7 +812,7 @@ func TestWaveBAdaptersAndRetentionLoops(t *testing.T) {
 			CoverTLSPort:         9443,
 			DirectPort:           8443,
 			TransitPort:          8444,
-			RealityPrivateKeyEnc: encPriv,
+			RealityPrivateKeyEnc: "pending",
 			RealityPublicKey:     pub,
 			RealityShortID:       sid,
 			Enabled:              true,
@@ -823,6 +820,16 @@ func TestWaveBAdaptersAndRetentionLoops(t *testing.T) {
 		if err := app.Store().CreateNode(ctx, node); err != nil {
 			_ = app.Close(ctx)
 			require.NoError(t, err, "CreateNode")
+		}
+		encPriv, err := app.box.EncryptStringV2(priv, store.AADNodeRealityPrivateKey(node.ID))
+		if err != nil {
+			_ = app.Close(ctx)
+			require.NoError(t, err, "EncryptStringV2")
+		}
+		node.RealityPrivateKeyEnc = encPriv
+		if err := app.Store().UpdateNode(ctx, node); err != nil {
+			_ = app.Close(ctx)
+			require.NoError(t, err, "UpdateNode")
 		}
 
 		// Seed one expired (10d old) and one recent (2d old) IP check before starting App.

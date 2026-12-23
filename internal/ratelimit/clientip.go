@@ -22,26 +22,26 @@ func DefaultTrustedProxyPrefixes() []netip.Prefix {
 // IPv6 addresses are bucketed to their /64 prefix so /64 address rotation cannot bypass limits.
 // When trustProxy is false, forwarded headers are ignored fail-closed.
 // When trustProxy is true and RemoteAddr belongs to trustedProxies (defaulting to loopback
-// when nil), a valid rightmost X-Real-IP header is preferred first unless that address itself
-// belongs to trustedProxies, in which case X-Forwarded-For is walked right-to-left past
-// trusted proxy hops fail-closed.
+// when nil), X-Forwarded-For is walked right-to-left past trusted proxy hops fail-closed
+// (matching mirror_proxy.go), falling back to a valid rightmost X-Real-IP header only when
+// X-Forwarded-For is absent.
 func ClientIP(r *http.Request, trustProxy bool, trustedProxies ...netip.Prefix) string {
 	if r == nil {
 		return "unknown"
 	}
 	remoteIP := ParseRemoteIP(r.RemoteAddr)
 	if trustProxy && IsTrustedProxyIP(remoteIP, trustedProxies) {
-		if xri, ok := extractRightmostXRealIP(r.Header); ok {
-			if !IsTrustedProxyIP(xri, trustedProxies) {
-				return FormatClientIPKey(xri)
-			}
+		if len(r.Header.Values("X-Forwarded-For")) > 0 {
 			if ip, ok := extractClientXFF(r.Header, trustedProxies); ok {
 				return FormatClientIPKey(ip)
 			}
-			return FormatClientIPKey(xri)
+			if remoteIP.IsValid() {
+				return FormatClientIPKey(remoteIP)
+			}
+			return "unknown"
 		}
-		if ip, ok := extractClientXFF(r.Header, trustedProxies); ok {
-			return FormatClientIPKey(ip)
+		if xri, ok := extractRightmostXRealIP(r.Header); ok {
+			return FormatClientIPKey(xri)
 		}
 	}
 	if remoteIP.IsValid() {

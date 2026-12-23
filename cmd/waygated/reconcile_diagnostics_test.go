@@ -123,8 +123,6 @@ func TestAppEndToEnd_ChainReconcileFailureLogsAndReturnsDiagnostics(t *testing.T
 
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
-	encPriv, err := app.box.EncryptString(kp.PrivateKey)
-	require.NoError(t, err)
 
 	node := &store.Node{
 		Name:                 "exit-eu",
@@ -136,12 +134,16 @@ func TestAppEndToEnd_ChainReconcileFailureLogsAndReturnsDiagnostics(t *testing.T
 		DirectPort:           8443,
 		TransitPort:          8444,
 		RealitySNI:           "exit-eu.example.com",
-		RealityPrivateKeyEnc: encPriv,
+		RealityPrivateKeyEnc: "pending",
 		RealityPublicKey:     kp.PublicKey,
 		RealityShortID:       kp.ShortID,
 		Enabled:              true,
 	}
 	require.NoError(t, app.store.CreateNode(ctx, node))
+	encPriv, err := app.box.EncryptStringV2(kp.PrivateKey, store.AADNodeRealityPrivateKey(node.ID))
+	require.NoError(t, err)
+	node.RealityPrivateKeyEnc = encPriv
+	require.NoError(t, app.store.UpdateNode(ctx, node))
 
 	loginBody, err := json.Marshal(map[string]string{"username": "admin", "password": pwd})
 	require.NoError(t, err)

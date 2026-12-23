@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/prorok210/waygate/internal/redact"
 	"github.com/prorok210/waygate/internal/store"
 )
 
@@ -212,7 +213,7 @@ func writeStoreError(w http.ResponseWriter, err error, notFoundMsg, conflictMsg 
 		writeError(w, http.StatusBadRequest, "bad_request", "invalid input")
 	default:
 		if err != nil {
-			slog.Error("store operation failed", slog.String("error", err.Error()))
+			slog.Error("store operation failed", slog.String("error", redact.MaskDiagnostic(err.Error(), redact.DefaultMaxRunes)))
 		}
 		writeError(w, http.StatusInternalServerError, "internal_error", "internal server error")
 	}

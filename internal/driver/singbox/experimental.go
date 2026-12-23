@@ -70,13 +70,9 @@ func validateRawSingboxExperimental(obj map[string]any, inbList []any) error {
 }
 
 func validateSingboxExperimentalObject(obj map[string]any, isRaw, includeV2Ray, includeClash bool, sentinel error) (singboxAPIPorts, error) {
-	expVal, hasExp := obj["experimental"]
-	if !hasExp || expVal == nil {
-		return singboxAPIPorts{}, nil
-	}
-	expMap, ok := expVal.(map[string]any)
-	if !ok {
-		return singboxAPIPorts{}, fmt.Errorf("%w: experimental must be a JSON object", sentinel)
+	expMap, err := lookupSingboxMap(obj, "experimental", "experimental", sentinel)
+	if err != nil || expMap == nil {
+		return singboxAPIPorts{}, err
 	}
 	ports, err := validateSingboxExperimentalAPIs(expMap, isRaw, sentinel)
 	if err != nil {
@@ -119,16 +115,16 @@ func checkSingboxEffectiveAPIPortConflict(ports singboxAPIPorts, isRaw, includeV
 }
 
 func validateSingboxV2RayAPI(expMap map[string]any, isRaw bool, sentinel error) (int, error) {
-	v2Val, hasV2 := expMap["v2ray_api"]
-	if !hasV2 || v2Val == nil {
-		return 0, nil
-	}
-	v2Map, ok := v2Val.(map[string]any)
-	if !ok {
-		return 0, fmt.Errorf("%w: experimental.v2ray_api must be a JSON object", sentinel)
+	v2Map, err := lookupSingboxMap(expMap, "v2ray_api", "experimental.v2ray_api", sentinel)
+	if err != nil || v2Map == nil {
+		return 0, err
 	}
 	var port int
-	if listenVal, hasListen := v2Map["listen"]; hasListen {
+	listenVal, hasListen, err := topology.LookupCaseInsensitiveField(v2Map, "listen")
+	if err != nil {
+		return 0, fmt.Errorf("%w: experimental.v2ray_api.listen: %w", sentinel, err)
+	}
+	if hasListen {
 		listenStr, ok := listenVal.(string)
 		if !ok {
 			return 0, fmt.Errorf("%w: experimental.v2ray_api.listen must be a string", sentinel)
@@ -148,16 +144,16 @@ func validateSingboxV2RayAPI(expMap map[string]any, isRaw bool, sentinel error) 
 }
 
 func validateSingboxV2RayStats(v2Map map[string]any, isRaw bool, sentinel error) error {
-	statsVal, hasStats := v2Map["stats"]
-	if !hasStats || statsVal == nil {
-		return nil
-	}
-	statsMap, ok := statsVal.(map[string]any)
-	if !ok {
-		return fmt.Errorf("%w: experimental.v2ray_api.stats must be a JSON object", sentinel)
+	statsMap, err := lookupSingboxMap(v2Map, "stats", "experimental.v2ray_api.stats", sentinel)
+	if err != nil || statsMap == nil {
+		return err
 	}
 	if !isRaw {
-		if enabledVal, hasEnabled := statsMap["enabled"]; hasEnabled {
+		enabledVal, hasEnabled, err := topology.LookupCaseInsensitiveField(statsMap, "enabled")
+		if err != nil {
+			return fmt.Errorf("%w: experimental.v2ray_api.stats.enabled: %w", sentinel, err)
+		}
+		if hasEnabled {
 			enabled, ok := enabledVal.(bool)
 			if !ok || !enabled {
 				return fmt.Errorf("%w: experimental.v2ray_api.stats.enabled must remain true", sentinel)
@@ -168,22 +164,26 @@ func validateSingboxV2RayStats(v2Map map[string]any, isRaw bool, sentinel error)
 }
 
 func validateSingboxClashAPI(expMap map[string]any, isRaw bool, sentinel error) (int, error) {
-	clashVal, hasClash := expMap["clash_api"]
-	if !hasClash || clashVal == nil {
-		return 0, nil
-	}
-	clashMap, ok := clashVal.(map[string]any)
-	if !ok {
-		return 0, fmt.Errorf("%w: experimental.clash_api must be a JSON object", sentinel)
+	clashMap, err := lookupSingboxMap(expMap, "clash_api", "experimental.clash_api", sentinel)
+	if err != nil || clashMap == nil {
+		return 0, err
 	}
 	for _, forbiddenKey := range []string{"external_ui", "external_ui_download_url", "external_ui_download_detour"} {
-		if val, exists := clashMap[forbiddenKey]; exists && val != nil {
+		val, exists, err := topology.LookupCaseInsensitiveField(clashMap, forbiddenKey)
+		if err != nil {
+			return 0, fmt.Errorf("%w: experimental.clash_api.%s: %w", sentinel, forbiddenKey, err)
+		}
+		if exists && val != nil {
 			if s, isStr := val.(string); !isStr || strings.TrimSpace(s) != "" {
 				return 0, fmt.Errorf("%w: experimental.clash_api.%s is forbidden for security reasons", sentinel, forbiddenKey)
 			}
 		}
 	}
-	if ctrlVal, hasCtrl := clashMap["external_controller"]; hasCtrl {
+	ctrlVal, hasCtrl, err := topology.LookupCaseInsensitiveField(clashMap, "external_controller")
+	if err != nil {
+		return 0, fmt.Errorf("%w: experimental.clash_api.external_controller: %w", sentinel, err)
+	}
+	if hasCtrl {
 		ctrlStr, ok := ctrlVal.(string)
 		if !ok {
 			return 0, fmt.Errorf("%w: experimental.clash_api.external_controller must be a string", sentinel)
@@ -197,21 +197,13 @@ func validateSingboxClashAPI(expMap map[string]any, isRaw bool, sentinel error) 
 }
 
 func validateSingboxCacheFile(expMap map[string]any, sentinel error) error {
-	cacheVal, hasCache := expMap["cache_file"]
-	if !hasCache || cacheVal == nil {
-		return nil
+	cacheMap, err := lookupSingboxMap(expMap, "cache_file", "experimental.cache_file", sentinel)
+	if err != nil || cacheMap == nil {
+		return err
 	}
-	cacheMap, ok := cacheVal.(map[string]any)
-	if !ok {
-		return fmt.Errorf("%w: experimental.cache_file must be a JSON object", sentinel)
-	}
-	pathVal, hasPath := cacheMap["path"]
-	if !hasPath || pathVal == nil {
-		return nil
-	}
-	rawPath, ok := pathVal.(string)
-	if !ok {
-		return fmt.Errorf("%w: experimental.cache_file.path must be a string", sentinel)
+	rawPath, hasPath, err := lookupSingboxString(cacheMap, "path", "experimental.cache_file.path", sentinel)
+	if err != nil || !hasPath {
+		return err
 	}
 	return validateSingboxCacheFilePath(rawPath, sentinel)
 }
@@ -244,15 +236,26 @@ func validateSingboxCacheFilePath(rawPath string, sentinel error) error {
 
 func validateSingboxAPIPortsAgainstWireInbounds(ports singboxAPIPorts, inbs []map[string]any, sentinel error) error {
 	for _, inb := range inbs {
-		port := intVal(inb["listen_port"])
+		portVal, _, err := topology.LookupCaseInsensitiveField(inb, "listen_port")
+		if err != nil {
+			return fmt.Errorf("%w: inbound.listen_port: %w", sentinel, err)
+		}
+		port := intVal(portVal)
 		if port <= 0 {
 			continue
 		}
-		typ := strings.ToLower(strings.TrimSpace(strVal(inb["type"])))
+		rawType, _, err := lookupSingboxString(inb, "type", "inbound.type", sentinel)
+		if err != nil {
+			return err
+		}
+		typ := strings.ToLower(strings.TrimSpace(rawType))
 		if InboundNetwork(typ) == core.InboundNetworkUDP {
 			continue
 		}
-		tag := strVal(inb["tag"])
+		tag, _, err := lookupSingboxString(inb, "tag", "inbound.tag", sentinel)
+		if err != nil {
+			return err
+		}
 		if err := checkSingboxAPIPortCollision(tag, port, ports, sentinel); err != nil {
 			return err
 		}
@@ -395,22 +398,44 @@ func mergeUniqueStringSlices(a, b any) []string {
 	return out
 }
 
-func validateSingboxLogSection(obj map[string]any, sentinel error) error {
-	logVal, hasLog := obj["log"]
-	if !hasLog || logVal == nil {
-		return nil
+func lookupSingboxMap(m map[string]any, key, fieldDesc string, sentinel error) (map[string]any, error) {
+	val, exists, err := topology.LookupCaseInsensitiveField(m, key)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", sentinel, fieldDesc, err)
 	}
-	logMap, ok := logVal.(map[string]any)
-	if !ok {
-		return fmt.Errorf("%w: log must be a JSON object", sentinel)
-	}
-	val, exists := logMap["output"]
 	if !exists || val == nil {
-		return nil
+		return nil, nil
+	}
+	obj, ok := val.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s must be a JSON object", sentinel, fieldDesc)
+	}
+	return obj, nil
+}
+
+func lookupSingboxString(m map[string]any, key, fieldDesc string, sentinel error) (string, bool, error) {
+	val, exists, err := topology.LookupCaseInsensitiveField(m, key)
+	if err != nil {
+		return "", false, fmt.Errorf("%w: %s: %w", sentinel, fieldDesc, err)
+	}
+	if !exists || val == nil {
+		return "", false, nil
 	}
 	s, ok := val.(string)
 	if !ok {
-		return fmt.Errorf("%w: log.output must be a string", sentinel)
+		return "", false, fmt.Errorf("%w: %s must be a string", sentinel, fieldDesc)
+	}
+	return s, true, nil
+}
+
+func validateSingboxLogSection(obj map[string]any, sentinel error) error {
+	logMap, err := lookupSingboxMap(obj, "log", "log", sentinel)
+	if err != nil || logMap == nil {
+		return err
+	}
+	s, exists, err := lookupSingboxString(logMap, "output", "log.output", sentinel)
+	if err != nil || !exists {
+		return err
 	}
 	trimmed := strings.TrimSpace(s)
 	if trimmed == "" || strings.EqualFold(trimmed, "stdout") || strings.EqualFold(trimmed, "stderr") {

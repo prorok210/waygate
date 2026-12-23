@@ -122,6 +122,7 @@ type RenderOptions struct {
 	ClashTemplate    string `json:"clash_template,omitempty"`
 	SingboxTemplate  string `json:"singbox_template,omitempty"`
 	XrayJSONTemplate string `json:"xray_json_template,omitempty"`
+	SingboxCompat    string `json:"singbox_compat,omitempty"`
 }
 
 // Profile holds all subscription metadata and proxy endpoints for a user.
@@ -592,6 +593,20 @@ func filterXrayEndpoints(eps []normalizedEndpoint) []normalizedEndpoint {
 		if ep.protocol == ProtocolVLESS {
 			out = append(out, ep)
 		}
+	}
+	return out
+}
+
+func filterSingBoxEndpoints(eps []normalizedEndpoint, legacy bool) []normalizedEndpoint {
+	out := make([]normalizedEndpoint, 0, len(eps))
+	for _, ep := range eps {
+		if ep.protocol == ProtocolVLESS && ep.transport == TransportXHTTP {
+			continue
+		}
+		if legacy && ep.protocol == ProtocolAnyTLS {
+			continue
+		}
+		out = append(out, ep)
 	}
 	return out
 }

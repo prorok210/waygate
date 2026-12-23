@@ -18,6 +18,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
+	"github.com/prorok210/waygate/internal/redact"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	clustersync "github.com/prorok210/waygate/internal/sync"
@@ -165,6 +166,7 @@ func NewRuntimeSettingsManager(cfg RuntimeSettingsConfig) (*RuntimeSettingsManag
 	if err := m.loadPersisted(context.Background()); err != nil {
 		return nil, err
 	}
+	redact.SetSubPrefix(m.general.SubPrefix)
 	return m, nil
 }
 
@@ -505,6 +507,7 @@ func (m *RuntimeSettingsManager) UpdateGeneralSettings(ctx context.Context, req 
 	m.general = validated
 	m.mu.Unlock()
 
+	redact.SetSubPrefix(validated.SubPrefix)
 	if validated.SubPrefix != prevPrefix && onPrefixChanged != nil {
 		onPrefixChanged(ctx)
 	}

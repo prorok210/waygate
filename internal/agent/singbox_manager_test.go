@@ -180,3 +180,61 @@ func TestSingboxManagerValidateApplyRollbackAndPermissions(t *testing.T) {
 func TestSingboxVersionParser(t *testing.T) {
 	assert.Equal(t, "1.11.4", parseSingboxVersionOutput("sing-box version 1.11.4\n\nEnvironment: go1.24\n"))
 }
+
+func TestSingboxManagerMasqueradeRecheckOnLifecycle(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "work")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	cfgDir := filepath.Join(dir, "runtime-singbox")
+	require.NoError(t, os.MkdirAll(cfgDir, 0o700))
+	cfgPath := filepath.Join(cfgDir, "config.json")
+	lastGoodPath := filepath.Join(dir, "last-good.json")
+
+	badMasqCfg := `{"inbounds":[{"type":"hysteria2","tag":"hy2","listen":"::","listen_port":443,"masquerade":{"type":"file","directory":"/etc"}}],"outbounds":[{"type":"direct","tag":"direct"}]}`
+
+	// 1. loadPreexistingConfig refuses pre-existing config with disallowed masquerade dir.
+	require.NoError(t, os.WriteFile(cfgPath, []byte(badMasqCfg), 0o600))
+	_, err := NewSingboxManager(SingboxManagerConfig{
+		ConfigPath:   cfgPath,
+		LastGoodPath: lastGoodPath,
+		TempBaseDir:  dir,
+		Runner:       &fakeSingboxRunner{version: "1.11.4", running: true},
+	})
+	require.ErrorIs(t, err, ErrInvalidSingboxConfig)
+	require.NoError(t, os.Remove(cfgPath))
+
+	// 2. Restart and Reload refuse tampered active config before invoking runner.
+	runner := &fakeSingboxRunner{version: "1.11.4", running: true}
+	mgr, err := NewSingboxManager(SingboxManagerConfig{
+		ConfigPath:          cfgPath,
+		LastGoodPath:        lastGoodPath,
+		TempBaseDir:         dir,
+		Runner:              runner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+		RollbackTimeout:     time.Second,
+	})
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	require.NoError(t, os.WriteFile(cfgPath, []byte(badMasqCfg), 0o600))
+	restartResp, err := mgr.Restart(ctx, proto.RestartCoreRequest{})
+	require.NoError(t, err)
+	assert.False(t, restartResp.Restarted)
+	assert.Contains(t, restartResp.Error, "masquerade")
+	assert.Equal(t, 0, runner.restarts)
+
+	reloadResp, err := mgr.Reload(ctx)
+	require.NoError(t, err)
+	assert.False(t, reloadResp.Restarted)
+	assert.Contains(t, reloadResp.Error, "masquerade")
+	assert.Equal(t, 0, runner.reloads)
+
+	// 3. rollback refuses tampered last-good config before restoring or restarting.
+	require.NoError(t, os.WriteFile(lastGoodPath, []byte(badMasqCfg), 0o600))
+	rolledBack, _, rbErr := mgr.engine.rollback(ctx, "prev-hash", nil)
+	assert.False(t, rolledBack)
+	require.Error(t, rbErr)
+	assert.Contains(t, rbErr.Error(), "verify last-good config")
+	assert.Equal(t, 0, runner.reloads)
+	assert.Equal(t, 0, runner.restarts)
+}
