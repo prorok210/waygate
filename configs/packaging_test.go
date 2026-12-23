@@ -271,3 +271,23 @@ func parseNfpmNestedField(current *nfpmPackageSpec, section, trimmed string) {
 		}
 	}
 }
+
+func TestAgentSystemdAndCloudInitKeepConfigReadOnlyAndPKIWritable(t *testing.T) {
+	t.Parallel()
+
+	for _, relPath := range []string{
+		filepath.Join("..", "deploy", "systemd", "waygate-agent.service"),
+		filepath.Join("..", "deploy", "cloud-init", "waygate-agent.yaml"),
+	} {
+		t.Run(filepath.Base(relPath), func(t *testing.T) {
+			raw, err := os.ReadFile(relPath)
+			require.NoError(t, err)
+			text := string(raw)
+			assert.Contains(t, text, "ProtectSystem=strict")
+			assert.Contains(t, text, "ReadWritePaths=/var/lib/waygate-agent")
+			assert.Contains(t, text, "ReadOnlyPaths=/etc/waygate-agent")
+			assert.Contains(t, text, "/var/lib/waygate-agent/pki")
+			assert.NotContains(t, text, "/etc/waygate-agent/pki")
+		})
+	}
+}

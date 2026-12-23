@@ -8,7 +8,22 @@ import (
 	"net/http"
 	"strconv"
 	"time"
+
+	"github.com/prorok210/waygate/internal/auth"
+	"github.com/prorok210/waygate/internal/store"
 )
+
+const sseSessionCheckTimeout = 2 * time.Second
+
+type sseSessionCheckStatus uint8
+
+const (
+	sseSessionCheckExpired sseSessionCheckStatus = iota
+	sseSessionCheckActive
+	sseSessionCheckFailed
+)
+
+type sseSessionExpiryCheck func(ctx context.Context, now time.Time) (nextExpiresAt time.Time, status sseSessionCheckStatus)
 
 func (s *Server) routeEventsStream(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requireAuth(w, r)
@@ -52,7 +67,32 @@ func (s *Server) routeEventsStream(w http.ResponseWriter, r *http.Request) {
 	if !writeSSEPrelude(w, rc, s.sseHub.RetryMS(), s.sseHub.FrameWriteTimeout()) {
 		return
 	}
-	streamSSELoop(r.Context(), w, rc, s.sseHub, client, s.now)
+	streamSSELoop(r.Context(), w, rc, s.sseHub, client, s.now, s.makeSSESessionExpiryCheck(ac))
+}
+
+func (s *Server) makeSSESessionExpiryCheck(ac *auth.AuthContext) sseSessionExpiryCheck {
+	if ac == nil || ac.IsPAT || s == nil || s.store == nil || ac.Session.TokenHash == "" {
+		return nil
+	}
+	tokenHash := ac.Session.TokenHash
+	sessionID := ac.Session.ID
+	adminID := ac.Admin.ID
+	return func(ctx context.Context, now time.Time) (time.Time, sseSessionCheckStatus) {
+		checkCtx, cancel := context.WithTimeout(ctx, sseSessionCheckTimeout)
+		defer cancel()
+		sess, err := s.store.GetSessionByTokenHash(checkCtx, tokenHash)
+		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return time.Time{}, sseSessionCheckExpired
+			}
+			s.effectiveLogger().Warn("sse session expiry check failed; closing stream", "admin_id", adminID, "session_id", sessionID, "err", err)
+			return time.Time{}, sseSessionCheckFailed
+		}
+		if sess == nil || sess.ID != sessionID || sess.AdminID != adminID || !now.Before(sess.ExpiresAt) {
+			return time.Time{}, sseSessionCheckExpired
+		}
+		return sess.ExpiresAt.UTC(), sseSessionCheckActive
+	}
 }
 
 func writeSSEPrelude(w http.ResponseWriter, rc *http.ResponseController, retryMS int, frameWriteTimeout time.Duration) bool {
@@ -107,15 +147,19 @@ func initSSEExpiryTimer(client *SSEClient, nowFn func() time.Time) (*time.Timer,
 	return t, t.C, false
 }
 
+func rearmSSEExpiryTimer(timer *time.Timer, rem time.Duration) (*time.Timer, <-chan time.Time) {
+	if timer == nil {
+		t := time.NewTimer(rem)
+		return t, t.C
+	}
+	timer.Reset(rem)
+	return timer, timer.C
+}
+
 func emitSSEEvictionIfReason(w http.ResponseWriter, rc *http.ResponseController, client *SSEClient, timeout time.Duration) {
 	if reason := client.DisconnectReason(); reason != "" {
 		writeSSESessionExpired(w, rc, reason, timeout)
 	}
-}
-
-func isSSEClientExpired(client *SSEClient, nowFn func() time.Time) bool {
-	exp := client.ExpiresAt()
-	return !exp.IsZero() && !nowFn().Before(exp)
 }
 
 func sseControlExited(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController, hub *SSEHub, client *SSEClient, timeout time.Duration) bool {
@@ -132,7 +176,69 @@ func sseControlExited(ctx context.Context, w http.ResponseWriter, rc *http.Respo
 	}
 }
 
-func streamSSELoop(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController, hub *SSEHub, client *SSEClient, nowFn func() time.Time) {
+type sseExpiryTracker struct {
+	nowFn       func() time.Time
+	checkExpiry sseSessionExpiryCheck
+	expiresAt   time.Time
+	timer       *time.Timer
+	ch          <-chan time.Time
+}
+
+func newSSEExpiryTracker(client *SSEClient, nowFn func() time.Time, checkExpiry sseSessionExpiryCheck) (*sseExpiryTracker, bool) {
+	timer, ch, alreadyExpired := initSSEExpiryTimer(client, nowFn)
+	return &sseExpiryTracker{
+		nowFn:       nowFn,
+		checkExpiry: checkExpiry,
+		expiresAt:   client.ExpiresAt(),
+		timer:       timer,
+		ch:          ch,
+	}, alreadyExpired
+}
+
+func (tr *sseExpiryTracker) stop() {
+	if tr.timer != nil {
+		tr.timer.Stop()
+	}
+}
+
+func (tr *sseExpiryTracker) handle(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController, frameTimeout time.Duration) bool {
+	if tr.expiresAt.IsZero() {
+		return false
+	}
+	now := tr.nowFn()
+	if now.Before(tr.expiresAt) {
+		return false
+	}
+	if tr.checkExpiry == nil {
+		writeSSESessionExpired(w, rc, "session_expired", frameTimeout)
+		return true
+	}
+	nextExp, status := tr.checkExpiry(ctx, now)
+	if status == sseSessionCheckFailed {
+		return true
+	}
+	if status != sseSessionCheckActive || !now.Before(nextExp) {
+		writeSSESessionExpired(w, rc, "session_expired", frameTimeout)
+		return true
+	}
+	tr.expiresAt = nextExp.UTC()
+	tr.timer, tr.ch = rearmSSEExpiryTimer(tr.timer, tr.expiresAt.Sub(now))
+	return false
+}
+
+func (tr *sseExpiryTracker) writeKeepalive(ctx context.Context, w http.ResponseWriter, rc *http.ResponseController, frameTimeout time.Duration) bool {
+	return !tr.handle(ctx, w, rc, frameTimeout) && writeSSEFrame(w, rc, []byte(": keepalive\n\n"), frameTimeout)
+}
+
+func streamSSELoop(
+	ctx context.Context,
+	w http.ResponseWriter,
+	rc *http.ResponseController,
+	hub *SSEHub,
+	client *SSEClient,
+	nowFn func() time.Time,
+	checkExpiry sseSessionExpiryCheck,
+) {
 	if nowFn == nil {
 		nowFn = hub.now
 	}
@@ -140,13 +246,10 @@ func streamSSELoop(ctx context.Context, w http.ResponseWriter, rc *http.Response
 	defer ticker.Stop()
 	frameTimeout := hub.FrameWriteTimeout()
 
-	expiryTimer, expiryCh, alreadyExpired := initSSEExpiryTimer(client, nowFn)
-	if alreadyExpired {
-		writeSSESessionExpired(w, rc, "session_expired", frameTimeout)
+	exp, alreadyExpired := newSSEExpiryTracker(client, nowFn, checkExpiry)
+	defer exp.stop()
+	if alreadyExpired && exp.handle(ctx, w, rc, frameTimeout) {
 		return
-	}
-	if expiryTimer != nil {
-		defer expiryTimer.Stop()
 	}
 
 	for {
@@ -161,19 +264,16 @@ func streamSSELoop(ctx context.Context, w http.ResponseWriter, rc *http.Response
 		case <-client.evicted:
 			emitSSEEvictionIfReason(w, rc, client, frameTimeout)
 			return
-		case <-expiryCh:
-			writeSSESessionExpired(w, rc, "session_expired", frameTimeout)
-			return
+		case <-exp.ch:
+			if exp.handle(ctx, w, rc, frameTimeout) {
+				return
+			}
 		case frame := <-client.ch:
 			if !writeSSEFrame(w, rc, frame, frameTimeout) {
 				return
 			}
 		case <-ticker.C:
-			if isSSEClientExpired(client, nowFn) {
-				writeSSESessionExpired(w, rc, "session_expired", frameTimeout)
-				return
-			}
-			if !writeSSEFrame(w, rc, []byte(": keepalive\n\n"), frameTimeout) {
+			if !exp.writeKeepalive(ctx, w, rc, frameTimeout) {
 				return
 			}
 		}
