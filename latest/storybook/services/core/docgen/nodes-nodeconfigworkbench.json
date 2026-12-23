@@ -189,6 +189,37 @@
               }
             ]
           },
+          "initialPreset": {
+            "name": "initialPreset",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"xray-reality\" | \"haproxy-relay\" | \"singbox-hy2-anytls\"",
+              "value": [
+                {
+                  "value": "\"xray-reality\""
+                },
+                {
+                  "value": "\"haproxy-relay\""
+                },
+                {
+                  "value": "\"singbox-hy2-anytls\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeConfigWorkbenchProps",
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeConfigWorkbenchProps",
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/NodeConfigWorkbench.tsx"
+              }
+            ]
+          },
           "onDirtyChange": {
             "name": "onDirtyChange",
             "required": false,
@@ -354,6 +385,25 @@
           "table": {
             "type": {
               "summary": "\"managed\" | \"raw\""
+            }
+          }
+        },
+        "initialPreset": {
+          "name": "initialPreset",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"xray-reality\" | \"haproxy-relay\" | \"singbox-hy2-anytls\"",
+            "name": "enum",
+            "value": [
+              "xray-reality",
+              "haproxy-relay",
+              "singbox-hy2-anytls"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"xray-reality\" | \"haproxy-relay\" | \"singbox-hy2-anytls\""
             }
           }
         },
