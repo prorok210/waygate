@@ -57,7 +57,7 @@ Node-to-control-plane communication authenticates both sides with pinned certifi
 
 Sensitive database fields and host key files are protected across storage, logging, and upgrades:
 
-- **Envelope encryption:** Secrets stored in PostgreSQL (private keys, provider credentials, custom templates, TOTP seeds, and recovery codes) are encrypted with `v2:<kid>` AES-256-GCM bound to canonical `(table, column, row_id)` AAD using `master.key`.
+- **Envelope encryption:** Secrets stored in PostgreSQL (private keys, provider credentials, webhook signing secrets, custom templates, TOTP seeds, and recovery codes) are encrypted with `v2:<kid>` AES-256-GCM bound to canonical `(table, column, row_id)` AAD using `master.key`.
   - Legacy `v1:` rows remain readable until upgraded with `waygated crypto rotate-key --upgrade-only`, after which `crypto.strict_v2: true` rejects `v1:` ciphertexts.
   - Key rotation writes the new key durably (`0600`, no symlinks) before re-encrypting every secret in one advisory-locked PostgreSQL transaction with round-trip verification before commit.
 - **Redaction:** Logs, error responses, SSE payloads, and audit records mask PEM blocks, bearer headers, tokens, passwords, URL userinfo, and proxy URIs while keeping diagnostic context intact.
@@ -76,6 +76,7 @@ Mutations validate before applying, and outbound requests and subscription porta
 - **Subscription portal safety:** The built-in HTML portal runs under a strict hash-based CSP (`default-src 'none'; style-src 'sha256-...'; script-src 'sha256-...'`) with zero external assets. Custom HTML templates reject `<script>`, inline event handlers, and active URIs under a `script-src 'none'` CSP. Absolute links refuse untrusted `Host` headers when `sub_base_url` is unset.
 - **HWID hash-only storage:** Optional subscription device tracking accepts `X-HWID` and persists only its SHA-256 hash and a short display prefix in `subscription_devices` — raw hardware IDs are never stored or logged, and duplicate or invalid headers return `400`.
 - **Credential rotation:** `POST /api/v1/subscriptions/{id}/rotate-token` rotates subscription token, VLESS UUID, and chain client UUIDs atomically by default and invalidates cached mirror snapshots.
+- **Outbound event webhook safety:** Event webhooks require `https://`, reject URL credentials, redirects, and proxies, and use a custom `DialContext` that validates every resolved IP against private, loopback, link-local, CGNAT, ULA, IPv4-mapped IPv6, and metadata ranges before dialing the literal IP. Payloads carry `X-Waygate-Signature-256` (`sha256=<hex>` HMAC-SHA256 over `<timestamp>.<body>`). Management routes require `owner` (step-up for create, update, delete, and secret rotation; PATs denied), and signing secrets are revealed once with `Cache-Control: no-store`.
 - **Read-only Telegram integration:** Bot commands (`/start`, `/help`, `/status`, `/nodes`, `/alerts`) perform no cluster mutations, and mute callbacks verify the sender ID against `allowed_user_ids`.
 
 ---

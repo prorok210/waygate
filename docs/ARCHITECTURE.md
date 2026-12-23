@@ -118,6 +118,7 @@ For listener isolation, RBAC, session/CSRF controls, mTLS enrollment pinning, ce
 
 - **Telemetry & retention:** `waygated` polls agents every 15 seconds by default (configurable `5–300` seconds via `metrics_interval_sec`), stores samples in `metric_samples` (default 14-day retention), and pushes live updates over SSE. Bounded retention jobs prune `audit_log` (90 days) and resolved `alert_events` (30 days, keeping active firing alerts).
 - **Alert engine:** Evaluates threshold rules for host vitals (CPU, memory, disk, load, network), service health (node, proxy core, transit, degraded failover, IP checks), certificate expiry, and mirror health/certificates. Alerts support scoped mutes, firing deduplication, bounded async delivery, and an optional inbound security webhook.
+- **Outbound event webhooks:** `internal/webhooks` dispatches HMAC-SHA256 signed HTTPS events (`node.online`/`offline`, `alert.fired`/`resolved`, `user.created`/`deleted`, `subscription.created`/`deleted`, `node.cert_rotated`/`revoked`, `cluster.apply_failed`, and `webhook.test`) from a leader-gated retry worker with exponential backoff, lease-bounded batches, and terminal-row pruning. Managed under **Settings -> Integrations**.
 - **Telegram integration:** Delivers firing/resolved alert notifications, serves five read-only bot commands (`/start`, `/help`, `/status`, `/nodes`, `/alerts`), and verifies sender IDs (`allowed_user_ids`) for alert mute callbacks. No bot command mutates cluster state.
 - **Host IP health & DNS sync:** Runs periodic and on-demand reachability checks (`ip_checks`), tracks host IPv4/IPv6 drift, and syncs Cloudflare DNS A/AAAA and ACME DNS-01 TXT records using providers configured under **Settings -> DNS**.
 
@@ -132,7 +133,7 @@ Schema definitions, constraints, and indexes live in [`internal/store/migrations
 - **Routing, profiles & gateways:** `external_gateways`, `chains`, `chain_hops`, `routing_profiles`, `node_routing_profiles`
 - **Users, access groups, subscriptions & traffic:** `users`, `access_groups`, `access_group_chains`, `subscriptions`, `subscription_chains`, `subscription_devices`, `node_traffic_state`, `node_traffic_baselines`
 - **Managed mirrors & ACME:** `subscription_mirrors`, `acme_accounts`
-- **Observability & alerts:** `metric_samples`, `alert_rules`, `alert_events`, `alert_mutes`
+- **Observability, alerts & webhooks:** `metric_samples`, `alert_rules`, `alert_events`, `alert_mutes`, `event_webhooks`, `event_webhook_deliveries`
 - **Settings, DNS & IP checks:** `app_settings`, `providers`, `ip_checks`
 
 For deployment, systemd units, Docker Compose, reverse proxy examples, upgrades, backups, and troubleshooting, see [`docs/DEPLOYMENT.md`](DEPLOYMENT.md).
