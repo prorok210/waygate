@@ -26,6 +26,8 @@ describe('StepUpDialog & openapiClient step-up retry', () => {
     const onVerify = vi.fn(async () => ({
       ok: true,
       step_up_expires_at: '2026-12-22T03:30:00Z',
+      elevated_until: '2026-12-22T03:30:00Z',
+      elevated_seconds_remaining: 600,
     }));
     const onSuccess = vi.fn();
     const onCancel = vi.fn();

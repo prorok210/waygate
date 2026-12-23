@@ -59,6 +59,22 @@ type Session struct {
 	CreatedAt       time.Time
 }
 
+// APIToken represents a scoped personal access token in the api_tokens table.
+// Only the SHA-256 token_hash and a short non-secret token_prefix are stored.
+type APIToken struct {
+	ID           int64
+	AdminID      int64
+	Name         string
+	TokenPrefix  string
+	TokenHash    string
+	Scopes       []string
+	AllowedCIDRs []string
+	ExpiresAt    *time.Time
+	LastUsedAt   *time.Time
+	RevokedAt    *time.Time
+	CreatedAt    time.Time
+}
+
 const (
 	// NodeConnectionModeDirect identifies legacy inbound CP -> agent mTLS nodes.
 	NodeConnectionModeDirect = "direct"

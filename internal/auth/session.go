@@ -31,6 +31,8 @@ const (
 	CSRFTokenBytes               = 32
 	ChallengeTokenBytes          = 32
 	DefaultSessionTTL            = 24 * time.Hour
+	DefaultSessionMaxTTL         = 7 * 24 * time.Hour
+	DefaultSessionTouchInterval  = 5 * time.Minute
 	DefaultChallengeTTL          = 5 * time.Minute
 	DefaultStepUpGraceWindow     = 10 * time.Minute
 	MaxUserAgentRunes            = 256
@@ -131,8 +133,32 @@ func ResolveSecureCookie(r *http.Request, opts CookieOptions) bool {
 	}
 }
 
-// SetSessionCookies writes the HttpOnly session cookie and readable CSRF cookie.
-func SetSessionCookies(w http.ResponseWriter, r *http.Request, sessionToken, csrfToken string, expiresAt time.Time, now time.Time, opts CookieOptions) {
+func setCookieReplace(w http.ResponseWriter, c *http.Cookie) {
+	if c == nil {
+		return
+	}
+	v := c.String()
+	if v == "" {
+		return
+	}
+	prefix := c.Name + "="
+	existing := w.Header().Values("Set-Cookie")
+	if len(existing) == 0 {
+		w.Header().Add("Set-Cookie", v)
+		return
+	}
+	w.Header().Del("Set-Cookie")
+	for _, h := range existing {
+		if !strings.HasPrefix(h, prefix) {
+			w.Header().Add("Set-Cookie", h)
+		}
+	}
+	w.Header().Add("Set-Cookie", v)
+}
+
+// SetSessionCookie writes the HttpOnly SameSite=Strict session cookie, replacing any prior
+// Set-Cookie header for the same cookie name on w.
+func SetSessionCookie(w http.ResponseWriter, r *http.Request, sessionToken string, expiresAt time.Time, now time.Time, opts CookieOptions) {
 	secure := ResolveSecureCookie(r, opts)
 	maxAge := int(expiresAt.Sub(now).Seconds())
 	if maxAge < 0 {
@@ -140,7 +166,7 @@ func SetSessionCookies(w http.ResponseWriter, r *http.Request, sessionToken, csr
 	}
 
 	//nolint:gosec // G124: Secure follows CookieOptions policy (auto/always/never) so loopback HTTP and HTTPS proxies both work safely.
-	http.SetCookie(w, &http.Cookie{
+	setCookieReplace(w, &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    sessionToken,
 		Path:     "/",
@@ -150,10 +176,16 @@ func SetSessionCookies(w http.ResponseWriter, r *http.Request, sessionToken, csr
 		Secure:   secure,
 		SameSite: http.SameSiteStrictMode,
 	})
+}
+
+// SetSessionCookies writes the HttpOnly session cookie and readable CSRF cookie.
+func SetSessionCookies(w http.ResponseWriter, r *http.Request, sessionToken, csrfToken string, expiresAt time.Time, now time.Time, opts CookieOptions) {
+	SetSessionCookie(w, r, sessionToken, expiresAt, now, opts)
 	SetCSRFCookie(w, r, csrfToken, expiresAt, now, opts)
 }
 
-// SetCSRFCookie writes the non-HttpOnly SameSite=Strict CSRF cookie.
+// SetCSRFCookie writes the non-HttpOnly SameSite=Strict CSRF cookie, replacing any prior
+// Set-Cookie header for the same cookie name on w.
 func SetCSRFCookie(w http.ResponseWriter, r *http.Request, csrfToken string, expiresAt time.Time, now time.Time, opts CookieOptions) {
 	secure := ResolveSecureCookie(r, opts)
 	maxAge := int(expiresAt.Sub(now).Seconds())
@@ -161,7 +193,7 @@ func SetCSRFCookie(w http.ResponseWriter, r *http.Request, csrfToken string, exp
 		maxAge = 0
 	}
 	//nolint:gosec // G124: Double-submit CSRF cookie intentionally sets HttpOnly=false for SPA header echoing; Secure follows CookieOptions policy.
-	http.SetCookie(w, &http.Cookie{
+	setCookieReplace(w, &http.Cookie{
 		Name:     CSRFCookieName,
 		Value:    csrfToken,
 		Path:     "/",
@@ -173,13 +205,14 @@ func SetCSRFCookie(w http.ResponseWriter, r *http.Request, csrfToken string, exp
 	})
 }
 
-// ClearSessionCookies expires both session and CSRF cookies immediately.
+// ClearSessionCookies expires both session and CSRF cookies immediately, replacing any prior
+// Set-Cookie headers for those cookie names on w.
 func ClearSessionCookies(w http.ResponseWriter, r *http.Request, opts CookieOptions) {
 	secure := ResolveSecureCookie(r, opts)
 	epoch := time.Unix(0, 0).UTC()
 
 	//nolint:gosec // G124: Clearing cookie mirrors CookieOptions Secure policy to match the original cookie scope.
-	http.SetCookie(w, &http.Cookie{
+	setCookieReplace(w, &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    "",
 		Path:     "/",
@@ -190,7 +223,7 @@ func ClearSessionCookies(w http.ResponseWriter, r *http.Request, opts CookieOpti
 		SameSite: http.SameSiteStrictMode,
 	})
 	//nolint:gosec // G124: Clearing CSRF cookie mirrors original HttpOnly=false and CookieOptions Secure policy.
-	http.SetCookie(w, &http.Cookie{
+	setCookieReplace(w, &http.Cookie{
 		Name:     CSRFCookieName,
 		Value:    "",
 		Path:     "/",

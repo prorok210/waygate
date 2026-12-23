@@ -16,6 +16,9 @@ import (
 const (
 	// ALPNTunnel is negotiated on direct mTLS 1.3 reverse-tunnel connections.
 	ALPNTunnel = "waygate-tunnel-v1"
+	// ALPNTunnelProbe is negotiated for lightweight mTLS credential verification handshakes
+	// that validate cert/revocation/node identity without displacing an active tunnel session.
+	ALPNTunnelProbe = "waygate-tunnel-probe-v1"
 	// PathTunnelWS is the WebSocket upgrade path on the tunnel listener.
 	PathTunnelWS = "/agent/tunnel"
 	// PathEnroll is the one-command enrollment path on the tunnel listener.

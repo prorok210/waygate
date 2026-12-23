@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -326,15 +327,58 @@ func (c *Client) dialSession(ctx context.Context) (*yamux.Session, string, func(
 	return c.dialMTLSSession(ctx)
 }
 
-func (c *Client) dialMTLSSession(ctx context.Context) (*yamux.Session, string, func(), error) {
+// VerifyCredentials performs a live TLS 1.3 mTLS handshake against the control plane using the
+// credentials currently returned by tlsProvider without disturbing any active reverse tunnel session.
+func (c *Client) VerifyCredentials(ctx context.Context) error {
+	if c == nil {
+		return fmt.Errorf("%w: tunnel client is required", ErrInvalidConfig)
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, c.handshakeTimeout)
+	defer cancel()
+
+	var (
+		conn    *tls.Conn
+		cleanup func()
+		err     error
+	)
+	if c.endpoint.Scheme == "wss" {
+		conn, cleanup, err = c.dialWSSMTLSConn(probeCtx, true)
+	} else {
+		conn, err = c.dialDirectMTLSConn(probeCtx, ALPNTunnelProbe)
+		cleanup = func() { _ = conn.Close() }
+	}
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+
+	deadline, ok := probeCtx.Deadline()
+	if !ok {
+		deadline = time.Now().Add(c.handshakeTimeout)
+	}
+	_ = conn.SetReadDeadline(deadline)
+	var ack [1]byte
+	if _, err := io.ReadFull(conn, ack[:]); err != nil {
+		return fmt.Errorf("tunnel: verify credentials ack failed: %w", err)
+	}
+	if ack[0] != 1 {
+		return errors.New("tunnel: verify credentials received unexpected response")
+	}
+	return nil
+}
+
+func (c *Client) dialDirectMTLSConn(ctx context.Context, alpn string) (*tls.Conn, error) {
 	tlsCfg, err := c.tlsProvider(c.endpoint.ServerName)
 	if err != nil {
-		return nil, "", nil, fmt.Errorf("tunnel: load mTLS config: %w", err)
+		return nil, fmt.Errorf("tunnel: load mTLS config: %w", err)
 	}
 	if tlsCfg == nil || tlsCfg.RootCAs == nil {
-		return nil, "", nil, fmt.Errorf("%w: internal CA roots are required for mTLS dial", ErrInvalidConfig)
+		return nil, fmt.Errorf("%w: internal CA roots are required for mTLS dial", ErrInvalidConfig)
 	}
-	cloned := buildDirectTunnelTLSConfig(tlsCfg, c.endpoint.ServerName)
+	cloned := buildDirectTunnelTLSConfig(tlsCfg, c.endpoint.ServerName, alpn)
 
 	dialCtx, cancel := context.WithTimeout(ctx, c.handshakeTimeout)
 	defer cancel()
@@ -346,9 +390,22 @@ func (c *Client) dialMTLSSession(ctx context.Context) (*yamux.Session, string, f
 		},
 		Config: cloned,
 	}
-	conn, err := dialer.DialContext(dialCtx, "tcp", c.endpoint.DialAddr)
+	rawConn, err := dialer.DialContext(dialCtx, "tcp", c.endpoint.DialAddr)
 	if err != nil {
-		return nil, "", nil, fmt.Errorf("tunnel: mTLS dial %s: %w", c.endpoint.DialAddr, err)
+		return nil, fmt.Errorf("tunnel: mTLS dial %s: %w", c.endpoint.DialAddr, err)
+	}
+	tlsConn, ok := rawConn.(*tls.Conn)
+	if !ok {
+		_ = rawConn.Close()
+		return nil, errors.New("tunnel: unexpected non-TLS connection from dialer")
+	}
+	return tlsConn, nil
+}
+
+func (c *Client) dialMTLSSession(ctx context.Context) (*yamux.Session, string, func(), error) {
+	conn, err := c.dialDirectMTLSConn(ctx, ALPNTunnel)
+	if err != nil {
+		return nil, "", nil, err
 	}
 
 	sess, err := yamux.Server(conn, NewYamuxConfig(c.keepAliveInterval))
@@ -359,14 +416,14 @@ func (c *Client) dialMTLSSession(ctx context.Context) (*yamux.Session, string, f
 	return sess, TransportMTLS, func() { _ = conn.Close() }, nil
 }
 
-func buildDirectTunnelTLSConfig(base *tls.Config, serverName string) *tls.Config {
+func buildDirectTunnelTLSConfig(base *tls.Config, serverName, alpn string) *tls.Config {
 	cloned := base.Clone()
 	roots := cloned.RootCAs
 	origVerify := cloned.VerifyConnection
 	cloned.MinVersion = tls.VersionTLS13
 	cloned.ServerName = serverName
 	cloned.SessionTicketsDisabled = true
-	cloned.NextProtos = []string{ALPNTunnel}
+	cloned.NextProtos = []string{alpn}
 	//nolint:gosec // G402: VerifyConnection enforces full X.509 verification against internal CA with SAN/DefaultTunnelServerCN check.
 	cloned.InsecureSkipVerify = true
 	cloned.VerifyConnection = func(cs tls.ConnectionState) error {
@@ -424,11 +481,11 @@ func verifyInternalTunnelServerLeaf(leaf *x509.Certificate, inter, roots *x509.C
 	return err == nil
 }
 
-func (c *Client) dialWSSSession(ctx context.Context) (*yamux.Session, string, func(), error) {
+func (c *Client) dialWSSMTLSConn(ctx context.Context, probe bool) (*tls.Conn, func(), error) {
 	// Inner mTLS config verifies waygated's internal tunnel certificate strictly against internal CA.
 	innerTLS, err := c.tlsProvider(pki.DefaultTunnelServerCN)
 	if err != nil {
-		return nil, "", nil, fmt.Errorf("tunnel: load inner mTLS config: %w", err)
+		return nil, nil, fmt.Errorf("tunnel: load inner mTLS config: %w", err)
 	}
 	innerClone := innerTLS.Clone()
 	innerClone.MinVersion = tls.VersionTLS13
@@ -450,6 +507,17 @@ func (c *Client) dialWSSSession(ctx context.Context) (*yamux.Session, string, fu
 	if wsURL == "" {
 		wsURL = "wss://" + c.endpoint.DialAddr + c.endpoint.WSPath
 	}
+	if probe {
+		parsed, perr := url.Parse(wsURL)
+		if perr != nil {
+			outerTransport.CloseIdleConnections()
+			return nil, nil, fmt.Errorf("tunnel: parse wss probe URL: %w", perr)
+		}
+		q := parsed.Query()
+		q.Set("probe", "1")
+		parsed.RawQuery = q.Encode()
+		wsURL = parsed.String()
+	}
 	dialCtx, cancelDial := context.WithTimeout(ctx, c.handshakeTimeout)
 	defer cancelDial()
 
@@ -460,7 +528,7 @@ func (c *Client) dialWSSSession(ctx context.Context) (*yamux.Session, string, fu
 	})
 	if err != nil {
 		outerTransport.CloseIdleConnections()
-		return nil, "", nil, fmt.Errorf("tunnel: wss dial %s: %w", c.endpoint.DialAddr, err)
+		return nil, nil, fmt.Errorf("tunnel: wss dial %s: %w", c.endpoint.DialAddr, err)
 	}
 	wsConn.SetReadLimit(-1)
 
@@ -473,20 +541,28 @@ func (c *Client) dialWSSSession(ctx context.Context) (*yamux.Session, string, fu
 	if err != nil {
 		_ = tlsConn.Close()
 		outerTransport.CloseIdleConnections()
-		return nil, "", nil, fmt.Errorf("tunnel: wss inner mTLS handshake: %w", err)
-	}
-
-	sess, err := yamux.Server(tlsConn, NewYamuxConfig(c.keepAliveInterval))
-	if err != nil {
-		_ = tlsConn.Close()
-		outerTransport.CloseIdleConnections()
-		return nil, "", nil, fmt.Errorf("tunnel: start yamux over wss: %w", err)
+		return nil, nil, fmt.Errorf("tunnel: wss inner mTLS handshake: %w", err)
 	}
 
 	cleanup := func() {
 		_ = tlsConn.Close()
 		outerTransport.CloseIdleConnections()
 	}
+	return tlsConn, cleanup, nil
+}
+
+func (c *Client) dialWSSSession(ctx context.Context) (*yamux.Session, string, func(), error) {
+	tlsConn, cleanup, err := c.dialWSSMTLSConn(ctx, false)
+	if err != nil {
+		return nil, "", nil, err
+	}
+
+	sess, err := yamux.Server(tlsConn, NewYamuxConfig(c.keepAliveInterval))
+	if err != nil {
+		cleanup()
+		return nil, "", nil, fmt.Errorf("tunnel: start yamux over wss: %w", err)
+	}
+
 	return sess, TransportWSS, cleanup, nil
 }
 

@@ -12,6 +12,7 @@ export const settingsEn = {
     dns: 'DNS',
     telegram: 'Telegram Bot',
     admins: 'Admins',
+    apiTokens: 'API Tokens',
     system: 'System',
   },
   retry: 'Retry',
@@ -281,5 +282,61 @@ export const settingsEn = {
     poolSecondary: '{{idle}} idle · {{total}} total',
     databaseBackupNotice:
       'Database backups and point-in-time recovery are managed at the PostgreSQL layer (pg_dump, pgBackRest, or managed database snapshots).',
+    proxyCheck: {
+      heading: 'Proxy & TLS Self-Check',
+      description:
+        'Detected client IP, reverse-proxy trust evaluation, transport TLS, and session cookie flags.',
+      okBadge: 'Healthy',
+      warningBadge: 'Warning',
+      loadError: 'Unable to load proxy and TLS self-check diagnostics.',
+      tileClientIp: 'Detected Client IP',
+      remoteSecondary: 'Remote: {{addr}}',
+      tileProxyTrust: 'Proxy Trust',
+      viaTrustedProxy: 'Via trusted proxy',
+      directTrustEnabled: 'Direct (trust enabled)',
+      directMode: 'Direct (trust off)',
+      trustedCountSecondary: '{{count}} trusted CIDR(s)',
+      tileTransport: 'Effective Transport',
+      directTls: 'Direct TLS',
+      proxiedHttps: 'Proxied HTTPS',
+      plainHttp: 'Plain HTTP',
+      noForwardedProto: 'No X-Forwarded-Proto header',
+      tileCookies: 'Session Cookies',
+      cookieSecureOn: 'Secure enabled',
+      cookieSecureOff: 'Secure disabled',
+      cookiePolicySecondary: 'Policy: {{policy}}',
+      warnings: {
+        forwarded_headers_untrusted:
+          'Forwarded headers arrived from an untrusted peer or with trust_proxy_client disabled.',
+        trust_proxy_without_forwarded_headers:
+          'trust_proxy_client is enabled via a trusted proxy, but no forwarded headers were present.',
+        insecure_transport: 'Request did not arrive over HTTPS/TLS. Terminate TLS in front of waygated.',
+        secure_cookies_never:
+          'secure_cookies is set to "never", allowing session cookies over plaintext HTTP.',
+        secure_cookies_always_over_http:
+          'secure_cookies is "always" while the request arrived over HTTP; browsers may drop session cookies.',
+      },
+    },
+    encryptionHealth: {
+      heading: 'Encryption Health',
+      description:
+        'Active envelope key metadata, strict v2 enforcement, keyring size, and legacy v1 row counts.',
+      okBadge: 'Healthy',
+      warningBadge: 'Warning',
+      loadError: 'Unable to load encryption health diagnostics.',
+      tileActiveKey: 'Active v2 Key ID',
+      unconfigured: 'Not configured',
+      tileStrictV2: 'Strict v2 Mode',
+      enabled: 'Enabled',
+      disabled: 'Disabled',
+      tileKeyringCount: 'Keyring Keys',
+      tileLegacyRows: 'Legacy v1 Rows',
+      warnings: {
+        cipher_unavailable: 'Secret encryption cipher is unavailable.',
+        legacy_v1_present: 'Legacy v1 encrypted rows remain. Run secret rotation to migrate them to v2.',
+        strict_v2_disabled: 'strict_v2 is disabled; legacy v1 decryption remains permitted.',
+        multiple_keyring_keys: 'Multiple keys are loaded in the keyring; retire old keys after rotation.',
+      },
+    },
   },
 } as const;

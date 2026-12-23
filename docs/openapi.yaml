@@ -274,6 +274,35 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/auth/step-up/lock:
+    post:
+      tags: [Auth]
+      operationId: lockStepUp
+      summary: Immediately clear step-up elevation on the current session
+      description: Clears `step_up_expires_at` for the active session and records an audit entry. Denied for API tokens.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: Step-up elevation cleared immediately.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StepUpLockResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/auth/totp/setup:
     post:
       tags: [Auth]
@@ -394,6 +423,42 @@ paths:
           $ref: "#/components/responses/UnsupportedMediaType"
         "429":
           $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v1/auth/totp/recovery-codes/regenerate:
+    post:
+      tags: [Auth]
+      operationId: regenerateTOTPRecoveryCodes
+      summary: Regenerate TOTP recovery codes
+      description: |
+        Atomically replaces all existing recovery codes for the authenticated admin inside a database
+        transaction. Requires an active step-up window. Plaintext codes are returned once with
+        `Cache-Control: no-store` and never logged. Denied for API tokens.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmptyObject"
+      responses:
+        "200":
+          description: New recovery codes generated and persisted atomically.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TOTPRecoveryCodesResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
         "500":
           $ref: "#/components/responses/InternalError"
         "503":
@@ -3274,6 +3339,95 @@ paths:
         "503":
           $ref: "#/components/responses/ServiceUnavailable"
 
+  /api/v1/api-tokens:
+    get:
+      tags: [Auth]
+      operationId: listAPITokens
+      summary: List scoped API tokens
+      description: Lists secret-free metadata for scoped personal access tokens (`wg_pat_...`). Requires `owner` role. Denied for API tokens.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Scoped API tokens list.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/APITokenListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [Auth]
+      operationId: createAPIToken
+      summary: Create a scoped API token
+      description: |
+        Creates a cryptographically random scoped API token (`wg_pat_...`). Only the SHA-256 hash
+        and short non-secret display prefix are stored. The plaintext token is returned once with
+        `Cache-Control: no-store`. Requires `owner` role and active step-up verification. Denied for API tokens.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAPITokenRequest"
+      responses:
+        "201":
+          description: Scoped API token created (plaintext returned once).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateAPITokenResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/api-tokens/{id}:
+    delete:
+      tags: [Auth]
+      operationId: revokeAPIToken
+      summary: Revoke a scoped API token
+      description: Immediately revokes a scoped API token. Requires `owner` role. Denied for API tokens.
+      security:
+        - sessionCookie: []
+          csrfHeader: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        "200":
+          description: API token revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OKResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/admins:
     get:
       tags: [Admins]
@@ -3908,6 +4062,50 @@ paths:
                 $ref: "#/components/schemas/SystemDatabaseResponse"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/system/proxy-check:
+    get:
+      tags: [Operations]
+      operationId: getSystemProxyCheck
+      summary: Run proxy trust and TLS self-check for the current request
+      description: Inspects client IP resolution, `trusted_proxies` match, `X-Forwarded-Proto`, TLS state, and cookie policy. Requires `operator` or `owner` role. Denied for API tokens.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Proxy and TLS diagnostic snapshot.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProxyTLSSelfCheckResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/system/encryption-health:
+    get:
+      tags: [Operations]
+      operationId: getSystemEncryptionHealth
+      summary: Inspect envelope encryption health metadata
+      description: Returns active `v2` key ID, `strict_v2` flag, keyring size, and legacy `v1` row counts without exposing key material or ciphertext. Requires `operator` or `owner` role. Denied for API tokens.
+      security:
+        - sessionCookie: []
+      responses:
+        "200":
+          description: Encryption health summary.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EncryptionHealthResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "500":
           $ref: "#/components/responses/InternalError"
 
@@ -4795,7 +4993,7 @@ components:
 
     MeResponse:
       type: object
-      required: [admin, csrf_token]
+      required: [admin, csrf_token, elevated_seconds_remaining, recovery_codes_remaining]
       properties:
         admin:
           $ref: "#/components/schemas/AdminIdentity"
@@ -4806,6 +5004,18 @@ components:
           type: string
           format: date-time
           description: UTC timestamp until which the current session's step-up grace window remains valid (omitted when inactive).
+        elevated_until:
+          type: string
+          format: date-time
+          description: Alias of step_up_expires_at indicating when session elevation expires (omitted when inactive).
+        elevated_seconds_remaining:
+          type: integer
+          minimum: 0
+          example: 540
+        recovery_codes_remaining:
+          type: integer
+          minimum: 0
+          example: 8
 
     StepUpRequest:
       type: object
@@ -4822,7 +5032,7 @@ components:
 
     StepUpResponse:
       type: object
-      required: [ok, step_up_expires_at]
+      required: [ok, step_up_expires_at, elevated_until, elevated_seconds_remaining]
       properties:
         ok:
           type: boolean
@@ -4831,6 +5041,151 @@ components:
           type: string
           format: date-time
           description: UTC timestamp until which step-up verification stays active on the current session.
+        elevated_until:
+          type: string
+          format: date-time
+          description: UTC timestamp until which step-up elevation stays active.
+        elevated_seconds_remaining:
+          type: integer
+          minimum: 0
+          example: 600
+
+    StepUpLockResponse:
+      type: object
+      required: [ok, elevated_seconds_remaining]
+      properties:
+        ok:
+          type: boolean
+          example: true
+        elevated_seconds_remaining:
+          type: integer
+          minimum: 0
+          example: 0
+
+    TOTPRecoveryCodesResponse:
+      type: object
+      required: [recovery_codes, recovery_codes_remaining]
+      properties:
+        recovery_codes:
+          type: array
+          items:
+            type: string
+          description: Freshly generated one-time recovery codes (returned once).
+        recovery_codes_remaining:
+          type: integer
+          minimum: 0
+          example: 8
+
+    APITokenScope:
+      type: string
+      enum:
+        - read:nodes
+        - write:nodes
+        - read:chains
+        - write:chains
+        - read:gateways
+        - read:users
+        - write:users
+        - read:subscriptions
+        - write:subscriptions
+        - read:mirrors
+        - read:metrics
+        - read:alerts
+        - read:audit
+        - cluster:apply
+
+    APITokenDTO:
+      type: object
+      required: [id, admin_id, name, token_prefix, scopes, allowed_cidrs, created_at]
+      properties:
+        id:
+          type: integer
+          format: int64
+          example: 1
+        admin_id:
+          type: integer
+          format: int64
+          example: 1
+        name:
+          type: string
+          example: ci-sync
+        token_prefix:
+          type: string
+          example: wg_pat_AbCdEf
+        scopes:
+          type: array
+          items:
+            $ref: "#/components/schemas/APITokenScope"
+        allowed_cidrs:
+          type: array
+          items:
+            type: string
+          example: ["198.51.100.0/24"]
+        expires_at:
+          type: string
+          format: date-time
+          nullable: true
+        last_used_at:
+          type: string
+          format: date-time
+          nullable: true
+        revoked_at:
+          type: string
+          format: date-time
+          nullable: true
+        created_at:
+          type: string
+          format: date-time
+
+    APITokenListResponse:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/APITokenDTO"
+
+    CreateAPITokenRequest:
+      type: object
+      additionalProperties: false
+      required: [name, scopes]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+          example: ci-sync
+        scopes:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/APITokenScope"
+        allowed_cidrs:
+          type: array
+          maxItems: 32
+          items:
+            type: string
+          example: ["198.51.100.0/24"]
+        expires_in_days:
+          type: integer
+          minimum: 1
+          maximum: 365
+          example: 90
+        expires_at:
+          type: string
+          format: date-time
+
+    CreateAPITokenResponse:
+      type: object
+      required: [token, api_token]
+      properties:
+        token:
+          type: string
+          description: Plaintext API token (`wg_pat_...`), returned strictly once at creation.
+          example: wg_pat_EXAMPLETOKENPLACEHOLDER
+        api_token:
+          $ref: "#/components/schemas/APITokenDTO"
 
     TOTPSetupResponse:
       type: object
@@ -8295,6 +8650,97 @@ components:
           example: 1
         pool:
           $ref: "#/components/schemas/SystemDatabasePool"
+
+    ProxyTLSSelfCheckResponse:
+      type: object
+      required:
+        - status
+        - detected_client_ip
+        - remote_addr
+        - trust_proxy_client
+        - via_trusted_proxy
+        - trusted_proxies_count
+        - direct_tls
+        - forwarded_proto
+        - forwarded_for_present
+        - effective_https
+        - secure_cookies_policy
+        - secure_cookie_resolved
+        - warnings
+      properties:
+        status:
+          type: string
+          enum: [ok, warning]
+          example: ok
+        detected_client_ip:
+          type: string
+          example: "198.51.100.10"
+        remote_addr:
+          type: string
+          example: "127.0.0.1"
+        trust_proxy_client:
+          type: boolean
+        via_trusted_proxy:
+          type: boolean
+        trusted_proxies_count:
+          type: integer
+          minimum: 0
+        direct_tls:
+          type: boolean
+        forwarded_proto:
+          type: string
+          example: https
+        forwarded_for_present:
+          type: boolean
+        effective_https:
+          type: boolean
+        secure_cookies_policy:
+          type: string
+          enum: [auto, always, never]
+        secure_cookie_resolved:
+          type: boolean
+        warnings:
+          type: array
+          items:
+            type: string
+
+    EncryptionHealthResponse:
+      type: object
+      required:
+        - status
+        - configured
+        - active_key_id
+        - strict_v2
+        - keyring_key_count
+        - legacy_v1_rows
+        - legacy_v1_by_column
+        - warnings
+      properties:
+        status:
+          type: string
+          enum: [ok, warning]
+          example: ok
+        configured:
+          type: boolean
+        active_key_id:
+          type: string
+          example: a1b2c3d4
+        strict_v2:
+          type: boolean
+        keyring_key_count:
+          type: integer
+          minimum: 0
+        legacy_v1_rows:
+          type: integer
+          minimum: 0
+        legacy_v1_by_column:
+          type: object
+          additionalProperties:
+            type: integer
+        warnings:
+          type: array
+          items:
+            type: string
 
     # -------------------------------------------------------------------------
     # Admins

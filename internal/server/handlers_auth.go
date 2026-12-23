@@ -229,14 +229,28 @@ func (s *Server) routeMe(w http.ResponseWriter, r *http.Request) {
 	}
 	auth.SetCSRFCookie(w, r, ac.Session.CSRFToken, ac.Session.ExpiresAt, s.now(), s.cookieOptions())
 	var stepUpExp *time.Time
+	var elevatedUntil *time.Time
+	elevatedSec := 0
 	if s.auth.HasActiveStepUp(ac.Session) && ac.Session.StepUpExpiresAt != nil {
 		t := ac.Session.StepUpExpiresAt.UTC()
 		stepUpExp = &t
+		t2 := t
+		elevatedUntil = &t2
+		elevatedSec = s.auth.StepUpSecondsRemaining(ac.Session)
+	}
+	recoveryRemaining := 0
+	if ac.Admin.TOTPEnabled {
+		if n, err := s.auth.GetRecoveryCodesRemaining(r.Context(), ac.Admin.ID); err == nil {
+			recoveryRemaining = n
+		}
 	}
 	writeJSON(w, http.StatusOK, MeResponse{
-		Admin:           ac.Admin,
-		CSRFToken:       ac.Session.CSRFToken,
-		StepUpExpiresAt: stepUpExp,
+		Admin:                    ac.Admin,
+		CSRFToken:                ac.Session.CSRFToken,
+		StepUpExpiresAt:          stepUpExp,
+		ElevatedUntil:            elevatedUntil,
+		ElevatedSecondsRemaining: elevatedSec,
+		RecoveryCodesRemaining:   recoveryRemaining,
 	})
 }
 
@@ -265,10 +279,82 @@ func (s *Server) routeAuthStepUp(w http.ResponseWriter, r *http.Request) {
 		s.handleStepUpError(w, r, ac.Session.ID, err, "step-up verification failed")
 		return
 	}
+	expUTC := expiresAt.UTC()
+	rem := int(math.Ceil(expUTC.Sub(s.now()).Seconds()))
+	if rem < 0 {
+		rem = 0
+	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, StepUpResponse{
-		OK:              true,
-		StepUpExpiresAt: expiresAt.UTC(),
+		OK:                       true,
+		StepUpExpiresAt:          expUTC,
+		ElevatedUntil:            expUTC,
+		ElevatedSecondsRemaining: rem,
+	})
+}
+
+func (s *Server) routeAuthStepUpLock(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	var empty struct{}
+	if err := decodeStrictJSON(w, r, &empty, true); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	if err := s.auth.ClearStepUp(r.Context(), ac.Session.ID, ac.Admin.ID, ac.Admin.Username); err != nil {
+		if errors.Is(err, auth.ErrUnauthenticated) {
+			writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to lock elevated session")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, StepUpLockResponse{
+		OK:                       true,
+		ElevatedSecondsRemaining: 0,
+	})
+}
+
+func (s *Server) routeTOTPRecoveryCodesRegenerate(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writeMethodNotAllowed(w, http.MethodPost)
+		return
+	}
+	if !s.requireStepUp(w, ac) {
+		return
+	}
+	var empty struct{}
+	if err := decodeStrictJSON(w, r, &empty, true); err != nil {
+		handleDecodeError(w, err)
+		return
+	}
+	codes, err := s.auth.RegenerateRecoveryCodes(r.Context(), ac.Admin.ID)
+	if err != nil {
+		switch {
+		case errors.Is(err, auth.ErrTOTPNotEnabled):
+			writeError(w, http.StatusConflict, "conflict", "TOTP is not enabled")
+		case errors.Is(err, auth.ErrEncryptionRequired):
+			writeServiceUnavailable(w, "TOTP encryption key is not configured")
+		default:
+			writeError(w, http.StatusInternalServerError, "internal_error", "failed to regenerate recovery codes")
+		}
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, TOTPRecoveryCodesResponse{
+		RecoveryCodes:          codes,
+		RecoveryCodesRemaining: len(codes),
 	})
 }
 

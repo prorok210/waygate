@@ -2,6 +2,7 @@ import type { I18nMessages } from '../en';
 import { accountRu } from './account';
 import { adminsRu } from './admins';
 import { alertsRu } from './alerts';
+import { apiTokensRu } from './apiTokens';
 import { auditRu } from './audit';
 import { authRu } from './auth';
 import { chainsRu } from './chains';
@@ -42,5 +43,6 @@ export const ru = {
   settings: settingsRu,
   mirrors: mirrorsRu,
   admins: adminsRu,
+  apiTokens: apiTokensRu,
   account: accountRu,
 } as const satisfies I18nMessages;

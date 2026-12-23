@@ -12,7 +12,10 @@ const meta = preview.meta({
   parameters: { useMsw: true },
   decorators: [
     (Story) => (
-      <AuthProvider skipInitialBoot>
+      <AuthProvider
+        skipInitialBoot
+        initialAdmin={{ id: 1, username: 'admin-ops', role: 'owner', totp_enabled: true }}
+      >
         <Story />
       </AuthProvider>
     ),
@@ -123,5 +126,67 @@ export const MobileViewport = meta.story({
   play: async ({ canvas }) => {
     await expect(await canvas.findByText('PostgreSQL')).toBeVisible();
     await expect(canvas.getByText('2 / 25')).toBeVisible();
+  },
+});
+
+export const DiagnosticsWarnings = meta.story({
+  beforeEach({ msw }) {
+    msw.use(
+      http.get('/api/v1/system/database', () => HttpResponse.json(MOCK_SYSTEM_DATABASE)),
+      http.get('/api/v1/system/proxy-check', () =>
+        HttpResponse.json({
+          status: 'warning',
+          detected_client_ip: '198.51.100.42',
+          remote_addr: '198.51.100.42',
+          trust_proxy_client: false,
+          via_trusted_proxy: false,
+          trusted_proxies_count: 2,
+          direct_tls: false,
+          forwarded_proto: 'https',
+          forwarded_for_present: true,
+          effective_https: false,
+          secure_cookies_policy: 'never',
+          secure_cookie_resolved: false,
+          warnings: ['forwarded_headers_untrusted', 'insecure_transport', 'secure_cookies_never'],
+        }),
+      ),
+      http.get('/api/v1/system/encryption-health', () =>
+        HttpResponse.json({
+          status: 'warning',
+          configured: true,
+          active_key_id: 'k2-9f4c1a0b',
+          strict_v2: false,
+          keyring_key_count: 2,
+          legacy_v1_rows: 3,
+          legacy_v1_by_column: { 'nodes.reality_private_key_enc': 2, 'providers.config_enc': 1 },
+          warnings: ['legacy_v1_present', 'strict_v2_disabled', 'multiple_keyring_keys'],
+        }),
+      ),
+      ...handlers,
+    );
+  },
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByRole('heading', { name: 'Proxy & TLS Self-Check' })).toBeVisible();
+    await expect(await canvas.findByRole('heading', { name: 'Encryption Health' })).toBeVisible();
+    await expect(await canvas.findByText(/nodes\.reality_private_key_enc: 2/i)).toBeVisible();
+    await expect(canvas.getByText(/legacy v1 encrypted rows remain/i)).toBeVisible();
+  },
+});
+
+export const ViewerHidesDiagnostics = meta.story({
+  decorators: [
+    (Story) => (
+      <AuthProvider
+        skipInitialBoot
+        initialAdmin={{ id: 3, username: 'audit-viewer', role: 'viewer', totp_enabled: false }}
+      >
+        <Story />
+      </AuthProvider>
+    ),
+  ],
+  play: async ({ canvas }) => {
+    await expect(await canvas.findByText('PostgreSQL')).toBeVisible();
+    await expect(canvas.queryByRole('heading', { name: 'Proxy & TLS Self-Check' })).toBeNull();
+    await expect(canvas.queryByRole('heading', { name: 'Encryption Health' })).toBeNull();
   },
 });

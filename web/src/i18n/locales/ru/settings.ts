@@ -15,6 +15,7 @@ export const settingsRu = {
     dns: 'DNS',
     telegram: 'Telegram-бот',
     admins: 'Администраторы',
+    apiTokens: 'API-токены',
     system: 'Система',
   },
   retry: 'Повторить',
@@ -290,5 +291,60 @@ export const settingsRu = {
     poolSecondary: '{{idle}} своб. · {{total}} всего',
     databaseBackupNotice:
       'Резервное копирование и восстановление на момент времени выполняются на уровне PostgreSQL (pg_dump, pgBackRest или снимки управляемой БД).',
+    proxyCheck: {
+      heading: 'Самодиагностика прокси и TLS',
+      description: 'Определённый IP клиента, доверие к обратному прокси, статус TLS и флаги cookie сессии.',
+      okBadge: 'Исправно',
+      warningBadge: 'Внимание',
+      loadError: 'Не удалось загрузить диагностику прокси и TLS.',
+      tileClientIp: 'Определённый IP клиента',
+      remoteSecondary: 'Соединение: {{addr}}',
+      tileProxyTrust: 'Доверие к прокси',
+      viaTrustedProxy: 'Через доверенный прокси',
+      directTrustEnabled: 'Напрямую (доверие вкл.)',
+      directMode: 'Напрямую (доверие выкл.)',
+      trustedCountSecondary: 'Доверенных CIDR: {{count}}',
+      tileTransport: 'Транспорт',
+      directTls: 'Прямой TLS',
+      proxiedHttps: 'HTTPS через прокси',
+      plainHttp: 'Обычный HTTP',
+      noForwardedProto: 'Без заголовка X-Forwarded-Proto',
+      tileCookies: 'Cookie сессии',
+      cookieSecureOn: 'Флаг Secure вкл.',
+      cookieSecureOff: 'Флаг Secure выкл.',
+      cookiePolicySecondary: 'Политика: {{policy}}',
+      warnings: {
+        forwarded_headers_untrusted:
+          'Заголовки проксирования пришли от недоверенного адреса или при выключенном trust_proxy_client.',
+        trust_proxy_without_forwarded_headers:
+          'trust_proxy_client включён для доверенного прокси, но заголовки проксирования отсутствуют.',
+        insecure_transport: 'Запрос пришёл без HTTPS/TLS. Настройте терминацию TLS перед waygated.',
+        secure_cookies_never:
+          'Политика secure_cookies задана как «never», cookie сессии разрешены по незащищённому HTTP.',
+        secure_cookies_always_over_http:
+          'Политика secure_cookies задана как «always», но запрос пришёл по HTTP — браузер может не сохранить cookie.',
+      },
+    },
+    encryptionHealth: {
+      heading: 'Состояние шифрования',
+      description: 'Идентификатор активного ключа v2, режим strict_v2, число ключей и остаток строк v1.',
+      okBadge: 'Исправно',
+      warningBadge: 'Внимание',
+      loadError: 'Не удалось загрузить диагностику шифрования.',
+      tileActiveKey: 'Активный ключ v2',
+      unconfigured: 'Не настроен',
+      tileStrictV2: 'Режим strict_v2',
+      enabled: 'Включён',
+      disabled: 'Выключен',
+      tileKeyringCount: 'Ключей в keyring',
+      tileLegacyRows: 'Устаревшие строки v1',
+      warnings: {
+        cipher_unavailable: 'Шифр защиты секретов недоступен.',
+        legacy_v1_present:
+          'Остались строки, зашифрованные в формате v1. Выполните ротацию ключей для миграции на v2.',
+        strict_v2_disabled: 'Режим strict_v2 выключен; чтение устаревшего формата v1 всё ещё разрешено.',
+        multiple_keyring_keys: 'В keyring загружено несколько ключей; удалите старые ключи после ротации.',
+      },
+    },
   },
 } as const satisfies DeepStringify<typeof settingsEn>;

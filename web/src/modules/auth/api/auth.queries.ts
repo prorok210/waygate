@@ -15,6 +15,7 @@ export const authApi = {
   logout: () => unwrapOpenApi(openapiClient.POST('/api/v1/auth/logout')),
   stepUp: (body: Schemas['StepUpRequest']) =>
     unwrapOpenApi(openapiClient.POST('/api/v1/auth/step-up', { body })),
+  lockStepUp: () => unwrapOpenApi(openapiClient.POST('/api/v1/auth/step-up/lock', { body: {} })),
   setupTotp: () => unwrapOpenApi(openapiClient.POST('/api/v1/auth/totp/setup')),
   enableTotp: (body: Schemas['TOTPEnableRequest']) =>
     unwrapOpenApi(openapiClient.POST('/api/v1/auth/totp/enable', { body })),

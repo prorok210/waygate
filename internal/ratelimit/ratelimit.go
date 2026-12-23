@@ -114,6 +114,17 @@ func (rl *Limiter) Allow(key string) (allowed bool, retryAfter time.Duration) {
 	return true, 0
 }
 
+// Reset clears rate-limit history for key.
+func (rl *Limiter) Reset(key string) {
+	if rl == nil {
+		return
+	}
+	key = normalizeKey(key)
+	rl.mu.Lock()
+	delete(rl.entries, key)
+	rl.mu.Unlock()
+}
+
 // Len returns the current number of tracked client keys (primarily for tests/metrics).
 func (rl *Limiter) Len() int {
 	if rl == nil {

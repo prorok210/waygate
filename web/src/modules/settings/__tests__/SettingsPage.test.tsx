@@ -125,6 +125,35 @@ describe('SettingsPage (S17)', () => {
           },
         });
       }
+      if (url.endsWith('/api/v1/system/proxy-check')) {
+        return jsonResponse({
+          status: 'ok',
+          detected_client_ip: '198.51.100.10',
+          remote_addr: '127.0.0.1',
+          trust_proxy_client: true,
+          via_trusted_proxy: true,
+          trusted_proxies_count: 2,
+          direct_tls: false,
+          forwarded_proto: 'https',
+          forwarded_for_present: true,
+          effective_https: true,
+          secure_cookies_policy: 'auto',
+          secure_cookie_resolved: true,
+          warnings: [],
+        });
+      }
+      if (url.endsWith('/api/v1/system/encryption-health')) {
+        return jsonResponse({
+          status: 'ok',
+          configured: true,
+          active_key_id: 'k2-test',
+          strict_v2: true,
+          keyring_key_count: 1,
+          legacy_v1_rows: 0,
+          legacy_v1_by_column: {},
+          warnings: [],
+        });
+      }
       return jsonResponse({});
     });
 
@@ -647,7 +676,8 @@ describe('SettingsPage (S17)', () => {
     expect(screen.getByText('4 idle · 6 total')).toBeInTheDocument();
     expect(screen.getByText(/pg_dump/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Refresh' }));
+    const dbRegion = screen.getByRole('region', { name: 'PostgreSQL Database' });
+    await user.click(within(dbRegion).getByRole('button', { name: 'Refresh' }));
 
     await waitFor(() => {
       expect(
@@ -660,6 +690,86 @@ describe('SettingsPage (S17)', () => {
     expect(await screen.findByText('Degraded')).toBeInTheDocument();
     expect(screen.getByText(/reported a degraded state/i)).toBeInTheDocument();
     expect(screen.getByText('0 / 25')).toBeInTheDocument();
+  });
+
+  it('renders Proxy & TLS Self-Check and Encryption Health diagnostic cards with warnings and hides them from viewers', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.endsWith('/api/v1/health')) {
+        return jsonResponse({ status: 'ok', version: 'v2.4.0', commit: 'abc1234', web_embedded: true });
+      }
+      if (url.endsWith('/api/v1/system/database')) {
+        return jsonResponse({
+          engine: 'postgresql',
+          status: 'ok',
+          server_version: '17.4',
+          schema_version: 1,
+          pool: { acquired_conns: 1, idle_conns: 2, total_conns: 3, max_conns: 25 },
+        });
+      }
+      if (url.endsWith('/api/v1/system/proxy-check')) {
+        return jsonResponse({
+          status: 'warning',
+          detected_client_ip: '198.51.100.42',
+          remote_addr: '198.51.100.42',
+          trust_proxy_client: false,
+          via_trusted_proxy: false,
+          trusted_proxies_count: 1,
+          direct_tls: false,
+          forwarded_proto: 'https',
+          forwarded_for_present: true,
+          effective_https: false,
+          secure_cookies_policy: 'never',
+          secure_cookie_resolved: false,
+          warnings: ['forwarded_headers_untrusted', 'insecure_transport', 'secure_cookies_never'],
+        });
+      }
+      if (url.endsWith('/api/v1/system/encryption-health')) {
+        return jsonResponse({
+          status: 'warning',
+          configured: true,
+          active_key_id: 'k2-9f4c1a0b',
+          strict_v2: false,
+          keyring_key_count: 2,
+          legacy_v1_rows: 3,
+          legacy_v1_by_column: { 'nodes.reality_private_key_enc': 2, 'providers.config_enc': 1 },
+          warnings: ['legacy_v1_present', 'strict_v2_disabled', 'multiple_keyring_keys'],
+        });
+      }
+      return jsonResponse({});
+    });
+
+    const { unmount } = renderSettingsPage('/settings?tab=system');
+
+    const proxyCard = await screen.findByRole('region', { name: 'Proxy & TLS Self-Check' });
+    expect(await within(proxyCard).findByText('198.51.100.42')).toBeInTheDocument();
+    expect(within(proxyCard).getByText(/forwarded_headers_untrusted/)).toBeInTheDocument();
+    expect(within(proxyCard).getByText(/secure_cookies_never/)).toBeInTheDocument();
+
+    const encCard = await screen.findByRole('region', { name: 'Encryption Health' });
+    expect(await within(encCard).findByText('k2-9f4c1a0b')).toBeInTheDocument();
+    expect(within(encCard).getByText('nodes.reality_private_key_enc: 2')).toBeInTheDocument();
+    expect(within(encCard).getByText('providers.config_enc: 1')).toBeInTheDocument();
+    expect(within(encCard).getByText(/legacy v1 encrypted rows remain/i)).toBeInTheDocument();
+
+    unmount();
+    fetchSpy.mockClear();
+
+    renderSettingsPage('/settings?tab=system', {
+      id: 9,
+      username: 'audit-viewer',
+      role: 'viewer',
+      totp_enabled: false,
+    });
+
+    expect(await screen.findByText('PostgreSQL')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Proxy & TLS Self-Check' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Encryption Health' })).not.toBeInTheDocument();
+    const diagnosticCalls = fetchSpy.mock.calls.filter(([input]) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      return url.endsWith('/api/v1/system/proxy-check') || url.endsWith('/api/v1/system/encryption-health');
+    });
+    expect(diagnosticCalls).toHaveLength(0);
   });
 
   it('configures default probe node and URL on General & Routing tab with validation and dirty guard', async () => {

@@ -15,6 +15,10 @@ export const accountMutations = {
     mutationOptions({
       mutationFn: (body: Schemas['TOTPDisableRequest']) => accountApi.disableTotp(body),
     }),
+  regenerateRecoveryCodes: () =>
+    mutationOptions({
+      mutationFn: () => accountApi.regenerateRecoveryCodes(),
+    }),
   changePassword: () =>
     mutationOptions({
       mutationFn: (body: Schemas['ChangePasswordRequest']) => accountApi.changePassword(body),

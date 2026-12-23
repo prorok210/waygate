@@ -108,7 +108,7 @@ func TestMigration0010UpgradeDedupIndexesAndRetention(t *testing.T) {
 	require.NoError(t, st.Migrate(ctx))
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 14, ver)
+	assert.Equal(t, 15, ver)
 
 	// 3. Verify all expected migration 0010 indexes exist.
 	for _, idxName := range []string{

@@ -29,6 +29,7 @@ import (
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/notify"
 	"github.com/prorok210/waygate/internal/pki"
+	"github.com/prorok210/waygate/internal/ratelimit"
 	"github.com/prorok210/waygate/internal/redact"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/service/chains"
@@ -248,6 +249,7 @@ type App struct {
 	disableMetricsCollector bool
 
 	revocationWatcher   *pki.RevocationWatcher
+	certRenewLimiter    *ratelimit.Limiter
 	observedCertMu      sync.Mutex
 	observedCertSerials map[int64]string
 
@@ -361,6 +363,7 @@ func newBaseApp(cfgCopy config.Config, o *appOptions, defaults appDefaults) *App
 		driftReconcileInterval:  defaults.driftReconcileInterval,
 		revocationSyncInterval:  defaults.revocationSyncInterval,
 		disableMetricsCollector: o.disableMetricsCollector,
+		certRenewLimiter:        ratelimit.New(ratelimit.Config{Limit: 3, Window: time.Hour, Now: defaults.clock}),
 		observedCertSerials:     make(map[int64]string),
 		errCh:                   make(chan error, 3),
 	}
@@ -531,10 +534,11 @@ func (a *App) initCoreStorage() error {
 	}
 
 	authMgr, err := auth.NewManager(auth.ManagerConfig{
-		Store:      st,
-		Cipher:     box,
-		SessionTTL: a.cfg.SessionTTL(),
-		Now:        a.clock,
+		Store:         st,
+		Cipher:        box,
+		SessionTTL:    a.cfg.SessionTTL(),
+		SessionMaxTTL: a.cfg.SessionMaxTTL(),
+		Now:           a.clock,
 	})
 	if err != nil {
 		_ = st.Close()
@@ -1184,6 +1188,15 @@ func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn, tunn
 	}
 	if a.revocationWatcher != nil {
 		a.spawnLoop(func() { a.revocationWatcher.Run(runCtx) })
+	}
+	if a.store != nil {
+		a.spawnLoop(func() {
+			_ = a.store.WatchAdminUnlocks(runCtx, func(username string) {
+				if a.adminSrv != nil {
+					a.adminSrv.UnlockAdminByUsername(runCtx, username)
+				}
+			})
+		})
 	}
 	if !a.disableMetricsCollector {
 		a.spawnLoop(func() { _ = a.collector.Run(runCtx) })

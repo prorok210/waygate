@@ -345,7 +345,7 @@ func (s *Server) handleCreateNode(w http.ResponseWriter, r *http.Request, ac *au
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
 	}
-	if !s.enforceRawConfigPolicy(w, ac, node.ConfigMode, true) {
+	if !s.enforcePATNodeConfigMode(w, r, ac, node.ConfigMode) || !s.enforceRawConfigPolicy(w, ac, node.ConfigMode, true) {
 		return
 	}
 
@@ -679,7 +679,7 @@ func (s *Server) executeLockedNodePatch(
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return lockedNodePatchResult{}, false
 	}
-	if !s.enforceRawConfigPolicy(w, ac, prevNode.ConfigMode, true) || !s.enforceRawConfigPolicy(w, ac, node.ConfigMode, true) {
+	if !s.enforceNodePatchPolicies(w, r, ac, prevNode.ConfigMode, node.ConfigMode) {
 		return lockedNodePatchResult{}, false
 	}
 	privKey, keyOK := s.resolvePatchRealityKey(w, node, req)
@@ -711,6 +711,13 @@ func (s *Server) executeLockedNodePatch(
 		auditMeta:      auditMeta,
 		pendingChanged: pendingChanged,
 	}, true
+}
+
+func (s *Server) enforceNodePatchPolicies(w http.ResponseWriter, r *http.Request, ac *auth.AuthContext, prevMode, nextMode string) bool {
+	return s.enforcePATNodeConfigMode(w, r, ac, prevMode) &&
+		s.enforcePATNodeConfigMode(w, r, ac, nextMode) &&
+		s.enforceRawConfigPolicy(w, ac, prevMode, true) &&
+		s.enforceRawConfigPolicy(w, ac, nextMode, true)
 }
 
 func (s *Server) persistPatchedNodeUpdate(w http.ResponseWriter, r *http.Request, prevNode store.Node, node *store.Node, coreSwitched bool) bool {
@@ -1020,7 +1027,7 @@ func (s *Server) handleDeleteNode(w http.ResponseWriter, r *http.Request, ac *au
 		writeStoreError(w, err, "node not found", "")
 		return
 	}
-	if !s.enforceRawConfigPolicy(w, ac, existing.ConfigMode, true) {
+	if !s.enforcePATNodeConfigMode(w, r, ac, existing.ConfigMode) || !s.enforceRawConfigPolicy(w, ac, existing.ConfigMode, true) {
 		return
 	}
 	if chains, cErr := s.store.ListChainsUsingNode(r.Context(), id, false); cErr != nil {
