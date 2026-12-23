@@ -89,6 +89,12 @@ type ConnectionCloserClient interface {
 	CloseConnections(ctx context.Context, req *proto.CloseConnectionsRequest) (*proto.CloseConnectionsResponse, error)
 }
 
+// SelfUpdaterClient is an optional AgentClient extension satisfied by *proto.AgentClient
+// for triggering checksum-verified atomic waygate-agent self-updates.
+type SelfUpdaterClient interface {
+	SelfUpdate(ctx context.Context, req *proto.SelfUpdateRequest) (*proto.SelfUpdateResponse, error)
+}
+
 // AgentClientFactory constructs or retrieves an AgentClient for a cluster node.
 type AgentClientFactory interface {
 	ClientForNode(node store.Node) (AgentClient, error)
@@ -103,6 +109,7 @@ var (
 	_ CoreInstallerAgentClient     = (*proto.AgentClient)(nil)
 	_ MirrorCacheInvalidatorClient = (*proto.AgentClient)(nil)
 	_ ConnectionCloserClient       = (*proto.AgentClient)(nil)
+	_ SelfUpdaterClient            = (*proto.AgentClient)(nil)
 	_ AgentClient                  = (*managedAgentClient)(nil)
 	_ TLSCertAgentClient           = (*managedAgentClient)(nil)
 	_ TransitProbeClient           = (*managedAgentClient)(nil)
@@ -112,6 +119,7 @@ var (
 	_ MirrorAgentClient            = (*managedAgentClient)(nil)
 	_ MirrorCacheInvalidatorClient = (*managedAgentClient)(nil)
 	_ ConnectionCloserClient       = (*managedAgentClient)(nil)
+	_ SelfUpdaterClient            = (*managedAgentClient)(nil)
 	_ AgentClientFactory           = (*MTLSClientFactory)(nil)
 )
 
@@ -355,6 +363,13 @@ func (c *managedAgentClient) SyncTLSCerts(ctx context.Context, req *proto.SyncTL
 	bctx, cancel := c.bindContext(ctx)
 	defer cancel()
 	resp, err := c.base.SyncTLSCerts(bctx, req)
+	return resp, c.finishRPC(err)
+}
+
+func (c *managedAgentClient) SelfUpdate(ctx context.Context, req *proto.SelfUpdateRequest) (*proto.SelfUpdateResponse, error) {
+	bctx, cancel := c.bindContext(ctx)
+	defer cancel()
+	resp, err := c.base.SelfUpdate(bctx, req)
 	return resp, c.finishRPC(err)
 }
 

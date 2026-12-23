@@ -37,28 +37,31 @@ var (
 
 // ServerConfig configures the waygate-agent mTLS HTTP/JSON server.
 type ServerConfig struct {
-	ListenAddr    string
-	TunnelOnly    bool
-	Role          string
-	AgentVersion  string
-	TLSConfig     *tls.Config
-	CoreManager   CoreManager
-	CoreInstaller *CoreInstaller
-	XrayManager   *XrayManager
-	GRPCClient    GRPCClient
-	UserSyncer    *UserSyncer
-	SysMetrics    *SysMetricsCollector
-	HostInfo      HostInfoCollector
-	Prober        *Prober
-	TransitProber TransitProber
-	CertExpiryFn  func() *float64
-	Clock         func() time.Time
-	MaxBodyBytes  int64
-	ErrorLog      *log.Logger
-	MirrorServer  *MirrorServer
-	TLSCertStore  *TLSCertStore
-	TLSCertsDir   string
-	ACMEChallenge *MirrorServer
+	ListenAddr     string
+	TunnelOnly     bool
+	Role           string
+	AgentVersion   string
+	TLSConfig      *tls.Config
+	CoreManager    CoreManager
+	CoreInstaller  *CoreInstaller
+	XrayManager    *XrayManager
+	GRPCClient     GRPCClient
+	UserSyncer     *UserSyncer
+	SysMetrics     *SysMetricsCollector
+	HostInfo       HostInfoCollector
+	Prober         *Prober
+	TransitProber  TransitProber
+	CertExpiryFn   func() *float64
+	Clock          func() time.Time
+	MaxBodyBytes   int64
+	ErrorLog       *log.Logger
+	MirrorServer   *MirrorServer
+	TLSCertStore   *TLSCertStore
+	TLSCertsDir    string
+	ACMEChallenge  *MirrorServer
+	SelfUpdater    *SelfUpdater
+	KeepCoreOnExit bool
+	RequestRestart func()
 }
 
 // ConnectionCloser is an optional capability interface implemented by core managers
@@ -91,6 +94,11 @@ type Server struct {
 	tlsCertStore       *TLSCertStore
 	tlsCertsDir        string
 	tlsCertMu          sync.Mutex
+	selfUpdater        *SelfUpdater
+	keepCoreOnExit     bool
+	requestRestart     func()
+	restartMu          sync.Mutex
+	restartQueued      bool
 	handler            http.Handler
 	trafficPollMu      sync.Mutex
 }
@@ -163,6 +171,9 @@ func NewServer(cfg ServerConfig) (*Server, error) {
 		acmeChallenge:      cfg.ACMEChallenge,
 		tlsCertStore:       cfg.TLSCertStore,
 		tlsCertsDir:        strings.TrimSpace(cfg.TLSCertsDir),
+		selfUpdater:        cfg.SelfUpdater,
+		keepCoreOnExit:     cfg.KeepCoreOnExit,
+		requestRestart:     cfg.RequestRestart,
 	}
 	s.handler = s.buildHandler()
 	return s, nil
@@ -366,6 +377,7 @@ func (s *Server) buildHandler() http.Handler {
 		proto.PathMirrorsCacheInvalidate: {http.MethodPost, s.handleInvalidateMirrorCache},
 		proto.PathTLSCertsSync:           {http.MethodPost, s.handleSyncTLSCerts},
 		"/v1/tls-certs/sync":             {http.MethodPost, s.handleSyncTLSCerts},
+		proto.PathSelfUpdate:             {http.MethodPost, s.handleSelfUpdate},
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -1128,6 +1140,98 @@ func (s *Server) handleInstallCoreStatus(w http.ResponseWriter, _ *http.Request)
 		return
 	}
 	proto.WriteJSON(w, http.StatusOK, s.coreInstaller.Status())
+}
+
+func (s *Server) handleSelfUpdate(w http.ResponseWriter, r *http.Request) {
+	if s.selfUpdater == nil {
+		proto.WriteError(w, http.StatusConflict, "unsupported_operation", "self-update is not configured on this agent")
+		return
+	}
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Now().Add(defaultSelfUpdateTimeout))
+
+	var req proto.SelfUpdateRequest
+	if err := proto.DecodeStrictHTTP(r, &req, s.maxBodyBytes); err != nil {
+		writeDecodeError(w, err)
+		return
+	}
+	res, err := s.selfUpdater.Update(r.Context(), req)
+	if err != nil {
+		s.errorLog.Printf("self-update failed: %s", SanitizeError(err))
+		writeSelfUpdateError(w, err)
+		return
+	}
+
+	shouldRestart := false
+	if res.Updated && !res.AlreadyCurrent && req.Restart {
+		shouldRestart = s.applySelfUpdateRestartPolicy(r.Context(), &res)
+	}
+	proto.WriteJSON(w, http.StatusOK, res)
+	if shouldRestart {
+		_ = rc.Flush()
+		s.triggerDelayedRestart()
+	}
+}
+
+func (s *Server) applySelfUpdateRestartPolicy(ctx context.Context, res *proto.SelfUpdateResponse) bool {
+	if !s.keepCoreOnExit && s.core.Status(ctx).CoreRunning {
+		res.RestartScheduled = false
+		res.Error = "restart deferred: keep-core-on-exit is disabled while proxy core is running"
+		return false
+	}
+	if s.requestRestart == nil {
+		res.RestartScheduled = false
+		res.Error = "restart unavailable: server restart hook is not configured"
+		return false
+	}
+	res.RestartScheduled = true
+	return true
+}
+
+func (s *Server) triggerDelayedRestart() {
+	s.restartMu.Lock()
+	if s.restartQueued || s.requestRestart == nil {
+		s.restartMu.Unlock()
+		return
+	}
+	s.restartQueued = true
+	fn := s.requestRestart
+	s.restartMu.Unlock()
+
+	go func() {
+		timer := time.NewTimer(defaultSelfUpdateRestartDelay)
+		defer timer.Stop()
+		<-timer.C
+		if !s.keepCoreOnExit && s.core.Status(context.Background()).CoreRunning {
+			s.restartMu.Lock()
+			s.restartQueued = false
+			s.restartMu.Unlock()
+			s.errorLog.Printf("self-update: restart aborted because proxy core started while keep-core-on-exit is disabled")
+			return
+		}
+		fn()
+	}()
+}
+
+func writeSelfUpdateError(w http.ResponseWriter, err error) {
+	switch {
+	case errors.Is(err, ErrSelfUpdateTooLarge):
+		proto.WriteError(w, http.StatusRequestEntityTooLarge, "payload_too_large", "self-update artifact exceeds size limit")
+	case errors.Is(err, ErrSelfUpdateSHA256Mismatch):
+		proto.WriteError(w, http.StatusBadRequest, "sha256_mismatch", SanitizeError(err))
+	case errors.Is(err, ErrSelfUpdateInvalidRequest):
+		proto.WriteError(w, http.StatusBadRequest, "invalid_request", SanitizeError(err))
+	case errors.Is(err, ErrSelfUpdateInProgress):
+		proto.WriteError(w, http.StatusConflict, "self_update_in_progress", SanitizeError(err))
+	case errors.Is(err, ErrSelfUpdateNotWritable):
+		proto.WriteError(w, http.StatusUnprocessableEntity, "target_not_writable", SanitizeError(err))
+	case errors.Is(err, ErrSelfUpdatePlatformMismatch):
+		proto.WriteError(w, http.StatusUnprocessableEntity, "platform_mismatch", SanitizeError(err))
+	case errors.Is(err, ErrSymlink):
+		proto.WriteError(w, http.StatusUnprocessableEntity, "fs_error", "refusing to follow symlink")
+	default:
+		proto.WriteError(w, http.StatusInternalServerError, "self_update_error", SanitizeError(err))
+	}
 }
 
 func writeCoreInstallError(w http.ResponseWriter, err error) {
