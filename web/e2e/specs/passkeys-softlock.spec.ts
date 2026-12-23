@@ -78,7 +78,28 @@ test.describe('PR-9 Passkeys / WebAuthn & Soft Lock Re-Auth Modal', () => {
     await passkeySignInBtn.click();
     await expect(page).toHaveURL(`${localhostBase}/`);
 
-    // 7. Navigate back to /account and remove the passkey using 1-touch passkey step-up!
+    // 7. Passwordless UV=true passkey sign-in grants an immediate step-up grace window (no double prompt).
+    const meAfterPasskeyLogin = await page.evaluate(async () => {
+      const res = await fetch('/api/v1/auth/me', { credentials: 'include' });
+      return { status: res.status, body: (await res.json()) as { elevated_seconds_remaining?: number } };
+    });
+    expect(meAfterPasskeyLogin.status).toBe(200);
+    expect(meAfterPasskeyLogin.body.elevated_seconds_remaining ?? 0).toBeGreaterThan(0);
+
+    // Explicitly lock step-up so we still verify 1-touch passkey re-elevation when removing a passkey.
+    const lockStatus = await page.evaluate(async () => {
+      const match = document.cookie.match(/(?:^|;\s*)waygate_csrf=([^;]+)/);
+      const csrf = match ? decodeURIComponent(match[1]) : '';
+      const res = await fetch('/api/v1/auth/step-up/lock', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json', 'X-Waygate-CSRF': csrf },
+        body: '{}',
+      });
+      return res.status;
+    });
+    expect(lockStatus).toBe(200);
+
     await page.goto(`${localhostBase}/account`);
     await expect(page.getByText('E2E Virtual Key', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Remove passkey E2E Virtual Key' }).click();
