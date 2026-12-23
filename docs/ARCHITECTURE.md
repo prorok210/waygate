@@ -48,7 +48,7 @@ flowchart TB
 | --- | --- | --- | --- |
 | `none` | Agent-only mode for host metrics, route probes, and managed mirrors | — | No active proxy process |
 | `xray` | VLESS (`xhttp`, `vision`, `ws`, `grpc`, `httpupgrade`) over REALITY, TLS/ACME, or loopback `none` | `xray run -test`; rolls back to `last-good.json` on failure | Process restart; live user sync and cumulative traffic stats via loopback `:10085` |
-| `singbox` | `sing-box` 1.12+: Hysteria2, TUIC, AnyTLS, and VLESS (interoperable with Xray hops) | `sing-box check`; rolls back to `last-good.json` on failure | Full process restart; traffic and online-IP stats via loopback `v2ray_api` (`:10085`) and `clash_api` (`:9090`) when built in |
+| `singbox` | `sing-box` 1.12+: Hysteria2, TUIC, AnyTLS, and VLESS (interoperable with Xray hops) | `sing-box check`; rolls back to `last-good.json` on failure | `SIGHUP` reload (recreates listeners and drops active sessions); traffic and online-IP stats via loopback `v2ray_api` (`:10085`) and `clash_api` (`:9090`) when built in |
 | `haproxy` | L4 TCP/SNI passthrough relays and `haproxy_sni` mirror forwarding (`PROXY v2` to loopback `:19443`) | `haproxy -c -f`; rolls back to `last-good.cfg` on failure | Graceful `SIGUSR2` reload (`haproxy -W`); no per-user traffic stats |
 
 - **Core binary installer & agent self-update:** Installs or upgrades `xray` and `sing-box` without root under `/var/lib/waygate-agent/cores/<core>/versions/<ver>/` using atomic `current`/`previous` links, downloading directly from GitHub Releases (`direct`) or streaming through `waygated` over mTLS (`proxy_via_cp`). `waygate-agent` itself supports checksum-verified atomic upgrades with a `<binary>.prev` rollback backup via `waygate-agent upgrade` or remote `POST /agent/v1/self-update`.
@@ -89,12 +89,12 @@ Every managed node can act as an entry, intermediate transit, or exit hop across
 
 Editing a node, inbound, or chain never restarts proxy cores in the background:
 
-1. **Stage:** `waygated` validates topology and DNS/SSRF constraints, persists changes in PostgreSQL, and queues affected enabled nodes in `GET /api/v1/cluster/pending` (using a batched `LoadClusterSnapshot` query and singleflight-cached revision tracking).
-2. **Compile:** `POST /api/v1/cluster/apply` compiles the cluster snapshot into a core-agnostic graph (`internal/topology`, with slimmed `NodeHints`) and delegates rendering for each node to its isolated core driver under `internal/driver/{xray,singbox,haproxy}` via `internal/core` contracts, checking chained external gateways for cycles.
-3. **Apply in waves (`exit -> relay -> entry`):** Downstream hops update before upstream entries that depend on them, with independent branches running in parallel (up to 16 nodes per wave). If a downstream node fails validation or readiness, already-mutated waves (including upstream peer updates) roll back in reverse order under bounded detached contexts, while failures and missing pre-push config snapshots emit structured `slog.Warn` logs and populate the in-process `ClusterApplyResult.Warnings` Go field.
+1. **Stage:** `waygated` validates topology and DNS/SSRF constraints, persists changes in PostgreSQL, and queues affected enabled nodes in `GET /api/v1/cluster/pending` using a batched cluster snapshot and cached revision tracking.
+2. **Compile:** `POST /api/v1/cluster/apply` compiles the cluster snapshot into a core-agnostic graph (`internal/topology`) and delegates rendering for each node to its isolated core driver under `internal/driver/{xray,singbox,haproxy}` via `internal/core` contracts, checking chained external gateways for cycles.
+3. **Apply in waves (`exit -> relay -> entry`):** Downstream hops update before upstream entries that depend on them, with independent branches running in parallel (up to 16 nodes per wave). If a downstream node fails validation or readiness, already-mutated waves (including upstream peer updates) roll back in reverse order under bounded detached contexts, while failures and missing pre-push config snapshots emit structured warning logs.
 4. **Drift & probes:** Agents report their running config hash independently from the last pushed hash, so failed applies or out-of-band edits show up as config drift. Stepwise probes (`POST /api/v1/chains/{id}/probe`) verify each hop transition and can run optional bounded TLS payload checks to catch mid-stream TLS payload stalls.
 
-Control-plane reconciliation (`internal/sync`) separates `ClusterSyncer` state into narrow leaf-locked owners (`syncerHooks`, `nodeRuntimeState`, `pendingStateCache`, `singboxReloadScheduler`, and `certs.KeyedLocker`) plus six domain collaborators (`Reconciler`, `TelemetryFetcher`, `QuotaEngine`, `NodeConfigService`, `CoreInstaller`, and `Prober`).
+Control-plane reconciliation (`internal/sync`) coordinates periodic polling, quota accounting, node config pushes, core binary installs, and route probing through focused collaborators with per-node locking.
 
 ---
 
@@ -120,7 +120,7 @@ For listener isolation, RBAC, session/CSRF controls, mTLS enrollment pinning, ce
 - **Alert engine:** Evaluates threshold rules for host vitals (CPU, memory, disk, load, network), service health (node, proxy core, transit, degraded failover, IP checks), certificate expiry, and mirror health/certificates. Alerts support scoped mutes, firing deduplication, bounded async delivery, and an optional inbound security webhook.
 - **Outbound event webhooks:** `internal/webhooks` dispatches HMAC-SHA256 signed HTTPS events (`node.online`/`offline`, `alert.fired`/`resolved`, `user.created`/`deleted`, `subscription.created`/`deleted`, `node.cert_rotated`/`revoked`, `cluster.apply_failed`, and `webhook.test`) from a leader-gated retry worker with exponential backoff, lease-bounded batches, and terminal-row pruning. Managed under **Settings -> Integrations**.
 - **Telegram integration:** Delivers firing/resolved alert notifications, serves five read-only bot commands (`/start`, `/help`, `/status`, `/nodes`, `/alerts`), and verifies sender IDs (`allowed_user_ids`) for alert mute callbacks. No bot command mutates cluster state.
-- **Host IP health & DNS sync:** Runs periodic and on-demand reachability checks (`ip_checks`), tracks host IPv4/IPv6 drift, and syncs Cloudflare DNS A/AAAA and ACME DNS-01 TXT records using providers configured under **Settings -> DNS**.
+- **Host IP health & DNS sync:** Runs periodic and on-demand reachability checks (`ip_checks`), tracks host IPv4/IPv6 drift, and syncs Cloudflare DNS A/AAAA and ACME DNS-01 TXT records using providers configured under **Settings -> Infrastructure -> DNS Providers**.
 
 ---
 
@@ -129,7 +129,7 @@ For listener isolation, RBAC, session/CSRF controls, mTLS enrollment pinning, ce
 Schema definitions, constraints, and indexes live in [`internal/store/migrations/`](../internal/store/migrations/) as versioned SQL migrations executed under a schema-scoped PostgreSQL advisory lock:
 
 - **Auth, security & audit:** `admins`, `sessions`, `api_tokens`, `admin_webauthn_credentials`, `webauthn_challenges`, `audit_log`
-- **Cluster & TLS:** `nodes`, `node_join_tokens`, `node_tls_certs`, `revoked_cert_serials`
+- **Cluster & TLS:** `nodes`, `node_join_tokens`, `node_certificates`, `node_tls_certs`, `revoked_cert_serials`
 - **Routing, profiles & gateways:** `external_gateways`, `chains`, `chain_hops`, `routing_profiles`, `node_routing_profiles`
 - **Users, access groups, subscriptions & traffic:** `users`, `access_groups`, `access_group_chains`, `subscriptions`, `subscription_chains`, `subscription_devices`, `node_traffic_state`, `node_traffic_baselines`
 - **Managed mirrors & ACME:** `subscription_mirrors`, `acme_accounts`

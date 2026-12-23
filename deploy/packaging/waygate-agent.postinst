@@ -82,7 +82,7 @@ fi
 # never follows attacker-controlled symlinks inside user-owned directories.
 if command -v runuser >/dev/null 2>&1; then
   runuser -u waygate-agent -- install -d -m 0700 \
-    /etc/waygate-agent/pki \
+    /var/lib/waygate-agent/pki \
     /var/lib/waygate-agent/cores \
     /var/lib/waygate-agent/runtime \
     /var/lib/waygate-agent/runtime/xray \
@@ -92,7 +92,7 @@ if command -v runuser >/dev/null 2>&1; then
     /var/lib/waygate-agent/tls-certs \
     /var/lib/waygate-agent/mirrors
 elif command -v su >/dev/null 2>&1; then
-  su -s /bin/sh waygate-agent -c 'install -d -m 0700 /etc/waygate-agent/pki /var/lib/waygate-agent/cores /var/lib/waygate-agent/runtime /var/lib/waygate-agent/runtime/xray /var/lib/waygate-agent/runtime/singbox /var/lib/waygate-agent/runtime/haproxy /var/lib/waygate-agent/logs /var/lib/waygate-agent/tls-certs /var/lib/waygate-agent/mirrors'
+  su -s /bin/sh waygate-agent -c 'install -d -m 0700 /var/lib/waygate-agent/pki /var/lib/waygate-agent/cores /var/lib/waygate-agent/runtime /var/lib/waygate-agent/runtime/xray /var/lib/waygate-agent/runtime/singbox /var/lib/waygate-agent/runtime/haproxy /var/lib/waygate-agent/logs /var/lib/waygate-agent/tls-certs /var/lib/waygate-agent/mirrors'
 else
   echo "waygate-agent postinst: neither runuser nor su found" >&2
   exit 1

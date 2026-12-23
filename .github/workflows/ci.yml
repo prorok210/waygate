@@ -15,6 +15,38 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  build-web:
+    name: Build Web UI
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install Web UI dependencies
+        run: make web-install
+
+      - name: Build Web UI
+        run: npm --prefix web run build
+
+      - name: Upload built Web UI assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: waygate-web-dist
+          path: web/dist
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
   check-web:
     name: Check Web UI
     runs-on: ubuntu-latest
@@ -58,15 +90,6 @@ jobs:
             fs.appendFileSync(out, `branches=${fmt(t.branches)}\n`);
             fs.appendFileSync(out, `functions=${fmt(t.functions)}\n`);
           '
-
-      - name: Upload built Web UI assets
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: waygate-web-dist
-          path: web/dist
-          if-no-files-found: error
-          retention-days: 1
-          overwrite: true
 
   check-go:
     name: Check Go & gitleaks
@@ -148,7 +171,7 @@ jobs:
 
   check-go-embedweb:
     name: Check Go (embedweb)
-    needs: [check-web]
+    needs: [build-web]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -209,14 +232,14 @@ jobs:
 
   check:
     name: Check (Web UI, Go, gitleaks)
-    needs: [check-web, check-go, check-go-embedweb]
+    needs: [build-web, check-web, check-go, check-go-embedweb]
     # Keep always() so cancelled runs fail closed instead of concluding skipped (which branch protection treats as passing).
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: Write combined coverage summary
-        if: needs.check-web.result == 'success' && needs.check-go.result == 'success' && needs.check-go-embedweb.result == 'success'
+        if: needs.build-web.result == 'success' && needs.check-web.result == 'success' && needs.check-go.result == 'success' && needs.check-go-embedweb.result == 'success'
         env:
           GO_STATEMENTS: ${{ needs.check-go.outputs.go_statements }}
           WEB_LINES: ${{ needs.check-web.outputs.web_lines }}
@@ -239,13 +262,14 @@ jobs:
 
       - name: Verify check jobs succeeded
         env:
+          BUILD_WEB_RESULT: ${{ needs.build-web.result }}
           CHECK_WEB_RESULT: ${{ needs.check-web.result }}
           CHECK_GO_RESULT: ${{ needs.check-go.result }}
           CHECK_GO_EMBEDWEB_RESULT: ${{ needs.check-go-embedweb.result }}
         run: |
           set -euo pipefail
-          if [ "${CHECK_WEB_RESULT}" != "success" ] || [ "${CHECK_GO_RESULT}" != "success" ] || [ "${CHECK_GO_EMBEDWEB_RESULT}" != "success" ]; then
-            echo "Check gate failed: check-web=${CHECK_WEB_RESULT}, check-go=${CHECK_GO_RESULT}, check-go-embedweb=${CHECK_GO_EMBEDWEB_RESULT}" >&2
+          if [ "${BUILD_WEB_RESULT}" != "success" ] || [ "${CHECK_WEB_RESULT}" != "success" ] || [ "${CHECK_GO_RESULT}" != "success" ] || [ "${CHECK_GO_EMBEDWEB_RESULT}" != "success" ]; then
+            echo "Check gate failed: build-web=${BUILD_WEB_RESULT}, check-web=${CHECK_WEB_RESULT}, check-go=${CHECK_GO_RESULT}, check-go-embedweb=${CHECK_GO_EMBEDWEB_RESULT}" >&2
             exit 1
           fi
 
@@ -300,7 +324,7 @@ jobs:
 
   build-e2e-bins:
     name: Build E2E Binaries
-    needs: [check-web]
+    needs: [build-web]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -459,19 +483,19 @@ jobs:
 
   build-packages:
     name: Build Linux Binaries, Packages & Containers
-    needs: [check-web]
-    # Keep always() so failed/cancelled check-web runs fail closed instead of concluding skipped (which branch protection treats as passing).
+    needs: [build-web]
+    # Keep always() so failed/cancelled build-web runs fail closed instead of concluding skipped (which branch protection treats as passing).
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
       - name: Verify prerequisite Web UI build succeeded
         env:
-          CHECK_WEB_RESULT: ${{ needs.check-web.result }}
+          BUILD_WEB_RESULT: ${{ needs.build-web.result }}
         run: |
           set -euo pipefail
-          if [ "${CHECK_WEB_RESULT}" != "success" ]; then
-            echo "Build packages gate failed: check-web=${CHECK_WEB_RESULT}" >&2
+          if [ "${BUILD_WEB_RESULT}" != "success" ]; then
+            echo "Build packages gate failed: build-web=${BUILD_WEB_RESULT}" >&2
             exit 1
           fi
 

@@ -19,7 +19,8 @@
 #
 # Embedded process supervisor & zero-downtime agent restarts:
 #   waygate-agent directly spawns, reloads (graceful SIGUSR2 for HAProxy -W; disruptive
-#   restart/SIGHUP for Xray and sing-box), stops, and auto-restarts the active proxy core
+#   full restart for Xray and SIGHUP for sing-box, which recreates listeners and drops
+#   active sessions), stops, and auto-restarts the active proxy core
 #   as a managed child process inside /var/lib/waygate-agent/. Pairing KillMode=process with
 #   --keep-core-on-exit ensures `systemctl restart waygate-agent` upgrades or restarts the
 #   agent without dropping active VPN connections; the new agent process re-attaches via

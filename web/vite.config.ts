@@ -1,10 +1,13 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import zlib from 'node:zlib';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+
+const brotliCompressAsync = promisify(zlib.brotliCompress);
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const apiTarget = process.env.WAYGATE_API_URL || 'http://127.0.0.1:8090';
@@ -49,7 +52,7 @@ function precompressBrotliPlugin(): Plugin {
           if (!COMPRESSIBLE_EXTS.has(ext)) return;
           const raw = await fs.readFile(filePath);
           if (raw.byteLength < MIN_COMPRESS_BYTES) return;
-          const compressed = zlib.brotliCompressSync(raw, {
+          const compressed = await brotliCompressAsync(raw, {
             params: {
               [zlib.constants.BROTLI_PARAM_QUALITY]: 11,
               [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
@@ -167,7 +170,12 @@ export default defineConfig({
               priority: 35,
             },
             {
-              name: 'vendor-base-ui',
+              name: 'vendor-base-ui-core',
+              test: /[\\/]node_modules[\\/](?:@base-ui[\\/]react[\\/](?:button|input|radio|radio-group|use-render|merge-props|field|fieldset|tooltip[\\/]trigger[\\/]TooltipTriggerDataAttributes|internals[\\/](?!useAnchorPositioning)|utils[\\/](?!popups(?:[\\/]|$)|isKeyboardOpen\.)|utils[\\/]popups[\\/](?:element|constants|popupStateMapping|CommonPopupDataAttributes|CommonTriggerDataAttributes|event)\.)|@base-ui[\\/]utils[\\/]|@floating-ui[\\/]utils[\\/])/,
+              priority: 31,
+            },
+            {
+              name: 'vendor-base-ui-overlays',
               test: /[\\/]node_modules[\\/](?:@base-ui|@floating-ui|tabbable|reselect)[\\/]/,
               priority: 30,
             },

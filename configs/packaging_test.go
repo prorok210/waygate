@@ -46,7 +46,7 @@ func TestGoreleaserPackagingScripts(t *testing.T) {
 				"d /var/lib/waygate-agent 0700 waygate-agent waygate-agent -",
 			},
 			subDirs: []string{
-				"/etc/waygate-agent/pki",
+				"/var/lib/waygate-agent/pki",
 				"/var/lib/waygate-agent/cores",
 				"/var/lib/waygate-agent/runtime",
 				"/var/lib/waygate-agent/runtime/xray",
