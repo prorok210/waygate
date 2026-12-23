@@ -353,6 +353,7 @@ func (s *ClusterSyncer) syncUsersLiveParallel(
 	snap *store.ClusterSnapshot,
 	loaded *loadedCluster,
 	enabled []store.Node,
+	revokedEmails []string,
 ) error {
 	if len(enabled) == 0 {
 		return nil
@@ -365,7 +366,7 @@ func (s *ClusterSyncer) syncUsersLiveParallel(
 		eg.Go(func() error {
 			unlock := s.lockNode(node.ID)
 			defer unlock()
-			if err := s.syncSingleNodeUsersOrDriftLocked(ctx, snap, loaded, node); err != nil {
+			if err := s.syncSingleNodeUsersOrDriftLocked(ctx, snap, loaded, node, revokedEmails); err != nil {
 				nodeErrs[idx] = err
 			}
 			return nil

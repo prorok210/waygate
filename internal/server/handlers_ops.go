@@ -1559,6 +1559,9 @@ func (s *Server) authorizeAndResolveProviderZonesRequest(
 	if !ok {
 		return nil, testProviderRequest{}, ipmgmt.ProviderDescriptor{}, "", nil, false
 	}
+	if !s.checkProviderZonesRateLimit(w, ac.Admin.ID) {
+		return nil, testProviderRequest{}, ipmgmt.ProviderDescriptor{}, "", nil, false
+	}
 	var req testProviderRequest
 	if err := decodeStrictJSON(w, r, &req, false); err != nil {
 		handleDecodeError(w, err)

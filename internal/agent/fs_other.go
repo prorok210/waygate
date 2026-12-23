@@ -2,8 +2,17 @@
 
 package agent
 
-const openNoFollow = 0
+import "os"
+
+const (
+	openNoFollow = 0
+	openNonBlock = 0
+)
 
 func isSymlinkOpenErr(error) bool {
 	return false
+}
+
+func checkNoHardLinks(os.FileInfo, string) error {
+	return nil
 }

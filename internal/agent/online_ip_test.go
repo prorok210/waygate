@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -281,4 +283,43 @@ func TestServerMetricsIncludesOnlineIPsAndFailsSafe(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec2.Body.Bytes(), &rawMap))
 	_, hasOnlineField := rawMap["user_online_ips"]
 	assert.False(t, hasOnlineField, "user_online_ips should be omitted when empty or unavailable")
+}
+
+func TestQueryUserOnlineIPsNo512CapAndParallel(t *testing.T) {
+	const totalUsers = 600
+	var (
+		inFlight atomic.Int32
+		maxSeen  atomic.Int32
+	)
+	users := make([]string, totalUsers)
+	for i := range totalUsers {
+		users[i] = fmt.Sprintf("user-%04d/main", i)
+	}
+	client := startFakeStatsGRPCServer(
+		t,
+		func() ([]string, error) { return users, nil },
+		func(name string) (xrayOnlineIPListResponse, error) {
+			cur := inFlight.Add(1)
+			for {
+				prev := maxSeen.Load()
+				if cur <= prev || maxSeen.CompareAndSwap(prev, cur) {
+					break
+				}
+			}
+			time.Sleep(2 * time.Millisecond)
+			defer inFlight.Add(-1)
+			return xrayOnlineIPListResponse{
+				Name: name,
+				IPs:  map[string]int64{"198.51.100.72": 1710000100},
+			}, nil
+		},
+	)
+
+	got, err := client.QueryUserOnlineIPs(context.Background(), nil)
+	require.NoError(t, err)
+	require.Len(t, got, totalUsers, "online IP query must not truncate at 512 users")
+	assert.Equal(t, "user-0000/main", got[0].Email)
+	assert.Equal(t, "user-0599/main", got[totalUsers-1].Email)
+	assert.Greater(t, maxSeen.Load(), int32(1), "online IP queries should execute concurrently")
+	assert.LessOrEqual(t, maxSeen.Load(), int32(onlineIPQueryConcurrency))
 }

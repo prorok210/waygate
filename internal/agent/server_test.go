@@ -6,11 +6,13 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -1397,4 +1399,158 @@ func TestServerHealthIncludeHostIPs(t *testing.T) {
 		assert.NotContains(t, raw, "detected_ipv4")
 		assert.NotContains(t, raw, "detected_ipv6")
 	})
+}
+
+func TestServerGzipLimitsUsersHashAndCloseConnections(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sb")
+	require.NoError(t, os.MkdirAll(dir, 0o700))
+	sbRunner := &singboxStatsTestRunner{running: true, version: "1.11.4", buildTags: SingboxBuildTags{Known: true, HasClashAPI: true}}
+	sbMgr, err := NewSingboxManager(SingboxManagerConfig{
+		ConfigPath:          filepath.Join(dir, "config.json"),
+		LastGoodPath:        filepath.Join(dir, "last-good.json"),
+		TempBaseDir:         dir,
+		Runner:              sbRunner,
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	require.NoError(t, err)
+	defer func() { _ = sbMgr.Close() }()
+
+	srv, err := NewServer(ServerConfig{
+		TunnelOnly:  true,
+		CoreManager: sbMgr,
+	})
+	require.NoError(t, err)
+
+	// 1. Gzip-compressed >4 MiB core config is accepted on PUT /agent/v1/core/config.
+	largeCfg := `{"pad":"` + strings.Repeat("z", 5<<20) + `"}`
+	reqBody, err := json.Marshal(proto.ApplyCoreConfigRequest{
+		CoreType:     CoreTypeSingbox,
+		Config:       largeCfg,
+		ExpectedHash: sha256Hex([]byte(largeCfg)),
+	})
+	require.NoError(t, err)
+	gzBody, err := proto.EncodeGzip(reqBody)
+	require.NoError(t, err)
+	require.Greater(t, int64(len(reqBody)), proto.DefaultMaxBodyBytes)
+
+	putReq := httptest.NewRequest(http.MethodPut, proto.PathCoreConfig, bytes.NewReader(gzBody))
+	putReq.Header.Set("Content-Encoding", "gzip")
+	putReq.Header.Set("Accept-Encoding", "gzip")
+	putRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(putRec, putReq)
+	require.Equal(t, http.StatusOK, putRec.Code, putRec.Body.String())
+
+	// 2. Regular RPC endpoint still enforces DefaultMaxBodyBytes (4 MiB) even with gzip (zip-bomb defense).
+	actReq := httptest.NewRequest(http.MethodPost, proto.PathCoreActivate, bytes.NewReader(gzBody))
+	actReq.Header.Set("Content-Encoding", "gzip")
+	actRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(actRec, actReq)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, actRec.Code)
+
+	// 3. Unsupported Content-Encoding returns 415.
+	badEncReq := httptest.NewRequest(http.MethodPost, proto.PathCoreActivate, strings.NewReader(`{"core_type":"singbox"}`))
+	badEncReq.Header.Set("Content-Encoding", "br")
+	badEncRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(badEncRec, badEncReq)
+	assert.Equal(t, http.StatusUnsupportedMediaType, badEncRec.Code)
+
+	// 4. GET /agent/v1/core/config returns gzip when accepted and payload >= threshold.
+	getReq := httptest.NewRequest(http.MethodGet, proto.PathCoreConfig, nil)
+	getReq.Header.Set("Accept-Encoding", "gzip")
+	getRec := httptest.NewRecorder()
+	srv.Handler().ServeHTTP(getRec, getReq)
+	require.Equal(t, http.StatusOK, getRec.Code)
+	assert.Equal(t, "gzip", getRec.Header().Get("Content-Encoding"))
+	var getResp proto.GetCoreConfigResponse
+	require.NoError(t, proto.DecodeStrictResponse(getRec.Result(), &getResp, proto.MaxCoreConfigBodyBytes))
+	assert.Len(t, getResp.Config, len(largeCfg))
+
+	// 5. UsersHash is gated by HeaderIncludeUsersHash on Xray servers.
+	xrayDir := filepath.Join(t.TempDir(), "xray")
+	require.NoError(t, os.MkdirAll(xrayDir, 0o700))
+	xm, err := NewXrayManager(XrayManagerConfig{
+		ConfigPath:          filepath.Join(xrayDir, "config.json"),
+		LastGoodPath:        filepath.Join(xrayDir, "last-good.json"),
+		TempBaseDir:         xrayDir,
+		Runner:              &mockXrayRunner{running: true, version: "25.0.0"},
+		GRPCClient:          &mockGRPCClient{},
+		HealthCheckAttempts: 1,
+		HealthCheckInterval: time.Millisecond,
+	})
+	require.NoError(t, err)
+	testUsers := map[string][]proto.XrayUser{
+		"client": {{UUID: "11111111-1111-4111-8111-111111111111", Email: "alice/main"}},
+	}
+	xm.telemetryMu.Lock()
+	xm.userSyncer.ResetFromConfig(testUsers)
+	xm.telemetryMu.Unlock()
+
+	xraySrv, err := NewServer(ServerConfig{
+		TunnelOnly:  true,
+		CoreManager: xm,
+	})
+	require.NoError(t, err)
+
+	hPlain := httptest.NewRecorder()
+	xraySrv.Handler().ServeHTTP(hPlain, httptest.NewRequest(http.MethodGet, proto.PathHealth, nil))
+	require.Equal(t, http.StatusOK, hPlain.Code)
+	var plainRaw map[string]any
+	require.NoError(t, json.Unmarshal(hPlain.Body.Bytes(), &plainRaw))
+	assert.NotContains(t, plainRaw, "users_hash")
+
+	hReq := httptest.NewRequest(http.MethodGet, proto.PathHealth, nil)
+	hReq.Header.Set(proto.HeaderIncludeUsersHash, "1")
+	hRec := httptest.NewRecorder()
+	xraySrv.Handler().ServeHTTP(hRec, hReq)
+	require.Equal(t, http.StatusOK, hRec.Code)
+	var hResp proto.HealthResponse
+	require.NoError(t, json.Unmarshal(hRec.Body.Bytes(), &hResp))
+	assert.Equal(t, proto.ComputeUsersHash([]proto.InboundUsers{{Tag: "client", Users: testUsers["client"]}}), hResp.UsersHash)
+
+	// 6. POST /agent/v1/core/connections/close rejects empty/whitespace emails with 400 and non-singbox cores with 409.
+	emptyCloseRec := httptest.NewRecorder()
+	xraySrv.Handler().ServeHTTP(emptyCloseRec, httptest.NewRequest(http.MethodPost, proto.PathCoreConnectionsClose, strings.NewReader(`{"emails":["  "]}`)))
+	assert.Equal(t, http.StatusBadRequest, emptyCloseRec.Code)
+
+	closeRec := httptest.NewRecorder()
+	xraySrv.Handler().ServeHTTP(closeRec, httptest.NewRequest(http.MethodPost, proto.PathCoreConnectionsClose, strings.NewReader(`{"emails":["alice/main"]}`)))
+	assert.Equal(t, http.StatusConflict, closeRec.Code)
+
+	// 7. POST /agent/v1/core/restart accepts empty body and gzip-encoded body via DecodeStrictHTTP.
+	emptyRestartRec := httptest.NewRecorder()
+	xraySrv.Handler().ServeHTTP(emptyRestartRec, httptest.NewRequest(http.MethodPost, proto.PathCoreRestart, nil))
+	assert.Equal(t, http.StatusOK, emptyRestartRec.Code)
+
+	gzRestartBody, err := proto.EncodeGzip([]byte(`{"graceful_reload":false}`))
+	require.NoError(t, err)
+	gzRestartReq := httptest.NewRequest(http.MethodPost, proto.PathCoreRestart, bytes.NewReader(gzRestartBody))
+	gzRestartReq.Header.Set("Content-Encoding", "gzip")
+	gzRestartRec := httptest.NewRecorder()
+	xraySrv.Handler().ServeHTTP(gzRestartRec, gzRestartReq)
+	assert.Equal(t, http.StatusOK, gzRestartRec.Code)
+
+	// 8. POST /agent/v1/xray/users/sync accepts >4 MiB gzipped payload and honors Accept-Encoding: gzip.
+	const bigUserCount = 45000
+	users := make([]proto.XrayUser, bigUserCount)
+	for i := range bigUserCount {
+		users[i] = proto.XrayUser{
+			UUID:  "11111111-1111-4111-8111-111111111111",
+			Email: fmt.Sprintf("user-%s-%05d@example.com", strings.Repeat("a", 80), i),
+		}
+	}
+	syncRaw, err := json.Marshal(proto.SyncUsersRequest{
+		Inbounds: []proto.InboundUsers{{Tag: "client", Users: users}},
+	})
+	require.NoError(t, err)
+	require.Greater(t, int64(len(syncRaw)), proto.DefaultMaxBodyBytes)
+	syncGz, err := proto.EncodeGzip(syncRaw)
+	require.NoError(t, err)
+	syncReq := httptest.NewRequest(http.MethodPost, proto.PathXrayUsersSync, bytes.NewReader(syncGz))
+	syncReq.Header.Set("Content-Encoding", "gzip")
+	syncReq.Header.Set("Accept-Encoding", "gzip")
+	syncRec := httptest.NewRecorder()
+	xraySrv.Handler().ServeHTTP(syncRec, syncReq)
+	require.Equal(t, http.StatusOK, syncRec.Code, syncRec.Body.String())
+	assert.Equal(t, "Accept-Encoding", syncRec.Header().Get("Vary"))
 }

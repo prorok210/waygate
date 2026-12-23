@@ -1190,12 +1190,21 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 	require.NoError(t, err, "base64 decode vless sub")
 	assert.Contains(t, string(decodedVLESS), "vless://"+aliceSub.VLESSUUID+"@")
 
-	// 4b. sing-box JSON
+	// 4b. sing-box JSON (default journey chains are XHTTP-only, so upstream sing-box omits them with a warning header)
 	sbResp, sbBody := httpGet(t, subClient, subBase+subPath+"?format=singbox")
 	require.Equal(t, http.StatusOK, sbResp.StatusCode)
+	assert.Equal(t, sub.WarningSingBoxXHTTPUnsupported, sbResp.Header.Get(sub.HeaderFormatWarning))
 	var sbDoc map[string]any
 	require.NoError(t, json.Unmarshal(sbBody, &sbDoc), "invalid sing-box JSON")
-	assert.Contains(t, string(sbBody), aliceSub.VLESSUUID)
+	sbOutbounds, ok := sbDoc["outbounds"].([]any)
+	require.True(t, ok, "sing-box outbounds must be an array")
+	require.NotEmpty(t, sbOutbounds, "sing-box outbounds must include fallback groups/direct")
+	for _, rawOB := range sbOutbounds {
+		ob, ok := rawOB.(map[string]any)
+		require.True(t, ok, "sing-box outbound must be an object")
+		assert.NotEqual(t, "vless", ob["type"], "XHTTP endpoint must not be emitted in sing-box JSON")
+	}
+	assert.NotContains(t, string(sbBody), aliceSub.VLESSUUID)
 
 	// 4c. Clash YAML
 	clashResp, clashBody := httpGet(t, subClient, subBase+subPath+"?format=clash")

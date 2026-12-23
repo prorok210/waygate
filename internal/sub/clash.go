@@ -1,21 +1,24 @@
 package sub
 
 import (
+	"bytes"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"go.yaml.in/yaml/v3"
 )
 
 const (
-	clashSelectorName      = "Waygate"
-	clashURLTestName       = "Auto"
-	clashDirectName        = "DIRECT"
-	clashRejectName        = "REJECT"
-	clashProbeURL          = "https://www.gstatic.com/generate_204"
-	clashProxyListSentinel = "__WAYGATE_PROXIES__"
+	clashSelectorName = "Waygate"
+	clashURLTestName  = "Auto"
+	clashDirectName   = "DIRECT"
+	clashRejectName   = "REJECT"
+	clashProbeURL     = "https://www.gstatic.com/generate_204"
 )
 
 // RenderClash renders a valid, deterministically encoded Clash / Mihomo YAML
@@ -54,19 +57,16 @@ func RenderClashWithOptions(p *Profile, now time.Time, opts RenderOptions) (stri
 	}
 	names := deduplicateTags(eps, reserved)
 
-	var y yamlBuilder
+	var root *yaml.Node
 	if tplMap == nil {
-		writeClashBaseConfig(&y)
-		writeClashProxies(&y, p.VLESSUUID, eps, names)
-		writeClashProxyGroups(&y, names)
-		writeClashRules(&y)
-		return y.String(), nil
+		root, err = buildClashBaseDocument(p.VLESSUUID, eps, names)
+	} else {
+		root, err = buildClashTemplateDocument(tplMap, p.VLESSUUID, eps, names)
 	}
-
-	if err := writeClashWithTemplate(&y, tplMap, p.VLESSUUID, eps, names); err != nil {
+	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrInvalidProfile, err)
 	}
-	return y.String(), nil
+	return encodeYAMLDocument(root)
 }
 
 func defaultClashBaseMap() map[string]any {
@@ -114,7 +114,36 @@ func defaultClashBaseMap() map[string]any {
 	}
 }
 
-func writeClashWithTemplate(y *yamlBuilder, tplMap map[string]any, vlessUUID string, eps []normalizedEndpoint, names []string) error {
+func appendClashConfigMap(root *yaml.Node, m map[string]any) error {
+	for _, k := range sortedMapKeys(m) {
+		valNode, err := anyToYAMLNode(m[k], false)
+		if err != nil {
+			return err
+		}
+		if err := appendYAMLKeyNode(root, k, valNode); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func buildClashBaseDocument(vlessUUID string, eps []normalizedEndpoint, names []string) (*yaml.Node, error) {
+	root := yamlMapNode()
+	if err := appendClashConfigMap(root, defaultClashBaseMap()); err != nil {
+		return nil, err
+	}
+
+	proxiesNode, err := buildClashProxiesNode(vlessUUID, eps, names)
+	if err != nil {
+		return nil, err
+	}
+	appendYAMLKV(root, "proxies", proxiesNode)
+	appendYAMLKV(root, "proxy-groups", buildClashProxyGroupsNode(names))
+	appendYAMLKV(root, "rules", buildClashRulesNode())
+	return root, nil
+}
+
+func buildClashTemplateDocument(tplMap map[string]any, vlessUUID string, eps []normalizedEndpoint, names []string) (*yaml.Node, error) {
 	override := make(map[string]any, len(tplMap))
 	for k, v := range tplMap {
 		if k == "proxies" || k == "proxy-groups" || k == "rules" {
@@ -123,32 +152,38 @@ func writeClashWithTemplate(y *yamlBuilder, tplMap map[string]any, vlessUUID str
 		override[k] = v
 	}
 	merged := deepMergeMaps(defaultClashBaseMap(), override)
-	keys := sortedMapKeys(merged)
-	for _, k := range keys {
-		if err := y.writeMapEntry(0, k, merged[k]); err != nil {
-			return err
-		}
+	root := yamlMapNode()
+	if err := appendClashConfigMap(root, merged); err != nil {
+		return nil, err
 	}
 
-	writeClashProxies(y, vlessUUID, eps, names)
+	proxiesNode, err := buildClashProxiesNode(vlessUUID, eps, names)
+	if err != nil {
+		return nil, err
+	}
+	appendYAMLKV(root, "proxies", proxiesNode)
 
 	if customGroups, ok := tplMap["proxy-groups"]; ok {
 		expanded := expandClashGroupPlaceholders(customGroups, names)
-		if err := y.writeMapEntry(0, "proxy-groups", expanded); err != nil {
-			return err
+		groupsNode, err := anyToYAMLNode(expanded, true)
+		if err != nil {
+			return nil, err
 		}
+		appendYAMLKV(root, "proxy-groups", groupsNode)
 	} else {
-		writeClashProxyGroups(y, names)
+		appendYAMLKV(root, "proxy-groups", buildClashProxyGroupsNode(names))
 	}
 
 	if customRules, ok := tplMap["rules"]; ok {
-		if err := y.writeMapEntry(0, "rules", customRules); err != nil {
-			return err
+		rulesNode, err := anyToYAMLNode(customRules, false)
+		if err != nil {
+			return nil, err
 		}
+		appendYAMLKV(root, "rules", rulesNode)
 	} else {
-		writeClashRules(y)
+		appendYAMLKV(root, "rules", buildClashRulesNode())
 	}
-	return nil
+	return root, nil
 }
 
 func expandClashGroupPlaceholders(raw any, names []string) any {
@@ -183,7 +218,7 @@ func expandProxyListPlaceholder(raw any, names []string) any {
 	}
 	out := make([]any, 0, len(list)+len(names))
 	for _, item := range list {
-		if s, isStr := item.(string); isStr && s == clashProxyListSentinel {
+		if s, isStr := item.(string); isStr && s == proxyListSentinel {
 			for _, name := range names {
 				out = append(out, name)
 			}
@@ -194,144 +229,110 @@ func expandProxyListPlaceholder(raw any, names []string) any {
 	return out
 }
 
-func writeClashBaseConfig(y *yamlBuilder) {
-	y.kvInt(0, "mixed-port", 7890)
-	y.kvBool(0, "allow-lan", false)
-	y.kvBool(0, "ipv6", true)
-	y.kvStr(0, "mode", "rule")
-	y.kvStr(0, "log-level", "warning")
-
-	y.section(0, "dns")
-	y.kvBool(1, "enable", true)
-	y.kvBool(1, "ipv6", true)
-	y.kvStr(1, "enhanced-mode", "fake-ip")
-	y.kvStr(1, "fake-ip-range", "198.18.0.1/16")
-	y.section(1, "fake-ip-filter")
-	y.seqStr(2, "*.lan")
-	y.seqStr(2, "*.local")
-	y.seqStr(2, "+.local")
-	y.seqStr(2, "time.*.com")
-	y.seqStr(2, "ntp.*.com")
-	y.seqStr(2, "+.stun.*.*")
-	y.seqStr(2, "+.stun.*.*.*")
-	y.section(1, "default-nameserver")
-	y.seqStr(2, "9.9.9.9")
-	y.seqStr(2, "1.1.1.1")
-	y.seqStr(2, "8.8.8.8")
-	y.section(1, "proxy-server-nameserver")
-	y.seqStr(2, "system")
-	y.seqStr(2, "https://dns.quad9.net/dns-query")
-	y.seqStr(2, "9.9.9.9")
-	y.seqStr(2, "https://1.1.1.1/dns-query")
-	y.seqStr(2, "https://8.8.8.8/dns-query")
-	y.section(1, "nameserver")
-	y.seqStr(2, "https://1.1.1.1/dns-query")
-	y.seqStr(2, "https://8.8.8.8/dns-query")
-	y.seqStr(2, "https://dns.quad9.net/dns-query")
-	y.seqStr(2, "tls://9.9.9.9")
-	y.seqStr(2, "9.9.9.9")
-	y.seqStr(2, "system")
-}
-
-func writeClashProxies(y *yamlBuilder, vlessUUID string, eps []normalizedEndpoint, names []string) {
+func buildClashProxiesNode(vlessUUID string, eps []normalizedEndpoint, names []string) (*yaml.Node, error) {
 	if len(eps) == 0 {
-		y.kvEmptySeq(0, "proxies")
-		return
+		return &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq", Style: yaml.FlowStyle}, nil
 	}
-	y.section(0, "proxies")
+	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 	for i, ep := range eps {
 		uuid := ep.clientUUID
 		if uuid == "" {
 			uuid = vlessUUID
 		}
-		writeClashProxy(y, names[i], uuid, ep)
+		item, err := buildClashProxyNode(names[i], uuid, ep)
+		if err != nil {
+			return nil, err
+		}
+		seq.Content = append(seq.Content, item)
 	}
+	return seq, nil
 }
 
-func writeClashProxy(y *yamlBuilder, name, vlessUUID string, ep normalizedEndpoint) {
-	y.seqMapFirstStr(1, "name", name)
-	y.kvStr(2, "type", ep.protocol)
-	y.kvStr(2, "server", ep.host)
-	y.kvInt(2, "port", ep.port)
+func buildClashProxyNode(name, vlessUUID string, ep normalizedEndpoint) (*yaml.Node, error) {
+	m := yamlMapNode()
+	appendYAMLKV(m, "name", yamlStrNode(name))
+	appendYAMLKV(m, "type", yamlStrNode(ep.protocol))
+	appendYAMLKV(m, "server", yamlStrNode(ep.host))
+	appendYAMLKV(m, "port", yamlIntNode(ep.port))
 	switch ep.protocol {
 	case ProtocolHysteria2:
-		writeClashHysteria2Opts(y, vlessUUID, ep)
+		appendClashHysteria2Opts(m, vlessUUID, ep)
 	case ProtocolTUIC:
-		writeClashTUICOpts(y, vlessUUID, ep)
+		appendClashTUICOpts(m, vlessUUID, ep)
 	case ProtocolAnyTLS:
-		writeClashAnyTLSOpts(y, vlessUUID, ep)
+		appendClashAnyTLSOpts(m, vlessUUID, ep)
 	default:
-		y.kvStr(2, "uuid", vlessUUID)
-		writeClashNetworkHeader(y, ep)
-		writeClashSecurityOpts(y, ep)
-		writeClashTransportOpts(y, ep)
+		appendYAMLKV(m, "uuid", yamlStrNode(vlessUUID))
+		appendClashNetworkHeader(m, ep)
+		appendClashSecurityOpts(m, ep)
+		if err := appendClashTransportOpts(m, ep); err != nil {
+			return nil, err
+		}
 	}
+	return m, nil
 }
 
-func writeClashHysteria2Opts(y *yamlBuilder, vlessUUID string, ep normalizedEndpoint) {
-	y.kvStr(2, "password", ep.effectivePassword(vlessUUID))
+func appendClashHysteria2Opts(m *yaml.Node, vlessUUID string, ep normalizedEndpoint) {
+	appendYAMLKV(m, "password", yamlStrNode(ep.effectivePassword(vlessUUID)))
 	if ep.portHopping != "" {
-		y.kvStr(2, "ports", ep.portHopping)
+		appendYAMLKV(m, "ports", yamlStrNode(ep.portHopping))
 	}
 	if ep.upMbps > 0 {
-		y.kvStr(2, "up", strconv.Itoa(ep.upMbps)+" Mbps")
+		appendYAMLKV(m, "up", yamlStrNode(strconv.Itoa(ep.upMbps)+" Mbps"))
 	}
 	if ep.downMbps > 0 {
-		y.kvStr(2, "down", strconv.Itoa(ep.downMbps)+" Mbps")
+		appendYAMLKV(m, "down", yamlStrNode(strconv.Itoa(ep.downMbps)+" Mbps"))
 	}
 	if ep.obfs != "" && ep.obfsPassword != "" {
-		y.kvStr(2, "obfs", ep.obfs)
-		y.kvStr(2, "obfs-password", ep.obfsPassword)
+		appendYAMLKV(m, "obfs", yamlStrNode(ep.obfs))
+		appendYAMLKV(m, "obfs-password", yamlStrNode(ep.obfsPassword))
 	}
-	writeClashCommonTLSFields(y, ep)
+	appendClashCommonTLSFields(m, ep)
 }
 
-func writeClashTUICOpts(y *yamlBuilder, vlessUUID string, ep normalizedEndpoint) {
-	y.kvStr(2, "uuid", vlessUUID)
-	y.kvStr(2, "password", ep.effectivePassword(vlessUUID))
+func appendClashTUICOpts(m *yaml.Node, vlessUUID string, ep normalizedEndpoint) {
+	appendYAMLKV(m, "uuid", yamlStrNode(vlessUUID))
+	appendYAMLKV(m, "password", yamlStrNode(ep.effectivePassword(vlessUUID)))
 	if ep.congestionControl != "" {
-		y.kvStr(2, "congestion-controller", ep.congestionControl)
+		appendYAMLKV(m, "congestion-controller", yamlStrNode(ep.congestionControl))
 	}
 	if ep.udpRelayMode != "" {
-		y.kvStr(2, "udp-relay-mode", ep.udpRelayMode)
+		appendYAMLKV(m, "udp-relay-mode", yamlStrNode(ep.udpRelayMode))
 	}
 	if ep.zeroRTTHandshake {
-		y.kvBool(2, "reduce-rtt", true)
+		appendYAMLKV(m, "reduce-rtt", yamlBoolNode(true))
 	}
-	writeClashCommonTLSFields(y, ep)
-	y.kvBool(2, "udp", true)
+	appendClashCommonTLSFields(m, ep)
+	appendYAMLKV(m, "udp", yamlBoolNode(true))
 }
 
-func writeClashAnyTLSOpts(y *yamlBuilder, vlessUUID string, ep normalizedEndpoint) {
-	y.kvStr(2, "password", ep.effectivePassword(vlessUUID))
+func appendClashAnyTLSOpts(m *yaml.Node, vlessUUID string, ep normalizedEndpoint) {
+	appendYAMLKV(m, "password", yamlStrNode(ep.effectivePassword(vlessUUID)))
 	if sec, ok := parseDurationSeconds(ep.idleSessionCheckInterval); ok {
-		y.kvInt(2, "idle-session-check-interval", sec)
+		appendYAMLKV(m, "idle-session-check-interval", yamlIntNode(sec))
 	}
 	if sec, ok := parseDurationSeconds(ep.idleSessionTimeout); ok {
-		y.kvInt(2, "idle-session-timeout", sec)
+		appendYAMLKV(m, "idle-session-timeout", yamlIntNode(sec))
 	}
 	if ep.minIdleSession > 0 {
-		y.kvInt(2, "min-idle-session", ep.minIdleSession)
+		appendYAMLKV(m, "min-idle-session", yamlIntNode(ep.minIdleSession))
 	}
-	writeClashCommonTLSFields(y, ep)
+	appendClashCommonTLSFields(m, ep)
 	if ep.fingerprint != "" {
-		y.kvStr(2, "client-fingerprint", ep.fingerprint)
+		appendYAMLKV(m, "client-fingerprint", yamlStrNode(ep.fingerprint))
 	}
-	y.kvBool(2, "udp", true)
+	appendYAMLKV(m, "udp", yamlBoolNode(true))
 }
 
-func writeClashCommonTLSFields(y *yamlBuilder, ep normalizedEndpoint) {
+func appendClashCommonTLSFields(m *yaml.Node, ep normalizedEndpoint) {
 	if ep.sni != "" {
-		y.kvStr(2, "sni", ep.sni)
+		appendYAMLKV(m, "sni", yamlStrNode(ep.sni))
 	}
 	if ep.tlsInsecure {
-		y.kvBool(2, "skip-cert-verify", true)
+		appendYAMLKV(m, "skip-cert-verify", yamlBoolNode(true))
 	}
 	if len(ep.alpn) > 0 {
-		y.section(2, "alpn")
-		for _, a := range ep.alpn {
-			y.seqStr(3, a)
-		}
+		appendYAMLKV(m, "alpn", yamlStrSeqNode(ep.alpn...))
 	}
 }
 
@@ -350,128 +351,157 @@ func parseDurationSeconds(raw string) (int, bool) {
 	return 0, false
 }
 
-func writeClashSecurityOpts(y *yamlBuilder, ep normalizedEndpoint) {
+func appendClashSecurityOpts(m *yaml.Node, ep normalizedEndpoint) {
 	if ep.security == SecurityNone {
-		y.kvBool(2, "tls", false)
-		y.kvBool(2, "udp", true)
+		appendYAMLKV(m, "tls", yamlBoolNode(false))
+		appendYAMLKV(m, "udp", yamlBoolNode(true))
 		return
 	}
-	y.kvBool(2, "tls", true)
-	y.kvBool(2, "udp", true)
+	appendYAMLKV(m, "tls", yamlBoolNode(true))
+	appendYAMLKV(m, "udp", yamlBoolNode(true))
 	if ep.sni != "" || ep.security == SecurityReality {
-		y.kvStr(2, "servername", ep.sni)
+		appendYAMLKV(m, "servername", yamlStrNode(ep.sni))
 	}
 	if ep.tlsInsecure {
-		y.kvBool(2, "skip-cert-verify", true)
+		appendYAMLKV(m, "skip-cert-verify", yamlBoolNode(true))
 	}
-	y.kvStr(2, "client-fingerprint", ep.fingerprint)
+	appendYAMLKV(m, "client-fingerprint", yamlStrNode(ep.fingerprint))
 	if len(ep.alpn) > 0 {
-		y.section(2, "alpn")
-		for _, a := range ep.alpn {
-			y.seqStr(3, a)
-		}
+		appendYAMLKV(m, "alpn", yamlStrSeqNode(ep.alpn...))
 	}
 	if ep.security == SecurityReality {
-		y.section(2, "reality-opts")
-		y.kvStr(3, "public-key", ep.publicKey)
-		y.kvStr(3, "short-id", ep.shortID)
-		y.kvBool(3, "support-x25519mlkem768", true)
+		reality := yamlMapNode()
+		appendYAMLKV(reality, "public-key", yamlStrNode(ep.publicKey))
+		appendYAMLKV(reality, "short-id", yamlStrNode(ep.shortID))
+		appendYAMLKV(reality, "support-x25519mlkem768", yamlBoolNode(true))
+		appendYAMLKV(m, "reality-opts", reality)
 	}
 }
 
-func writeClashNetworkHeader(y *yamlBuilder, ep normalizedEndpoint) {
+func appendClashNetworkHeader(m *yaml.Node, ep normalizedEndpoint) {
 	switch ep.transport {
 	case TransportTCP:
-		y.kvStr(2, "network", "tcp")
+		appendYAMLKV(m, "network", yamlStrNode("tcp"))
 		if ep.flow != "" {
-			y.kvStr(2, "flow", ep.flow)
+			appendYAMLKV(m, "flow", yamlStrNode(ep.flow))
 		}
 	case TransportWS, TransportHTTPUpgrade:
-		y.kvStr(2, "network", "ws")
+		appendYAMLKV(m, "network", yamlStrNode("ws"))
 	case TransportGRPC:
-		y.kvStr(2, "network", "grpc")
+		appendYAMLKV(m, "network", yamlStrNode("grpc"))
 	case TransportHTTP:
-		y.kvStr(2, "network", "h2")
+		appendYAMLKV(m, "network", yamlStrNode("h2"))
 	default:
-		y.kvStr(2, "network", "xhttp")
+		appendYAMLKV(m, "network", yamlStrNode("xhttp"))
 	}
 }
 
-func writeClashTransportOpts(y *yamlBuilder, ep normalizedEndpoint) {
+func appendClashTransportOpts(m *yaml.Node, ep normalizedEndpoint) error {
 	switch ep.transport {
 	case TransportTCP:
 		// Vision/TCP uses flow and omits transport-specific *-opts blocks.
 	case TransportWS:
-		writeClashWSOpts(y, ep, false)
+		appendYAMLKV(m, "ws-opts", buildClashWSOptsNode(ep, false))
 	case TransportHTTPUpgrade:
-		writeClashWSOpts(y, ep, true)
+		appendYAMLKV(m, "ws-opts", buildClashWSOptsNode(ep, true))
 	case TransportGRPC:
-		y.section(2, "grpc-opts")
-		y.kvStr(3, "grpc-service-name", ep.effectiveGRPCServiceName())
+		grpcOpts := yamlMapNode()
+		appendYAMLKV(grpcOpts, "grpc-service-name", yamlStrNode(ep.effectiveGRPCServiceName()))
+		appendYAMLKV(m, "grpc-opts", grpcOpts)
 	case TransportHTTP:
-		y.section(2, "h2-opts")
-		y.kvStr(3, "path", ep.xhttpPath)
+		h2Opts := yamlMapNode()
+		appendYAMLKV(h2Opts, "path", yamlStrNode(ep.xhttpPath))
 		if host := ep.effectiveHTTPHost(); host != "" {
-			y.section(3, "host")
-			y.seqStr(4, host)
+			appendYAMLKV(h2Opts, "host", yamlStrSeqNode(host))
 		}
+		appendYAMLKV(m, "h2-opts", h2Opts)
 	default:
-		writeClashXHTTPOpts(y, ep)
+		xhttpOpts, err := buildClashXHTTPOptsNode(ep)
+		if err != nil {
+			return err
+		}
+		appendYAMLKV(m, "xhttp-opts", xhttpOpts)
 	}
+	return nil
 }
 
-func writeClashWSOpts(y *yamlBuilder, ep normalizedEndpoint, httpUpgrade bool) {
-	y.section(2, "ws-opts")
-	y.kvStr(3, "path", ep.xhttpPath)
+func buildClashWSOptsNode(ep normalizedEndpoint, httpUpgrade bool) *yaml.Node {
+	wsOpts := yamlMapNode()
+	appendYAMLKV(wsOpts, "path", yamlStrNode(ep.xhttpPath))
 	if host := ep.effectiveHTTPHost(); host != "" {
-		y.section(3, "headers")
-		y.kvStr(4, "Host", host)
+		hdrs := yamlMapNode()
+		appendYAMLKV(hdrs, "Host", yamlStrNode(host))
+		appendYAMLKV(wsOpts, "headers", hdrs)
 	}
 	if httpUpgrade {
-		y.kvBool(3, "v2ray-http-upgrade", true)
+		appendYAMLKV(wsOpts, "v2ray-http-upgrade", yamlBoolNode(true))
 	}
+	return wsOpts
 }
 
-func writeClashXHTTPOpts(y *yamlBuilder, ep normalizedEndpoint) {
-	y.section(2, "xhttp-opts")
-	y.kvStr(3, "path", ep.xhttpPath)
-	y.kvStr(3, "mode", ep.xhttpMode)
+func buildClashXHTTPOptsNode(ep normalizedEndpoint) (*yaml.Node, error) {
+	opts := yamlMapNode()
+	appendYAMLKV(opts, "path", yamlStrNode(ep.xhttpPath))
+	appendYAMLKV(opts, "mode", yamlStrNode(ep.xhttpMode))
 	if host := ep.effectiveHTTPHost(); host != "" {
-		y.kvStr(3, "host", host)
+		appendYAMLKV(opts, "host", yamlStrNode(host))
 	}
 	if padding := ep.effectiveXPaddingBytes(); padding != "" {
-		y.kvStr(3, "x-padding-bytes", padding)
+		appendYAMLKV(opts, "x-padding-bytes", yamlStrNode(padding))
 	}
-	if ep.xhttpExtra != nil {
-		if ep.xhttpExtra.NoGRPCHeader != nil {
-			y.kvBool(3, "no-grpc-header", *ep.xhttpExtra.NoGRPCHeader)
-		}
-		if ep.xhttpExtra.SCMaxEachPostBytes != nil {
-			_ = y.writeMapEntry(3, "sc-max-each-post-bytes", ep.xhttpExtra.SCMaxEachPostBytes)
-		}
-		if ep.xhttpExtra.SCMinPostsIntervalMs != nil {
-			_ = y.writeMapEntry(3, "sc-min-posts-interval-ms", ep.xhttpExtra.SCMinPostsIntervalMs)
-		}
-		if len(ep.xhttpExtra.DownloadSettings) > 0 {
-			_ = y.writeMapEntry(3, "download-settings", ep.xhttpExtra.DownloadSettings)
-		}
+	if err := appendClashXHTTPExtraNodes(opts, ep.xhttpExtra); err != nil {
+		return nil, err
 	}
-	writeClashXHTTPReuseSettings(y, ep.effectiveXMux())
+	if reuse := buildClashXHTTPReuseNode(ep.effectiveXMux()); reuse != nil {
+		appendYAMLKV(opts, "reuse-settings", reuse)
+	}
+	return opts, nil
 }
 
-func writeClashXHTTPReuseSettings(y *yamlBuilder, xmux *XHTTPXMux) {
+func appendClashXHTTPExtraNodes(opts *yaml.Node, extra *XHTTPExtra) error {
+	if extra == nil {
+		return nil
+	}
+	if extra.NoGRPCHeader != nil {
+		appendYAMLKV(opts, "no-grpc-header", yamlBoolNode(*extra.NoGRPCHeader))
+	}
+	if extra.SCMaxEachPostBytes != nil {
+		node, err := anyToYAMLNode(extra.SCMaxEachPostBytes, false)
+		if err != nil {
+			return err
+		}
+		appendYAMLKV(opts, "sc-max-each-post-bytes", node)
+	}
+	if extra.SCMinPostsIntervalMs != nil {
+		node, err := anyToYAMLNode(extra.SCMinPostsIntervalMs, false)
+		if err != nil {
+			return err
+		}
+		appendYAMLKV(opts, "sc-min-posts-interval-ms", node)
+	}
+	if len(extra.DownloadSettings) > 0 {
+		node, err := anyToYAMLNode(extra.DownloadSettings, false)
+		if err != nil {
+			return err
+		}
+		appendYAMLKV(opts, "download-settings", node)
+	}
+	return nil
+}
+
+func buildClashXHTTPReuseNode(xmux *XHTTPXMux) *yaml.Node {
 	if xmux == nil {
-		y.section(3, "reuse-settings")
-		y.kvStr(4, "max-concurrency", "16-32")
-		y.kvStr(4, "c-max-reuse-times", "0")
-		y.kvStr(4, "h-max-reusable-secs", "1800-3000")
-		y.kvInt(4, "h-keep-alive-period", 0)
-		return
+		reuse := yamlMapNode()
+		appendYAMLKV(reuse, "max-concurrency", yamlStrNode("16-32"))
+		appendYAMLKV(reuse, "c-max-reuse-times", yamlStrNode("0"))
+		appendYAMLKV(reuse, "h-max-reusable-secs", yamlStrNode("1800-3000"))
+		appendYAMLKV(reuse, "h-keep-alive-period", yamlIntNode(0))
+		return reuse
 	}
 	if isXMuxAllEmpty(xmux) {
-		return
+		return nil
 	}
-	y.section(3, "reuse-settings")
+	reuse := yamlMapNode()
 	for _, kv := range []struct {
 		key string
 		val string
@@ -483,319 +513,252 @@ func writeClashXHTTPReuseSettings(y *yamlBuilder, xmux *XHTTPXMux) {
 		{"h-max-reusable-secs", xmux.HMaxReusableSecs},
 	} {
 		if kv.val != "" {
-			y.kvStr(4, kv.key, kv.val)
+			appendYAMLKV(reuse, kv.key, yamlStrNode(kv.val))
 		}
 	}
-	y.kvInt(4, "h-keep-alive-period", xmux.HKeepAlivePeriod)
+	appendYAMLKV(reuse, "h-keep-alive-period", yamlIntNode(xmux.HKeepAlivePeriod))
+	return reuse
 }
 
-func writeClashProxyGroups(y *yamlBuilder, names []string) {
-	y.section(0, "proxy-groups")
-	y.seqMapFirstStr(1, "name", clashSelectorName)
-	y.kvStr(2, "type", "select")
-	y.section(2, "proxies")
+func buildClashProxyGroupsNode(names []string) *yaml.Node {
+	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+
+	selectProxies := make([]string, 0, len(names)+2)
 	if len(names) > 0 {
-		y.seqStr(3, clashURLTestName)
-		for _, name := range names {
-			y.seqStr(3, name)
-		}
+		selectProxies = append(selectProxies, clashURLTestName)
+		selectProxies = append(selectProxies, names...)
 	}
-	y.seqStr(3, clashDirectName)
+	selectProxies = append(selectProxies, clashDirectName)
+
+	sel := yamlMapNode()
+	appendYAMLKV(sel, "name", yamlStrNode(clashSelectorName))
+	appendYAMLKV(sel, "type", yamlStrNode("select"))
+	appendYAMLKV(sel, "proxies", yamlStrSeqNode(selectProxies...))
+	seq.Content = append(seq.Content, sel)
 
 	if len(names) > 0 {
-		y.seqMapFirstStr(1, "name", clashURLTestName)
-		y.kvStr(2, "type", "url-test")
-		y.kvStr(2, "url", clashProbeURL)
-		y.kvInt(2, "interval", 300)
-		y.kvInt(2, "tolerance", 50)
-		y.section(2, "proxies")
-		for _, name := range names {
-			y.seqStr(3, name)
-		}
+		auto := yamlMapNode()
+		appendYAMLKV(auto, "name", yamlStrNode(clashURLTestName))
+		appendYAMLKV(auto, "type", yamlStrNode("url-test"))
+		appendYAMLKV(auto, "url", yamlStrNode(clashProbeURL))
+		appendYAMLKV(auto, "interval", yamlIntNode(300))
+		appendYAMLKV(auto, "tolerance", yamlIntNode(50))
+		appendYAMLKV(auto, "proxies", yamlStrSeqNode(names...))
+		seq.Content = append(seq.Content, auto)
 	}
+	return seq
 }
 
-func writeClashRules(y *yamlBuilder) {
-	y.section(0, "rules")
-	y.seqStr(1, "GEOIP,PRIVATE,DIRECT,no-resolve")
-	y.seqStr(1, "MATCH,"+clashSelectorName)
+func buildClashRulesNode() *yaml.Node {
+	return yamlStrSeqNode(
+		"GEOIP,PRIVATE,DIRECT,no-resolve",
+		"MATCH,"+clashSelectorName,
+	)
 }
 
-type yamlBuilder struct {
-	b strings.Builder
-}
-
-func (y *yamlBuilder) indent(level int) {
-	for i := 0; i < level; i++ {
-		y.b.WriteString("  ")
+func encodeYAMLDocument(root *yaml.Node) (string, error) {
+	if err := validateYAMLNodeStrings(root); err != nil {
+		return "", err
 	}
-}
-
-func (y *yamlBuilder) section(level int, key string) {
-	y.indent(level)
-	y.b.WriteString(key)
-	y.b.WriteString(":\n")
-}
-
-func (y *yamlBuilder) kvStr(level int, key, val string) {
-	y.indent(level)
-	y.b.WriteString(key)
-	y.b.WriteString(": ")
-	y.b.WriteString(yamlQuote(val))
-	y.b.WriteByte('\n')
-}
-
-func (y *yamlBuilder) kvInt(level int, key string, val int) {
-	y.indent(level)
-	y.b.WriteString(key)
-	y.b.WriteString(": ")
-	y.b.WriteString(strconv.Itoa(val))
-	y.b.WriteByte('\n')
-}
-
-func (y *yamlBuilder) kvBool(level int, key string, val bool) {
-	y.indent(level)
-	y.b.WriteString(key)
-	y.b.WriteString(": ")
-	if val {
-		y.b.WriteString("true\n")
-	} else {
-		y.b.WriteString("false\n")
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	enc.DefaultSeqIndent()
+	if err := enc.Encode(&yaml.Node{
+		Kind:    yaml.DocumentNode,
+		Content: []*yaml.Node{root},
+	}); err != nil {
+		_ = enc.Close()
+		return "", fmt.Errorf("encode clash yaml: %w", err)
 	}
-}
-
-func (y *yamlBuilder) kvEmptySeq(level int, key string) {
-	y.indent(level)
-	y.b.WriteString(key)
-	y.b.WriteString(": []\n")
-}
-
-func (y *yamlBuilder) seqStr(level int, val string) {
-	y.indent(level)
-	y.b.WriteString("- ")
-	y.b.WriteString(yamlQuote(val))
-	y.b.WriteByte('\n')
-}
-
-func (y *yamlBuilder) seqMapFirstStr(level int, key, val string) {
-	y.indent(level)
-	y.b.WriteString("- ")
-	y.b.WriteString(key)
-	y.b.WriteString(": ")
-	y.b.WriteString(yamlQuote(val))
-	y.b.WriteByte('\n')
-}
-
-func (y *yamlBuilder) writeMapEntry(level int, key string, val any) error {
-	formattedKey, err := formatYAMLKey(key)
-	if err != nil {
-		return err
+	if err := enc.Close(); err != nil {
+		return "", fmt.Errorf("close clash yaml encoder: %w", err)
 	}
-	y.indent(level)
-	return y.writeMapEntryNoIndent(level+1, formattedKey, val)
+	return buf.String(), nil
 }
 
-func (y *yamlBuilder) writeSeqItem(level int, item any) error {
-	if y.writeSeqScalarItem(level, item) {
+func validateYAMLNodeStrings(n *yaml.Node) error {
+	if n == nil {
 		return nil
 	}
-	switch v := item.(type) {
-	case map[string]any:
-		return y.writeSeqMapItem(level, v)
-	case []any:
-		y.indent(level)
-		if len(v) == 0 {
-			y.b.WriteString("- []\n")
-			return nil
-		}
-		y.b.WriteString("-\n")
-		for _, sub := range v {
-			if err := y.writeSeqItem(level+1, sub); err != nil {
-				return err
-			}
-		}
-		return nil
-	case []string:
-		y.indent(level)
-		if len(v) == 0 {
-			y.b.WriteString("- []\n")
-			return nil
-		}
-		y.b.WriteString("-\n")
-		for _, s := range v {
-			y.seqStr(level+1, s)
-		}
-		return nil
-	default:
-		return fmt.Errorf("unsupported YAML sequence item type %T", item)
-	}
-}
-
-func (y *yamlBuilder) writeSeqScalarItem(level int, item any) bool {
-	switch v := item.(type) {
-	case nil:
-		y.indent(level)
-		y.b.WriteString("- null\n")
-	case bool:
-		y.indent(level)
-		if v {
-			y.b.WriteString("- true\n")
-		} else {
-			y.b.WriteString("- false\n")
-		}
-	case int:
-		y.indent(level)
-		y.b.WriteString("- ")
-		y.b.WriteString(strconv.Itoa(v))
-		y.b.WriteByte('\n')
-	case int64:
-		y.indent(level)
-		y.b.WriteString("- ")
-		y.b.WriteString(strconv.FormatInt(v, 10))
-		y.b.WriteByte('\n')
-	case float64:
-		y.indent(level)
-		y.b.WriteString("- ")
-		y.b.WriteString(strconv.FormatFloat(v, 'f', -1, 64))
-		y.b.WriteByte('\n')
-	case string:
-		y.seqStr(level, v)
-	default:
-		return false
-	}
-	return true
-}
-
-func (y *yamlBuilder) writeSeqMapItem(level int, m map[string]any) error {
-	if len(m) == 0 {
-		y.indent(level)
-		y.b.WriteString("- {}\n")
-		return nil
-	}
-	keys := sortedMapKeys(m)
-	// Place "name" first when present for clean Clash readability.
-	for i, k := range keys {
-		if k == "name" && i > 0 {
-			copy(keys[1:i+1], keys[:i])
-			keys[0] = "name"
-			break
+	if n.Kind == yaml.ScalarNode && (n.ShortTag() == "!!str" || n.Tag == "") {
+		if !utf8.ValidString(n.Value) {
+			return fmt.Errorf("YAML string contains invalid UTF-8")
 		}
 	}
-	firstKey := keys[0]
-	firstFormatted, err := formatYAMLKey(firstKey)
-	if err != nil {
-		return err
-	}
-	y.indent(level)
-	y.b.WriteString("- ")
-	if err := y.writeMapEntryNoIndent(level+1, firstFormatted, m[firstKey]); err != nil {
-		return err
-	}
-	for _, k := range keys[1:] {
-		if err := y.writeMapEntry(level+1, k, m[k]); err != nil {
+	for _, child := range n.Content {
+		if err := validateYAMLNodeStrings(child); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func (y *yamlBuilder) writeMapEntryNoIndent(childLevel int, formattedKey string, val any) error {
-	if handled := y.writeMapScalarNoIndent(formattedKey, val); handled {
-		return nil
+func yamlMapNode() *yaml.Node {
+	return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
+}
+
+func yamlStrNode(val string) *yaml.Node {
+	return &yaml.Node{
+		Kind:  yaml.ScalarNode,
+		Tag:   "!!str",
+		Style: yaml.DoubleQuotedStyle,
+		Value: val,
 	}
-	switch v := val.(type) {
-	case []any:
-		if len(v) == 0 {
-			y.b.WriteString(formattedKey)
-			y.b.WriteString(": []\n")
-			return nil
-		}
-		y.b.WriteString(formattedKey)
-		y.b.WriteString(":\n")
-		for _, item := range v {
-			if err := y.writeSeqItem(childLevel, item); err != nil {
-				return err
-			}
-		}
-	case []string:
-		if len(v) == 0 {
-			y.b.WriteString(formattedKey)
-			y.b.WriteString(": []\n")
-			return nil
-		}
-		y.b.WriteString(formattedKey)
-		y.b.WriteString(":\n")
-		for _, s := range v {
-			y.seqStr(childLevel, s)
-		}
-	case map[string]any:
-		if len(v) == 0 {
-			y.b.WriteString(formattedKey)
-			y.b.WriteString(": {}\n")
-			return nil
-		}
-		y.b.WriteString(formattedKey)
-		y.b.WriteString(":\n")
-		for _, ck := range sortedMapKeys(v) {
-			if err := y.writeMapEntry(childLevel, ck, v[ck]); err != nil {
-				return err
-			}
-		}
-	default:
-		return fmt.Errorf("unsupported YAML value type %T", val)
+}
+
+func yamlIntNode(val int) *yaml.Node {
+	return &yaml.Node{
+		Kind:  yaml.ScalarNode,
+		Tag:   "!!int",
+		Value: strconv.Itoa(val),
 	}
+}
+
+func yamlBoolNode(val bool) *yaml.Node {
+	return &yaml.Node{
+		Kind:  yaml.ScalarNode,
+		Tag:   "!!bool",
+		Value: strconv.FormatBool(val),
+	}
+}
+
+func yamlStrSeqNode(items ...string) *yaml.Node {
+	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+	if len(items) == 0 {
+		seq.Style = yaml.FlowStyle
+		return seq
+	}
+	seq.Content = make([]*yaml.Node, 0, len(items))
+	for _, s := range items {
+		seq.Content = append(seq.Content, yamlStrNode(s))
+	}
+	return seq
+}
+
+func appendYAMLKV(m *yaml.Node, key string, val *yaml.Node) {
+	m.Content = append(m.Content, yamlKeyNode(key), val)
+}
+
+func appendYAMLKeyNode(m *yaml.Node, key string, val *yaml.Node) error {
+	if key == "" {
+		return fmt.Errorf("empty YAML map key")
+	}
+	if err := validateNoControl(key, "yaml.key"); err != nil {
+		return err
+	}
+	m.Content = append(m.Content, yamlKeyNode(key), val)
 	return nil
 }
 
-func (y *yamlBuilder) writeMapScalarNoIndent(formattedKey string, val any) bool {
-	y.b.WriteString(formattedKey)
-	y.b.WriteString(": ")
-	switch v := val.(type) {
-	case nil:
-		y.b.WriteString("null\n")
-	case bool:
-		if v {
-			y.b.WriteString("true\n")
-		} else {
-			y.b.WriteString("false\n")
-		}
-	case int:
-		y.b.WriteString(strconv.Itoa(v))
-		y.b.WriteByte('\n')
-	case int64:
-		y.b.WriteString(strconv.FormatInt(v, 10))
-		y.b.WriteByte('\n')
-	case float64:
-		y.b.WriteString(strconv.FormatFloat(v, 'f', -1, 64))
-		y.b.WriteByte('\n')
-	case string:
-		y.b.WriteString(yamlQuote(v))
-		y.b.WriteByte('\n')
-	default:
-		// Undo the ": " suffix if val is composite.
-		s := y.b.String()
-		y.b.Reset()
-		y.b.WriteString(strings.TrimSuffix(s, formattedKey+": "))
-		return false
+func yamlKeyNode(key string) *yaml.Node {
+	n := &yaml.Node{
+		Kind:  yaml.ScalarNode,
+		Tag:   "!!str",
+		Value: key,
 	}
-	return true
+	if keyNeedsYAMLQuotes(key) {
+		n.Style = yaml.DoubleQuotedStyle
+	}
+	return n
 }
 
-func formatYAMLKey(key string) (string, error) {
-	if key == "" {
-		return "", fmt.Errorf("empty YAML map key")
-	}
-	if err := validateNoControl(key, "yaml.key"); err != nil {
-		return "", err
+func keyNeedsYAMLQuotes(key string) bool {
+	switch key {
+	case "", "true", "True", "TRUE", "false", "False", "FALSE", "null", "Null", "NULL", "~":
+		return true
 	}
 	for i := 0; i < len(key); i++ {
 		c := key[i]
 		ok := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.'
 		if !ok {
-			return yamlQuote(key), nil
+			return true
 		}
 	}
-	return key, nil
+	return false
+}
+
+func anyToYAMLNode(val any, nameFirst bool) (*yaml.Node, error) {
+	switch v := val.(type) {
+	case nil:
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!null", Value: "null"}, nil
+	case bool:
+		return yamlBoolNode(v), nil
+	case int:
+		return yamlIntNode(v), nil
+	case int64:
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatInt(v, 10)}, nil
+	case uint64:
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatUint(v, 10)}, nil
+	case float64:
+		return yamlFloatNode(v)
+	case string:
+		return yamlStrNode(v), nil
+	case []string:
+		return yamlStrSeqNode(v...), nil
+	case []any:
+		return sliceAnyToYAMLNode(v, nameFirst)
+	case map[string]any:
+		return mapAnyToYAMLNode(v, nameFirst)
+	default:
+		return nil, fmt.Errorf("unsupported YAML value type %T", val)
+	}
+}
+
+func yamlFloatNode(v float64) (*yaml.Node, error) {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return nil, fmt.Errorf("non-finite float in YAML output")
+	}
+	var n yaml.Node
+	if err := n.Encode(v); err != nil {
+		return nil, err
+	}
+	return &n, nil
+}
+
+func sliceAnyToYAMLNode(items []any, nameFirst bool) (*yaml.Node, error) {
+	seq := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+	if len(items) == 0 {
+		seq.Style = yaml.FlowStyle
+		return seq, nil
+	}
+	seq.Content = make([]*yaml.Node, 0, len(items))
+	for _, item := range items {
+		child, err := anyToYAMLNode(item, nameFirst)
+		if err != nil {
+			return nil, err
+		}
+		seq.Content = append(seq.Content, child)
+	}
+	return seq, nil
+}
+
+func mapAnyToYAMLNode(m map[string]any, nameFirst bool) (*yaml.Node, error) {
+	node := yamlMapNode()
+	if len(m) == 0 {
+		node.Style = yaml.FlowStyle
+		return node, nil
+	}
+	keys := sortedMapKeys(m)
+	if nameFirst {
+		for i, k := range keys {
+			if k == "name" && i > 0 {
+				copy(keys[1:i+1], keys[:i])
+				keys[0] = "name"
+				break
+			}
+		}
+	}
+	for _, k := range keys {
+		child, err := anyToYAMLNode(m[k], false)
+		if err != nil {
+			return nil, err
+		}
+		if err := appendYAMLKeyNode(node, k, child); err != nil {
+			return nil, err
+		}
+	}
+	return node, nil
 }
 
 func sortedMapKeys(m map[string]any) []string {
@@ -805,52 +768,4 @@ func sortedMapKeys(m map[string]any) []string {
 	}
 	sort.Strings(keys)
 	return keys
-}
-
-func (y *yamlBuilder) String() string {
-	return y.b.String()
-}
-
-var yamlRuneEscapes = map[rune]string{
-	'\\':   `\\`,
-	'"':    `\"`,
-	'\x00': `\0`,
-	'\a':   `\a`,
-	'\b':   `\b`,
-	'\t':   `\t`,
-	'\n':   `\n`,
-	'\v':   `\v`,
-	'\f':   `\f`,
-	'\r':   `\r`,
-	0x1b:   `\e`,
-	0x85:   `\N`,
-	0x2028: `\L`,
-	0x2029: `\P`,
-}
-
-// yamlQuote encodes s as a YAML 1.2 double-quoted scalar, escaping quotes,
-// backslashes, control characters, and Unicode line separators so arbitrary
-// strings can never inject YAML structure or change scalar types.
-func yamlQuote(s string) string {
-	var b strings.Builder
-	b.Grow(len(s) + 2)
-	b.WriteByte('"')
-	for i := 0; i < len(s); {
-		r, size := utf8.DecodeRuneInString(s[i:])
-		if r == utf8.RuneError && size == 1 {
-			fmt.Fprintf(&b, `\x%02x`, s[i])
-			i++
-			continue
-		}
-		i += size
-		if esc, ok := yamlRuneEscapes[r]; ok {
-			b.WriteString(esc)
-		} else if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
-			fmt.Fprintf(&b, `\x%02x`, r)
-		} else {
-			b.WriteRune(r)
-		}
-	}
-	b.WriteByte('"')
-	return b.String()
 }

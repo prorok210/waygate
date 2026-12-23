@@ -986,13 +986,27 @@ func (s *Store) GetLatestIPChecks(ctx context.Context, nodeID int64) ([]IPCheck,
 	return out, nil
 }
 
-// PruneIPChecks removes IP check records older than before.
+// PruneIPChecks removes IP check records older than before in bounded chunks.
 func (s *Store) PruneIPChecks(ctx context.Context, before time.Time) (int64, error) {
-	tag, err := s.pool.Exec(ctx, `DELETE FROM ip_checks WHERE checked_at < $1`, utcTime(before))
-	if err != nil {
-		return 0, mapDBError("store: prune ip checks", err)
-	}
-	return tag.RowsAffected(), nil
+	return s.PruneIPChecksBatched(ctx, before, DefaultPruneBatchSize)
+}
+
+// PruneIPChecksBatched deletes ip_checks with checked_at < before using at most
+// batchSize rows per SQL statement.
+func (s *Store) PruneIPChecksBatched(ctx context.Context, before time.Time, batchSize int) (int64, error) {
+	return s.execBatchedDelete(
+		ctx,
+		"store: prune ip checks",
+		`DELETE FROM ip_checks
+		 WHERE id IN (
+			 SELECT id FROM ip_checks
+			 WHERE checked_at < $1
+			 ORDER BY checked_at ASC, id ASC
+			 LIMIT $2
+		 )`,
+		utcTime(before),
+		batchSize,
+	)
 }
 
 func normalizeProviderCategory(category string) (string, error) {

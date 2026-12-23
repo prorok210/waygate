@@ -10,6 +10,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/topology"
+	"github.com/prorok210/waygate/internal/upstream"
 )
 
 // Driver implements CoreDriver, ClientInboundProvider, TransitInboundProvider, and ManagedTLSProvider for sing-box multiprotocol nodes.
@@ -369,26 +370,9 @@ func (d *Driver) ValidateWireConfig(raw []byte) error {
 	if err != nil {
 		return err
 	}
-	inbVal, hasInb := obj["inbounds"]
-	if !hasInb {
-		return fmt.Errorf("%w: missing inbounds array", core.ErrInvalidRawConfig)
-	}
-	inbList, ok := inbVal.([]any)
-	if !ok || len(inbList) == 0 {
-		return fmt.Errorf("%w: inbounds must be a non-empty array", core.ErrInvalidRawConfig)
-	}
-	for _, item := range inbList {
-		m, ok := item.(map[string]any)
-		if !ok || m == nil {
-			return fmt.Errorf("%w: inbound must be a JSON object", core.ErrInvalidRawConfig)
-		}
-		typ := strings.ToLower(strings.TrimSpace(strVal(m["type"])))
-		if typ == "" {
-			return fmt.Errorf("%w: inbound missing type", core.ErrInvalidRawConfig)
-		}
-		if err := validateRawSingboxInboundSecurity(m, typ); err != nil {
-			return err
-		}
+	inbList, err := validateRawSingboxInbounds(obj)
+	if err != nil {
+		return err
 	}
 	if err := validateSingboxLogSection(obj, core.ErrInvalidRawConfig); err != nil {
 		return err
@@ -396,87 +380,408 @@ func (d *Driver) ValidateWireConfig(raw []byte) error {
 	if err := validateRawSingboxOutbounds(obj); err != nil {
 		return err
 	}
+	if err := validateRawSingboxEndpoints(obj); err != nil {
+		return err
+	}
+	if err := validateRawSingboxRoute(obj); err != nil {
+		return err
+	}
 	return validateRawSingboxExperimental(obj, inbList)
 }
 
-func validateRawSingboxInboundSecurity(m map[string]any, typ string) error {
-	if tr := core.MapVal(m["transport"]); tr != nil {
-		if strings.EqualFold(strings.TrimSpace(strVal(tr["type"])), topology.ClientTransportXHTTP) {
-			return fmt.Errorf("%w: singbox inbound %q cannot use xhttp transport", core.ErrInvalidRawConfig, strVal(m["tag"]))
+func validateRawSingboxInbounds(obj map[string]any) ([]any, error) {
+	inbList, hasInb, err := lookupRawSlice(obj, "inbounds", "inbounds", false)
+	if err != nil {
+		return nil, err
+	}
+	if !hasInb || len(inbList) == 0 {
+		return nil, fmt.Errorf("%w: inbounds must be a non-empty array", core.ErrInvalidRawConfig)
+	}
+	for _, item := range inbList {
+		m, ok := item.(map[string]any)
+		if !ok || m == nil {
+			return nil, fmt.Errorf("%w: inbound must be a JSON object", core.ErrInvalidRawConfig)
+		}
+		rawType, _, err := lookupRawString(m, "type", "inbound.type")
+		if err != nil {
+			return nil, err
+		}
+		typ := strings.ToLower(strings.TrimSpace(rawType))
+		if typ == "" {
+			return nil, fmt.Errorf("%w: inbound missing type", core.ErrInvalidRawConfig)
+		}
+		if err := validateRawSingboxInboundSecurity(m, typ); err != nil {
+			return nil, err
 		}
 	}
-	if err := validateRawSingboxInboundTLSPaths(m); err != nil {
+	return inbList, nil
+}
+
+func lookupRawMap(m map[string]any, key, fieldDesc string) (map[string]any, error) {
+	val, exists, err := topology.LookupCaseInsensitiveField(m, key)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s: %w", core.ErrInvalidRawConfig, fieldDesc, err)
+	}
+	if !exists || val == nil {
+		return nil, nil
+	}
+	obj, ok := val.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("%w: %s must be a JSON object", core.ErrInvalidRawConfig, fieldDesc)
+	}
+	return obj, nil
+}
+
+func lookupRawSlice(m map[string]any, key, fieldDesc string, allowNull bool) ([]any, bool, error) {
+	val, exists, err := topology.LookupCaseInsensitiveField(m, key)
+	if err != nil {
+		return nil, false, fmt.Errorf("%w: %s: %w", core.ErrInvalidRawConfig, fieldDesc, err)
+	}
+	if !exists {
+		return nil, false, nil
+	}
+	if val == nil {
+		if allowNull {
+			return nil, false, nil
+		}
+		return nil, false, fmt.Errorf("%w: %s must be an array", core.ErrInvalidRawConfig, fieldDesc)
+	}
+	list, ok := val.([]any)
+	if !ok {
+		return nil, false, fmt.Errorf("%w: %s must be an array", core.ErrInvalidRawConfig, fieldDesc)
+	}
+	return list, true, nil
+}
+
+func lookupRawString(m map[string]any, key, fieldDesc string) (string, bool, error) {
+	val, exists, err := topology.LookupCaseInsensitiveField(m, key)
+	if err != nil {
+		return "", false, fmt.Errorf("%w: %s: %w", core.ErrInvalidRawConfig, fieldDesc, err)
+	}
+	if !exists || val == nil {
+		return "", false, nil
+	}
+	s, ok := val.(string)
+	if !ok {
+		return "", false, fmt.Errorf("%w: %s must be a string", core.ErrInvalidRawConfig, fieldDesc)
+	}
+	return s, true, nil
+}
+
+func rawTLSEnabled(m map[string]any) (bool, error) {
+	tlsMap, err := lookupRawMap(m, "tls", "inbound.tls")
+	if err != nil || tlsMap == nil {
+		return false, err
+	}
+	enabledVal, _, err := topology.LookupCaseInsensitiveField(tlsMap, "enabled")
+	if err != nil {
+		return false, fmt.Errorf("%w: inbound.tls: %w", core.ErrInvalidRawConfig, err)
+	}
+	enabled, _ := enabledVal.(bool)
+	return enabled, nil
+}
+
+func requireRawLoopbackListen(m map[string]any, label, tag string) error {
+	rawListen, _, err := lookupRawString(m, "listen", "inbound.listen")
+	if err != nil {
+		return err
+	}
+	listen := strings.TrimSpace(rawListen)
+	if listen != "127.0.0.1" && listen != "::1" {
+		return fmt.Errorf("%w: %s inbound %q must bind strictly to loopback (127.0.0.1 or ::1)", core.ErrInvalidRawConfig, label, tag)
+	}
+	return nil
+}
+
+func validateRawSingboxInboundSecurity(m map[string]any, typ string) error {
+	if err := validateRawSingboxInboundPrecheck(m, typ); err != nil {
+		return err
+	}
+	tag, _, err := lookupRawString(m, "tag", "inbound.tag")
+	if err != nil {
 		return err
 	}
 	switch typ {
 	case "socks", "http", "mixed", "direct":
-		listen := strings.TrimSpace(strVal(m["listen"]))
-		if listen != "127.0.0.1" && listen != "::1" {
-			return fmt.Errorf("%w: %s inbound %q must bind strictly to loopback (127.0.0.1 or ::1)", core.ErrInvalidRawConfig, typ, strVal(m["tag"]))
-		}
-		return nil
+		return requireRawLoopbackListen(m, typ, tag)
 	case topology.ClientProtocolAnyTLS:
-		tlsMap := core.MapVal(m["tls"])
-		tlsEnabled, _ := tlsMap["enabled"].(bool)
+		tlsEnabled, err := rawTLSEnabled(m)
+		if err != nil {
+			return err
+		}
 		if !tlsEnabled {
-			return fmt.Errorf("%w: anytls inbound %q requires tls.enabled=true", core.ErrInvalidRawConfig, strVal(m["tag"]))
+			return fmt.Errorf("%w: anytls inbound %q requires tls.enabled=true", core.ErrInvalidRawConfig, tag)
 		}
 		return nil
 	case topology.ClientProtocolVLESS:
-		tlsMap := core.MapVal(m["tls"])
-		tlsEnabled, _ := tlsMap["enabled"].(bool)
+		tlsEnabled, err := rawTLSEnabled(m)
+		if err != nil {
+			return err
+		}
 		if tlsEnabled {
 			return nil
 		}
-		listen := strings.TrimSpace(strVal(m["listen"]))
-		if listen != "127.0.0.1" && listen != "::1" {
-			return fmt.Errorf("%w: plaintext VLESS inbound %q must bind strictly to loopback (127.0.0.1 or ::1)", core.ErrInvalidRawConfig, strVal(m["tag"]))
-		}
-		return nil
+		return requireRawLoopbackListen(m, "plaintext VLESS", tag)
 	default:
 		return nil
 	}
 }
 
-func validateRawSingboxInboundTLSPaths(m map[string]any) error {
-	tlsMap := core.MapVal(m["tls"])
-	if tlsMap == nil {
+func validateRawSingboxTransport(m map[string]any, kind, tag string) error {
+	tr, err := lookupRawMap(m, "transport", kind+".transport")
+	if err != nil || tr == nil {
+		return err
+	}
+	rawType, _, err := lookupRawString(tr, "type", kind+".transport.type")
+	if err != nil {
+		return err
+	}
+	if strings.EqualFold(strings.TrimSpace(rawType), topology.ClientTransportXHTTP) {
+		return fmt.Errorf("%w: singbox %s %q cannot use xhttp transport", core.ErrInvalidRawConfig, kind, tag)
+	}
+	return nil
+}
+
+func validateRawSingboxInboundPrecheck(m map[string]any, typ string) error {
+	tag, _, err := lookupRawString(m, "tag", "inbound.tag")
+	if err != nil {
+		return err
+	}
+	if err := validateRawSingboxTransport(m, "inbound", tag); err != nil {
+		return err
+	}
+	tlsVal, _, err := topology.LookupCaseInsensitiveField(m, "tls")
+	if err != nil {
+		return fmt.Errorf("%w: inbound.tls: %w", core.ErrInvalidRawConfig, err)
+	}
+	if err := validateRawSingboxTLSPaths(tlsVal, "tls"); err != nil {
+		return err
+	}
+	if typ == topology.ClientProtocolHysteria2 {
+		return validateRawSingboxMasquerade(m, tag)
+	}
+	return nil
+}
+
+var singboxMasqueradeObjectKeys = []string{
+	"type", "directory", "url", "rewrite_host", "status_code", "headers", "content",
+}
+
+func validateRawSingboxMasquerade(m map[string]any, tag string) error {
+	rawMasq, exists, err := topology.LookupCaseInsensitiveField(m, "masquerade")
+	if err != nil {
+		return fmt.Errorf("%w: inbound.masquerade: %w", core.ErrInvalidRawConfig, err)
+	}
+	if !exists || rawMasq == nil {
 		return nil
 	}
-	if certPath := strVal(tlsMap["certificate_path"]); certPath != "" {
-		if err := topology.ValidateLocalFilePath(certPath, "tls.certificate_path"); err != nil {
-			return fmt.Errorf("%w: %w", core.ErrInvalidRawConfig, err)
+	if masqMap, ok := rawMasq.(map[string]any); ok {
+		for _, key := range singboxMasqueradeObjectKeys {
+			if _, _, dupErr := topology.LookupCaseInsensitiveField(masqMap, key); dupErr != nil {
+				return fmt.Errorf("%w: inbound.masquerade: %w", core.ErrInvalidRawConfig, dupErr)
+			}
 		}
 	}
-	if keyPath := strVal(tlsMap["key_path"]); keyPath != "" {
-		if err := topology.ValidateLocalFilePath(keyPath, "tls.key_path"); err != nil {
-			return fmt.Errorf("%w: %w", core.ErrInvalidRawConfig, err)
+	encoded, err := json.Marshal(rawMasq)
+	if err != nil {
+		return fmt.Errorf("%w: invalid masquerade: %w", core.ErrInvalidRawConfig, err)
+	}
+	var masq Masquerade
+	if err := json.Unmarshal(encoded, &masq); err != nil {
+		return fmt.Errorf("%w: %w", core.ErrInvalidRawConfig, err)
+	}
+	inb := InboundConfig{
+		Tag:        tag,
+		Protocol:   topology.ClientProtocolHysteria2,
+		Masquerade: &masq,
+	}
+	if err := validateSingboxMasquerade(&inb); err != nil {
+		return fmt.Errorf("%w: %w", core.ErrInvalidRawConfig, err)
+	}
+	return nil
+}
+
+func validateRawSingboxTLSPaths(rawTLS any, prefix string) error {
+	if rawTLS == nil {
+		return nil
+	}
+	tlsMap, ok := rawTLS.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: %s must be a JSON object", core.ErrInvalidRawConfig, prefix)
+	}
+	for _, field := range []string{"certificate_path", "key_path", "client_certificate_path", "client_key_path"} {
+		val, _, err := lookupRawString(tlsMap, field, prefix+"."+field)
+		if err != nil {
+			return err
 		}
+		if strings.TrimSpace(val) != "" {
+			if err := topology.ValidateLocalFilePath(val, prefix+"."+field); err != nil {
+				return fmt.Errorf("%w: %w", core.ErrInvalidRawConfig, err)
+			}
+		}
+	}
+	acmeVal, _, err := topology.LookupCaseInsensitiveField(tlsMap, "acme")
+	if err != nil {
+		return fmt.Errorf("%w: %s.acme: %w", core.ErrInvalidRawConfig, prefix, err)
+	}
+	return validateRawSingboxTLSACME(acmeVal, prefix+".acme")
+}
+
+func validateRawSingboxTLSACME(rawACME any, prefix string) error {
+	if rawACME == nil {
+		return nil
+	}
+	acmeMap, ok := rawACME.(map[string]any)
+	if !ok {
+		return fmt.Errorf("%w: %s must be a JSON object", core.ErrInvalidRawConfig, prefix)
+	}
+	dataDir, _, err := lookupRawString(acmeMap, "data_directory", prefix+".data_directory")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(dataDir) != "" {
+		return core.ValidateCoreLogFilePath(dataDir, prefix+".data_directory", core.ErrInvalidRawConfig)
 	}
 	return nil
 }
 
 func validateRawSingboxOutbounds(obj map[string]any) error {
-	obsVal, hasObs := obj["outbounds"]
-	if !hasObs {
-		return nil
-	}
-	obsList, ok := obsVal.([]any)
-	if !ok {
-		return fmt.Errorf("%w: outbounds must be an array", core.ErrInvalidRawConfig)
+	obsList, hasObs, err := lookupRawSlice(obj, "outbounds", "outbounds", false)
+	if err != nil || !hasObs {
+		return err
 	}
 	for _, item := range obsList {
 		m, ok := item.(map[string]any)
 		if !ok || m == nil {
 			return fmt.Errorf("%w: outbound must be a JSON object", core.ErrInvalidRawConfig)
 		}
-		if tr := core.MapVal(m["transport"]); tr != nil {
-			if strings.EqualFold(strings.TrimSpace(strVal(tr["type"])), topology.ClientTransportXHTTP) {
-				return fmt.Errorf("%w: singbox outbound %q cannot use xhttp transport", core.ErrInvalidRawConfig, strVal(m["tag"]))
-			}
+		tag, _, err := lookupRawString(m, "tag", "outbound.tag")
+		if err != nil {
+			return err
+		}
+		if err := validateRawSingboxTransport(m, "outbound", tag); err != nil {
+			return err
+		}
+		tlsVal, _, err := topology.LookupCaseInsensitiveField(m, "tls")
+		if err != nil {
+			return fmt.Errorf("%w: outbound.tls: %w", core.ErrInvalidRawConfig, err)
+		}
+		if err := validateRawSingboxTLSPaths(tlsVal, "outbound.tls"); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+func validateRawSingboxEndpoints(obj map[string]any) error {
+	epList, hasEP, err := lookupRawSlice(obj, "endpoints", "endpoints", true)
+	if err != nil || !hasEP {
+		return err
+	}
+	for _, item := range epList {
+		if err := validateRawSingboxEndpoint(item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateRawSingboxEndpoint(item any) error {
+	m, ok := item.(map[string]any)
+	if !ok || m == nil {
+		return fmt.Errorf("%w: endpoint must be a JSON object", core.ErrInvalidRawConfig)
+	}
+	rawType, _, err := lookupRawString(m, "type", "endpoint.type")
+	if err != nil {
+		return err
+	}
+	if strings.ToLower(strings.TrimSpace(rawType)) == "" {
+		return fmt.Errorf("%w: endpoint missing type", core.ErrInvalidRawConfig)
+	}
+	tag, _, err := lookupRawString(m, "tag", "endpoint.tag")
+	if err != nil {
+		return err
+	}
+	if err := validateRawSingboxTransport(m, "endpoint", tag); err != nil {
+		return err
+	}
+	tlsVal, _, err := topology.LookupCaseInsensitiveField(m, "tls")
+	if err != nil {
+		return fmt.Errorf("%w: endpoint.tls: %w", core.ErrInvalidRawConfig, err)
+	}
+	if err := validateRawSingboxTLSPaths(tlsVal, "endpoint.tls"); err != nil {
+		return err
+	}
+	return validateRawSingboxEndpointStateDir(m)
+}
+
+func validateRawSingboxEndpointStateDir(m map[string]any) error {
+	stateDir, _, err := lookupRawString(m, "state_directory", "endpoint.state_directory")
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(stateDir) == "" {
+		return nil
+	}
+	return core.ValidateCoreLogFilePath(stateDir, "endpoint.state_directory", core.ErrInvalidRawConfig)
+}
+
+func validateRawSingboxRoute(obj map[string]any) error {
+	routeMap, err := lookupRawMap(obj, "route", "route")
+	if err != nil || routeMap == nil {
+		return err
+	}
+	rsList, hasRS, err := lookupRawSlice(routeMap, "rule_set", "route.rule_set", true)
+	if err != nil || !hasRS {
+		return err
+	}
+	for _, item := range rsList {
+		if err := validateRawSingboxRuleSet(item); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateRawSingboxRuleSet(item any) error {
+	m, ok := item.(map[string]any)
+	if !ok || m == nil {
+		return fmt.Errorf("%w: route.rule_set entries must be JSON objects", core.ErrInvalidRawConfig)
+	}
+	rawType, _, err := lookupRawString(m, "type", "route.rule_set.type")
+	if err != nil {
+		return err
+	}
+	typ := strings.ToLower(strings.TrimSpace(rawType))
+	switch typ {
+	case "local":
+		rawPath, exists, err := lookupRawString(m, "path", "route.rule_set.path")
+		if err != nil {
+			return err
+		}
+		if !exists || strings.TrimSpace(rawPath) == "" {
+			return fmt.Errorf("%w: local route.rule_set requires a non-empty path", core.ErrInvalidRawConfig)
+		}
+		return core.ValidateCoreLogFilePath(rawPath, "route.rule_set.path", core.ErrInvalidRawConfig)
+	case "remote":
+		rawURL, exists, err := lookupRawString(m, "url", "route.rule_set.url")
+		if err != nil {
+			return err
+		}
+		if !exists || strings.TrimSpace(rawURL) == "" {
+			return fmt.Errorf("%w: remote route.rule_set requires a non-empty url", core.ErrInvalidRawConfig)
+		}
+		// ResolveIPs is intentionally nil so static config validation stays offline-safe and
+		// deterministic; runtime DNS rebinding remains a residual risk when sing-box fetches the URL.
+		if _, err := upstream.ValidateProbeURL(rawURL, upstream.ValidateOptions{}); err != nil {
+			return fmt.Errorf("%w: invalid route.rule_set.url: %w", core.ErrInvalidRawConfig, err)
+		}
+		return nil
+	case "inline":
+		return nil
+	default:
+		return fmt.Errorf("%w: unsupported route.rule_set type %q", core.ErrInvalidRawConfig, typ)
+	}
 }
 
 // Render builds sing-box wire configuration in managed, template, or raw mode with redaction and hashes.

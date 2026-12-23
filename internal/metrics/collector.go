@@ -15,6 +15,7 @@ import (
 // Collector defaults and polling bounds (aligned with internal/config 5..300s).
 const (
 	DefaultPollInterval           = 15 * time.Second
+	DefaultTransitProbeInterval   = 60 * time.Second
 	MinPollInterval               = 5 * time.Second
 	MaxPollInterval               = 300 * time.Second
 	DefaultNodeTimeout            = 5 * time.Second
@@ -26,10 +27,36 @@ const (
 	maxSnapshotErrorLen                = 512
 )
 
+// TransitProbeCycleRunner is an optional SnapshotFetcher extension that executes
+// active transit reachability probes on its own cadence outside the 15s metrics poll loop.
+type TransitProbeCycleRunner interface {
+	RunTransitProbeCycle(ctx context.Context) error
+}
+
+type skipInlineTransitProbesKey struct{}
+
+// WithSkipInlineTransitProbes marks ctx so SnapshotFetcher implementations that support
+// background transit probing return cached transit state instead of blocking 15s telemetry.
+func WithSkipInlineTransitProbes(ctx context.Context) context.Context {
+	return context.WithValue(ctx, skipInlineTransitProbesKey{}, true)
+}
+
+// SkipInlineTransitProbes reports whether ctx instructs snapshot collection to skip inline transit probes.
+func SkipInlineTransitProbes(ctx context.Context) bool {
+	if ctx == nil {
+		return false
+	}
+	skip, _ := ctx.Value(skipInlineTransitProbesKey{}).(bool)
+	return skip
+}
+
 // CollectorConfig configures periodic metrics collection and retention pruning.
 type CollectorConfig struct {
 	// PollInterval controls how often nodes are polled (default 15s, valid range 5s-300s).
 	PollInterval time.Duration
+	// TransitProbeInterval controls the decoupled active transit probe cadence when the
+	// fetcher implements TransitProbeCycleRunner (default 60s).
+	TransitProbeInterval time.Duration
 	// NodeTimeout bounds each individual node fetch (default 5s).
 	NodeTimeout time.Duration
 	// MaxConcurrency bounds concurrent node fetches per cycle (default 8).
@@ -115,6 +142,12 @@ func normalizeCollectorConfig(cfg CollectorConfig) (CollectorConfig, error) {
 func validateCollectorTimeouts(cfg *CollectorConfig) error {
 	if cfg.PollInterval == 0 {
 		cfg.PollInterval = DefaultPollInterval
+	}
+	if cfg.TransitProbeInterval == 0 {
+		cfg.TransitProbeInterval = DefaultTransitProbeInterval
+	}
+	if cfg.TransitProbeInterval < 0 {
+		return errors.New("transit probe interval must be positive")
 	}
 	if cfg.PollInterval < MinPollInterval || cfg.PollInterval > MaxPollInterval {
 		return fmt.Errorf("poll interval %s must be between %s and %s", cfg.PollInterval, MinPollInterval, MaxPollInterval)
@@ -530,10 +563,24 @@ func (c *Collector) PruneRetention(ctx context.Context, now time.Time) (int64, e
 }
 
 // Run executes the periodic polling and retention loop until ctx is canceled.
+// When the configured fetcher implements TransitProbeCycleRunner, active transit probes
+// run on a separate decoupled goroutine (default 60s cadence) so slow probes never stall telemetry.
 // It returns nil on clean context cancellation.
 func (c *Collector) Run(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return nil
+	}
+
+	collectCtx := ctx
+	var probeWG sync.WaitGroup
+	if runner, ok := c.fetcher.(TransitProbeCycleRunner); ok {
+		collectCtx = WithSkipInlineTransitProbes(ctx)
+		probeWG.Add(1)
+		go func() {
+			defer probeWG.Done()
+			c.runTransitProbeLoop(ctx, runner)
+		}()
+		defer probeWG.Wait()
 	}
 
 	ticks, stop := c.cfg.TickerFactory(c.cfg.PollInterval)
@@ -541,7 +588,7 @@ func (c *Collector) Run(ctx context.Context) error {
 
 	var lastPrune time.Time
 	runCycle := func() {
-		if _, err := c.CollectOnce(ctx); err != nil && ctx.Err() == nil {
+		if _, err := c.CollectOnce(collectCtx); err != nil && ctx.Err() == nil {
 			c.reportError(err)
 		}
 		now := c.cfg.Clock().UTC()
@@ -568,6 +615,30 @@ func (c *Collector) Run(ctx context.Context) error {
 				return nil
 			}
 			runCycle()
+		}
+	}
+}
+
+func (c *Collector) runTransitProbeLoop(ctx context.Context, runner TransitProbeCycleRunner) {
+	ticks, stop := c.cfg.TickerFactory(c.cfg.TransitProbeInterval)
+	defer stop()
+
+	runOnce := func() {
+		if err := runner.RunTransitProbeCycle(ctx); err != nil && ctx.Err() == nil {
+			c.reportError(fmt.Errorf("transit probe cycle: %w", err))
+		}
+	}
+	runOnce()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case _, ok := <-ticks:
+			if !ok || ctx.Err() != nil {
+				return
+			}
+			runOnce()
 		}
 	}
 }

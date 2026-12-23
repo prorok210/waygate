@@ -1,17 +1,19 @@
 # Waygate Deployment & Operations Guide
 
-Single reference for installing, configuring, upgrading, and operating `waygated` (Control Plane) and `waygate-agent` (Node Agent). All examples use reserved addresses (`example.com`, RFC 5737, RFC 1918, ULA).
+Install, configure, upgrade, back up, and troubleshoot `waygated` (Control Plane) and `waygate-agent` (Node Agent). All examples use reserved addresses (`example.com`, RFC 5737, RFC 1918, ULA).
+
+For concepts and your first chain after installing, see [`docs/GETTING_STARTED.md`](GETTING_STARTED.md).
 
 ---
 
 ## 1. Release Artifacts
 
-Every tagged release (`v*`) on [GitHub Releases](https://github.com/prorok210/waygate/releases) publishes:
+Each tagged release (`v*`) on [GitHub Releases](https://github.com/prorok210/waygate/releases) publishes:
 
-- **Linux `.tar.gz` bundles** (`linux/amd64`, `linux/arm64`) containing the static binary (`CGO_ENABLED=0`), example config, and systemd unit, plus `SHA256SUMS`.
+- **Linux `.tar.gz` archives** (`linux/amd64`, `linux/arm64`) with static binaries (`CGO_ENABLED=0`), example config, systemd unit, and `SHA256SUMS`.
 - **`.deb` and `.rpm` packages** for `waygated` and `waygate-agent`.
-- **Node installer script:** [`scripts/install-agent.sh`](../scripts/install-agent.sh) (also published as a release asset).
-- **Multi-arch container images (GHCR):** `ghcr.io/prorok210/waygated` and `ghcr.io/prorok210/waygate-agent`.
+- **Node installer script:** [`scripts/install-agent.sh`](../scripts/install-agent.sh) (also attached to each release).
+- **Multi-arch container images (GHCR):** `ghcr.io/prorok210/waygated` and `ghcr.io/prorok210/waygate-agent` (latest release tag: `v0.12.0`).
 
 ---
 
@@ -19,14 +21,16 @@ Every tagged release (`v*`) on [GitHub Releases](https://github.com/prorok210/wa
 
 ### Requirements & Configuration
 
-- **PostgreSQL 16+** (PostgreSQL 17 recommended). Supply the DSN via `WAYGATE_DATABASE_URL`, `WAYGATE_DATABASE_URL_FILE` (or `database.url_file`, a regular `0600` file with no symlinks), `DATABASE_URL`, or `database.url` (`url` and `url_file` are mutually exclusive). Use TLS (`sslmode=require` or `verify-full`) for non-loopback databases (`waygated` logs a startup warning when a remote DSN uses `sslmode=disable`).
-- **Reference config (SSOT):** [`configs/waygated.example.json`](../configs/waygated.example.json). On bare-metal hosts without an L4 proxy in front of the reverse-tunnel listener, change `"agent_tunnel_listen"` from the loopback default (`127.0.0.1:9443`) to `0.0.0.0:9443`.
-- **State & encryption files:** `master.key` (`0600`, symlinks refused) and internal PKI files under `pki/` (`0700`/`0600`) default inside `data_dir` (`/var/lib/waygate`). During key rotation cutover, set `WAYGATE_PREVIOUS_MASTER_KEY_PATH` for read fallback. Once legacy rows are upgraded, set `crypto.strict_v2: true` (`WAYGATE_CRYPTO_STRICT_V2=true`) to reject legacy `v1:` ciphertexts.
-- **Custom API base URLs (`allowed_custom_api_origins`):** DNS provider (Cloudflare) and Telegram integrations default strictly to their official origins (`https://api.cloudflare.com`, `https://api.telegram.org`). To route through a custom HTTPS proxy or mirror origin, list canonical HTTPS origins (`https://host[:port]`, no path or query) in `allowed_custom_api_origins` (or `WAYGATE_ALLOWED_CUSTOM_API_ORIGINS` as a comma-separated list). Allowlisted origins also appear as selectable choices in the Web UI provider and Telegram settings forms.
+Before starting `waygated`, confirm PostgreSQL access and review listener and encryption file settings:
 
-### Environment Variable Overrides (`WAYGATE_*` & `WAYGATE_DB_*`)
+- **PostgreSQL 16+** (17 recommended). Supply the DSN via `WAYGATE_DATABASE_URL`, `WAYGATE_DATABASE_URL_FILE` (or `database.url_file`, a regular `0600` file with no symlinks), `DATABASE_URL`, or `database.url` (`url` and `url_file` are mutually exclusive). Use TLS (`sslmode=require` or `verify-full`) for remote databases; `waygated` logs a warning when a non-loopback DSN uses `sslmode=disable`.
+- **Reference config:** [`configs/waygated.example.json`](../configs/waygated.example.json). `agent_tunnel_listen` is disabled (`""`) by default in `waygated`, set to `127.0.0.1:9443` in the example config (for placing behind an L4 or `wss://` proxy), and set to `0.0.0.0:9443` in Docker Compose and bare-metal `tls://` setups without an L4 proxy.
+- **State & encryption files:** `master.key` (`0600`, no symlinks) and internal PKI files under `pki/` (`0700`/`0600`) default inside `data_dir` (`/var/lib/waygate`).
+- **Custom API base URLs (`allowed_custom_api_origins`):** Cloudflare DNS and Telegram default to their official origins (`https://api.cloudflare.com`, `https://api.telegram.org`). To route through a custom HTTPS proxy origin, list canonical HTTPS origins (`https://host[:port]`, no path or query) in `allowed_custom_api_origins` or `WAYGATE_ALLOWED_CUSTOM_API_ORIGINS` (CSV).
 
-JSON config fields can be overridden via environment variables. Note that PostgreSQL connection pool overrides use the **`WAYGATE_DB_*`** prefix (not `WAYGATE_DATABASE_*`):
+### Control-Plane Environment Variables (`WAYGATE_*` & `WAYGATE_DB_*`)
+
+JSON config fields can be overridden via environment variables. Note that PostgreSQL pool overrides use the `WAYGATE_DB_*` prefix (not `WAYGATE_DATABASE_*`):
 
 | Category | Environment Variables |
 | --- | --- |
@@ -43,11 +47,11 @@ JSON config fields can be overridden via environment variables. Note that Postgr
 | --- | --- | --- | --- | --- |
 | `waygated` | `admin_listen` | `127.0.0.1:8090` | Loopback, SSH tunnel, or HTTPS proxy | Admin API (`/api/v1/*`), SSE, embedded Web UI |
 | `waygated` | `sub_listen` | `127.0.0.1:8091` | Public HTTPS reverse proxy (read-only) | Subscription delivery (`/<sub_prefix>/<sub_token>`, `/healthz`) |
-| `waygated` | `agent_tunnel_listen` | *(disabled)* (`0.0.0.0:9443` in Docker) | Public TLS 1.3 or L7 `wss://` proxy | Outbound `waygate-agent` reverse tunnels and enrollment |
+| `waygated` | `agent_tunnel_listen` | `""` (disabled) | Public TLS 1.3 or L7 `wss://` proxy | Outbound `waygate-agent` reverse tunnels and enrollment (`127.0.0.1:9443` in example config, `0.0.0.0:9443` in Docker and bare-metal `tls://`) |
 | `waygate-agent` | `listen_addr` | `127.0.0.1:9223` *(legacy `listen` mode only)* | Private overlay / mTLS | Direct-mode mTLS agent API (unused in `reverse` mode) |
-| Proxy cores | `xray_grpc_addr` / `clash_api` | `127.0.0.1:10085` / `127.0.0.1:9090` | Loopback only | Agent-local traffic stats and live user sync |
+| Proxy cores | `xray_grpc_addr` / `clash_api` | `127.0.0.1:10085` / `127.0.0.1:9090` | Loopback only | Local traffic stats and live user sync |
 
-`admin_listen`, `sub_listen`, and `agent_tunnel_listen` must not overlap. Set `agent_tunnel_public_url` (`tls://tunnel.example.com:9443` or `wss://tunnel.example.com/agent/tunnel`) when enabling the reverse-tunnel listener.
+`admin_listen`, `sub_listen`, and `agent_tunnel_listen` cannot overlap. When enabling the reverse-tunnel listener, set `agent_tunnel_public_url` to `tls://tunnel.example.com:9443` or `wss://tunnel.example.com/agent/tunnel`.
 
 ### Initial Bootstrap
 
@@ -58,23 +62,22 @@ waygated admin init --config /etc/waygate/waygated.json --username admin
 waygated serve --config /etc/waygate/waygated.json
 ```
 
-In an interactive terminal, `waygated admin init` prompts for the password securely with echo disabled. For non-interactive provisioning, pass `--password-stdin` or `--password-file /etc/waygate/admin.pass` (the file must have `0600` permissions; delete it immediately after initialization).
+In a terminal, `waygated admin init` hides password input. For automation, pass `--password-stdin` or `--password-file /etc/waygate/admin.pass` (`0600`; delete it right after).
 
 ### `waygated` CLI Reference
 
-All subcommands accepting `--config` also honor `WAYGATE_CONFIG` (and `pki` subcommands honor `WAYGATE_PKI_DIR` / `WAYGATE_DATA_DIR`). Run `waygated <subcommand> --help` for full details:
+All subcommands accepting `--config` honor `WAYGATE_CONFIG`; `pki` subcommands also honor `WAYGATE_PKI_DIR` and `WAYGATE_DATA_DIR`. Run `waygated <subcommand> --help` for details:
 
 - `waygated version` — print version, commit, build date, and `web_embedded` status.
 - `waygated pki init [--config <path>] [--pki-dir <dir>] [--force]` — create the internal ECDSA P-256 CA and `waygated` client mTLS cert.
-- `waygated pki issue-node --name <node> <--ip <ip,...> | --dns <fqdn>> [--config <path>] [--pki-dir <dir>] [--out-dir <dir>]` — issue a server mTLS cert/key for legacy direct-mode (`listen`) agents.
-- `waygated pki rotate-node --name <node> [--ip <ip,...>] [--dns <fqdn>] [--days <0|1..3650>] [--config <path>] [--pki-dir <dir>] [--out-dir <dir>]` — atomically reissue a direct-mode node certificate (preserving existing SANs when `--ip`/`--dns` are omitted).
-- `waygated pki status [--config <path>] [--pki-dir <dir>] [--json]` — inspect CA, client, and direct-mode node certificate expiry and SANs.
-- `waygated pki revoke --serial <hex> [--cn <agent-id>] [--reason <text>] [--config <path>]` — revoke a node certificate serial immediately (persists to PostgreSQL and drops live reverse-tunnel sessions via `LISTEN/NOTIFY`).
-- `waygated crypto rotate-key <--in-place | --new-key-file <path> | --upgrade-only> [--config <path>] [--master-key <path>] [--previous-key-file <path>] [--dry-run] [--json]` — re-encrypt all stored database secrets in a single atomic transaction with round-trip verification before commit. Run `--dry-run` first; `--upgrade-only` upgrades legacy `v1:` ciphertexts to `v2:` under the current key. Restart `waygated` after rotation.
+- `waygated pki status [--config <path>] [--pki-dir <dir>] [--json]` — inspect CA, client, and node certificate expiry and SANs.
+- `waygated pki revoke --serial <hex> [--cn <agent-id>] [--reason <text>] [--config <path>]` — revoke a node certificate serial and drop live tunnel sessions.
+- `waygated pki issue-node` / `waygated pki rotate-node` — direct-mode certificate helpers (see [Legacy & Migration Notes](#8-legacy--migration-notes)).
+- `waygated crypto rotate-key <--in-place | --new-key-file <path> | --upgrade-only> [--config <path>] [--master-key <path>] [--previous-key-file <path>] [--dry-run] [--json]` — re-encrypt all database secrets inside one atomic transaction with round-trip verification before commit. Run `--dry-run` first, then restart `waygated` after rotation.
 - `waygated reality keygen [--json]` — generate an X25519 REALITY keypair and 16-hex-char `short_id`.
-- `waygated admin init --username <user> [--role owner|operator|viewer] [--password-stdin | --password-file <0600-path>] [--config <path>]` — create an administrator account (default role `owner`).
+- `waygated admin init --username <user> [--role owner|operator|viewer] [--password-stdin | --password-file <0600-path>] [--config <path>]` — create an administrator (default role `owner`).
 - `waygated admin reset-password --username <user> [--password-stdin | --password-file <0600-path>] [--config <path>]` — reset an admin password and revoke active sessions.
-- `waygated migrate [--config <path>]` — run pending PostgreSQL migrations under an advisory lock and exit (recommended before rolling out `serve` when `database.auto_migrate` is `false`).
+- `waygated migrate [--config <path>]` — apply pending PostgreSQL migrations under an advisory lock and exit.
 - `waygated serve [--config <path>] [--allow-unsafe-raw-config]` — run control-plane listeners, metrics, alerts, reconciliation, and Telegram integration.
 
 ---
@@ -83,7 +86,7 @@ All subcommands accepting `--config` also honor `WAYGATE_CONFIG` (and `pki` subc
 
 ### Recommended: One-Command Reverse-Tunnel Enrollment
 
-Create a short-lived single-use join token (default TTL 15 minutes, configurable `1..1440` min) in the Web UI (**Nodes -> Add Node**) and run the generated command on the Linux host (`amd64`/`arm64`):
+Create a single-use join token (default TTL 15 minutes, range `1..1440`) under **Nodes -> Add Node** and run the printed command on the target Linux host (`amd64`/`arm64`):
 
 ```sh
 curl -fsSL https://github.com/prorok210/waygate/releases/latest/download/install-agent.sh | \
@@ -92,60 +95,80 @@ curl -fsSL https://github.com/prorok210/waygate/releases/latest/download/install
     --ca-sha256 '<64-hex-ca-fingerprint>'
 ```
 
-- `install-agent.sh` downloads and verifies `SHA256SUMS`, creates the `waygate-agent` system account and `0700` directories, pipes `WAYGATE_JOIN_TOKEN` via `--token-stdin` into `waygate-agent join` as `waygate-agent`, and installs/starts `waygate-agent.service` with zero inbound management ports.
-- Useful `install-agent.sh` options: `--name <node-name>`, `--version <vX.Y.Z>`, `--release-base-url <url>`, `--config-dir <path>` (default `/etc/waygate-agent`), `--data-dir <path>` (default `/var/lib/waygate-agent`), and `--no-start` (plus env `WAYGATE_INSTALL_ALLOW_HTTP=1` for private HTTP mirrors).
-- If `waygate-agent` is already installed (e.g. via `.deb`/`.rpm`), run `sudo -u waygate-agent env WAYGATE_JOIN_TOKEN='<token>' waygate-agent join --server <url> --ca-sha256 <64-hex>` directly (or pass `--token-stdin` / `--token-file <0600-path>`). When invoked manually as `root`, `waygate-agent join` adjusts ownership of written files to `waygate-agent:waygate-agent`.
-- For enrollment cryptographic details (`tls://` fingerprint pinning and `wss://` E2E encryption), see [`docs/SECURITY_MODEL.md`](SECURITY_MODEL.md#3-node-mtls-enrollment-pinning--live-revocation). For automated VPS provisioning, see [`deploy/cloud-init/waygate-agent.yaml`](../deploy/cloud-init/waygate-agent.yaml).
+- `install-agent.sh` verifies `SHA256SUMS`, creates the `waygate-agent` account and `0700` directories, passes the token over stdin to `waygate-agent join`, and starts `waygate-agent.service` with zero inbound management ports.
+- Useful flags: `--name <node-name>`, `--version <vX.Y.Z>`, `--release-base-url <url>`, `--config-dir <path>` (`/etc/waygate-agent`), `--data-dir <path>` (`/var/lib/waygate-agent`), and `--no-start` (plus env `WAYGATE_INSTALL_ALLOW_HTTP=1` for local HTTP test mirrors).
+- If `waygate-agent` is already installed, run `sudo -u waygate-agent env WAYGATE_JOIN_TOKEN='<token>' waygate-agent join --server <url> --ca-sha256 <64-hex>` (or use `--token-stdin` / `--token-file <0600-path>`). When run manually as `root`, `join` sets ownership of written files to `waygate-agent:waygate-agent`.
+- See [`docs/SECURITY_MODEL.md`](SECURITY_MODEL.md#3-node-mtls-enrollment-pinning--live-revocation) for enrollment cryptography and [`deploy/cloud-init/waygate-agent.yaml`](../deploy/cloud-init/waygate-agent.yaml) for cloud-init provisioning.
 
-### Manual Configuration & Runtime Layout
+### Agent Configuration & Environment Variables (`WAYGATE_AGENT_*`)
 
-- **Reference config (SSOT):** [`configs/waygate-agent.example.json`](../configs/waygate-agent.example.json). Run `waygate-agent serve --help` for the complete CLI flag list.
-- **Precedence for `serve`:** CLI flags > `WAYGATE_AGENT_*` env vars > JSON config (`--config` or `WAYGATE_AGENT_CONFIG`).
-- **Self-contained `/var/lib/waygate-agent` (`0700`/`0600`, symlinks refused):** `waygate-agent` supervises its active proxy core directly under this directory (`state.json`, `cores/`, `runtime/`, `logs/core.log`, `tls-certs/`, `mirrors/`).
-- **Zero-downtime restarts & `KillMode=process`:** [`deploy/systemd/waygate-agent.service`](../deploy/systemd/waygate-agent.service) pairs `KillMode=process` with `--keep-core-on-exit` so restarting or upgrading `waygate-agent` (`systemctl restart` / `try-restart`) keeps active VPN connections alive and re-attaches via `runtime/proc.json`. Because `KillMode=process` intentionally leaves the running proxy core alive across `systemctl stop waygate-agent`, stop the proxy core explicitly from the Web UI (**Deactivate**) or `POST /agent/v1/core/stop` when taking a node out of service. Package removal stops the full cgroup cleanly.
+Reference config: [`configs/waygate-agent.example.json`](../configs/waygate-agent.example.json). Precedence for `waygate-agent serve` is **CLI flags > `WAYGATE_AGENT_*` env vars > JSON config**.
+
+| Category | Environment Variables |
+| --- | --- |
+| Config & transport | `WAYGATE_AGENT_CONFIG`, `WAYGATE_AGENT_MODE` (`reverse` or legacy `listen`), `WAYGATE_AGENT_CONTROL_PLANE_ADDR`, `WAYGATE_AGENT_TUNNEL_KEEPALIVE_SEC` (`5..120`), `WAYGATE_AGENT_LISTEN_ADDR` (legacy `listen` mode) |
+| Identity & core | `WAYGATE_AGENT_ROLE` (`node`), `WAYGATE_AGENT_CORE_TYPE` (`none`/`xray`/`singbox`/`haproxy`), `WAYGATE_AGENT_KEEP_CORE_ON_EXIT` (bool) |
+| Directories & state | `WAYGATE_AGENT_DATA_DIR`, `WAYGATE_AGENT_STATE_PATH`, `WAYGATE_AGENT_CORES_DIR`, `WAYGATE_AGENT_RUNTIME_DIR`, `WAYGATE_AGENT_LOGS_DIR`, `WAYGATE_AGENT_TLS_CERTS_DIR` |
+| mTLS & enrollment | `WAYGATE_AGENT_CA_CERT`, `WAYGATE_AGENT_CERT`, `WAYGATE_AGENT_KEY`, `WAYGATE_AGENT_ALLOWED_CLIENT_CN`, `WAYGATE_JOIN_TOKEN` (`join` command only) |
+| Subscription mirrors | `WAYGATE_AGENT_MIRROR_LISTEN_HOST`, `WAYGATE_AGENT_MIRROR_CACHE_ENABLED` (bool), `WAYGATE_AGENT_MIRROR_CACHE_STALE_TTL_SEC` (`1..604800`), `WAYGATE_AGENT_MIRROR_CACHE_MAX_ENTRIES` (`1..65536`), `WAYGATE_AGENT_MIRROR_CACHE_MAX_BYTES` (`1024..134217728`) |
+| Xray core | `WAYGATE_AGENT_XRAY_BIN`, `WAYGATE_AGENT_XRAY_CONFIG`, `WAYGATE_AGENT_XRAY_LAST_GOOD`, `WAYGATE_AGENT_XRAY_GRPC_ADDR` (loopback only) |
+| sing-box core | `WAYGATE_AGENT_SINGBOX_BIN`, `WAYGATE_AGENT_SINGBOX_CONFIG`, `WAYGATE_AGENT_SINGBOX_LAST_GOOD` |
+| HAProxy core | `WAYGATE_AGENT_HAPROXY_BIN`, `WAYGATE_AGENT_HAPROXY_CONFIG_PATH` |
+| Metrics & probes | `WAYGATE_AGENT_PROC_ROOT`, `WAYGATE_AGENT_DISK_PATH`, `WAYGATE_AGENT_PROBE_DEFAULT_URL` |
+
+### Runtime Layout & Zero-Downtime Restarts
+
+`waygate-agent` keeps all state under `/var/lib/waygate-agent` (`0700`/`0600`, symlinks refused): `state.json`, `cores/`, `runtime/`, `logs/core.log`, `tls-certs/`, and `mirrors/`.
+
+[`deploy/systemd/waygate-agent.service`](../deploy/systemd/waygate-agent.service) pairs `KillMode=process` with `--keep-core-on-exit`, so restarting or upgrading `waygate-agent` leaves active proxy connections running and re-attaches via `runtime/proc.json`. To stop the proxy core itself, click **Deactivate** in the Web UI (or call `POST /agent/v1/core/stop`). Removing the package stops the full cgroup.
 
 ---
 
 ## 4. Packages, Systemd & Docker Compose
 
+### Turnkey Docker Compose (`scripts/quickstart.sh`)
+
+Run from the repository root:
+
+```sh
+./scripts/quickstart.sh
+```
+
+The script checks Docker and Compose, creates `0700` `deploy/docker/secrets/` and `deploy/docker/data/` directories (refusing symlinks), generates `postgres.password`, `database.url`, and a 32-byte `master.key` (`0600`), sets UID `65532:65532` ownership on Linux automatically, seeds `master.key` into the `waygate_state` volume if empty, pulls the pinned PostgreSQL 17 image and builds `waygated` locally as `waygate/waygated:local` (pass `--pull` with a schema-compatible `WAYGATE_IMAGE` to pull pinned PostgreSQL 17 and `waygated` images instead), runs `pki init` if needed, starts the stack, and waits for `/api/v1/health`.
+
+Manual Compose details ([`deploy/docker/docker-compose.yml`](../deploy/docker/docker-compose.yml), [`deploy/docker/.env.example`](../deploy/docker/.env.example), [`deploy/docker/waygated.docker.json`](../deploy/docker/waygated.docker.json)):
+
+- Runs digest-pinned PostgreSQL 17 alongside `waygate/waygated:local` (built from this checkout so it matches `waygated.docker.json`) with `read_only: true`, `tmpfs: [/tmp]`, `cap_drop: [ALL]`, `no-new-privileges:true`, `mem_limit: 768m`, and `GOMEMLIMIT=512MiB`. Set `WAYGATE_IMAGE` to a published GHCR tag only when its config schema matches `waygated.docker.json`; `v0.12.0` predates `allowed_custom_api_origins` and `crypto` and will reject `main`'s file.
+- Loads DB credentials from secret files (`POSTGRES_PASSWORD_FILE` and `database.url_file` -> `/run/secrets/waygate_db_url`). If setting up manually on Linux without `quickstart.sh`, run `chmod 600` on both files and `chown 65532:65532 ./secrets/database.url`.
+- Publishes `127.0.0.1:8090` (Admin/UI), `127.0.0.1:8091` (Subscriptions), and `0.0.0.0:9443` (reverse tunnel).
+- Startup logs a warning that `postgres:5432` uses `sslmode=disable`; this is normal on the isolated Compose bridge network.
+- If a host Nginx/Caddy proxies into Docker, set `trust_proxy_client: true` and add your Docker bridge subnet (for example `172.16.0.0/12`) to `trusted_proxies` in `waygated.docker.json`.
+- Dockerfiles: [`deploy/docker/Dockerfile.waygated`](../deploy/docker/Dockerfile.waygated) (`EXPOSE 8090 8091 9443`) and [`deploy/docker/Dockerfile.waygate-agent`](../deploy/docker/Dockerfile.waygate-agent) (zero exposed ports). Both run as non-root (`65532:65532`).
+
 ### `.deb` / `.rpm` Post-Install Steps
 
-Installing the `.deb` or `.rpm` packages from GitHub Releases creates the system accounts, directories, tmpfiles rules, systemd units, and example configs without starting services automatically:
+Packages create system accounts, directories, tmpfiles rules, systemd units, and example configs without starting services:
 
-- **`waygated` package:** installs `/usr/local/bin/waygated`, `/lib/systemd/system/waygated.service`, and `/etc/waygate/waygated.example.json` (plus `waygate:waygate` user and `/var/lib/waygate`).
-  1. Copy `/etc/waygate/waygated.example.json` to `/etc/waygate/waygated.json` and edit your public URLs and `agent_tunnel_listen`.
-  2. Write your PostgreSQL DSN to `/etc/waygate/database.url` (`chmod 0600`, `chown waygate:waygate`).
-  3. Run `pki init`, `migrate`, and `admin init` as `waygate` (e.g. `sudo -u waygate waygated pki init --config /etc/waygate/waygated.json`), then `sudo systemctl enable --now waygated`.
-- **`waygate-agent` package:** installs `/usr/local/bin/waygate-agent`, `/lib/systemd/system/waygate-agent.service`, and `/etc/waygate-agent/agent.example.json` (plus `waygate-agent:waygate-agent` user and `/var/lib/waygate-agent`).
-  1. Enroll with a single-use join token: `sudo -u waygate-agent env WAYGATE_JOIN_TOKEN='<token>' waygate-agent join --server 'tls://tunnel.example.com:9443' --ca-sha256 '<64-hex>'`.
-  2. Start the daemon: `sudo systemctl enable --now waygate-agent`.
+- **`waygated`:**
+  1. Copy `/etc/waygate/waygated.example.json` to `/etc/waygate/waygated.json` and update public URLs and `agent_tunnel_listen`.
+  2. Save your PostgreSQL DSN in `/etc/waygate/database.url` (`0600 waygate:waygate`).
+  3. Run `pki init`, `migrate`, and `admin init` as `waygate`, then `sudo systemctl enable --now waygated`.
+- **`waygate-agent`:**
+  1. Run `sudo -u waygate-agent env WAYGATE_JOIN_TOKEN='<token>' waygate-agent join --server 'tls://tunnel.example.com:9443' --ca-sha256 '<64-hex>'`.
+  2. Run `sudo systemctl enable --now waygate-agent`.
 
 ### Hardened Systemd Units
 
-- **Control Plane:** [`deploy/systemd/waygated.service`](../deploy/systemd/waygated.service) runs as `waygate:waygate` with `ReadWritePaths=/var/lib/waygate`, `ReadOnlyPaths=/etc/waygate`, and bounded memory (`MemoryHigh=512M`, `MemoryMax=768M`, `MemorySwapMax=0`, `GOMEMLIMIT=512MiB`). Raw core config editing is disabled by default (`allow_unsafe_raw_config: false`; opt in via `--allow-unsafe-raw-config` or `WAYGATE_ALLOW_UNSAFE_RAW_CONFIG=true`). Keep secret files (`0600 waygate:waygate`) in `/etc/waygate/`:
-  - `/etc/waygate/database.url` (when using `database.url_file`)
-  - `/etc/waygate/telegram.token` (when Telegram is enabled)
-  - `/etc/waygate/security-webhook.secret` (when `security_webhook.enabled` is `true`)
-- **Node Agent:** [`deploy/systemd/waygate-agent.service`](../deploy/systemd/waygate-agent.service) runs as `waygate-agent:waygate-agent` with `CAP_NET_BIND_SERVICE` so managed proxy cores and subscription mirrors can bind privileged ports (such as `:443`) without root.
-
-### Docker Compose
-
-- Reference stack: [`deploy/docker/docker-compose.yml`](../deploy/docker/docker-compose.yml), [`deploy/docker/.env.example`](../deploy/docker/.env.example), and [`deploy/docker/waygated.docker.json`](../deploy/docker/waygated.docker.json).
-  - Runs digest-pinned PostgreSQL 17 with low-RAM tuning alongside `ghcr.io/prorok210/waygated` (`read_only: true`, `tmpfs: [/tmp]`, `cap_drop: [ALL]`, `no-new-privileges:true`, `mem_limit: 768m`, `GOMEMLIMIT=512MiB`).
-  - Loads credentials exclusively from secret files (`POSTGRES_PASSWORD_FILE` and `database.url_file` -> `/run/secrets/waygate_db_url`). On Linux, set `chmod 600` on `./secrets/postgres.password` and `./secrets/database.url`, and `chown 65532:65532 ./secrets/database.url` so the non-root container user (`65532`) can read it.
-  - Publishes Admin/UI (`127.0.0.1:8090`) and Subscriptions (`127.0.0.1:8091`) on loopback by default, plus the reverse-tunnel listener (`0.0.0.0:9443`).
-  - Run `docker compose build` until the pinned `WAYGATE_VERSION` tag (`v0.13.0`) is published on GHCR (once published, `docker compose pull` works directly), then initialize PKI, start the stack, and create the first admin: `docker compose run --rm waygated pki init`, `docker compose up -d`, `docker compose run --rm -it waygated admin init --username admin`.
-  - **Expected startup log:** `waygated` logs a security reminder that `postgres:5432` uses `sslmode=disable`; this is normal inside the isolated Compose bridge network.
-  - **Host reverse proxy note:** traffic from a host-installed Nginx/Caddy enters the container from the Docker bridge IP (not `127.0.0.1`). Set `trust_proxy_client: true` and add your Docker bridge subnet (e.g. `172.16.0.0/12`) to `trusted_proxies` in `waygated.docker.json`.
-- Dockerfiles: [`deploy/docker/Dockerfile.waygated`](../deploy/docker/Dockerfile.waygated) (`EXPOSE 8090 8091 9443`) and [`deploy/docker/Dockerfile.waygate-agent`](../deploy/docker/Dockerfile.waygate-agent) (reverse-first, zero exposed inbound ports). Both use digest-pinned multi-arch base images and run as non-root (`65532:65532`).
+- [`deploy/systemd/waygated.service`](../deploy/systemd/waygated.service) runs as `waygate:waygate` with `ReadWritePaths=/var/lib/waygate`, `ReadOnlyPaths=/etc/waygate`, `MemoryHigh=512M`, `MemoryMax=768M`, `MemorySwapMax=0`, and `GOMEMLIMIT=512MiB`. Keep secret files (`0600 waygate:waygate`) in `/etc/waygate/`: `database.url`, `telegram.token` (if enabled), and `security-webhook.secret` (if enabled). Raw core config mode is off by default (`allow_unsafe_raw_config: false`).
+- [`deploy/systemd/waygate-agent.service`](../deploy/systemd/waygate-agent.service) runs as `waygate-agent:waygate-agent` with `CAP_NET_BIND_SERVICE` so managed cores and mirrors can bind `:443` without root.
 
 ---
 
 ## 5. Reverse Proxy & Listener Isolation
 
-- **Admin/UI (`admin_listen`, `:8090`):** access via SSH tunnel (`ssh -L 8090:127.0.0.1:8090 user@panel.example.com`), private VPN, or HTTPS reverse proxy. When behind a proxy, enable `trust_proxy_client: true`, restrict `trusted_proxies` to exact proxy CIDRs (default `["127.0.0.0/8", "::1/128"]`), and disable response buffering on `/api/v1/events/stream`.
-- **Subscriptions (`sub_listen`, `:8091`):** expose publicly over HTTPS on a separate host/block (setting `sub_base_url` to that origin) and/or distribute via **Managed Subscription Mirrors** on reverse-tunnel nodes.
-- **Reverse-tunnel over `wss://` (optional):** if `agent_tunnel_public_url` uses `wss://`, forward `/agent/tunnel` (WebSocket upgrade, long read/send timeouts) and `/agent/enroll` to `agent_tunnel_listen` (`127.0.0.1:9443`).
+- **Admin/UI (`:8090`):** Access via SSH tunnel (`ssh -L 8090:127.0.0.1:8090 user@panel.example.com`), private VPN, or HTTPS proxy. Behind a proxy, set `trust_proxy_client: true`, list exact proxy CIDRs in `trusted_proxies` (default `["127.0.0.0/8", "::1/128"]`), and disable response buffering on `/api/v1/events/stream`.
+- **Subscriptions (`:8091`):** Expose publicly over HTTPS on its own server block (matching `sub_base_url`) and/or serve via Managed Subscription Mirrors on reverse-tunnel nodes.
+- **Reverse tunnel over `wss://` (optional):** Forward `/agent/tunnel` (with WebSocket upgrade and long timeouts) and `/agent/enroll` to `agent_tunnel_listen` (`127.0.0.1:9443`).
 
 ### Nginx Example
 
@@ -258,46 +281,78 @@ tunnel.example.com {
 
 ## 6. Upgrades
 
-- **Upgrading `waygated`:**
-  1. Take a PostgreSQL backup (`pg_dump --format=custom`) before upgrading across minor versions.
-  2. If `database.auto_migrate` is `false`, run `waygated migrate --config /etc/waygate/waygated.json` before starting the new binary.
-  3. **`.deb` / `.rpm`:** install the new package (`apt install ./waygated_*.deb` or `rpm -Uvh waygated_*.rpm`); the post-install script reloads systemd and runs `systemctl try-restart waygated.service`.
-  4. **Docker Compose:** update `WAYGATE_VERSION` in `.env` and run `docker compose pull && docker compose up -d` (or `docker compose up -d --build` for local builds).
-- **Upgrading `waygate-agent` (zero-downtime):**
-  - Upgrade the `.deb`/`.rpm` package (which runs `systemctl try-restart waygate-agent.service`) or replace `/usr/local/bin/waygate-agent` and run `systemctl restart waygate-agent`.
-  - Because `waygate-agent.service` uses `KillMode=process` and `--keep-core-on-exit`, the supervised proxy core keeps serving client traffic uninterrupted while the upgraded agent re-attaches via `runtime/proc.json`.
+- **`waygated`:**
+  1. Back up PostgreSQL (`pg_dump --format=custom`) before minor upgrades.
+  2. If `database.auto_migrate` is `false`, run `waygated migrate --config /etc/waygate/waygated.json` first.
+  3. **`.deb`/`.rpm`:** install the new package (`apt install ./waygated_*.deb` or `rpm -Uvh waygated_*.rpm`); post-install runs `systemctl try-restart waygated.service`.
+  4. **Docker Compose:** update the checkout and run `docker compose up -d --build` (or set `WAYGATE_IMAGE` in `deploy/docker/.env` to a schema-compatible release tag and run `docker compose pull && docker compose up -d`).
+- **`waygate-agent` (zero-downtime):** Upgrade the package or replace `/usr/local/bin/waygate-agent` and run `systemctl restart waygate-agent`. Because of `KillMode=process` and `--keep-core-on-exit`, active client traffic continues while the new agent re-attaches.
 
 ---
 
-## 7. PKI Rotation, Revocation & Backups
+## 7. PKI Revocation, Rotation & Backups
 
-### Node PKI Revocation & Rotation
+### Revoking and Re-Enrolling a Reverse-Mode Node
 
-1. **Immediate revocation (Web UI, Admin API, or CLI):**
-   - **Web UI (`owner` + step-up):** open **Node -> Overview -> Revoke certificate**. Works for both online and offline nodes (automatically resolves the live tunnel peer certificate, direct-mode node certificate, or persisted `last_cert_serial_hex`, with manual hex input fallback if unrecorded).
-     - On **reverse-mode** nodes, closing the revocation confirmation offers **Create Join Token / Re-enroll** to immediately generate a replacement single-use join token (the token intentionally omits `node_name` so the replacement node does not collide with the existing node name; delete or rename the revoked node first if you want to reuse its name).
-     - On **direct-mode** nodes, the confirmation dialog displays the `waygated pki rotate-node --name <node>` command to reissue and deploy a replacement certificate.
-   - **Admin API (`owner` + active step-up):** call `POST /api/v1/nodes/{id}/pki/revoke` with optional `{"serial_hex": "...", "reason": "..."}`.
-   - **CLI:** run `waygated pki revoke --config /etc/waygate/waygated.json --serial <hex> --cn <agent-id> --reason "key rotation"`.
-   - Revocation persists the serial in PostgreSQL, broadcasts a schema-scoped `LISTEN/NOTIFY` event (with periodic sync fallback), immediately drops live reverse-tunnel sessions presenting that serial, evicts cached direct-mode mTLS clients, and rejects future handshakes.
-2. **Re-enrolling a reverse-mode node:**
-   - Reverse-mode agents keep their private keys strictly on the node host. After revoking the old serial, generate a fresh single-use join token (from the post-revoke dialog or **Nodes -> Add Node**) and run `waygate-agent join` (or `install-agent.sh`) on the host with `--server` and `--ca-sha256` to generate a new ECDSA P-256 keypair, write updated `/etc/waygate-agent/pki/` credentials, and reconnect.
-3. **Zero-downtime certificate reload (`SIGHUP`):**
-   - Both `waygated` and `waygate-agent` reload mTLS certificates and CA bundles on `SIGHUP` without restarting running proxy cores (reverse agents recycle their outbound tunnel to present updated client certificates):
-
-```sh
-# Direct-mode (legacy) node certificate rotation:
-waygated pki rotate-node --config /etc/waygate/waygated.json --name node-1 --days 365
-# Copy updated node.crt / node.key to the direct-mode host, then reload:
-systemctl reload waygate-agent
-systemctl reload waygated
-```
+- **Web UI (`owner` + step-up):** Open **Node -> Overview -> Revoke certificate**. Works for online and offline nodes. After revocation, the dialog offers **Create Join Token / Re-enroll** (without reusing `node_name`, so rename or delete the old node first if you want the same name).
+- **Admin API (`owner` + step-up):** `POST /api/v1/nodes/{id}/pki/revoke` with optional `{"serial_hex": "...", "reason": "..."}`.
+- **CLI:** `waygated pki revoke --config /etc/waygate/waygated.json --serial <hex> --cn <agent-id> --reason "key rotation"`.
+- Revocation persists in PostgreSQL, broadcasts over `LISTEN/NOTIFY`, drops live tunnel sessions presenting that serial immediately, and rejects future handshakes.
+- To re-enroll, generate a fresh join token and re-run `waygate-agent join` (or `install-agent.sh`) with `--server` and `--ca-sha256`.
+- Both `waygated` and `waygate-agent` hot-reload certificates and CA bundles on `SIGHUP` (`systemctl reload ...`).
 
 ### Backups & Recovery
 
-Waygate does not provide an in-app database backup endpoint; back up at the PostgreSQL and secret-file layer:
+Back up at the PostgreSQL and secret-file layers (there is no in-app dump endpoint):
 
-1. **PostgreSQL:** schedule logical dumps (`pg_dump --format=custom`) or continuous archiving (`pgBackRest` / managed snapshots).
-2. **Encryption key & PKI:** back up `/var/lib/waygate/master.key` and `/var/lib/waygate/pki/` offline with restricted permissions (`0600`). Encrypted database fields cannot be decrypted without the matching `master.key`. To rotate `master.key` safely, run `waygated crypto rotate-key --config /etc/waygate/waygated.json --in-place` (or write a new key with `--new-key-file` and roll over with `WAYGATE_PREVIOUS_MASTER_KEY_PATH`).
+1. **PostgreSQL:** Schedule `pg_dump --format=custom` or continuous archiving (`pgBackRest` / managed snapshots).
+2. **Encryption key & PKI:** Back up `master.key` (on Docker Compose quickstart: `deploy/docker/data/master.key`; on systemd: `/var/lib/waygate/master.key`) and `/var/lib/waygate/pki/` offline with `0600` permissions. Encrypted database fields cannot be recovered without the matching `master.key`.
+3. **Rotating `master.key`:** Run `waygated crypto rotate-key --config /etc/waygate/waygated.json --in-place` (dry-run first with `--dry-run`) or `--new-key-file <path>`.
+
+---
+
+## 8. Legacy & Migration Notes
+
+- **Legacy `v1:` encryption migration:** New deployments write `v2:<kid>` AES-256-GCM ciphertexts automatically. Existing installs with legacy `v1:` rows can read them transparently, upgrade them with `waygated crypto rotate-key --upgrade-only`, and then set `crypto.strict_v2: true` (`WAYGATE_CRYPTO_STRICT_V2=true`) to reject `v1:`. During manual dual-key rollover, set `WAYGATE_PREVIOUS_MASTER_KEY_PATH` for read fallback until rotation completes.
+- **Legacy direct-mode (`listen`) agents:** Prefer outbound `reverse` mode for new nodes. If maintaining older direct-mode nodes listening on `:9223`:
+  - Issue a server cert with `waygated pki issue-node --name <node> <--ip <ip,...> | --dns <fqdn>>`.
+  - Rotate existing certs with `waygated pki rotate-node --config /etc/waygate/waygated.json --name node-1 --days 365`, copy `node.crt` and `node.key` to the host, then run `systemctl reload waygate-agent && systemctl reload waygated`.
+
+---
+
+## 9. Troubleshooting & FAQ
+
+### Agent reverse tunnel cannot connect
+
+1. Confirm `agent_tunnel_listen` is non-empty and listening on a reachable interface (`0.0.0.0:9443` for bare-metal `tls://`, or `127.0.0.1:9443` behind a `wss://` proxy) and that firewall rules allow TCP `9443` (or `443` for `wss://`) on the `waygated` host.
+2. Verify `agent_tunnel_public_url` matches the exact scheme, host, and port passed to `--server`.
+3. For `wss://`, check that the proxy forwards `Upgrade` and `Connection "upgrade"` on `/agent/tunnel` with long read/send timeouts and trusts `/etc/waygate/ca.crt`.
+4. Confirm `--ca-sha256` matches the current `ca.crt` fingerprint; regenerate the command in **Nodes -> Add Node** if the CA was re-initialized.
+
+### `403` CSRF errors or login loop behind Nginx/Caddy
+
+1. Enable `trust_proxy_client: true` and list the proxy IP or CIDR in `trusted_proxies` (for host Nginx/Caddy in front of Docker Compose, add the Docker bridge subnet such as `172.16.0.0/12`).
+2. Forward `Host`, `X-Forwarded-Proto $scheme`, and `X-Forwarded-For` consistently.
+3. If testing over plain HTTP locally, keep `secure_cookies: "auto"` (or `"never"` only on isolated loopback). Using `"always"` over plain HTTP causes browsers to drop the `waygate_session` cookie and loop back to login.
+
+### Live updates (SSE) stay stuck polling
+
+Reverse proxies often buffer `text/event-stream` responses. Disable buffering on `/api/v1/events/stream`:
+
+- **Nginx:** `proxy_buffering off;`, `proxy_cache off;`, `add_header X-Accel-Buffering no;`, `proxy_http_version 1.1;`, `proxy_set_header Connection "";`, and `proxy_read_timeout 1h;`.
+- **Caddy:** `flush_interval -1` inside the `reverse_proxy` block.
+
+### Managed mirror ACME TLS-ALPN-01 fails or collides on `:443`
+
+- `acme_alpn01` requires direct TCP port `443` reachability to the node. An HTTP-terminating proxy or CDN (such as Cloudflare orange-cloud proxy mode) intercepts the ALPN handshake and breaks issuance — switch the DNS record to DNS-only or use `acme_dns01` instead.
+- If another service or `xray`/`singbox` inbound already listens on TCP `:443`, use `haproxy_sni` mode on `:443`, switch the mirror to `dedicated_port` on another port with `acme_dns01`, or pick a different node.
+
+### Locked-out admin password or lost 2FA device
+
+- **Forgotten password:** Run `waygated admin reset-password --config /etc/waygate/waygated.json --username <user>` (works inside Docker via `docker compose run --rm -it waygated admin reset-password --username <user>`). This updates the password and revokes existing sessions.
+- **Lost authenticator app:** Sign in with one of your single-use recovery codes (`XXXX-XXXX-XXXX-XXXX`).
+- **Lost both authenticator app and recovery codes:** There is currently no CLI subcommand for disabling TOTP. Connect to PostgreSQL as an operator with DB access, run `BEGIN; UPDATE admins SET totp_enabled = FALSE, totp_secret_enc = '', totp_last_step = -1, recovery_hashes_json = '[]', updated_at = NOW() WHERE LOWER(username) = LOWER('<user>'); DELETE FROM sessions WHERE admin_id = (SELECT id FROM admins WHERE LOWER(username) = LOWER('<user>')); COMMIT;`, sign in with your password, and immediately re-enable 2FA.
+
+---
 
 See also [`docs/ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/API.md`](API.md), [`docs/SECURITY_MODEL.md`](SECURITY_MODEL.md), and [`SECURITY.md`](../SECURITY.md).

@@ -2,15 +2,21 @@ package sub
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
-	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"go.yaml.in/yaml/v3"
 )
 
-const maxTemplateNestingDepth = 32
+const (
+	maxTemplateNestingDepth = 32
+	maxTemplateYAMLNodes    = 4096
+	proxyListSentinel       = "__WAYGATE_PROXIES__"
+)
 
 var clashAllowedTopKeys = map[string]struct{}{
 	"port":                      {},
@@ -81,6 +87,9 @@ func effectiveRenderOptions(p *Profile, opts RenderOptions) RenderOptions {
 	}
 	if opts.XrayJSONTemplate != "" {
 		out.XrayJSONTemplate = opts.XrayJSONTemplate
+	}
+	if opts.SingboxCompat != "" {
+		out.SingboxCompat = opts.SingboxCompat
 	}
 	return out
 }
@@ -198,6 +207,86 @@ func validateProtectedEmptyArray(v any, key string) error {
 	return nil
 }
 
+// validateSingBoxTemplateOutbounds allows either empty/omitted "outbounds" or
+// custom selector/urltest group outbounds where at least one group references
+// proxyListSentinel inside its "outbounds" list.
+func validateSingBoxTemplateOutbounds(tplMap map[string]any) error {
+	raw, exists := tplMap["outbounds"]
+	if !exists || raw == nil {
+		return nil
+	}
+	arr, ok := raw.([]any)
+	if !ok {
+		return fmt.Errorf("%w: \"outbounds\" must be an array", ErrInvalidClientTemplate)
+	}
+	if len(arr) == 0 {
+		return nil
+	}
+	seenTags := make(map[string]struct{}, len(arr))
+	hasSentinel := false
+	for _, item := range arr {
+		gm, ok := item.(map[string]any)
+		if !ok {
+			return fmt.Errorf("%w: template outbound entry must be an object", ErrInvalidClientTemplate)
+		}
+		usedSentinel, err := validateSingBoxTemplateGroup(gm, seenTags)
+		if err != nil {
+			return err
+		}
+		if usedSentinel {
+			hasSentinel = true
+		}
+	}
+	if !hasSentinel {
+		return fmt.Errorf("%w: non-empty \"outbounds\" must include %q in a selector or urltest group", ErrInvalidClientTemplate, proxyListSentinel)
+	}
+	return nil
+}
+
+func validateSingBoxTemplateGroup(gm map[string]any, seenTags map[string]struct{}) (bool, error) {
+	obType, _ := gm["type"].(string)
+	if obType != "selector" && obType != "urltest" {
+		return false, fmt.Errorf("%w: template outbound type %q is not allowed", ErrInvalidClientTemplate, obType)
+	}
+	tag, _ := gm["tag"].(string)
+	if strings.TrimSpace(tag) == "" {
+		return false, fmt.Errorf("%w: template outbound missing tag", ErrInvalidClientTemplate)
+	}
+	if tag == singBoxDirectTag || tag == singBoxReservedBlockTag || tag == singBoxDNSOutTag {
+		return false, fmt.Errorf("%w: template outbound cannot use reserved tag %q", ErrInvalidClientTemplate, tag)
+	}
+	if _, dup := seenTags[tag]; dup {
+		return false, fmt.Errorf("%w: duplicate template outbound tag %q", ErrInvalidClientTemplate, tag)
+	}
+	seenTags[tag] = struct{}{}
+	if def, ok := gm["default"].(string); ok && def == proxyListSentinel {
+		return false, fmt.Errorf("%w: template group %q default cannot be %q", ErrInvalidClientTemplate, tag, proxyListSentinel)
+	}
+	return validateSingBoxTemplateGroupMembers(tag, gm)
+}
+
+func validateSingBoxTemplateGroupMembers(tag string, gm map[string]any) (bool, error) {
+	rawMembers, hasMembers := gm["outbounds"]
+	if !hasMembers || rawMembers == nil {
+		return false, fmt.Errorf("%w: template group %q missing outbounds array", ErrInvalidClientTemplate, tag)
+	}
+	members, ok := rawMembers.([]any)
+	if !ok {
+		return false, fmt.Errorf("%w: template group %q outbounds must be an array", ErrInvalidClientTemplate, tag)
+	}
+	usedSentinel := false
+	for _, m := range members {
+		s, ok := m.(string)
+		if !ok || s == "" {
+			return false, fmt.Errorf("%w: template group %q outbounds entries must be non-empty strings", ErrInvalidClientTemplate, tag)
+		}
+		if s == proxyListSentinel {
+			usedSentinel = true
+		}
+	}
+	return usedSentinel, nil
+}
+
 func normalizeTemplateValue(v any, depth int) (any, error) {
 	if depth > maxTemplateNestingDepth {
 		return nil, fmt.Errorf("%w: exceeds max nesting depth", ErrInvalidClientTemplate)
@@ -284,385 +373,151 @@ func deepMergeMaps(base, override map[string]any) map[string]any {
 	return out
 }
 
-// --- Strict YAML subset parser for ClashTemplate ---
-
-type yamlLine struct {
-	no     int
-	indent int
-	text   string
-}
+// --- Strict YAML decoder backed by go.yaml.in/yaml/v3 ---
 
 func parseStrictTemplateYAML(raw string) (map[string]any, error) {
-	lines, err := tokenizeYAMLLines(raw)
-	if err != nil {
-		return nil, err
+	dec := yaml.NewDecoder(strings.NewReader(raw))
+	var doc yaml.Node
+	if err := dec.Decode(&doc); err != nil {
+		return nil, fmt.Errorf("parse yaml: %w", err)
 	}
-	if len(lines) == 0 {
+	var trailing yaml.Node
+	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
+		return nil, fmt.Errorf("multiple YAML documents are not allowed")
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) != 1 {
 		return nil, fmt.Errorf("empty yaml document")
 	}
-	val, next, err := parseYAMLMap(lines, 0, lines[0].indent, 0)
+	if doc.Anchor != "" {
+		return nil, fmt.Errorf("YAML anchors are not supported")
+	}
+	nodeCount := 0
+	root := doc.Content[0]
+	val, err := yamlNodeToValue(root, 0, &nodeCount)
 	if err != nil {
 		return nil, err
 	}
-	if next != len(lines) {
-		return nil, fmt.Errorf("line %d: unexpected trailing YAML content", lines[next].no)
+	m, ok := val.(map[string]any)
+	if !ok {
+		return nil, fmt.Errorf("template root must be a YAML mapping")
 	}
-	return val, nil
+	return m, nil
 }
 
-func tokenizeYAMLLines(raw string) ([]yamlLine, error) {
-	normalized := strings.ReplaceAll(raw, "\r\n", "\n")
-	rawLines := strings.Split(normalized, "\n")
-	out := make([]yamlLine, 0, len(rawLines))
-	for i, line := range rawLines {
-		if strings.HasPrefix(strings.TrimSpace(line), "---") || strings.HasPrefix(strings.TrimSpace(line), "...") {
-			continue
+func yamlNodeToValue(n *yaml.Node, depth int, nodeCount *int) (any, error) {
+	if n == nil {
+		return nil, nil
+	}
+	if depth > maxTemplateNestingDepth {
+		return nil, fmt.Errorf("max YAML depth exceeded")
+	}
+	*nodeCount++
+	if *nodeCount > maxTemplateYAMLNodes {
+		return nil, fmt.Errorf("max YAML node count exceeded")
+	}
+	if n.Anchor != "" || n.Kind == yaml.AliasNode {
+		return nil, fmt.Errorf("YAML anchors and aliases are not supported")
+	}
+	switch n.Kind {
+	case yaml.MappingNode:
+		if err := validateYAMLTag(n, "!!map"); err != nil {
+			return nil, err
 		}
-		if strings.ContainsRune(line, '\t') {
-			leading := len(line) - len(strings.TrimLeft(line, " \t"))
-			if strings.ContainsRune(line[:leading], '\t') {
-				return nil, fmt.Errorf("line %d: tab indentation is not allowed", i+1)
-			}
+		return yamlMapNodeToMap(n, depth, nodeCount)
+	case yaml.SequenceNode:
+		if err := validateYAMLTag(n, "!!seq"); err != nil {
+			return nil, err
 		}
-		stripped, err := stripYAMLComment(line)
+		return yamlSeqNodeToSlice(n, depth, nodeCount)
+	case yaml.ScalarNode:
+		return yamlScalarNodeToValue(n)
+	default:
+		return nil, fmt.Errorf("unsupported YAML node kind")
+	}
+}
+
+func validateYAMLTag(n *yaml.Node, expected string) error {
+	tag := n.ShortTag()
+	if tag == "" || tag == expected {
+		return nil
+	}
+	return fmt.Errorf("unsupported YAML tag %q", n.Tag)
+}
+
+func yamlMapNodeToMap(n *yaml.Node, depth int, nodeCount *int) (map[string]any, error) {
+	if len(n.Content)%2 != 0 {
+		return nil, fmt.Errorf("malformed YAML mapping")
+	}
+	out := make(map[string]any, len(n.Content)/2)
+	for i := 0; i < len(n.Content); i += 2 {
+		*nodeCount++
+		if *nodeCount > maxTemplateYAMLNodes {
+			return nil, fmt.Errorf("max YAML node count exceeded")
+		}
+		keyNode := n.Content[i]
+		valNode := n.Content[i+1]
+		if keyNode.Anchor != "" || keyNode.Kind == yaml.AliasNode {
+			return nil, fmt.Errorf("YAML anchors and aliases are not supported")
+		}
+		if keyNode.Kind != yaml.ScalarNode {
+			return nil, fmt.Errorf("YAML map keys must be strings")
+		}
+		if keyNode.ShortTag() != "!!str" && keyNode.Tag != "" {
+			return nil, fmt.Errorf("YAML map key must be a string (got %q)", keyNode.Tag)
+		}
+		key := keyNode.Value
+		if key == "" {
+			return nil, fmt.Errorf("empty YAML map key")
+		}
+		if _, dup := out[key]; dup {
+			return nil, fmt.Errorf("duplicate key %q", key)
+		}
+		val, err := yamlNodeToValue(valNode, depth+1, nodeCount)
 		if err != nil {
-			return nil, fmt.Errorf("line %d: %w", i+1, err)
+			return nil, err
 		}
-		trimmed := strings.TrimSpace(stripped)
-		if trimmed == "" {
-			continue
-		}
-		indent := len(stripped) - len(strings.TrimLeft(stripped, " "))
-		out = append(out, yamlLine{no: i + 1, indent: indent, text: trimmed})
+		out[key] = val
 	}
 	return out, nil
 }
 
-func stripYAMLComment(line string) (string, error) {
-	for i := 0; i < len(line); i++ {
-		switch line[i] {
-		case '"':
-			end, ok := scanYAMLDoubleQuotedEnd(line, i)
-			if !ok {
-				return "", fmt.Errorf("unterminated quoted string")
-			}
-			i = end
-		case '\'':
-			end, ok := scanYAMLSingleQuotedEnd(line, i)
-			if !ok {
-				return "", fmt.Errorf("unterminated quoted string")
-			}
-			i = end
-		case '#':
-			if i == 0 || line[i-1] == ' ' || line[i-1] == '\t' {
-				return strings.TrimRight(line[:i], " \t"), nil
-			}
-		}
-	}
-	return strings.TrimRight(line, " \t"), nil
-}
-
-func scanYAMLDoubleQuotedEnd(line string, start int) (int, bool) {
-	for i := start + 1; i < len(line); i++ {
-		switch line[i] {
-		case '\\':
-			i++
-		case '"':
-			return i, true
-		}
-	}
-	return 0, false
-}
-
-func scanYAMLSingleQuotedEnd(line string, start int) (int, bool) {
-	for i := start + 1; i < len(line); i++ {
-		if line[i] != '\'' {
-			continue
-		}
-		if i+1 < len(line) && line[i+1] == '\'' {
-			i++
-			continue
-		}
-		return i, true
-	}
-	return 0, false
-}
-
-func parseYAMLMap(lines []yamlLine, idx, baseIndent, depth int) (map[string]any, int, error) {
-	if depth > maxTemplateNestingDepth {
-		return nil, idx, fmt.Errorf("max YAML depth exceeded")
-	}
-	out := make(map[string]any)
-	for idx < len(lines) {
-		ln := lines[idx]
-		if ln.indent < baseIndent {
-			break
-		}
-		if ln.indent > baseIndent {
-			return nil, idx, fmt.Errorf("line %d: unexpected indentation", ln.no)
-		}
-		if strings.HasPrefix(ln.text, "- ") || ln.text == "-" {
-			break
-		}
-		key, rest, ok := splitYAMLMapEntry(ln.text)
-		if !ok {
-			return nil, idx, fmt.Errorf("line %d: expected key: value", ln.no)
-		}
-		if _, dup := out[key]; dup {
-			return nil, idx, fmt.Errorf("line %d: duplicate key %q", ln.no, key)
-		}
-		if rest != "" {
-			val, err := parseYAMLInlineValue(rest)
-			if err != nil {
-				return nil, idx, fmt.Errorf("line %d: %w", ln.no, err)
-			}
-			out[key] = val
-			idx++
-			continue
-		}
-		var val any
-		var err error
-		val, idx, err = parseYAMLNestedBlock(lines, idx+1, baseIndent, depth+1)
+func yamlSeqNodeToSlice(n *yaml.Node, depth int, nodeCount *int) ([]any, error) {
+	out := make([]any, 0, len(n.Content))
+	for _, item := range n.Content {
+		val, err := yamlNodeToValue(item, depth+1, nodeCount)
 		if err != nil {
-			return nil, idx, err
+			return nil, err
 		}
-		out[key] = val
+		out = append(out, val)
 	}
-	return out, idx, nil
+	return out, nil
 }
 
-func parseYAMLNestedBlock(lines []yamlLine, idx, parentIndent, depth int) (any, int, error) {
-	if idx >= len(lines) || lines[idx].indent <= parentIndent {
-		if idx < len(lines) && lines[idx].indent == parentIndent && (strings.HasPrefix(lines[idx].text, "- ") || lines[idx].text == "-") {
-			return parseYAMLSeq(lines, idx, parentIndent, depth)
+func yamlScalarNodeToValue(n *yaml.Node) (any, error) {
+	switch n.ShortTag() {
+	case "!!null":
+		return nil, nil
+	case "!!bool":
+		var b bool
+		if err := n.Decode(&b); err != nil {
+			return nil, fmt.Errorf("invalid bool scalar: %w", err)
 		}
-		return map[string]any{}, idx, nil
-	}
-	childIndent := lines[idx].indent
-	if strings.HasPrefix(lines[idx].text, "- ") || lines[idx].text == "-" {
-		return parseYAMLSeq(lines, idx, childIndent, depth)
-	}
-	return parseYAMLMap(lines, idx, childIndent, depth)
-}
-
-func parseYAMLSeq(lines []yamlLine, idx, baseIndent, depth int) ([]any, int, error) {
-	if depth > maxTemplateNestingDepth {
-		return nil, idx, fmt.Errorf("max YAML depth exceeded")
-	}
-	out := make([]any, 0)
-	for idx < len(lines) {
-		ln := lines[idx]
-		if ln.indent < baseIndent {
-			break
+		return b, nil
+	case "!!int":
+		var i int64
+		if err := n.Decode(&i); err != nil {
+			return nil, fmt.Errorf("invalid int scalar: %w", err)
 		}
-		if ln.indent > baseIndent {
-			return nil, idx, fmt.Errorf("line %d: unexpected sequence indentation", ln.no)
+		return i, nil
+	case "!!float":
+		var f float64
+		if err := n.Decode(&f); err != nil || math.IsNaN(f) || math.IsInf(f, 0) {
+			return nil, fmt.Errorf("invalid float scalar")
 		}
-		if ln.text != "-" && !strings.HasPrefix(ln.text, "- ") {
-			break
-		}
-		afterDash := ""
-		if len(ln.text) > 1 {
-			afterDash = strings.TrimSpace(ln.text[2:])
-		}
-		item, nextIdx, err := parseYAMLSeqItem(lines, idx, baseIndent, afterDash, depth)
-		if err != nil {
-			return nil, nextIdx, err
-		}
-		out = append(out, item)
-		idx = nextIdx
+		return f, nil
+	case "", "!!str":
+		return n.Value, nil
+	default:
+		return nil, fmt.Errorf("unsupported YAML tag %q", n.Tag)
 	}
-	return out, idx, nil
-}
-
-func parseYAMLSeqItem(lines []yamlLine, idx, baseIndent int, afterDash string, depth int) (any, int, error) {
-	if afterDash == "" {
-		if idx+1 < len(lines) && lines[idx+1].indent > baseIndent {
-			return parseYAMLNestedBlock(lines, idx+1, baseIndent, depth+1)
-		}
-		return nil, idx + 1, nil
-	}
-	if key, rest, ok := splitYAMLMapEntry(afterDash); ok {
-		return parseYAMLSeqMapItem(lines, idx, baseIndent, key, rest, depth)
-	}
-	val, err := parseYAMLInlineValue(afterDash)
-	if err != nil {
-		return nil, idx, fmt.Errorf("line %d: %w", lines[idx].no, err)
-	}
-	return val, idx + 1, nil
-}
-
-func parseYAMLSeqMapItem(lines []yamlLine, idx, baseIndent int, key, rest string, depth int) (map[string]any, int, error) {
-	itemMap := make(map[string]any)
-	if rest != "" {
-		val, err := parseYAMLInlineValue(rest)
-		if err != nil {
-			return nil, idx, fmt.Errorf("line %d: %w", lines[idx].no, err)
-		}
-		itemMap[key] = val
-		idx++
-	} else {
-		nested, nextIdx, err := parseYAMLNestedBlock(lines, idx+1, baseIndent+2, depth+1)
-		if err != nil {
-			return nil, nextIdx, err
-		}
-		itemMap[key] = nested
-		idx = nextIdx
-	}
-	if idx >= len(lines) || lines[idx].indent <= baseIndent {
-		return itemMap, idx, nil
-	}
-	more, nextIdx, err := parseYAMLMap(lines, idx, lines[idx].indent, depth+1)
-	if err != nil {
-		return nil, nextIdx, err
-	}
-	for mk, mv := range more {
-		if _, dup := itemMap[mk]; dup {
-			return nil, idx, fmt.Errorf("line %d: duplicate key %q", lines[idx].no, mk)
-		}
-		itemMap[mk] = mv
-	}
-	return itemMap, nextIdx, nil
-}
-
-func splitYAMLMapEntry(text string) (string, string, bool) {
-	if text == "" {
-		return "", "", false
-	}
-	if text[0] == '"' || text[0] == '\'' {
-		endQuote, key, err := parseLeadingQuotedKey(text)
-		if err != nil || endQuote >= len(text) || text[endQuote] != ':' {
-			return "", "", false
-		}
-		if endQuote+1 < len(text) && text[endQuote+1] != ' ' {
-			return "", "", false
-		}
-		return key, strings.TrimSpace(text[endQuote+1:]), true
-	}
-	return splitUnquotedYAMLMapEntry(text)
-}
-
-func splitUnquotedYAMLMapEntry(text string) (string, string, bool) {
-	colonIdx := strings.IndexByte(text, ':')
-	if colonIdx <= 0 {
-		return "", "", false
-	}
-	if colonIdx+1 < len(text) && text[colonIdx+1] != ' ' {
-		return "", "", false
-	}
-	key := strings.TrimSpace(text[:colonIdx])
-	if key == "" || strings.HasPrefix(key, "&") || strings.HasPrefix(key, "*") || strings.HasPrefix(key, "!") {
-		return "", "", false
-	}
-	return key, strings.TrimSpace(text[colonIdx+1:]), true
-}
-
-func parseLeadingQuotedKey(text string) (int, string, error) {
-	quote := text[0]
-	for i := 1; i < len(text); i++ {
-		if quote == '"' {
-			if text[i] == '\\' {
-				i++
-				continue
-			}
-			if text[i] == '"' {
-				s, err := strconv.Unquote(text[:i+1])
-				return i + 1, s, err
-			}
-		} else if text[i] == '\'' {
-			if i+1 < len(text) && text[i+1] == '\'' {
-				i++
-				continue
-			}
-			s := strings.ReplaceAll(text[1:i], "''", "'")
-			return i + 1, s, nil
-		}
-	}
-	return 0, "", fmt.Errorf("unterminated quoted key")
-}
-
-func parseYAMLInlineValue(raw string) (any, error) {
-	if raw == "" {
-		return "", nil
-	}
-	if strings.HasPrefix(raw, "&") || strings.HasPrefix(raw, "*") || strings.HasPrefix(raw, "!") {
-		return nil, fmt.Errorf("YAML anchors, aliases, and tags are not supported")
-	}
-	if strings.HasPrefix(raw, "{") || strings.HasPrefix(raw, "[") {
-		return parseYAMLFlowValue(raw)
-	}
-	if strings.HasPrefix(raw, `"`) {
-		return unescapeYAMLDoubleQuoted(raw)
-	}
-	if strings.HasPrefix(raw, `'`) && strings.HasSuffix(raw, `'`) && len(raw) >= 2 {
-		return strings.ReplaceAll(raw[1:len(raw)-1], "''", "'"), nil
-	}
-	return parseYAMLPlainScalar(raw), nil
-}
-
-func parseYAMLFlowValue(raw string) (any, error) {
-	dec := json.NewDecoder(strings.NewReader(raw))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, fmt.Errorf("invalid inline flow value: %w", err)
-	}
-	var trailing any
-	if err := dec.Decode(&trailing); err != io.EOF {
-		return nil, fmt.Errorf("trailing tokens in inline flow value")
-	}
-	return v, nil
-}
-
-func parseYAMLPlainScalar(raw string) any {
-	switch raw {
-	case "true", "True", "TRUE":
-		return true
-	case "false", "False", "FALSE":
-		return false
-	case "null", "Null", "NULL", "~":
-		return nil
-	}
-	if i, err := strconv.ParseInt(raw, 10, 64); err == nil {
-		return i
-	}
-	if f, err := strconv.ParseFloat(raw, 64); err == nil && !math.IsNaN(f) && !math.IsInf(f, 0) {
-		return f
-	}
-	return raw
-}
-
-func unescapeYAMLDoubleQuoted(raw string) (string, error) {
-	if len(raw) < 2 || raw[0] != '"' || raw[len(raw)-1] != '"' {
-		return "", fmt.Errorf("malformed double-quoted scalar")
-	}
-	inner := raw[1 : len(raw)-1]
-	var out strings.Builder
-	for i := 0; i < len(inner); i++ {
-		if inner[i] != '\\' {
-			out.WriteByte(inner[i])
-			continue
-		}
-		if i+1 >= len(inner) {
-			return "", fmt.Errorf("dangling backslash")
-		}
-		i++
-		switch inner[i] {
-		case '\\':
-			out.WriteByte('\\')
-		case '"':
-			out.WriteByte('"')
-		case '/':
-			out.WriteByte('/')
-		case 'n':
-			out.WriteByte('\n')
-		case 'r':
-			out.WriteByte('\r')
-		case 't':
-			out.WriteByte('\t')
-		default:
-			return "", fmt.Errorf("unsupported escape \\%c", inner[i])
-		}
-	}
-	return out.String(), nil
 }

@@ -43,6 +43,7 @@ type GenericCoreHooks struct {
 	ValidateBytes        func(raw []byte) (string, error)
 	ValidateApply        func(raw []byte, expectedHash string) (string, error)
 	PreTestValidate      func(raw []byte) error
+	PreStartVerify       func(raw []byte) error
 	ParseInbounds        func(raw []byte) ([]string, error)
 	FormatTestErr        func(ctx context.Context, raw []byte, err error) string
 	ReadinessCheck       func(ctx context.Context) error
@@ -226,9 +227,9 @@ func (g *GenericCoreManager) GetConfig(ctx context.Context) (proto.GetCoreConfig
 
 	ver, _ := g.runner.Version(ctx)
 	running, _ := g.runner.IsRunning(ctx)
-	lastGoodHash := readHashNoSymlinkIfExists(g.lastGoodPath, g.filePerm)
+	lastGoodHash := readCoreConfigHashNoSymlinkIfExists(g.lastGoodPath, g.filePerm)
 
-	data, err := readFileNoSymlinkWithMaxPerm(g.configPath, proto.DefaultMaxBodyBytes, g.filePerm)
+	data, err := readFileNoSymlinkWithMaxPerm(g.configPath, proto.MaxCoreConfigBodyBytes, g.filePerm)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return proto.GetCoreConfigResponse{
@@ -411,7 +412,7 @@ func (g *GenericCoreManager) backupLastGoodBeforeSwap() error {
 			return nil
 		}
 	}
-	existing, rerr := readFileNoSymlinkWithMaxPerm(g.configPath, proto.DefaultMaxBodyBytes, g.filePerm)
+	existing, rerr := readFileNoSymlinkWithMaxPerm(g.configPath, proto.MaxCoreConfigBodyBytes, g.filePerm)
 	if rerr != nil {
 		if errors.Is(rerr, os.ErrNotExist) {
 			return nil
@@ -473,10 +474,34 @@ func (g *GenericCoreManager) finalizeAppliedConfig(ctx context.Context, rawConfi
 	return resp
 }
 
+func (g *GenericCoreManager) verifyDiskConfigBeforeStart() error {
+	if g.hooks.PreStartVerify == nil {
+		return nil
+	}
+	data, err := readFileNoSymlinkWithMaxPerm(g.configPath, proto.DefaultMaxBodyBytes, g.filePerm)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	return g.hooks.PreStartVerify(data)
+}
+
 // Restart restarts or reloads the core process, verifies readiness, and syncs tracked disk state.
 func (g *GenericCoreManager) Restart(ctx context.Context, req proto.RestartCoreRequest) (proto.RestartCoreResponse, error) {
 	g.applyMu.Lock()
 	defer g.applyMu.Unlock()
+
+	if err := g.verifyDiskConfigBeforeStart(); err != nil {
+		ver, _ := g.runner.Version(ctx)
+		return proto.RestartCoreResponse{
+			Restarted:   false,
+			CoreType:    g.hooks.CoreType,
+			CoreVersion: ver,
+			Error:       SanitizeError(err),
+		}, nil
+	}
 
 	var (
 		reloaded bool
@@ -510,7 +535,7 @@ func (g *GenericCoreManager) Restart(ctx context.Context, req proto.RestartCoreR
 
 func (g *GenericCoreManager) reloadDiskStateAfterRestart(ctx context.Context, reloaded bool) proto.RestartCoreResponse {
 	ver, _ := g.runner.Version(ctx)
-	data, err := readFileNoSymlinkWithMaxPerm(g.configPath, proto.DefaultMaxBodyBytes, g.filePerm)
+	data, err := readFileNoSymlinkWithMaxPerm(g.configPath, proto.MaxCoreConfigBodyBytes, g.filePerm)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			g.state.set("", nil)
@@ -631,9 +656,14 @@ func (g *GenericCoreManager) rollback(ctx context.Context, prevHash string, prev
 	rbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), g.rollbackTimeout)
 	defer cancel()
 
-	lastGoodData, err := readFileNoSymlinkWithMaxPerm(g.lastGoodPath, proto.DefaultMaxBodyBytes, g.filePerm)
+	lastGoodData, err := readFileNoSymlinkWithMaxPerm(g.lastGoodPath, proto.MaxCoreConfigBodyBytes, g.filePerm)
 	if err != nil {
 		return false, prevHash, fmt.Errorf("read last-good config: %w", err)
+	}
+	if g.hooks.PreStartVerify != nil {
+		if perr := g.hooks.PreStartVerify(lastGoodData); perr != nil {
+			return false, prevHash, fmt.Errorf("verify last-good config: %w", perr)
+		}
 	}
 	if err := writeFileAtomicWithMode(g.configPath, lastGoodData, g.dirPerm, g.filePerm); err != nil {
 		return false, prevHash, fmt.Errorf("restore active config: %w", err)
@@ -676,14 +706,65 @@ func (g *GenericCoreManager) validateBytes(raw []byte) (string, error) {
 	if g.hooks.ValidateBytes != nil {
 		return g.hooks.ValidateBytes(raw)
 	}
-	return validateCoreValidateBytes(raw, g.hooks.InvalidConfigErr)
+	return validateCoreValidateBytesWithLimit(raw, proto.MaxCoreConfigBodyBytes, g.hooks.InvalidConfigErr)
 }
 
 func (g *GenericCoreManager) validateApply(raw []byte, expectedHash string) (string, error) {
 	if g.hooks.ValidateApply != nil {
 		return g.hooks.ValidateApply(raw, expectedHash)
 	}
-	return validateCoreApplyBytesAndHash(raw, expectedHash, g.hooks.InvalidConfigErr)
+	return validateCoreApplyBytesAndHashWithLimit(raw, expectedHash, proto.MaxCoreConfigBodyBytes, g.hooks.InvalidConfigErr)
+}
+
+func readCoreConfigHashNoSymlinkIfExists(path string, maxPerm os.FileMode) string {
+	return readHashNoSymlinkIfExists(path, maxPerm)
+}
+
+func validateCoreValidateBytesWithLimit(rawConfig []byte, maxBytes int64, invalidSentinel error) (string, error) {
+	if len(trimASCIIWhitespace(rawConfig)) == 0 {
+		return "", fmt.Errorf("%w: config is required", invalidSentinel)
+	}
+	if int64(len(rawConfig)) > maxBytes {
+		return "", fmt.Errorf("%w: config exceeds size limit", invalidSentinel)
+	}
+	return sha256Hex(rawConfig), nil
+}
+
+func validateCoreApplyBytesAndHashWithLimit(rawConfig []byte, expectedHashRaw string, maxBytes int64, invalidSentinel error) (string, error) {
+	actualHash, err := validateCoreValidateBytesWithLimit(rawConfig, maxBytes, invalidSentinel)
+	if err != nil {
+		return "", err
+	}
+	expectedHash, err := normalizeSHA256Hex(expectedHashRaw)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", invalidSentinel, err)
+	}
+	if !constantTimeEqualStrings(expectedHash, actualHash) {
+		return "", fmt.Errorf("%w: expected_hash does not match SHA-256 of config", invalidSentinel)
+	}
+	return actualHash, nil
+}
+
+func trimASCIIWhitespace(b []byte) []byte {
+	start, end := 0, len(b)
+	for start < end && (b[start] == ' ' || b[start] == '\t' || b[start] == '\r' || b[start] == '\n') {
+		start++
+	}
+	for end > start && (b[end-1] == ' ' || b[end-1] == '\t' || b[end-1] == '\r' || b[end-1] == '\n') {
+		end--
+	}
+	return b[start:end]
+}
+
+func constantTimeEqualStrings(a, b string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	var diff byte
+	for i := range len(a) {
+		diff |= a[i] ^ b[i]
+	}
+	return diff == 0
 }
 
 func (g *GenericCoreManager) parseInbounds(raw []byte) ([]string, error) {

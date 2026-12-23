@@ -45,7 +45,7 @@ func (l *AuditLogger) Record(ctx context.Context, actor, action, targetKind, tar
 		return nil
 	}
 
-	cleanActor := sanitizeAuditScalar(actor)
+	cleanActor := redact.MaskAuditString(actor, maxAuditStringRunes)
 	if cleanActor == "" {
 		cleanActor = "system"
 	}
