@@ -161,6 +161,8 @@ export function IngressProtocolFields({ state, onUpdate }: IngressProtocolFields
         <FormField id="ing-ss-pass" label={t('gateways.fieldPasswordPsk')} required>
           <SecretInput
             id="ing-ss-pass"
+            revealLabel={t('common.revealSecret')}
+            hideLabel={t('common.hideSecret')}
             placeholder={t('gateways.placeholderPassword')}
             value={state.password}
             onChange={(e) => onUpdate('password', e.target.value)}
@@ -240,6 +242,8 @@ export function IngressProtocolFields({ state, onUpdate }: IngressProtocolFields
         >
           <SecretInput
             id="ing-trojan-pass"
+            revealLabel={t('common.revealSecret')}
+            hideLabel={t('common.hideSecret')}
             placeholder={t('gateways.placeholderPassword')}
             value={state.password}
             onChange={(e) => onUpdate('password', e.target.value)}
@@ -278,6 +282,8 @@ export function IngressProtocolFields({ state, onUpdate }: IngressProtocolFields
         >
           <SecretInput
             id="ing-wg-priv"
+            revealLabel={t('common.revealSecret')}
+            hideLabel={t('common.hideSecret')}
             placeholder={t('gateways.placeholderWgPrivateKey')}
             value={state.wgPrivateKey}
             onChange={(e) => onUpdate('wgPrivateKey', e.target.value)}
@@ -350,6 +356,8 @@ export function IngressProtocolFields({ state, onUpdate }: IngressProtocolFields
       >
         <SecretInput
           id="ing-proxy-pass"
+          revealLabel={t('common.revealSecret')}
+          hideLabel={t('common.hideSecret')}
           placeholder={t('gateways.placeholderPassword')}
           value={state.password}
           onChange={(e) => onUpdate('password', e.target.value)}

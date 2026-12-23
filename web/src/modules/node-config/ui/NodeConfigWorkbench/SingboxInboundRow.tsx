@@ -6,7 +6,7 @@ import { isSingboxInboundUDP } from '../../model/singboxModel';
 import { getProtocolToneClass } from '@/modules/nodes';
 
 export const SINGBOX_INBOUNDS_GRID_COLS_CLASS =
-  'lg:grid-cols-[minmax(130px,1.15fr)_104px_106px_minmax(155px,1.45fr)_minmax(135px,1.15fr)_minmax(115px,0.9fr)_76px]';
+  'lg:grid-cols-[minmax(108px,1.1fr)_88px_90px_minmax(120px,1.35fr)_minmax(106px,1.1fr)_minmax(90px,0.85fr)_68px]';
 
 export interface SingboxInboundRowProps {
   inbound: Schemas['SingboxInboundConfig'];
@@ -74,7 +74,7 @@ export function SingboxInboundRow({
         onEdit();
       }}
       className={cn(
-        'group grid cursor-pointer grid-cols-1 items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-elevated-hover/35 lg:grid',
+        'group grid cursor-pointer grid-cols-1 items-center gap-x-3 gap-y-2 px-4 py-3 transition-colors hover:bg-elevated-hover/35 lg:grid',
         SINGBOX_INBOUNDS_GRID_COLS_CLASS,
       )}
     >

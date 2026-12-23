@@ -112,6 +112,10 @@ export const commonRu = {
     sortAscending: 'По возрастанию',
     sortDescending: 'По убыванию',
   },
+  revealSecret: 'Показать секрет',
+  hideSecret: 'Скрыть секрет',
+  copySecret: 'Копировать секрет',
+  copiedSecret: 'Секрет скопирован',
   chart: {
     peak: 'Пик',
     avgShort: 'Сред.',

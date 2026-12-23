@@ -74,6 +74,8 @@ export function ChangePasswordCard({ onDirtyChange }: ChangePasswordCardProps) {
             <SecretInput
               id="account-current-password"
               name="current_password"
+              revealLabel={t('common.revealSecret')}
+              hideLabel={t('common.hideSecret')}
               value={form.currentPassword}
               onChange={(event) => form.handleCurrentPasswordChange(event.target.value)}
               autoComplete="current-password"
@@ -101,6 +103,8 @@ export function ChangePasswordCard({ onDirtyChange }: ChangePasswordCardProps) {
             <SecretInput
               id="account-new-password"
               name="new_password"
+              revealLabel={t('common.revealSecret')}
+              hideLabel={t('common.hideSecret')}
               value={form.newPassword}
               onChange={(event) => form.handleNewPasswordChange(event.target.value)}
               autoComplete="new-password"
@@ -120,6 +124,8 @@ export function ChangePasswordCard({ onDirtyChange }: ChangePasswordCardProps) {
             <SecretInput
               id="account-confirm-password"
               name="confirm_password"
+              revealLabel={t('common.revealSecret')}
+              hideLabel={t('common.hideSecret')}
               value={form.confirmPassword}
               onChange={(event) => form.handleConfirmPasswordChange(event.target.value)}
               autoComplete="new-password"

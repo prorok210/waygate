@@ -19,7 +19,7 @@ export function BentoDrillButton({
   className,
 }: BentoDrillButtonProps) {
   const sharedClasses = cn(
-    'waygate-touch-target inline-grid size-8 shrink-0 place-items-center rounded-md border',
+    'waygate-touch-target inline-grid size-9 shrink-0 place-items-center rounded-md border md:size-8',
     'transition-[background-color,border-color,color,transform] duration-150 ease-out',
     inActiveChart
       ? 'border-accent-signal/30 bg-badge-inchart/80 text-accent-signal hover:border-accent-signal/50 hover:bg-badge-inchart'

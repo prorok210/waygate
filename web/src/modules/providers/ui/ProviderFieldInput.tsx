@@ -153,6 +153,8 @@ export function ProviderFieldInput({
           <SecretInput
             id={id}
             autoComplete="new-password"
+            revealLabel={t('common.revealSecret')}
+            hideLabel={t('common.hideSecret')}
             hasError={Boolean(error)}
             placeholder={keepCurrent ? '••••••••' : field.placeholder}
             value={value}

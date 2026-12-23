@@ -37,6 +37,8 @@ export function DisableTotpDialog({ open, onOpenChange }: DisableTotpDialogProps
           <SecretInput
             id="disable-totp-password"
             name="password"
+            revealLabel={t('common.revealSecret')}
+            hideLabel={t('common.hideSecret')}
             value={dialog.password}
             onChange={(event) => dialog.setPassword(event.target.value)}
             autoComplete="current-password"
