@@ -89,7 +89,7 @@ test.describe('PR-9 Passkeys / WebAuthn & Soft Lock Re-Auth Modal', () => {
     // Explicitly lock step-up so we still verify 1-touch passkey re-elevation when removing a passkey.
     const lockStatus = await page.evaluate(async () => {
       const match = document.cookie.match(/(?:^|;\s*)waygate_csrf=([^;]+)/);
-      const csrf = match ? decodeURIComponent(match[1]) : '';
+      const csrf = match?.[1] ? decodeURIComponent(match[1]) : '';
       const res = await fetch('/api/v1/auth/step-up/lock', {
         method: 'POST',
         credentials: 'include',
