@@ -37,7 +37,7 @@ Calling `POST /api/v1/auth/step-up` with current credentials — or completing `
 - **Personal access tokens:** `POST /api/v1/api-tokens` (creating a scoped `wg_pat_*` token requires `owner` + step-up; all `/api/v1/api-tokens*` routes are denied to PATs).
 - **TOTP setup & recovery codes:** `POST /api/v1/auth/totp/setup`, `POST /api/v1/auth/totp/enable`, `POST /api/v1/auth/totp/recovery-codes/regenerate`.
 - **Passkeys (WebAuthn):** `POST /api/v1/auth/passkeys/register/begin`, `POST /api/v1/auth/passkeys/register/finish`, and `DELETE /api/v1/auth/passkeys/{id}`. All authenticated passkey routes (including list and step-up) are strictly denied for personal access tokens (`403` + audit).
-- **DNS providers:** `POST`/`PATCH`/`DELETE /api/v1/providers*`, `POST /api/v1/providers/test`, `POST /api/v1/providers/{id}/test`, and `POST /api/v1/providers/zones` when passing inline `config` or omitting `provider_id`.
+- **DNS providers:** `POST`/`PATCH`/`DELETE /api/v1/providers*`, `POST /api/v1/providers/test`, and `POST /api/v1/providers/zones` when passing inline `config` or omitting `provider_id`. (`POST /api/v1/providers/{id}/test` is read-only and does not require step-up.)
 - **Global settings:** `PUT /api/v1/settings/telegram`, and `PUT /api/v1/settings/subscription-page` when enabling or changing `custom_template_html`.
 - **Node security & secrets:** `POST /api/v1/nodes/{id}/core/install`, `POST /api/v1/nodes/{id}/pki/revoke`, `POST /api/v1/nodes/{id}/config/reveal-secrets`, `POST /api/v1/nodes/{id}/config/preview` with `reveal_secrets: true`, and opt-in `raw` core config writes (`POST /api/v1/nodes`, `PATCH /api/v1/nodes/{id}`, `PUT /api/v1/nodes/{id}/config`).
 
@@ -46,7 +46,7 @@ To drop elevated access immediately without logging out, call `POST /api/v1/auth
 Wrong-credential behavior:
 
 - Incorrect current password, TOTP, or passkey assertion on `/auth/step-up`, `/auth/passkeys/step-up/finish`, `/auth/change-password`, `/admins/{id}/reset-password`, or `/auth/totp/{enable,disable}` returns `400` (not `401`) so typos or cancelled/mismatched prompts do not drop active UI sessions.
-- Five consecutive failures in one session across those checks revoke the session (`401 session_revoked` + SSE disconnect).
+- Eight consecutive failures in one session across those checks revoke the session (`401 session_revoked` + SSE disconnect); progressive cooldown starts after 3 failures, and responses report remaining attempts.
 - Repeated TOTP or passkey step-up failures during `/auth/totp`, `/auth/step-up`, or `/auth/passkeys/step-up/finish` apply cross-session per-admin exponential backoff (`429` + `Retry-After`) and emit a deduplicated `critical` alert.
 - Custom DNS provider and Telegram API base URLs default to official origins unless listed in `allowed_custom_api_origins`. Raw core config mode is disabled by default (`allow_unsafe_raw_config: false` -> `403 raw_config_disabled`).
 

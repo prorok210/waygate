@@ -304,7 +304,9 @@ func NewApp(cfg *config.Config, opts ...AppOption) (*App, error) {
 		return nil, err
 	}
 	cleanups = append(cleanups, func() { _ = a.store.Close() })
-	a.initLeaderElector()
+	if err := a.initLeaderElector(); err != nil {
+		return nil, err
+	}
 	a.initPKIRevocationWatcher()
 
 	if err := a.initSettingsAndTelegram(&o); err != nil {
@@ -1210,16 +1212,15 @@ func (a *App) launchBackgroundLoops(runCtx context.Context, adminLn, subLn, tunn
 	if a.shouldRunLeaderGatedLoops() {
 		a.spawnLoop(func() { a.runLeaderGatedLoops(runCtx) })
 	}
-	a.telegramMgr.Start(runCtx)
 }
 
 func (a *App) shouldRunLeaderGatedLoops() bool {
-	return !a.disableMetricsCollector || a.ipMonitor != nil || a.mirrorMgr != nil || a.tlsCertMgr != nil || a.store != nil
+	return !a.disableMetricsCollector || a.ipMonitor != nil || a.mirrorMgr != nil || a.tlsCertMgr != nil || a.telegramMgr != nil || a.store != nil
 }
 
-func (a *App) initLeaderElector() {
+func (a *App) initLeaderElector() error {
 	if a.leaderElector != nil || a.store == nil || a.store.Pool() == nil {
-		return
+		return nil
 	}
 	// Leader election holds a pinned session-level advisory lock on the shared pool;
 	// requires session-mode PostgreSQL (not transaction pooling) and max_conns >= 2.
@@ -1228,10 +1229,10 @@ func (a *App) initLeaderElector() {
 		Logger: a.logger,
 	})
 	if err != nil {
-		a.logger.Warn("failed to initialize leader elector; running background loops without advisory lease", "error", err.Error())
-		return
+		return fmt.Errorf("waygated: init leader elector: %w", err)
 	}
 	a.leaderElector = elector
+	return nil
 }
 
 func (a *App) runLeaderGatedLoops(runCtx context.Context) {
@@ -1247,7 +1248,9 @@ func (a *App) runLeaderGatedLoops(runCtx context.Context) {
 		if !a.disableMetricsCollector {
 			launch(func() { _ = a.collector.Run(leaderCtx) })
 		}
-		launch(func() { _ = a.ipMonitor.Run(leaderCtx, a.listMonitoredNodes) })
+		if a.ipMonitor != nil {
+			launch(func() { _ = a.ipMonitor.Run(leaderCtx, a.listMonitoredNodes) })
+		}
 		launch(func() { a.runSessionCleanupLoop(leaderCtx) })
 		launch(func() { a.runDriftReconcileLoop(leaderCtx) })
 		if a.mirrorMgr != nil {
@@ -1256,6 +1259,13 @@ func (a *App) runLeaderGatedLoops(runCtx context.Context) {
 		}
 		if a.tlsCertMgr != nil {
 			launch(func() { a.tlsCertMgr.RunRenewalLoop(leaderCtx) })
+		}
+		if a.telegramMgr != nil {
+			launch(func() {
+				a.telegramMgr.Start(leaderCtx)
+				<-leaderCtx.Done()
+				a.telegramMgr.Stop()
+			})
 		}
 		wg.Wait()
 	}

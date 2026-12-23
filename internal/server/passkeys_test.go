@@ -456,8 +456,16 @@ func TestPasskeysFullLifecycleSecurityAndPATDenial(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, cloneFinish.Code)
 	assert.Contains(t, cloneFinish.Body.String(), "passkey_clone_detected")
 
-	// 1-touch step-up on the new passkey session updates step_up_expires_at.
+	// Passkey login with UV=true grants the step-up grace window immediately (no double-prompt).
 	newSess := updateSessionFromCookies(&clientSession{}, loginFinishRec)
+	passkeyMeRec := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, newSess)
+	require.Equal(t, http.StatusOK, passkeyMeRec.Code)
+	var passkeyMe MeResponse
+	require.NoError(t, json.Unmarshal(passkeyMeRec.Body.Bytes(), &passkeyMe))
+	assert.Positive(t, passkeyMe.ElevatedSecondsRemaining)
+	require.NotNil(t, passkeyMe.ElevatedUntil)
+
+	// 1-touch step-up on the new passkey session updates step_up_expires_at.
 	suBeginRec := env.doReq(http.MethodPost, "/api/v1/auth/passkeys/step-up/begin", map[string]any{}, newSess)
 	require.Equal(t, http.StatusOK, suBeginRec.Code)
 	var suBegin struct {
@@ -941,4 +949,25 @@ func TestPasskeysStepUpChallengeAndMalformedBackoff(t *testing.T) {
 		}
 	}
 	assert.True(t, sawMalformedAudit)
+}
+
+func TestPasskeyChallengeCapReturns429(t *testing.T) {
+	t.Parallel()
+
+	env := newPasskeyTestEnv(t)
+	ctx := context.Background()
+	exp := env.now.UTC().Add(5 * time.Minute)
+	for i := range store.MaxActiveWebAuthnLoginChallenges {
+		require.NoError(t, env.st.CreateWebAuthnChallenge(ctx, &store.WebAuthnChallenge{
+			ChallengeHash:   "cap-test-hash-" + itoa64(int64(i)),
+			Purpose:         store.WebAuthnPurposeLogin,
+			SessionDataJSON: "{}",
+			ExpiresAt:       exp,
+			CreatedAt:       env.now.UTC(),
+		}, env.now.UTC()))
+	}
+
+	rec := doPasskeyPublicReq(env, "/api/v1/auth/passkeys/login/begin", map[string]any{})
+	require.Equal(t, http.StatusTooManyRequests, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), "too_many_challenges")
 }

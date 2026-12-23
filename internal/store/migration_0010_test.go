@@ -108,9 +108,9 @@ func TestMigration0010UpgradeDedupIndexesAndRetention(t *testing.T) {
 	require.NoError(t, st.Migrate(ctx))
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 18, ver)
+	assert.Equal(t, 19, ver)
 
-	// 3. Verify all expected migration 0010 indexes exist.
+	// 3. Verify all expected migration 0010 indexes exist (idx_metric_samples_sampled_at is dropped by 0019).
 	for _, idxName := range []string{
 		"idx_chains_gateway_id",
 		"idx_alert_events_node_id",
@@ -120,7 +120,6 @@ func TestMigration0010UpgradeDedupIndexesAndRetention(t *testing.T) {
 		"idx_node_tls_certs_dns_provider_id",
 		"uq_alert_events_firing_rule_node",
 		"idx_alert_events_resolved_retention",
-		"idx_metric_samples_sampled_at",
 	} {
 		var count int
 		require.NoError(t, st.pool.QueryRow(ctx,

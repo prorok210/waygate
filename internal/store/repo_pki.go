@@ -46,13 +46,8 @@ func (s *Store) RevokeCertSerial(ctx context.Context, entry *RevokedCertSerial) 
 	if entry == nil {
 		return fmt.Errorf("%w: revoked cert entry is required", ErrInvalidInput)
 	}
-	serial, err := NormalizeCertSerialHex(entry.SerialHex)
-	if err != nil {
+	if _, err := NormalizeCertSerialHex(entry.SerialHex); err != nil {
 		return err
-	}
-	revokedBy := strings.TrimSpace(entry.RevokedBy)
-	if revokedBy == "" {
-		revokedBy = "system"
 	}
 	revokedAt := entry.RevokedAt
 	if revokedAt.IsZero() {
@@ -61,29 +56,28 @@ func (s *Store) RevokeCertSerial(ctx context.Context, entry *RevokedCertSerial) 
 		revokedAt = utcTime(revokedAt)
 	}
 
-	_, err = s.pool.Exec(ctx, `
-		INSERT INTO revoked_cert_serials(serial_hex, subject_cn, reason, revoked_by, revoked_at, expires_at)
-		VALUES($1, $2, $3, $4, $5, $6)
-		ON CONFLICT (serial_hex) DO UPDATE SET
-			subject_cn = CASE WHEN EXCLUDED.subject_cn <> '' THEN EXCLUDED.subject_cn ELSE revoked_cert_serials.subject_cn END,
-			reason     = CASE WHEN EXCLUDED.reason <> '' THEN EXCLUDED.reason ELSE revoked_cert_serials.reason END,
-			revoked_by = EXCLUDED.revoked_by,
-			revoked_at = EXCLUDED.revoked_at,
-			expires_at = COALESCE(EXCLUDED.expires_at, revoked_cert_serials.expires_at)`,
-		serial,
-		strings.TrimSpace(entry.SubjectCN),
-		strings.TrimSpace(entry.Reason),
-		revokedBy,
-		revokedAt,
-		utcPtrTime(entry.ExpiresAt),
-	)
+	tx, err := s.pool.Begin(ctx)
 	if err != nil {
-		return mapDBError("store: revoke cert serial", err)
+		return fmt.Errorf("store: begin revoke cert serial tx: %w", err)
 	}
-	entry.SerialHex = serial
-	entry.RevokedBy = revokedBy
-	entry.RevokedAt = revokedAt
-	_, _ = s.pool.Exec(ctx, `SELECT pg_notify(`+pkiRevocationChannelExpr+`, $1)`, serial)
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(ctx)
+		}
+	}()
+
+	entries := []RevokedCertSerial{*entry}
+	if err := revokeSerialListTx(ctx, tx, 0, entries, revokedAt, false); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("store: commit revoke cert serial tx: %w", err)
+	}
+	committed = true
+	entry.SerialHex = entries[0].SerialHex
+	entry.RevokedBy = entries[0].RevokedBy
+	entry.RevokedAt = entries[0].RevokedAt
 	return nil
 }
 
