@@ -1917,10 +1917,6 @@ func validateAgentAddr(addr string) (string, error) {
 	return cluster.ValidateAgentAddr(addr)
 }
 
-func validateShortID(sid string) error {
-	return cluster.ValidateShortID(sid)
-}
-
 func validateSafeName(raw string, maxLen int, field string) (string, error) {
 	return cluster.ValidateSafeName(raw, maxLen, field)
 }
