@@ -213,6 +213,26 @@
         "$ref": "../services/core/story-docs/ui-telemetrychart.json#/components/ui-telemetrychart"
       }
     },
+    "account-totpsecuritycard": {
+      "id": "account-totpsecuritycard",
+      "name": "TotpSecurityCard",
+      "docgen": {
+        "$ref": "../services/core/docgen/account-totpsecuritycard.json#/components/account-totpsecuritycard"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/account-totpsecuritycard.json#/components/account-totpsecuritycard"
+      }
+    },
+    "settings-apitokenssettingstab": {
+      "id": "settings-apitokenssettingstab",
+      "name": "ApiTokensSettingsTab",
+      "docgen": {
+        "$ref": "../services/core/docgen/settings-apitokenssettingstab.json#/components/settings-apitokenssettingstab"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/settings-apitokenssettingstab.json#/components/settings-apitokenssettingstab"
+      }
+    },
     "audit-auditfiltersbar": {
       "id": "audit-auditfiltersbar",
       "name": "AuditFiltersBar",
