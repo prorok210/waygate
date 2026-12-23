@@ -149,9 +149,6 @@ var patRouteScopes = map[string]map[string]string{
 	"/api/v1/alerts/rules": {
 		http.MethodGet: auth.ScopeReadAlerts,
 	},
-	"/api/v1/alerts/rules/{id}": {
-		http.MethodGet: auth.ScopeReadAlerts,
-	},
 	"/api/v1/alerts/events": {
 		http.MethodGet: auth.ScopeReadAlerts,
 	},

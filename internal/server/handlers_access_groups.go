@@ -142,6 +142,7 @@ func (s *Server) handleCreateAccessGroup(w http.ResponseWriter, r *http.Request,
 			writeError(w, http.StatusBadRequest, "bad_request", "invalid access group input")
 			return
 		}
+		s.effectiveLogger().ErrorContext(r.Context(), "failed to create access group", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", "failed to create access group")
 		return
 	}

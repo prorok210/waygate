@@ -97,7 +97,7 @@ func (s *Server) routeSubscriptionsBulk(w http.ResponseWriter, r *http.Request) 
 
 	_, chainUpdates, err := s.prepareBulkChainUpdates(r.Context(), spec)
 	if err != nil {
-		writeBulkUpdateError(w, err, "failed to prepare bulk update")
+		s.writeBulkUpdateError(r.Context(), w, err, "failed to prepare bulk update")
 		return
 	}
 
@@ -105,7 +105,7 @@ func (s *Server) routeSubscriptionsBulk(w http.ResponseWriter, r *http.Request) 
 	mutateFn := buildBulkMutator(spec, now)
 	updated, err := s.store.ApplySubscriptionsBulkUpdate(r.Context(), spec.ids, mutateFn, chainUpdates)
 	if err != nil {
-		writeBulkUpdateError(w, err, "failed to apply bulk update")
+		s.writeBulkUpdateError(r.Context(), w, err, "failed to apply bulk update")
 		return
 	}
 
@@ -122,7 +122,7 @@ func (s *Server) routeSubscriptionsBulk(w http.ResponseWriter, r *http.Request) 
 	})
 }
 
-func writeBulkUpdateError(w http.ResponseWriter, err error, fallback string) {
+func (s *Server) writeBulkUpdateError(ctx context.Context, w http.ResponseWriter, err error, fallback string) {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeError(w, http.StatusNotFound, "not_found", "one or more subscriptions or chains not found")
@@ -131,6 +131,7 @@ func writeBulkUpdateError(w http.ResponseWriter, err error, fallback string) {
 	case errors.Is(err, store.ErrConflict):
 		writeError(w, http.StatusConflict, "conflict", "bulk subscription update conflicted")
 	default:
+		s.effectiveLogger().ErrorContext(ctx, "failed to apply bulk subscription update", "error", err)
 		writeError(w, http.StatusInternalServerError, "internal_error", fallback)
 	}
 }

@@ -281,8 +281,21 @@ func TestAPITokenRoleCeilingEnforcement(t *testing.T) {
 	var opNode NodeDTO
 	require.NoError(t, json.Unmarshal(opNodeRec.Body.Bytes(), &opNode))
 
+	// Config reveal is blocked for all PATs by the strict route deny-list.
 	ownerOnlyRec := env.doBearer(http.MethodPost, "/api/v1/nodes/"+strconv.FormatInt(opNode.ID, 10)+"/config/reveal-secrets", opPAT.Token, map[string]any{})
 	assert.Equal(t, http.StatusForbidden, ownerOnlyRec.Code)
+
+	// Explicitly verify RoleAtLeast blocks an operator PAT from a RoleOwner route policy.
+	assert.False(t, auth.RoleAtLeast(auth.RoleOperator, auth.RoleOwner))
+	ownerMux := http.NewServeMux()
+	env.srv.handleRoute(ownerMux, "/api/v1/nodes", routePolicy{http.MethodGet: auth.RoleOwner}, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	roleReq := httptest.NewRequest(http.MethodGet, "/api/v1/nodes", nil)
+	roleReq.Header.Set("Authorization", "Bearer "+opPAT.Token)
+	roleRec := httptest.NewRecorder()
+	ownerMux.ServeHTTP(roleRec, roleReq)
+	assert.Equal(t, http.StatusForbidden, roleRec.Code)
 
 	// Demoting an admin below an existing token's role immediately caps the token's effective role.
 	opAdminPAT, _, err := env.srv.Auth().CreateAPIToken(ctx, auth.CreateAPITokenParams{

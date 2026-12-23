@@ -510,13 +510,6 @@ func (s *Server) registerAuthRoutes(m *http.ServeMux) {
 }
 
 func (s *Server) registerClusterRoutes(m *http.ServeMux) {
-	readOpWrite := routePolicy{
-		http.MethodGet:    auth.RoleViewer,
-		http.MethodPost:   auth.RoleOperator,
-		http.MethodPatch:  auth.RoleOperator,
-		http.MethodPut:    auth.RoleOperator,
-		http.MethodDelete: auth.RoleOperator,
-	}
 	readOnly := routePolicy{http.MethodGet: auth.RoleViewer}
 	opPost := routePolicy{http.MethodPost: auth.RoleOperator}
 	opDelete := routePolicy{http.MethodDelete: auth.RoleOperator}
@@ -564,7 +557,7 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	s.handleRoute(m, "/api/v1/metrics/summary", readOnly, s.routeMetricsSummary)
 	s.handleRoute(m, "/api/v1/metrics/timeseries", readOnly, s.routeMetricsTimeseries)
 	s.handleRoute(m, "/api/v1/alerts/rules", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeAlertRules)
-	s.handleRoute(m, "/api/v1/alerts/rules/{id}", readOpWrite, s.routeAlertRuleByID)
+	s.handleRoute(m, "/api/v1/alerts/rules/{id}", routePolicy{http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeAlertRuleByID)
 	s.handleRoute(m, "/api/v1/alerts/events", readOnly, s.routeAlertEvents)
 	s.handleRoute(m, "/api/v1/alerts/mutes", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeAlertMutes)
 	s.handleRoute(m, "/api/v1/alerts/mutes/{id}", opDelete, s.routeAlertMuteByID)
