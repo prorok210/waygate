@@ -1,0 +1,263 @@
+{
+  "components": {
+    "subscriptions-subscriptiondeliverydrawer": {
+      "id": "subscriptions-subscriptiondeliverydrawer",
+      "path": "./src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.stories.tsx",
+      "name": "SubscriptionDeliveryDrawer",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "SubscriptionDeliveryDrawer",
+        "exportName": "SubscriptionDeliveryDrawer",
+        "filePath": "src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.tsx",
+        "props": {
+          "open": {
+            "name": "open",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionDeliveryDrawerProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionDeliveryDrawerProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.tsx"
+              }
+            ]
+          },
+          "onOpenChange": {
+            "name": "onOpenChange",
+            "required": true,
+            "type": {
+              "name": "(open: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionDeliveryDrawerProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionDeliveryDrawerProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.tsx"
+              }
+            ]
+          },
+          "subscriptionId": {
+            "name": "subscriptionId",
+            "required": true,
+            "type": {
+              "name": "number | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionDeliveryDrawerProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionDeliveryDrawerProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.tsx"
+              }
+            ]
+          },
+          "initialSubscription": {
+            "name": "initialSubscription",
+            "required": false,
+            "type": {
+              "name": "{ chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; } | null | undefined"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionDeliveryDrawerProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionDeliveryDrawerProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.tsx"
+              }
+            ]
+          },
+          "chains": {
+            "name": "chains",
+            "required": false,
+            "type": {
+              "name": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]",
+              "element": {
+                "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionDeliveryDrawerProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionDeliveryDrawerProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.tsx"
+              }
+            ]
+          },
+          "nodes": {
+            "name": "nodes",
+            "required": false,
+            "type": {
+              "name": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }[]",
+              "element": {
+                "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionDeliveryDrawerProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionDeliveryDrawerProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.tsx"
+              }
+            ]
+          },
+          "onEditSubscription": {
+            "name": "onEditSubscription",
+            "required": false,
+            "type": {
+              "name": "(sub: { chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionDeliveryDrawerProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionDeliveryDrawerProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "open": {
+          "name": "open",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onOpenChange": {
+          "name": "onOpenChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(open: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(open: boolean) => void"
+            }
+          }
+        },
+        "subscriptionId": {
+          "name": "subscriptionId",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "number | null"
+          },
+          "table": {
+            "type": {
+              "summary": "number | null"
+            }
+          }
+        },
+        "initialSubscription": {
+          "name": "initialSubscription",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; } | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "{ chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; } | null | undefined"
+            }
+          }
+        },
+        "chains": {
+          "name": "chains",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]"
+            }
+          }
+        },
+        "nodes": {
+          "name": "nodes",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }[]"
+            }
+          }
+        },
+        "onEditSubscription": {
+          "name": "onEditSubscription",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(sub: { chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(sub: { chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; }) => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}
