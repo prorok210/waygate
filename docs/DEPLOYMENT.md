@@ -13,7 +13,7 @@ Each tagged release (`v*`) on [GitHub Releases](https://github.com/prorok210/way
 - **Linux `.tar.gz` archives** (`linux/amd64`, `linux/arm64`) with static binaries (`CGO_ENABLED=0`), example config, systemd unit, and `SHA256SUMS`.
 - **`.deb` and `.rpm` packages** for `waygated` and `waygate-agent`.
 - **Node installer script:** [`scripts/install-agent.sh`](../scripts/install-agent.sh) (also attached to each release).
-- **Multi-arch container images (GHCR):** `ghcr.io/prorok210/waygated` and `ghcr.io/prorok210/waygate-agent` (latest release tag: `v0.12.0`).
+- **Multi-arch container images (GHCR):** `ghcr.io/prorok210/waygated` and `ghcr.io/prorok210/waygate-agent` (check [GitHub Releases](https://github.com/prorok210/waygate/releases) for the latest matching release tag).
 
 ---
 
@@ -24,6 +24,7 @@ Each tagged release (`v*`) on [GitHub Releases](https://github.com/prorok210/way
 Before starting `waygated`, confirm PostgreSQL access and review listener and encryption file settings:
 
 - **PostgreSQL 16+** (17 recommended). Supply the DSN via `WAYGATE_DATABASE_URL`, `WAYGATE_DATABASE_URL_FILE` (or `database.url_file`, a regular `0600` file with no symlinks), `DATABASE_URL`, or `database.url` (`url` and `url_file` are mutually exclusive). Use TLS (`sslmode=require` or `verify-full`) for remote databases; `waygated` logs a warning when a non-loopback DSN uses `sslmode=disable`.
+  > **Warning:** Active-Standby leader election pins one PostgreSQL connection for a session-level advisory lock. Keep `database.max_conns >= 2` (default `25`) and connect directly or through a **session-mode** pooler — transaction-mode poolers (such as PgBouncer transaction pooling) are unsupported.
 - **Reference config:** [`configs/waygated.example.json`](../configs/waygated.example.json). `agent_tunnel_listen` is disabled (`""`) by default in `waygated`, set to `127.0.0.1:9443` in the example config (for placing behind an L4 or `wss://` proxy), and set to `0.0.0.0:9443` in Docker Compose and bare-metal `tls://` setups without an L4 proxy.
 - **State & encryption files:** `master.key` (`0600`, no symlinks) and internal PKI files under `pki/` (`0700`/`0600`) default inside `data_dir` (`/var/lib/waygate`).
 - **Custom API base URLs (`allowed_custom_api_origins`):** Cloudflare DNS and Telegram default to their official origins (`https://api.cloudflare.com`, `https://api.telegram.org`). To route through a custom HTTPS proxy origin, list canonical HTTPS origins (`https://host[:port]`, no path or query) in `allowed_custom_api_origins` or `WAYGATE_ALLOWED_CUSTOM_API_ORIGINS` (CSV).
@@ -37,7 +38,7 @@ JSON config fields can be overridden via environment variables. Note that Postgr
 | Config & state | `WAYGATE_CONFIG`, `WAYGATE_DATA_DIR`, `WAYGATE_MASTER_KEY_PATH`, `WAYGATE_PKI_DIR`, `WAYGATE_PREVIOUS_MASTER_KEY_PATH`, `WAYGATE_CRYPTO_STRICT_V2` |
 | Database DSN & pool | `WAYGATE_DATABASE_URL`, `WAYGATE_DATABASE_URL_FILE`, `DATABASE_URL` (fallback), `WAYGATE_DB_MAX_CONNS`, `WAYGATE_DB_MIN_CONNS`, `WAYGATE_DB_MAX_CONN_LIFETIME_SEC`, `WAYGATE_DB_MAX_CONN_IDLE_SEC`, `WAYGATE_DB_CONNECT_TIMEOUT_SEC`, `WAYGATE_DB_AUTO_MIGRATE` |
 | Listeners & subscriptions | `WAYGATE_ADMIN_LISTEN`, `WAYGATE_SUB_LISTEN`, `WAYGATE_AGENT_TUNNEL_LISTEN`, `WAYGATE_AGENT_TUNNEL_PUBLIC_URL`, `WAYGATE_SUB_BASE_URL`, `WAYGATE_SUB_MIRROR_URLS` (CSV), `WAYGATE_SUB_PREFIX`, `WAYGATE_PROFILE_TITLE`, `WAYGATE_PROFILE_UPDATE_HOURS`, `WAYGATE_SUB_PAGE_TEMPLATE_FILE` |
-| Security & proxies | `WAYGATE_SESSION_TTL_HOURS`, `WAYGATE_SECURE_COOKIES`, `WAYGATE_TRUST_PROXY_CLIENT`, `WAYGATE_TRUSTED_PROXIES` (CSV CIDRs), `WAYGATE_ALLOW_UNSAFE_RAW_CONFIG`, `WAYGATE_ALLOWED_CUSTOM_API_ORIGINS` (CSV origins) |
+| Security & proxies | `WAYGATE_SESSION_TTL_HOURS`, `WAYGATE_SESSION_MAX_TTL_HOURS`, `WAYGATE_SECURE_COOKIES`, `WAYGATE_WEBAUTHN_RP_ID`, `WAYGATE_WEBAUTHN_RP_ORIGINS` (CSV origins), `WAYGATE_WEBAUTHN_RP_NAME`, `WAYGATE_TRUST_PROXY_CLIENT`, `WAYGATE_TRUSTED_PROXIES` (CSV CIDRs), `WAYGATE_ALLOW_UNSAFE_RAW_CONFIG`, `WAYGATE_ALLOWED_CUSTOM_API_ORIGINS` (CSV origins) |
 | Polling & probes | `WAYGATE_METRICS_INTERVAL_SEC`, `WAYGATE_METRICS_RETENTION_DAYS`, `WAYGATE_IP_CHECK_INTERVAL_SEC`, `WAYGATE_AGENT_TIMEOUT_SEC`, `WAYGATE_PROBE_URL`, `WAYGATE_TRANSIT_PAYLOAD_PROBE_INTERVAL_SEC`, `WAYGATE_TRANSIT_PAYLOAD_PROBE_BYTES`, `WAYGATE_TRANSIT_PAYLOAD_PROBE_URL` |
 | Telegram & webhooks | `WAYGATE_TELEGRAM_ENABLED`, `WAYGATE_TELEGRAM_BOT_TOKEN_FILE`, `WAYGATE_TELEGRAM_ALLOWED_CHAT_IDS`, `WAYGATE_TELEGRAM_ALLOWED_USER_IDS`, `WAYGATE_TELEGRAM_API_BASE_URL`, `WAYGATE_SECURITY_WEBHOOK_ENABLED`, `WAYGATE_SECURITY_WEBHOOK_SECRET_FILE`, `WAYGATE_SECURITY_WEBHOOK_SECRET`, `WAYGATE_SECURITY_WEBHOOK_RATE_LIMIT_PER_MIN` |
 
@@ -52,6 +53,15 @@ JSON config fields can be overridden via environment variables. Note that Postgr
 | Proxy cores | `xray_grpc_addr` / `clash_api` | `127.0.0.1:10085` / `127.0.0.1:9090` | Loopback only | Local traffic stats and live user sync |
 
 `admin_listen`, `sub_listen`, and `agent_tunnel_listen` cannot overlap. When enabling the reverse-tunnel listener, set `agent_tunnel_public_url` to `tls://tunnel.example.com:9443` or `wss://tunnel.example.com/agent/tunnel`.
+
+### WebAuthn / Passkeys
+
+Passkeys are enabled when both `webauthn_rp_id` (`WAYGATE_WEBAUTHN_RP_ID`) and `webauthn_rp_origins` (`WAYGATE_WEBAUTHN_RP_ORIGINS`) are configured together:
+
+- **`webauthn_rp_id`:** A bare domain name matching your console host (no scheme, port, path, wildcard, trailing dot, or IP address), or `localhost` for local testing.
+- **`webauthn_rp_origins`:** Explicit comma-separated origins (up to 16) matching `webauthn_rp_id` or its subdomains, using `https://` (`http://` is permitted only for `localhost` and `*.localhost`). Example: `https://panel.example.com`.
+- **`webauthn_rp_name`:** Optional relying-party display label shown in browser/authenticator prompts (defaults to `"Waygate"`).
+- **Session lifetimes:** `session_ttl_hours` sets the sliding idle timeout (default `24`, range `1..720`), while `session_max_ttl_hours` sets the hard absolute limit from login (default `168` / 7 days, range `1..2160`, must be `>= session_ttl_hours`).
 
 ### Initial Bootstrap
 
@@ -77,6 +87,8 @@ All subcommands accepting `--config` honor `WAYGATE_CONFIG`; `pki` subcommands a
 - `waygated reality keygen [--json]` — generate an X25519 REALITY keypair and 16-hex-char `short_id`.
 - `waygated admin init --username <user> [--role owner|operator|viewer] [--password-stdin | --password-file <0600-path>] [--config <path>]` — create an administrator (default role `owner`).
 - `waygated admin reset-password --username <user> [--password-stdin | --password-file <0600-path>] [--config <path>]` — reset an admin password and revoke active sessions.
+- `waygated auth reset-totp --username <user> [--config <path>] [--json]` — disable TOTP 2FA, clear recovery codes, revoke active sessions, notify live control-plane instances to clear lockouts, and record a `cli:break-glass` audit entry.
+- `waygated auth unlock-admin --username <user> [--config <path>] [--json]` — prune expired sessions, notify live control-plane instances to clear in-memory login/TOTP/step-up backoff counters for `<user>`, and record a `cli:break-glass` audit entry.
 - `waygated migrate [--config <path>]` — apply pending PostgreSQL migrations under an advisory lock and exit.
 - `waygated serve [--config <path>] [--allow-unsafe-raw-config]` — run control-plane listeners, metrics, alerts, reconciliation, and Telegram integration.
 
@@ -134,11 +146,11 @@ Run from the repository root:
 ./scripts/quickstart.sh
 ```
 
-The script checks Docker and Compose, creates `0700` `deploy/docker/secrets/` and `deploy/docker/data/` directories (refusing symlinks), generates `postgres.password`, `database.url`, and a 32-byte `master.key` (`0600`), sets UID `65532:65532` ownership on Linux automatically, seeds `master.key` into the `waygate_state` volume if empty, pulls the pinned PostgreSQL 17 image and builds `waygated` locally as `waygate/waygated:local` (pass `--pull` with a schema-compatible `WAYGATE_IMAGE` to pull pinned PostgreSQL 17 and `waygated` images instead), runs `pki init` if needed, starts the stack, and waits for `/api/v1/health`.
+The script checks Docker and Compose, initializes private secret and data directories, generates `master.key` and database credentials, initializes the internal PKI, builds `waygated` locally (or pulls a schema-compatible `WAYGATE_IMAGE` with `--pull`), starts PostgreSQL 17 and `waygated`, and waits for `/api/v1/health`.
 
 Manual Compose details ([`deploy/docker/docker-compose.yml`](../deploy/docker/docker-compose.yml), [`deploy/docker/.env.example`](../deploy/docker/.env.example), [`deploy/docker/waygated.docker.json`](../deploy/docker/waygated.docker.json)):
 
-- Runs digest-pinned PostgreSQL 17 alongside `waygate/waygated:local` (built from this checkout so it matches `waygated.docker.json`) with `read_only: true`, `tmpfs: [/tmp]`, `cap_drop: [ALL]`, `no-new-privileges:true`, `mem_limit: 768m`, and `GOMEMLIMIT=512MiB`. Set `WAYGATE_IMAGE` to a published GHCR tag only when its config schema matches `waygated.docker.json`; `v0.12.0` predates `allowed_custom_api_origins` and `crypto` and will reject `main`'s file.
+- Runs digest-pinned PostgreSQL 17 alongside `waygate/waygated:local` (built from this checkout so it matches `waygated.docker.json`) with `read_only: true`, `tmpfs: [/tmp]`, `cap_drop: [ALL]`, `no-new-privileges:true`, `mem_limit: 768m`, and `GOMEMLIMIT=512MiB`. Set `WAYGATE_IMAGE` in `deploy/docker/.env` to a published GHCR tag only when its config schema matches `deploy/docker/waygated.docker.json`.
 - Loads DB credentials from secret files (`POSTGRES_PASSWORD_FILE` and `database.url_file` -> `/run/secrets/waygate_db_url`). If setting up manually on Linux without `quickstart.sh`, run `chmod 600` on both files and `chown 65532:65532 ./secrets/database.url`.
 - Publishes `127.0.0.1:8090` (Admin/UI), `127.0.0.1:8091` (Subscriptions), and `0.0.0.0:9443` (reverse tunnel).
 - Startup logs a warning that `postgres:5432` uses `sslmode=disable`; this is normal on the isolated Compose bridge network.
@@ -161,6 +173,7 @@ Packages create system accounts, directories, tmpfiles rules, systemd units, and
 
 - [`deploy/systemd/waygated.service`](../deploy/systemd/waygated.service) runs as `waygate:waygate` with `ReadWritePaths=/var/lib/waygate`, `ReadOnlyPaths=/etc/waygate`, `MemoryHigh=512M`, `MemoryMax=768M`, `MemorySwapMax=0`, and `GOMEMLIMIT=512MiB`. Keep secret files (`0600 waygate:waygate`) in `/etc/waygate/`: `database.url`, `telegram.token` (if enabled), and `security-webhook.secret` (if enabled). Raw core config mode is off by default (`allow_unsafe_raw_config: false`).
 - [`deploy/systemd/waygate-agent.service`](../deploy/systemd/waygate-agent.service) runs as `waygate-agent:waygate-agent` with `CAP_NET_BIND_SERVICE` so managed cores and mirrors can bind `:443` without root.
+  > **Note (upcoming PKI layout):** Current packaged units store node mTLS files under read-only `/etc/waygate-agent/pki`. The upcoming move to writable `/var/lib/waygate-agent/pki` allows automatic certificate renewal to write rotated certs under `ProtectSystem=strict`.
 
 ---
 
@@ -297,7 +310,7 @@ tunnel.example.com {
 - **Web UI (`owner` + step-up):** Open **Node -> Overview -> Revoke certificate**. Works for online and offline nodes. After revocation, the dialog offers **Create Join Token / Re-enroll** (without reusing `node_name`, so rename or delete the old node first if you want the same name).
 - **Admin API (`owner` + step-up):** `POST /api/v1/nodes/{id}/pki/revoke` with optional `{"serial_hex": "...", "reason": "..."}`.
 - **CLI:** `waygated pki revoke --config /etc/waygate/waygated.json --serial <hex> --cn <agent-id> --reason "key rotation"`.
-- Revocation persists in PostgreSQL, broadcasts over `LISTEN/NOTIFY`, drops live tunnel sessions presenting that serial immediately, and rejects future handshakes.
+- Revocation persists in PostgreSQL, propagates to running control-plane instances, immediately drops live tunnel sessions presenting that serial, and rejects future handshakes.
 - To re-enroll, generate a fresh join token and re-run `waygate-agent join` (or `install-agent.sh`) with `--server` and `--ca-sha256`.
 - Both `waygated` and `waygate-agent` hot-reload certificates and CA bundles on `SIGHUP` (`systemctl reload ...`).
 
@@ -329,11 +342,20 @@ Back up at the PostgreSQL and secret-file layers (there is no in-app dump endpoi
 3. For `wss://`, check that the proxy forwards `Upgrade` and `Connection "upgrade"` on `/agent/tunnel` with long read/send timeouts and trusts `/etc/waygate/ca.crt`.
 4. Confirm `--ca-sha256` matches the current `ca.crt` fingerprint; regenerate the command in **Nodes -> Add Node** if the CA was re-initialized.
 
+### System self-checks (**Settings -> System**)
+
+Before digging through logs, open **Settings -> System** for built-in diagnostics:
+
+- **Runtime & Database cards:** Verify `waygated` version, embedded UI status, PostgreSQL version, applied schema version, and connection pool usage (`max_conns >= 2`).
+- **Proxy & TLS Self-Check** (`operator`/`owner`, `GET /api/v1/system/proxy-check`): Confirms detected client IP, whether the request arrived via a trusted proxy, effective HTTPS detection, and resolved `Secure` cookie state. Flags `forwarded_headers_untrusted`, `trust_proxy_without_forwarded_headers`, `insecure_transport`, `secure_cookies_never`, and `secure_cookies_always_over_http`.
+- **Encryption Health** (`operator`/`owner`, `GET /api/v1/system/encryption-health`): Reports active key ID, keyring size, `strict_v2` status, and any remaining legacy `v1:` rows per column.
+
 ### `403` CSRF errors or login loop behind Nginx/Caddy
 
-1. Enable `trust_proxy_client: true` and list the proxy IP or CIDR in `trusted_proxies` (for host Nginx/Caddy in front of Docker Compose, add the Docker bridge subnet such as `172.16.0.0/12`).
-2. Forward `Host`, `X-Forwarded-Proto $scheme`, and `X-Forwarded-For` consistently.
-3. If testing over plain HTTP locally, keep `secure_cookies: "auto"` (or `"never"` only on isolated loopback). Using `"always"` over plain HTTP causes browsers to drop the `waygate_session` cookie and loop back to login.
+1. Check **Settings -> System -> Proxy & TLS Self-Check** (if signed in via SSH tunnel) to see whether forwarded headers and HTTPS are recognized.
+2. Enable `trust_proxy_client: true` and list the proxy IP or CIDR in `trusted_proxies` (for host Nginx/Caddy in front of Docker Compose, add the Docker bridge subnet such as `172.16.0.0/12`).
+3. Forward `Host`, `X-Forwarded-Proto $scheme`, and `X-Forwarded-For` consistently.
+4. If testing over plain HTTP locally, keep `secure_cookies: "auto"` (or `"never"` only on isolated loopback). Using `"always"` over plain HTTP causes browsers to drop the `waygate_session` cookie and loop back to login.
 
 ### Live updates (SSE) stay stuck polling
 
@@ -349,9 +371,10 @@ Reverse proxies often buffer `text/event-stream` responses. Disable buffering on
 
 ### Locked-out admin password or lost 2FA device
 
-- **Forgotten password:** Run `waygated admin reset-password --config /etc/waygate/waygated.json --username <user>` (works inside Docker via `docker compose run --rm -it waygated admin reset-password --username <user>`). This updates the password and revokes existing sessions.
+- **Forgotten password:** Run `waygated admin reset-password --config /etc/waygate/waygated.json --username <user>` (in Docker Compose: `docker compose run --rm -it waygated admin reset-password --username <user>`). This updates the password and revokes existing sessions.
+- **Rate-limited or backed-off account:** Run `waygated auth unlock-admin --config /etc/waygate/waygated.json --username <user>` (in Docker Compose: `docker compose run --rm waygated auth unlock-admin --username <user>`). This prunes expired sessions and clears in-memory login, TOTP, and step-up backoff counters on running instances.
 - **Lost authenticator app:** Sign in with one of your single-use recovery codes (`XXXX-XXXX-XXXX-XXXX`).
-- **Lost both authenticator app and recovery codes:** There is currently no CLI subcommand for disabling TOTP. Connect to PostgreSQL as an operator with DB access, run `BEGIN; UPDATE admins SET totp_enabled = FALSE, totp_secret_enc = '', totp_last_step = -1, recovery_hashes_json = '[]', updated_at = NOW() WHERE LOWER(username) = LOWER('<user>'); DELETE FROM sessions WHERE admin_id = (SELECT id FROM admins WHERE LOWER(username) = LOWER('<user>')); COMMIT;`, sign in with your password, and immediately re-enable 2FA.
+- **Lost both authenticator app and recovery codes:** Run `waygated auth reset-totp --config /etc/waygate/waygated.json --username <user>` (in Docker Compose: `docker compose run --rm waygated auth reset-totp --username <user>`). This disables TOTP, clears recovery codes, revokes active sessions, clears lockouts, and writes a `cli:break-glass` audit entry. Sign in with your password and immediately re-enable 2FA.
 
 ---
 
