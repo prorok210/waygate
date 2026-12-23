@@ -124,6 +124,23 @@
             },
             " />;"
           ]
+        },
+        "modules-routingprofiles-routingprofilestab--singbox-profile-drawer": {
+          "id": "modules-routingprofiles-routingprofilestab--singbox-profile-drawer",
+          "name": "Singbox Profile Drawer",
+          "snippet": "const SingboxProfileDrawer = () => <RoutingProfilesTab />;",
+          "template": [
+            "const SingboxProfileDrawer = () => <RoutingProfilesTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
         }
       }
     }
