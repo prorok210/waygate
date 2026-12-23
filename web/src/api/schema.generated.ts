@@ -2984,6 +2984,20 @@ export type components = {
              */
             reason?: string;
             /**
+             * @description Optional node IDs whose automatic rollback failed after a partial cluster apply failure.
+             * @example [
+             *       2
+             *     ]
+             */
+            rollback_failed_nodes?: number[];
+            /**
+             * @description Optional node IDs rolled back after a partial cluster apply failure.
+             * @example [
+             *       1
+             *     ]
+             */
+            rolled_back_nodes?: number[];
+            /**
              * @description Optional upstream node IDs skipped because a downstream hop failed during a partial cluster apply.
              * @example [
              *       4

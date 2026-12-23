@@ -72,6 +72,12 @@ func (s *Server) writeClusterApplyReconcileError(w http.ResponseWriter, r *http.
 		if len(res.SkippedNodes) > 0 {
 			env.SkippedNodes = append([]int64(nil), res.SkippedNodes...)
 		}
+		if len(res.RolledBackNodes) > 0 {
+			env.RolledBackNodes = append([]int64(nil), res.RolledBackNodes...)
+		}
+		if len(res.RollbackFailedNodes) > 0 {
+			env.RollbackFailedNodes = append([]int64(nil), res.RollbackFailedNodes...)
+		}
 	}
 	writeJSON(w, http.StatusBadGateway, env)
 }

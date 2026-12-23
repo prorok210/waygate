@@ -23,24 +23,34 @@ type rollbackRecordingCoreAgent struct {
 
 	rbMu            sync.Mutex
 	onApply         func(ctx context.Context, req *proto.ApplyCoreConfigRequest) error
+	onApplyResp     func(ctx context.Context, req *proto.ApplyCoreConfigRequest) (*proto.ApplyCoreConfigResponse, error)
 	applyLog        *[]string
 	logMu           *sync.Mutex
 	seenErrs        []error
 	seenHasDeadline []bool
+	seenDeadlines   []time.Time
 }
 
 func (a *rollbackRecordingCoreAgent) ApplyCoreConfig(ctx context.Context, req *proto.ApplyCoreConfigRequest) (*proto.ApplyCoreConfigResponse, error) {
-	_, hasDeadline := ctx.Deadline()
+	dl, hasDeadline := ctx.Deadline()
 	a.rbMu.Lock()
 	hook := a.onApply
+	respHook := a.onApplyResp
 	a.seenErrs = append(a.seenErrs, ctx.Err())
 	a.seenHasDeadline = append(a.seenHasDeadline, hasDeadline)
+	a.seenDeadlines = append(a.seenDeadlines, dl)
 	a.rbMu.Unlock()
 
 	if a.logMu != nil && a.applyLog != nil {
 		a.logMu.Lock()
 		*a.applyLog = append(*a.applyLog, a.name+":"+req.ExpectedHash[:8])
 		a.logMu.Unlock()
+	}
+	if respHook != nil {
+		resp, err := respHook(ctx, req)
+		if resp != nil || err != nil {
+			return resp, err
+		}
 	}
 	if hook != nil {
 		if err := hook(ctx, req); err != nil {
@@ -421,4 +431,190 @@ func TestDAGWaveRollbackRunsWithBoundedContextAfterParentCancel(t *testing.T) {
 	exitAgent.rbMu.Unlock()
 	assert.True(t, hasDeadline, "rollback context must have a bounded deadline")
 	assert.NoError(t, rbErr, "rollback context must not be canceled when parent context expired")
+}
+
+func TestDAGWaveRollbackSiblingCompletesWhenPeerHangsAndEarlierWaveGetsFreshBudget(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	exit := seedChainNode(t, st, box, "par-exit", "127.0.0.1:29961", "198.51.100.161", "", "10.250.0.161", false)
+	relayA := seedChainNode(t, st, box, "par-relay-a", "127.0.0.1:29962", "198.51.100.162", "", "10.250.0.162", false)
+	relayB := seedChainNode(t, st, box, "par-relay-b", "127.0.0.1:29963", "198.51.100.163", "", "10.250.0.163", false)
+	entryA := seedChainNode(t, st, box, "par-entry-a", "127.0.0.1:29964", "198.51.100.164", "", "10.250.0.164", false)
+	entryB := seedChainNode(t, st, box, "par-entry-b", "127.0.0.1:29965", "198.51.100.165", "", "10.250.0.165", false)
+
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name: "par-chain-a", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryA.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &relayA.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}))
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name: "par-chain-b", EntryPort: 8443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entryB.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &relayB.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+			{HopOrder: 2, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}))
+
+	exitAgent := &rollbackRecordingCoreAgent{fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray, coreVersion: "25.5.1", running: true}, name: "par-exit"}
+	relayAAgent := &rollbackRecordingCoreAgent{fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray, coreVersion: "25.5.1", running: true}, name: "par-relay-a"}
+	relayBAgent := &rollbackRecordingCoreAgent{fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray, coreVersion: "25.5.1", running: true}, name: "par-relay-b"}
+	entryAAgent := &rollbackRecordingCoreAgent{fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray, coreVersion: "25.5.1", running: true}, name: "par-entry-a"}
+	entryBAgent := &rollbackRecordingCoreAgent{fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray, coreVersion: "25.5.1", running: true}, name: "par-entry-b"}
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store: st,
+		Box:   box,
+		ClientFactory: orderedCoreFactory{clients: map[int64]AgentClient{
+			exit.ID: exitAgent, relayA.ID: relayAAgent, relayB.ID: relayBAgent, entryA.ID: entryAAgent, entryB.ID: entryBAgent,
+		}},
+		AgentTimeout: 150 * time.Millisecond,
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
+	v1ExitHash := exitAgent.configHash
+	v1RelayAHash := relayAAgent.configHash
+	v1RelayBHash := relayBAgent.configHash
+
+	for _, id := range []int64{exit.ID, relayA.ID, relayB.ID, entryA.ID, entryB.ID} {
+		n, gerr := st.GetNodeByID(ctx, id)
+		require.NoError(t, gerr)
+		n.CoverTLSPort = 9556
+		require.NoError(t, st.UpdateNode(ctx, n))
+	}
+
+	relayBDone := make(chan struct{})
+	var relayBOnce sync.Once
+	var relayBSawConcurrentPeer bool
+	relayAAgent.onApply = func(callCtx context.Context, req *proto.ApplyCoreConfigRequest) error {
+		if req.ExpectedHash == v1RelayAHash {
+			// Verify sibling relayB completes rollback concurrently before relayA times out.
+			select {
+			case <-relayBDone:
+				relayBSawConcurrentPeer = true
+			case <-callCtx.Done():
+				return callCtx.Err()
+			}
+			<-callCtx.Done()
+			return callCtx.Err()
+		}
+		return nil
+	}
+	relayBAgent.onApply = func(_ context.Context, req *proto.ApplyCoreConfigRequest) error {
+		if req.ExpectedHash == v1RelayBHash {
+			relayBOnce.Do(func() { close(relayBDone) })
+		}
+		return nil
+	}
+	primaryErr := errors.New("wave-2 entry failure")
+	entryAAgent.onApply = func(_ context.Context, _ *proto.ApplyCoreConfigRequest) error {
+		return primaryErr
+	}
+	entryBAgent.onApply = func(_ context.Context, _ *proto.ApplyCoreConfigRequest) error {
+		return errors.New("wave-2 sibling entry failure")
+	}
+
+	res, applyErr := syncer.ApplyPendingChanges(ctx)
+	require.ErrorIs(t, applyErr, primaryErr)
+	require.ErrorIs(t, applyErr, context.DeadlineExceeded)
+	require.NotNil(t, res)
+	assert.True(t, relayBSawConcurrentPeer, "sibling relayB must finish rolling back concurrently while relayA is stalled")
+	assert.Equal(t, []int64{relayB.ID, exit.ID}, res.RolledBackNodes)
+	assert.Equal(t, []int64{relayA.ID}, res.RollbackFailedNodes)
+	assert.Equal(t, v1ExitHash, exitAgent.configHash)
+	assert.Equal(t, v1RelayBHash, relayBAgent.configHash)
+
+	relayAAgent.rbMu.Lock()
+	relayADeadline := relayAAgent.seenDeadlines[len(relayAAgent.seenDeadlines)-1]
+	relayAAgent.rbMu.Unlock()
+	exitAgent.rbMu.Lock()
+	exitDeadline := exitAgent.seenDeadlines[len(exitAgent.seenDeadlines)-1]
+	exitErr := exitAgent.seenErrs[len(exitAgent.seenErrs)-1]
+	exitAgent.rbMu.Unlock()
+	require.NoError(t, exitErr, "wave 0 rollback must start with an un-expired context")
+	assert.True(t, exitDeadline.After(relayADeadline), "wave 0 must receive a fresh per-node rollback deadline instead of sharing relayA's exhausted budget")
+}
+
+func TestDAGWaveRollbackTriggersOnPostApplyHashMismatch(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+
+	exit := seedChainNode(t, st, box, "hmm-exit", "127.0.0.1:29971", "198.51.100.171", "", "10.250.0.171", false)
+	entry := seedChainNode(t, st, box, "hmm-entry", "127.0.0.1:29972", "198.51.100.172", "", "10.250.0.172", false)
+	require.NoError(t, st.CreateChain(ctx, &store.Chain{
+		Name: "hmm-chain", EntryPort: 443, EgressMode: topology.ChainModeDirect, Enabled: true,
+		Hops: []store.ChainHop{
+			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &entry.ID, TransitFamily: topology.TransitFamilyIPv4},
+			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit.ID, TransitFamily: topology.TransitFamilyIPv4, TransitUUID: testUUID(t)},
+		},
+	}))
+
+	exitAgent := &rollbackRecordingCoreAgent{fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray, coreVersion: "25.5.1", running: true}, name: "hmm-exit"}
+	entryAgent := &rollbackRecordingCoreAgent{fakeCoreAgentClient: &fakeCoreAgentClient{coreType: core.CoreTypeXray, coreVersion: "25.5.1", running: true}, name: "hmm-entry"}
+
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store: st,
+		Box:   box,
+		ClientFactory: orderedCoreFactory{clients: map[int64]AgentClient{
+			exit.ID: exitAgent, entry.ID: entryAgent,
+		}},
+		Clock: func() time.Time { return time.Date(2026, 12, 23, 4, 0, 0, 0, time.UTC) },
+	})
+	require.NoError(t, err)
+	t.Cleanup(syncer.Close)
+
+	_, err = syncer.ApplyPendingChanges(ctx)
+	require.NoError(t, err)
+	v1ExitHash := exitAgent.configHash
+	v1EntryHash := entryAgent.configHash
+
+	for _, id := range []int64{exit.ID, entry.ID} {
+		n, gerr := st.GetNodeByID(ctx, id)
+		require.NoError(t, gerr)
+		n.CoverTLSPort = 9557
+		require.NoError(t, st.UpdateNode(ctx, n))
+	}
+
+	const wrongHash = "deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef"
+	entryAgent.onApplyResp = func(_ context.Context, req *proto.ApplyCoreConfigRequest) (*proto.ApplyCoreConfigResponse, error) {
+		if req.ExpectedHash != v1EntryHash {
+			// Simulate agent mutating runtime config while reporting a mismatched hash.
+			entryAgent.config = req.Config
+			entryAgent.configHash = wrongHash
+			return &proto.ApplyCoreConfigResponse{
+				Applied:     true,
+				ConfigHash:  wrongHash,
+				CoreVersion: "25.5.1",
+			}, nil
+		}
+		return nil, nil
+	}
+
+	res, applyErr := syncer.ApplyPendingChanges(ctx)
+	require.Error(t, applyErr)
+	assert.Contains(t, applyErr.Error(), "agent applied config hash mismatch")
+	require.NotNil(t, res)
+	assert.Equal(t, []int64{entry.ID}, res.FailedNodes)
+	assert.Equal(t, []int64{entry.ID, exit.ID}, res.RolledBackNodes, "hash-mismatch mutated node must be rolled back before earlier waves")
+	assert.Empty(t, res.RollbackFailedNodes)
+	assert.Empty(t, res.AppliedNodes)
+	assert.Zero(t, res.AppliedCount)
+	assert.Equal(t, v1EntryHash, entryAgent.configHash)
+	assert.Equal(t, v1ExitHash, exitAgent.configHash)
+
+	gotEntry, err := st.GetNodeByID(ctx, entry.ID)
+	require.NoError(t, err)
+	assert.Equal(t, v1EntryHash, gotEntry.LastConfigHash)
+	gotExit, err := st.GetNodeByID(ctx, exit.ID)
+	require.NoError(t, err)
+	assert.Equal(t, v1ExitHash, gotExit.LastConfigHash)
 }

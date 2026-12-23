@@ -4721,6 +4721,20 @@ components:
             format: int64
           description: Optional upstream node IDs skipped because a downstream hop failed during a partial cluster apply.
           example: [4]
+        rolled_back_nodes:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: Optional node IDs rolled back after a partial cluster apply failure.
+          example: [1]
+        rollback_failed_nodes:
+          type: array
+          items:
+            type: integer
+            format: int64
+          description: Optional node IDs whose automatic rollback failed after a partial cluster apply failure.
+          example: [2]
 
     OKResponse:
       type: object

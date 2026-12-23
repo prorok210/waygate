@@ -18,7 +18,7 @@ import (
 
 const (
 	maxDAGWaveConcurrency = 16
-	waveRollbackTimeout   = 30 * time.Second
+	nodeRollbackTimeout   = 15 * time.Second
 )
 
 type nodeLockEntry struct {
@@ -278,14 +278,16 @@ func (s *ClusterSyncer) pushTopoWavesDetailed(
 			break
 		}
 		preWave := make([]*nodeDeploySnapshot, len(wave))
+		waveMutatedFlags := make([]bool, len(wave))
 		var preWaveMu sync.Mutex
 		waveErrs, waveStatus := s.runDAGWave(wave, renderedByID, downstreamDeps, blockedNodes, nil, func(item renderedNodeConfig) error {
-			snap, err := s.getReconciler().reconcileTopoNodeWithSnapshotLocked(ctx, loaded, item)
-			if snap != nil {
+			snap, mutated, err := s.getReconciler().reconcileTopoNodeWithSnapshotLocked(ctx, loaded, item)
+			if snap != nil || mutated {
 				preWaveMu.Lock()
 				for i, n := range wave {
 					if n.ID == item.node.ID {
 						preWave[i] = snap
+						waveMutatedFlags[i] = mutated
 						break
 					}
 				}
@@ -294,7 +296,7 @@ func (s *ClusterSyncer) pushTopoWavesDetailed(
 			return err
 		})
 		recordTopoWaveResults(wave, renderedByID, waveErrs, waveStatus, pendingByID, blockedNodes, &outcome, &allErrs)
-		mutatedOK, mutatedAfterPushFail := s.collectMutatedWaveSnapshots(wave, waveStatus, preWave)
+		mutatedOK, mutatedAfterPushFail := s.collectMutatedWaveSnapshots(wave, waveStatus, preWave, waveMutatedFlags)
 		if waveHasFailure(waveStatus) && (hasAnySnapshots(appliedSnapshots[:waveIdx]) || len(mutatedOK) > 0 || len(mutatedAfterPushFail) > 0) {
 			waveMutated := make([]nodeDeploySnapshot, 0, len(mutatedOK)+len(mutatedAfterPushFail))
 			waveMutated = append(waveMutated, mutatedOK...)
@@ -383,6 +385,7 @@ func (s *ClusterSyncer) collectMutatedWaveSnapshots(
 	wave []store.Node,
 	statuses []waveNodeStatus,
 	preWave []*nodeDeploySnapshot,
+	mutatedFlags []bool,
 ) (mutatedOK, mutatedAfterPushFail []nodeDeploySnapshot) {
 	if len(preWave) == 0 {
 		return nil, nil
@@ -393,15 +396,17 @@ func (s *ClusterSyncer) collectMutatedWaveSnapshots(
 		}
 		snap := *preWave[idx]
 		cur, hasCur := s.getAppliedConfig(node.ID)
-		mutated := hasCur && cur.fullHash != "" && !strings.EqualFold(cur.fullHash, snap.configHash)
-		if !mutated {
-			continue
-		}
+		hashChanged := hasCur && cur.fullHash != "" && !strings.EqualFold(cur.fullHash, snap.configHash)
+		explicitMutated := idx < len(mutatedFlags) && mutatedFlags[idx]
 		switch statuses[idx] {
 		case waveNodeOK:
-			mutatedOK = append(mutatedOK, snap)
+			if hashChanged || (explicitMutated && !hasCur) {
+				mutatedOK = append(mutatedOK, snap)
+			}
 		case waveNodeFailed:
-			mutatedAfterPushFail = append(mutatedAfterPushFail, snap)
+			if explicitMutated || hashChanged {
+				mutatedAfterPushFail = append(mutatedAfterPushFail, snap)
+			}
 		}
 	}
 	return mutatedOK, mutatedAfterPushFail
@@ -420,14 +425,31 @@ func (s *ClusterSyncer) rollbackPriorWaves(
 	if baseCtx == nil {
 		baseCtx = context.Background()
 	}
-	rbCtx, cancel := context.WithTimeout(context.WithoutCancel(baseCtx), waveRollbackTimeout)
-	defer cancel()
+	detachedBase := context.WithoutCancel(baseCtx)
 
 	for waveIdx := len(appliedWaves) - 1; waveIdx >= 0; waveIdx-- {
-		for _, snap := range appliedWaves[waveIdx] {
-			if err := s.rollbackNodeSnapshot(rbCtx, snap); err != nil {
+		wave := appliedWaves[waveIdx]
+		if len(wave) == 0 {
+			continue
+		}
+		waveErrs := make([]error, len(wave))
+		var eg errgroup.Group
+		eg.SetLimit(maxDAGWaveConcurrency)
+
+		for idx, snap := range wave {
+			eg.Go(func() error {
+				nodeCtx, cancel := context.WithTimeout(detachedBase, nodeRollbackTimeout)
+				defer cancel()
+				waveErrs[idx] = s.rollbackNodeSnapshot(nodeCtx, snap)
+				return nil
+			})
+		}
+		_ = eg.Wait()
+
+		for idx, snap := range wave {
+			if waveErrs[idx] != nil {
 				outcome.rollbackFailedNodes = append(outcome.rollbackFailedNodes, snap.node.ID)
-				*allErrs = append(*allErrs, err)
+				*allErrs = append(*allErrs, waveErrs[idx])
 				continue
 			}
 			outcome.rolledBackNodes = append(outcome.rolledBackNodes, snap.node.ID)

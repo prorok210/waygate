@@ -803,4 +803,45 @@ describe('Icons & UI Primitives', () => {
     expect(neutralBadge?.querySelector('svg circle')).not.toBeNull();
     expect(container).toBeTruthy();
   });
+
+  it('guards out-of-range client pagination footer instead of rendering an inverted range', () => {
+    const columns = [
+      { key: 'name', header: 'Name', renderCell: (r: { id: number; name: string }) => r.name },
+    ];
+    const onPageChange = vi.fn();
+
+    const { rerender } = render(
+      <DataTable
+        rows={[]}
+        columns={columns}
+        getRowKey={(r) => r.id}
+        pagination={{ mode: 'client', page: 2, pageSize: 25, totalItems: 20, onPageChange }}
+      />,
+    );
+
+    expect(screen.getByText('Showing 0–0 of 20')).toBeInTheDocument();
+    expect(screen.queryByText(/51–20/)).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
+
+    rerender(
+      <DataTable
+        rows={[{ id: 1, name: 'edge-eu-01' }]}
+        columns={columns}
+        getRowKey={(r) => r.id}
+        pagination={{ mode: 'client', page: 0, pageSize: 10, totalItems: 20, onPageChange }}
+      />,
+    );
+    expect(screen.getByText('Showing 1–10 of 20')).toBeInTheDocument();
+
+    rerender(
+      <DataTable
+        rows={[]}
+        columns={columns}
+        getRowKey={(r) => r.id}
+        pagination={{ mode: 'client', page: 0, pageSize: 25, totalItems: 0, onPageChange }}
+      />,
+    );
+    expect(screen.getByText('Showing 0–0 of 0')).toBeInTheDocument();
+  });
 });
