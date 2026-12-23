@@ -976,7 +976,14 @@ func (c *AgentClient) prepareJSONPayload(reqBody any, allowGzipReq bool) (encode
 }
 
 func shouldRetryUncompressed(err error, gzippedReq bool, statusCode int) bool {
-	return err != nil && gzippedReq && (statusCode == http.StatusBadRequest || statusCode == http.StatusUnsupportedMediaType)
+	if err == nil || !gzippedReq || (statusCode != http.StatusBadRequest && statusCode != http.StatusUnsupportedMediaType) {
+		return false
+	}
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	return apiErr.Code == "bad_request" || apiErr.Code == "unsupported_encoding"
 }
 
 func (c *AgentClient) retryUncompressedJSON(

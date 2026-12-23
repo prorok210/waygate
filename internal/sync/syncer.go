@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -243,6 +244,7 @@ type nodeAppliedConfig struct {
 	structuralHash  string
 	chainRoutingSig string
 	nodeStructSig   string
+	usersHash       string
 }
 
 // NewClusterSyncer validates cfg fail-closed and constructs a ClusterSyncer.
@@ -615,20 +617,27 @@ func (s *ClusterSyncer) EvictNode(nodeID int64, addr string) {
 }
 
 func (s *ClusterSyncer) recordAppliedConfigWithChains(nodeID int64, agentAddr, fullHash, structuralHash, chainRoutingSig, nodeStructSig string) {
-	if s == nil || nodeID <= 0 || fullHash == "" || structuralHash == "" {
+	s.recordAppliedConfig(nodeID, nodeAppliedConfig{
+		agentAddr:       agentAddr,
+		fullHash:        fullHash,
+		structuralHash:  structuralHash,
+		chainRoutingSig: chainRoutingSig,
+		nodeStructSig:   nodeStructSig,
+	})
+}
+
+func (s *ClusterSyncer) recordAppliedConfig(nodeID int64, cfg nodeAppliedConfig) {
+	if s == nil || nodeID <= 0 || cfg.fullHash == "" || cfg.structuralHash == "" {
 		return
 	}
+	cfg.agentAddr = strings.TrimSpace(cfg.agentAddr)
+	cfg.fullHash = strings.ToLower(strings.TrimSpace(cfg.fullHash))
+	cfg.structuralHash = strings.ToLower(strings.TrimSpace(cfg.structuralHash))
 	s.nodeStateMu.Lock()
 	if s.appliedNodes == nil {
 		s.appliedNodes = make(map[int64]nodeAppliedConfig)
 	}
-	s.appliedNodes[nodeID] = nodeAppliedConfig{
-		agentAddr:       strings.TrimSpace(agentAddr),
-		fullHash:        strings.ToLower(strings.TrimSpace(fullHash)),
-		structuralHash:  strings.ToLower(strings.TrimSpace(structuralHash)),
-		chainRoutingSig: chainRoutingSig,
-		nodeStructSig:   nodeStructSig,
-	}
+	s.appliedNodes[nodeID] = cfg
 	delete(s.pendingAppliedNodes, nodeID)
 	s.nodeStateMu.Unlock()
 }
@@ -688,7 +697,6 @@ func (s *ClusterSyncer) evictAppliedConfigByAddr(addr string) {
 	for id, st := range s.appliedNodes {
 		if st.agentAddr == trimmed {
 			delete(s.appliedNodes, id)
-			delete(s.pendingAppliedNodes, id)
 			delete(s.agentTLSCertsDirs, id)
 		}
 	}
@@ -726,6 +734,7 @@ type renderedNodeConfig struct {
 	legacyHash      string
 	chainRoutingSig string
 	nodeStructSig   string
+	usersHash       string
 }
 
 func (s *ClusterSyncer) effectiveCoreDefaults() CoreDefaults {
@@ -800,6 +809,12 @@ func (s *ClusterSyncer) renderClusterNodeConfig(loaded *loadedCluster, node stor
 		}
 	}
 	chainSig := loaded.nodeChainRoutingSig(node.Name)
+	var usersHash string
+	if spec.Type == core.CoreTypeSingbox {
+		if uHash, ok := nodeScopedActiveUsersHash(loaded, node.ID); ok {
+			usersHash = uHash
+		}
+	}
 	return renderedNodeConfig{
 		node:            node,
 		coreType:        spec.Type,
@@ -811,6 +826,7 @@ func (s *ClusterSyncer) renderClusterNodeConfig(loaded *loadedCluster, node stor
 		legacyHash:      legacyHash,
 		chainRoutingSig: chainSig,
 		nodeStructSig:   computeNodeStructuralSigWithMirrors(node, loaded.state, chainSig, loaded.haproxyMirrors[node.ID]),
+		usersHash:       usersHash,
 	}, nil
 }
 
@@ -1116,9 +1132,20 @@ func (s *ClusterSyncer) reconcileHealthyTopoNodeLocked(
 	return err
 }
 
+func (s *ClusterSyncer) recordAppliedItem(item renderedNodeConfig, fullHash string) {
+	s.recordAppliedConfig(item.node.ID, nodeAppliedConfig{
+		agentAddr:       nodeEndpointKey(item.node),
+		fullHash:        fullHash,
+		structuralHash:  item.structuralHash,
+		chainRoutingSig: item.chainRoutingSig,
+		nodeStructSig:   item.nodeStructSig,
+		usersHash:       item.usersHash,
+	})
+}
+
 func (s *ClusterSyncer) markNodeConverged(ctx context.Context, item renderedNodeConfig, health *proto.HealthResponse, matchedHash string) {
 	effectiveHash := firstNonEmpty(matchedHash, item.hash)
-	s.recordAppliedConfigWithChains(item.node.ID, nodeEndpointKey(item.node), effectiveHash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig)
+	s.recordAppliedItem(item, effectiveHash)
 	now := s.now().UTC()
 	ver := firstNonEmpty(healthCoreVersion(health), item.node.LastCoreVersion, item.node.LastXrayVersion)
 	_ = s.store.UpdateNodeRuntimeStatus(ctx, item.node.ID, now, ver, effectiveHash)
@@ -1542,17 +1569,14 @@ func (s *ClusterSyncer) handleNonLiveNodeUserRevocationLocked(
 		return nil
 	}
 	nodeEmails := collectNodeScopedEmails(snap, node.ID)
-	var kickEmails []string
-	if len(revokedEmails) > 0 {
-		kickEmails = filterEmailsForNode(revokedEmails, nodeEmails)
-	} else {
-		kickEmails = collectScopedInactiveEmails(snap, nodeEmails, s.now().UTC(), maxScopedInactiveKickEmails)
-	}
 	nodeChainSig := loaded.nodeChainRoutingSig(node.Name)
 	nodeStructSig := computeNodeStructuralSigWithMirrors(node, loaded.state, nodeChainSig, loaded.haproxyMirrors[node.ID])
-	_, _, nodeStructChanged, baselineChanged := s.nodeStructSigChanged(node, loaded, nodeStructSig)
-	changedForNode := len(kickEmails) > 0 || baselineChanged || nodeStructChanged
-	if !changedForNode {
+	prev, hasPrev, nodeStructChanged, baselineChanged := s.nodeStructSigChanged(node, loaded, nodeStructSig)
+
+	kickEmails, usersChanged := s.resolveSingboxRevocationDelta(
+		snap, loaded, node.ID, nodeEmails, revokedEmails, prev, hasPrev, baselineChanged || nodeStructChanged,
+	)
+	if len(kickEmails) == 0 && !usersChanged && !baselineChanged && !nodeStructChanged {
 		return nil
 	}
 	s.notifyPendingChanged()
@@ -1563,6 +1587,78 @@ func (s *ClusterSyncer) handleNonLiveNodeUserRevocationLocked(
 		s.scheduleSingboxQuotaReload(node.ID)
 	}
 	return nil
+}
+
+func (s *ClusterSyncer) resolveSingboxRevocationDelta(
+	snap *store.ClusterSnapshot,
+	loaded *loadedCluster,
+	nodeID int64,
+	nodeEmails map[string]struct{},
+	revokedEmails []string,
+	prev nodeAppliedConfig,
+	hasPrev, sigChanged bool,
+) ([]string, bool) {
+	if len(revokedEmails) > 0 {
+		return filterEmailsForNode(revokedEmails, nodeEmails), false
+	}
+	desiredUsersHash, hashOK := nodeScopedActiveUsersHash(loaded, nodeID)
+	if hasPrev && prev.usersHash != "" && hashOK {
+		usersChanged := !strings.EqualFold(prev.usersHash, desiredUsersHash)
+		if !usersChanged && !sigChanged {
+			return nil, false
+		}
+		return collectScopedInactiveEmails(snap, nodeEmails, s.now().UTC(), maxScopedInactiveKickEmails), usersChanged
+	}
+	return collectScopedInactiveEmails(snap, nodeEmails, s.now().UTC(), maxScopedInactiveKickEmails), false
+}
+
+func collectLoadedNodeChainIDs(chains []topology.ChainConfig, nodeID int64) map[int64]struct{} {
+	chainIDs := make(map[int64]struct{})
+	for _, ch := range chains {
+		if !ch.Enabled {
+			continue
+		}
+		for _, hop := range ch.Hops {
+			isNode := hop.Kind == topology.ChainHopKindNode || (hop.Kind == "" && hop.NodeID > 0 && hop.GatewayID == 0)
+			if isNode && hop.NodeID == nodeID {
+				chainIDs[ch.ID] = struct{}{}
+				break
+			}
+		}
+	}
+	return chainIDs
+}
+
+func nodeScopedActiveUsersHash(loaded *loadedCluster, nodeID int64) (string, bool) {
+	if loaded == nil || nodeID <= 0 {
+		return "", false
+	}
+	chainIDs := collectLoadedNodeChainIDs(loaded.state.Chains, nodeID)
+	byChain := make(map[int64][]proto.XrayUser)
+	for _, b := range loaded.state.Bindings {
+		if !b.Enabled || b.Status != topology.UserStatusActive {
+			continue
+		}
+		if _, ok := chainIDs[b.ChainID]; !ok {
+			continue
+		}
+		email := strings.TrimSpace(b.XrayEmail)
+		if email == "" || isProtectedTransitUser(email) {
+			continue
+		}
+		byChain[b.ChainID] = append(byChain[b.ChainID], proto.XrayUser{
+			UUID:  strings.TrimSpace(b.ClientUUID),
+			Email: email,
+		})
+	}
+	inbounds := make([]proto.InboundUsers, 0, len(byChain))
+	for chainID, users := range byChain {
+		inbounds = append(inbounds, proto.InboundUsers{
+			Tag:   strconv.FormatInt(chainID, 10),
+			Users: users,
+		})
+	}
+	return proto.ComputeUsersHash(inbounds), true
 }
 
 func (s *ClusterSyncer) kickNodeActiveConnectionsBestEffort(ctx context.Context, node store.Node, emails []string) {
@@ -2922,7 +3018,7 @@ func (s *ClusterSyncer) pushItemWithClient(ctx context.Context, client AgentClie
 		}
 	}
 
-	s.recordAppliedConfigWithChains(item.node.ID, nodeEndpointKey(item.node), expectedHash, item.structuralHash, item.chainRoutingSig, item.nodeStructSig)
+	s.recordAppliedItem(item, expectedHash)
 
 	warnErr := sanitizeSyncText(respErr)
 	if err := s.store.UpdateNodeAppliedStatus(ctx, item.node.ID, now, ver, expectedHash, item.structuralHash, warnErr); err != nil {

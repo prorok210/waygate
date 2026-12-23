@@ -1128,3 +1128,117 @@ func TestMultiChainXrayConcurrentTransportChangePreservesPendingError(t *testing
 	require.NoError(t, err)
 	assert.Equal(t, "pending apply required to remove revoked users after transport change", gotRelay.LastError)
 }
+
+func TestSyncUsersLiveConvergedSingboxWithExpiredUserNoChurn(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 12, 20, 14, 0, 0, 0, time.UTC)
+
+	sbNode := &store.Node{
+		Name:             "sb-converged",
+		AgentAddr:        "198.51.100.95:9223",
+		PublicIPv4:       "198.51.100.95",
+		CoreType:         "singbox",
+		RealityMode:      topology.RealityModeSelfSteal,
+		RealitySNI:       "example.com",
+		CoverTLSPort:     9443,
+		RealityPublicKey: "pub",
+		RealityShortID:   "01020304",
+		DirectPort:       8443,
+		TransitPort:      8444,
+		Enabled:          true,
+		CreatedAt:        now,
+		UpdatedAt:        now,
+	}
+	require.NoError(t, st.CreateNode(ctx, sbNode))
+	encPriv, err := box.EncryptStringV2("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", store.AADNodeRealityPrivateKey(sbNode.ID))
+	require.NoError(t, err)
+	sbNode.RealityPrivateKeyEnc = encPriv
+	require.NoError(t, st.UpdateNode(ctx, sbNode))
+
+	chain := &store.Chain{
+		Name:       "sb-conv-c1",
+		EntryPort:  443,
+		EgressMode: topology.ChainModeDirect,
+		Enabled:    true,
+		Hops:       []store.ChainHop{{HopOrder: 0, Kind: topology.ChainHopKindNode, NodeID: &sbNode.ID, TransitFamily: "ipv4"}},
+		CreatedAt:  now,
+		UpdatedAt:  now,
+	}
+	require.NoError(t, st.CreateChain(ctx, chain))
+
+	active := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "active/sbc",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		CreatedAt: now,
+	})
+	expiredAt := now.Add(-24 * time.Hour)
+	expired := createTestUserSub(t, st, &store.Subscription{
+		XrayEmail: "expired/sbc",
+		VLESSUUID: testUUID(t),
+		SubToken:  testSubToken(t),
+		Status:    "active",
+		ExpireAt:  &expiredAt,
+		CreatedAt: now.Add(-48 * time.Hour),
+	})
+	require.NoError(t, st.SetSubscriptionChains(ctx, active.ID, []store.SubscriptionChain{
+		{ChainID: chain.ID, ClientUUID: active.VLESSUUID},
+	}))
+	require.NoError(t, st.SetSubscriptionChains(ctx, expired.ID, []store.SubscriptionChain{
+		{ChainID: chain.ID, ClientUUID: expired.VLESSUUID},
+	}))
+
+	sbFake := &scaleFakeAgent{health: proto.HealthResponse{CoreType: "singbox", CoreRunning: true}}
+	syncer, err := NewClusterSyncer(SyncerConfig{
+		Store:         st,
+		Box:           box,
+		ClientFactory: &scaleStaticFactory{clients: map[int64]AgentClient{sbNode.ID: sbFake}},
+		Clock:         func() time.Time { return now },
+	})
+	require.NoError(t, err)
+	defer syncer.Close()
+
+	require.NoError(t, syncer.ReconcileCluster(ctx))
+
+	var pendingNotifications atomic.Int32
+	syncer.SetOnPendingChanged(func() {
+		pendingNotifications.Add(1)
+	})
+	syncer.SetSingboxAutoReloadPolicy(true, 25*time.Millisecond)
+
+	sbFake.mu.Lock()
+	appliesBefore := sbFake.applyCount
+	sbFake.mu.Unlock()
+
+	// Unrelated SyncUsersLive on an already-converged sing-box node with a historical
+	// expired user must produce zero notifyPendingChanged, CloseConnections, or reload.
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+	time.Sleep(60 * time.Millisecond)
+
+	assert.Equal(t, int32(0), pendingNotifications.Load())
+	sbFake.mu.Lock()
+	assert.Empty(t, sbFake.closedEmails)
+	assert.Equal(t, appliesBefore, sbFake.applyCount)
+	sbFake.mu.Unlock()
+	syncer.singboxReloadMu.Lock()
+	assert.Empty(t, syncer.singboxReloadTimers)
+	syncer.singboxReloadMu.Unlock()
+
+	// Once the active user actually changes (disabled), SyncUsersLive must notify, kick, and reload.
+	active.Status = "disabled"
+	require.NoError(t, st.UpdateSubscription(ctx, active))
+	require.NoError(t, syncer.SyncUsersLive(ctx))
+
+	assert.Equal(t, int32(1), pendingNotifications.Load())
+	sbFake.mu.Lock()
+	assert.Equal(t, [][]string{{active.XrayEmail, expired.XrayEmail}}, sbFake.closedEmails)
+	sbFake.mu.Unlock()
+	require.Eventually(t, func() bool {
+		sbFake.mu.Lock()
+		defer sbFake.mu.Unlock()
+		return sbFake.applyCount > appliesBefore
+	}, 2*time.Second, 10*time.Millisecond)
+}

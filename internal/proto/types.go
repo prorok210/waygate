@@ -565,9 +565,7 @@ func ComputeUsersHash(inbounds []InboundUsers) string {
 			}
 			return users[i].Flow < users[j].Flow
 		})
-		users = slices.CompactFunc(users, func(a, b XrayUser) bool {
-			return a.Email == b.Email
-		})
+		users = slices.Compact(users)
 		canonical = append(canonical, InboundUsers{Tag: tag, Users: users})
 	}
 	raw, _ := json.Marshal(canonical)

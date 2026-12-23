@@ -178,6 +178,30 @@ func TestComputeUsersHashCanonical(t *testing.T) {
 		},
 	}
 	assert.Equal(t, ComputeUsersHash(withoutDup), ComputeUsersHash(withDup))
+
+	// Duplicate emails with conflicting UUID or Flow must NOT collide with a single entry.
+	dupConflictUUID := []InboundUsers{
+		{
+			Tag: "client-a",
+			Users: []XrayUser{
+				{UUID: "33333333-3333-4333-8333-333333333333", Email: "carol/main"},
+				{UUID: "44444444-4444-4444-8444-444444444444", Email: "carol/main"},
+			},
+		},
+	}
+	dupConflictFlow := []InboundUsers{
+		{
+			Tag: "client-a",
+			Users: []XrayUser{
+				{UUID: "33333333-3333-4333-8333-333333333333", Email: "carol/main"},
+				{UUID: "33333333-3333-4333-8333-333333333333", Email: "carol/main", Flow: "xtls-rprx-vision"},
+			},
+		},
+	}
+	baseHash := ComputeUsersHash(withoutDup)
+	assert.NotEqual(t, baseHash, ComputeUsersHash(dupConflictUUID))
+	assert.NotEqual(t, baseHash, ComputeUsersHash(dupConflictFlow))
+	assert.NotEqual(t, ComputeUsersHash(dupConflictUUID), ComputeUsersHash(dupConflictFlow))
 }
 
 func TestTunnelAgentClientGzipFallbackUsersHashCloseAndScale(t *testing.T) {
@@ -271,4 +295,58 @@ func TestTunnelAgentClientGzipFallbackUsersHashCloseAndScale(t *testing.T) {
 	closeResp, err := client.CloseConnections(ctx, &CloseConnectionsRequest{Emails: []string{"alice/main"}})
 	require.NoError(t, err)
 	assert.Equal(t, 1, closeResp.Closed)
+}
+
+func TestShouldRetryUncompressedRejectsSemantic400Errors(t *testing.T) {
+	t.Parallel()
+
+	assert.True(t, shouldRetryUncompressed(&APIError{StatusCode: http.StatusBadRequest, Code: "bad_request"}, true, http.StatusBadRequest))
+	assert.True(t, shouldRetryUncompressed(&APIError{StatusCode: http.StatusUnsupportedMediaType, Code: "unsupported_encoding"}, true, http.StatusUnsupportedMediaType))
+	assert.False(t, shouldRetryUncompressed(&APIError{StatusCode: http.StatusBadRequest, Code: "invalid_config"}, true, http.StatusBadRequest))
+	assert.False(t, shouldRetryUncompressed(&APIError{StatusCode: http.StatusBadRequest, Code: "invalid_request"}, true, http.StatusBadRequest))
+	assert.False(t, shouldRetryUncompressed(&APIError{StatusCode: http.StatusBadRequest, Code: "protected_inbound"}, true, http.StatusBadRequest))
+	assert.False(t, shouldRetryUncompressed(&APIError{StatusCode: http.StatusBadRequest, Code: "http_error"}, true, http.StatusBadRequest))
+	assert.False(t, shouldRetryUncompressed(&APIError{StatusCode: http.StatusBadRequest, Code: "bad_request"}, false, http.StatusBadRequest))
+
+	// End-to-end: semantic 400 errors must NOT retry uncompressed and must NOT latch gzipReqDisabled.
+	var (
+		errCode  atomic.Value
+		gzipReqs atomic.Int32
+		plainReq atomic.Int32
+	)
+	errCode.Store("invalid_config")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Content-Encoding") == "gzip" {
+			gzipReqs.Add(1)
+		} else {
+			plainReq.Add(1)
+		}
+		code, _ := errCode.Load().(string)
+		WriteError(w, http.StatusBadRequest, code, "rejected")
+	}))
+	defer srv.Close()
+
+	client, err := NewTunnelAgentClient(func(ctx context.Context, _, _ string) (net.Conn, error) {
+		var d net.Dialer
+		return d.DialContext(ctx, "tcp", srv.Listener.Addr().String())
+	}, 10*time.Second)
+	require.NoError(t, err)
+	defer client.CloseIdleConnections()
+
+	req := &ApplyCoreConfigRequest{
+		CoreType:     CoreTypeSingbox,
+		Config:       `{"pad":"` + strings.Repeat("z", DefaultGzipThresholdBytes+1024) + `"}`,
+		ExpectedHash: strings.Repeat("b", 64),
+	}
+	for _, code := range []string{"invalid_config", "invalid_request", "protected_inbound"} {
+		errCode.Store(code)
+		_, callErr := client.ApplyCoreConfig(context.Background(), req)
+		require.Error(t, callErr)
+		var apiErr *APIError
+		require.ErrorAs(t, callErr, &apiErr)
+		assert.Equal(t, code, apiErr.Code)
+	}
+	assert.Equal(t, int32(3), gzipReqs.Load(), "each semantic 400 must still send gzip without latching fallback")
+	assert.Equal(t, int32(0), plainReq.Load(), "semantic 400 must not trigger uncompressed retry")
+	assert.False(t, client.gzipReqDisabled.Load())
 }

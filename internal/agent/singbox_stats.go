@@ -202,6 +202,9 @@ func (c *defaultSingboxStatsClient) Close() error {
 		return nil
 	}
 	c.StopClashStream()
+	if c.httpClient != nil {
+		c.httpClient.CloseIdleConnections()
+	}
 	c.mu.Lock()
 	conn := c.grpcConn
 	c.grpcConn = nil
@@ -1276,6 +1279,10 @@ func (s *clashConnectionsStream) consumeOnce(ctx context.Context, clashAddr, cla
 	dialCtx, cancelDial := context.WithTimeout(ctx, defaultClashWSDialTimeout)
 	defer cancelDial()
 
+	s.mu.Lock()
+	connEpoch := s.tracker.epoch
+	s.mu.Unlock()
+
 	opts := &websocket.DialOptions{
 		HTTPClient:      s.httpClient,
 		CompressionMode: websocket.CompressionDisabled,
@@ -1301,7 +1308,11 @@ func (s *clashConnectionsStream) consumeOnce(ctx context.Context, clashAddr, cla
 	conn.SetReadLimit(proto.MaxCoreConfigBodyBytes)
 
 	s.mu.Lock()
-	connEpoch := s.tracker.epoch
+	if s.tracker.epoch != connEpoch {
+		s.mu.Unlock()
+		epochChanged = true
+		return false, errors.New("agent: clash_api tracker epoch changed during dial")
+	}
 	s.connected = true
 	s.lastErr = nil
 	s.mu.Unlock()
