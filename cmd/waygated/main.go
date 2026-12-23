@@ -62,6 +62,11 @@ func run(
 	case "admin":
 		return runAdmin(args[1:], stdin, stdout, stderr, lookupEnv)
 
+	case "auth":
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		return runAuth(ctx, args[1:], stdout, stderr, lookupEnv)
+
 	case "crypto":
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
@@ -88,7 +93,7 @@ func run(
 }
 
 func printRootUsage(w io.Writer) {
-	writeLine(w, "usage: waygated <version|pki|reality|admin|crypto|migrate|serve>")
+	writeLine(w, "usage: waygated <version|pki|reality|admin|auth|crypto|migrate|serve>")
 }
 
 func writeLine(w io.Writer, msg string) {

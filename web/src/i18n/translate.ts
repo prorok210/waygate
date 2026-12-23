@@ -24,6 +24,7 @@ const ALL_LOCALE_NAMESPACES: readonly LocaleNamespace[] = [
   'settings',
   'mirrors',
   'admins',
+  'apiTokens',
   'account',
 ];
 
@@ -49,6 +50,7 @@ const EN_NAMESPACE_LOADERS: NamespaceLoaderMap = {
   settings: () => import('./locales/en/settings').then((m) => m.settingsEn),
   mirrors: () => import('./locales/en/mirrors').then((m) => m.mirrorsEn),
   admins: () => import('./locales/en/admins').then((m) => m.adminsEn),
+  apiTokens: () => import('./locales/en/apiTokens').then((m) => m.apiTokensEn),
   account: () => import('./locales/en/account').then((m) => m.accountEn),
 };
 
@@ -70,6 +72,7 @@ const RU_NAMESPACE_LOADERS: NamespaceLoaderMap = {
   settings: () => import('./locales/ru/settings').then((m) => m.settingsRu),
   mirrors: () => import('./locales/ru/mirrors').then((m) => m.mirrorsRu),
   admins: () => import('./locales/ru/admins').then((m) => m.adminsRu),
+  apiTokens: () => import('./locales/ru/apiTokens').then((m) => m.apiTokensRu),
   account: () => import('./locales/ru/account').then((m) => m.accountRu),
 };
 

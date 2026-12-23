@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -117,6 +118,7 @@ func (a *App) initReverseTunnel(o *appOptions) error {
 		ResolveNode:      a.resolveTunnelNode,
 		EnrollHandler:    a.handleAgentEnroll,
 		SubProxyHandler:  subProxyFactory,
+		CertRenewHandler: a.handleTunnelCertRenew,
 		IsCertRevoked:    a.store.IsCertSerialRevoked,
 		TrustProxyClient: a.cfg.TrustProxyClient,
 		TrustedProxies:   trustedProxies,
@@ -422,6 +424,166 @@ func applyTunnelPeerDetectedIP(status *store.NodeRuntimeStatus, node *store.Node
 }
 
 var errEnrollPKIUnavailable = errors.New("internal CA is not available")
+
+func extractSignedCertMeta(signedCert *x509.Certificate) (string, time.Time, *time.Time) {
+	if signedCert == nil {
+		return "", time.Time{}, nil
+	}
+	var serialHex string
+	if signedCert.SerialNumber != nil {
+		if norm, nerr := store.NormalizeCertSerialHex(signedCert.SerialNumber.Text(16)); nerr == nil {
+			serialHex = norm
+		}
+	}
+	var notAfter time.Time
+	var notAfterPtr *time.Time
+	if !signedCert.NotAfter.IsZero() {
+		notAfter = signedCert.NotAfter.UTC()
+		notAfterPtr = &notAfter
+	}
+	return serialHex, notAfter, notAfterPtr
+}
+
+func (a *App) auditCertRenewDenied(ctx context.Context, nodeID int64, agentIdentity, reason string, extra map[string]any) {
+	if a == nil || a.authMgr == nil {
+		return
+	}
+	meta := map[string]any{
+		"reason":   reason,
+		"agent_id": agentIdentity,
+	}
+	for k, v := range extra {
+		meta[k] = v
+	}
+	auditCtx := ctx
+	var cancel context.CancelFunc
+	if auditCtx == nil || auditCtx.Err() != nil {
+		auditCtx, cancel = context.WithTimeout(context.WithoutCancel(context.Background()), 3*time.Second)
+		defer cancel()
+	}
+	_ = a.authMgr.Audit().Record(auditCtx, "agent:"+agentIdentity, "node.cert.renew.denied", "node", strconv.FormatInt(nodeID, 10), meta)
+}
+
+func (a *App) checkCertRenewPeerRevoked(ctx context.Context, nodeID int64, agentIdentity, peerSerial string) (int, string, error) {
+	normSerial := pki.NormalizeCertSerialHex(peerSerial)
+	if normSerial == "" {
+		a.auditCertRenewDenied(ctx, nodeID, agentIdentity, "missing_peer_serial", nil)
+		return http.StatusForbidden, "cert_revoked", errors.New("missing peer certificate serial")
+	}
+	revoked, revErr := a.store.IsCertSerialRevoked(ctx, normSerial)
+	if revErr != nil {
+		a.auditCertRenewDenied(ctx, nodeID, agentIdentity, "revocation_check_failed", map[string]any{
+			"peer_cert_serial": normSerial,
+		})
+		return http.StatusForbidden, "revocation_check_failed", errors.New("unable to verify peer certificate revocation status")
+	}
+	if revoked {
+		a.auditCertRenewDenied(ctx, nodeID, agentIdentity, "cert_revoked", map[string]any{
+			"peer_cert_serial": normSerial,
+		})
+		return http.StatusForbidden, "cert_revoked", errors.New("peer certificate has been revoked")
+	}
+	return 0, "", nil
+}
+
+func (a *App) resolveCertRenewExpiry(node *store.Node, normSerial string) (time.Time, bool) {
+	if node.LastCertExpiresAt != nil && !node.LastCertExpiresAt.IsZero() {
+		return node.LastCertExpiresAt.UTC(), true
+	}
+	if a.tunnelRegistry != nil {
+		if info, ok := a.tunnelRegistry.GetSessionInfo(node.ID); ok &&
+			strings.EqualFold(info.PeerCertSerial, normSerial) &&
+			!info.PeerCertExpiresAt.IsZero() {
+			return info.PeerCertExpiresAt.UTC(), true
+		}
+	}
+	return time.Time{}, false
+}
+
+func (a *App) checkCertRenewEligibility(ctx context.Context, nodeID int64, agentIdentity, normSerial string) (*store.Node, int, string, error) {
+	node, err := a.store.GetNodeByID(ctx, nodeID)
+	if err != nil || node == nil || node.ConnectionMode != store.NodeConnectionModeReverse || !node.Enabled || node.AgentID != agentIdentity {
+		return nil, http.StatusForbidden, "forbidden", errors.New("node is not eligible for certificate renewal")
+	}
+	expiresAt, hasExpiry := a.resolveCertRenewExpiry(node, normSerial)
+	if !hasExpiry {
+		a.auditCertRenewDenied(ctx, nodeID, agentIdentity, "missing_cert_expiry", map[string]any{
+			"peer_cert_serial": normSerial,
+		})
+		return nil, http.StatusForbidden, "renew_not_eligible", errors.New("current certificate expiry is unknown")
+	}
+	remaining := expiresAt.Sub(a.clock().UTC())
+	if remaining >= tunnel.DefaultCertRenewMaxRemainingValidity {
+		a.auditCertRenewDenied(ctx, nodeID, agentIdentity, "too_early", map[string]any{
+			"peer_cert_serial": normSerial,
+			"remaining_days":   int(remaining.Hours() / 24),
+		})
+		return nil, http.StatusForbidden, "renew_too_early", errors.New("certificate is not within the renewal window")
+	}
+	return node, 0, "", nil
+}
+
+func (a *App) handleTunnelCertRenew(ctx context.Context, nodeID int64, agentIdentity, peerSerial string, req tunnel.CertRenewRequest) (*tunnel.CertRenewResponse, int, string, error) {
+	if a.certRenewLimiter != nil {
+		if allowed, _ := a.certRenewLimiter.Allow("node:" + strconv.FormatInt(nodeID, 10)); !allowed {
+			a.auditCertRenewDenied(ctx, nodeID, agentIdentity, "rate_limited", nil)
+			return nil, http.StatusTooManyRequests, "rate_limited", errors.New("certificate renewal rate limit exceeded")
+		}
+	}
+	if statusCode, errCode, err := a.checkCertRenewPeerRevoked(ctx, nodeID, agentIdentity, peerSerial); err != nil {
+		return nil, statusCode, errCode, err
+	}
+	csrPEM := []byte(strings.TrimSpace(req.CSRPEM))
+	if len(csrPEM) == 0 {
+		return nil, http.StatusBadRequest, "bad_request", errors.New("csr_pem is required")
+	}
+	csrCN, err := tunnel.ParseAndVerifyCSRSubject(csrPEM)
+	if err != nil {
+		return nil, http.StatusBadRequest, "invalid_csr", errors.New("invalid ECDSA P-256 CSR")
+	}
+	if csrCN != agentIdentity {
+		a.auditCertRenewDenied(ctx, nodeID, agentIdentity, "cn_mismatch", map[string]any{
+			"csr_cn": csrCN,
+		})
+		return nil, http.StatusForbidden, "cn_mismatch", errors.New("CSR common name does not match authenticated node identity")
+	}
+	normSerial := pki.NormalizeCertSerialHex(peerSerial)
+	node, statusCode, errCode, err := a.checkCertRenewEligibility(ctx, nodeID, agentIdentity, normSerial)
+	if err != nil {
+		return nil, statusCode, errCode, err
+	}
+	ca, err := pki.LoadCA(filepath.Join(a.cfg.PKIDir, "ca.crt"), filepath.Join(a.cfg.PKIDir, "ca.key"))
+	if err != nil {
+		return nil, http.StatusServiceUnavailable, "pki_unavailable", errors.New("internal CA is not available")
+	}
+	defer crypto.SecureZero(ca.KeyPEM)
+
+	certPEM, signedCert, err := pki.SignNodeClientCSR(
+		ca,
+		csrPEM,
+		agentIdentity,
+		pki.WithValidity(tunnel.DefaultRenewedCertValidity),
+		pki.WithClock(a.clock),
+	)
+	if err != nil {
+		return nil, http.StatusInternalServerError, "sign_failed", errors.New("failed to sign renewed certificate")
+	}
+	serialHex, notAfter, notAfterPtr := extractSignedCertMeta(signedCert)
+	if err := a.store.UpdateNodeCertMetadata(ctx, node.ID, serialHex, notAfterPtr); err != nil {
+		return nil, http.StatusInternalServerError, "metadata_update_failed", errors.New("failed to persist renewed certificate metadata")
+	}
+	_ = a.authMgr.Audit().Record(ctx, "agent:"+agentIdentity, "node.cert.renewed", "node", strconv.FormatInt(node.ID, 10), map[string]any{
+		"agent_id":             agentIdentity,
+		"cert_serial":          serialHex,
+		"previous_cert_serial": node.LastCertSerialHex,
+		"not_after":            notAfter.Format(time.RFC3339),
+	})
+	return &tunnel.CertRenewResponse{
+		NodeCertPEM: string(certPEM),
+		SerialHex:   serialHex,
+		NotAfter:    notAfter,
+	}, http.StatusOK, "", nil
+}
 
 func (a *App) handleAgentEnroll(ctx context.Context, req tunnel.EnrollRequest, remoteIP string) (*tunnel.EnrollResponse, int, string, error) {
 	rawToken := strings.TrimSpace(req.Token)

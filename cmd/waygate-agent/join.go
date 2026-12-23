@@ -544,6 +544,7 @@ func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, s
 	defer func() { _ = closer.Close() }()
 	coreCtrl.StartRuntime(ctx)
 
+	renewTriggerCh := make(chan struct{}, 1)
 	keepAlive := time.Duration(cfg.TunnelKeepaliveSec) * time.Second
 	slogger := slog.New(slog.NewTextHandler(stderr, nil))
 	tunnelClient, err := tunnel.NewClient(tunnel.ClientConfig{
@@ -557,6 +558,10 @@ func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, s
 		OnConnected: func(_ string) {
 			mirrorSrv.CloseUpstreamIdleConnections()
 			mirrorSrv.FlushCache()
+			select {
+			case renewTriggerCh <- struct{}{}:
+			default:
+			}
 		},
 		OnDisconnected: func(_ error) {
 			mirrorSrv.CloseUpstreamIdleConnections()
@@ -570,16 +575,34 @@ func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, s
 		errLog.Printf("mirror state restore warning: %s", agent.SanitizeError(err))
 	}
 
+	reloadCtx, cancelReload := context.WithCancel(ctx)
+	sighupDone := startSIGHUPReloadLoop(reloadCtx, reloader, tunnelClient, mirrorSrv, errLog)
+	renewDone := startCertRenewLoop(reloadCtx, certPath, keyPath, reloader, tunnelClient, renewTriggerCh, errLog, slogger)
+	defer func() {
+		cancelReload()
+		<-sighupDone
+		<-renewDone
+	}()
+
+	return tunnelClient.Run(ctx, srv.ServeTunnel)
+}
+
+func startSIGHUPReloadLoop(
+	ctx context.Context,
+	reloader *pki.ClientTLSReloader,
+	tunnelClient *tunnel.Client,
+	mirrorSrv *agent.MirrorServer,
+	errLog *log.Logger,
+) <-chan struct{} {
 	sighupCh := make(chan os.Signal, 1)
 	signal.Notify(sighupCh, syscall.SIGHUP)
-	sighupDone := make(chan struct{})
-	reloadCtx, cancelReload := context.WithCancel(ctx)
+	done := make(chan struct{})
 	go func() {
-		defer close(sighupDone)
+		defer close(done)
 		defer signal.Stop(sighupCh)
 		for {
 			select {
-			case <-reloadCtx.Done():
+			case <-ctx.Done():
 				return
 			case <-sighupCh:
 				if rerr := reloader.Reload(); rerr != nil {
@@ -588,18 +611,57 @@ func runReverseServe(ctx context.Context, cfg AgentConfig, errLog *log.Logger, s
 					errLog.Printf("pki certificates reloaded (min_expiry_days=%.1f); recycling reverse tunnel", reloader.MinExpiryDays(time.Now().UTC()))
 					tunnelClient.TriggerReconnect()
 				}
-				if merr := mirrorSrv.ReloadFromDisk(reloadCtx); merr != nil {
+				if merr := mirrorSrv.ReloadFromDisk(ctx); merr != nil {
 					errLog.Printf("mirror reload failed (keeping active listeners): %s", agent.SanitizeError(merr))
 				}
 			}
 		}
 	}()
-	defer func() {
-		cancelReload()
-		<-sighupDone
-	}()
+	return done
+}
 
-	return tunnelClient.Run(ctx, srv.ServeTunnel)
+func startCertRenewLoop(
+	ctx context.Context,
+	certPath string,
+	keyPath string,
+	reloader *pki.ClientTLSReloader,
+	tunnelClient *tunnel.Client,
+	triggerCh <-chan struct{},
+	errLog *log.Logger,
+	logger *slog.Logger,
+) <-chan struct{} {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		ticker := time.NewTicker(6 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-triggerCh:
+			case <-ticker.C:
+			}
+			renewed, rerr := tunnel.MaybeRenewAgentCert(ctx, tunnel.AgentCertRenewConfig{
+				CertPath:  certPath,
+				KeyPath:   keyPath,
+				Reloader:  reloader,
+				Renew:     tunnelClient.RenewClientCert,
+				Verify:    tunnelClient.VerifyCredentials,
+				Threshold: tunnel.DefaultCertRenewThreshold,
+				Logger:    logger,
+			})
+			if rerr != nil {
+				errLog.Printf("client mTLS cert renewal failed (keeping existing cert): %s", agent.SanitizeError(rerr))
+				continue
+			}
+			if renewed {
+				errLog.Printf("client mTLS cert renewed via reverse tunnel; reconnecting")
+				tunnelClient.TriggerReconnect()
+			}
+		}
+	}()
+	return done
 }
 
 func buildTunnelAgentServer(cfg AgentConfig, reloader *pki.ClientTLSReloader, mirrorSrv *agent.MirrorServer, errLog *log.Logger) (*agent.Server, *agent.CoreController, io.Closer, error) {

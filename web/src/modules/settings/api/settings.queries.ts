@@ -49,6 +49,10 @@ export const settingsApi = {
 export const systemApi = {
   getDatabase: (options?: RequestOptions) =>
     unwrapOpenApi(openapiClient.GET('/api/v1/system/database', options)),
+  getProxyCheck: (options?: RequestOptions) =>
+    unwrapOpenApi(openapiClient.GET('/api/v1/system/proxy-check', options)),
+  getEncryptionHealth: (options?: RequestOptions) =>
+    unwrapOpenApi(openapiClient.GET('/api/v1/system/encryption-health', options)),
 };
 
 export const settingsQueries = {
@@ -77,5 +81,15 @@ export const settingsQueries = {
     queryOptions({
       queryKey: settingsKeys.database(),
       queryFn: ({ signal }) => systemApi.getDatabase({ signal }),
+    }),
+  proxyCheck: () =>
+    queryOptions({
+      queryKey: settingsKeys.proxyCheck(),
+      queryFn: ({ signal }) => systemApi.getProxyCheck({ signal }),
+    }),
+  encryptionHealth: () =>
+    queryOptions({
+      queryKey: settingsKeys.encryptionHealth(),
+      queryFn: ({ signal }) => systemApi.getEncryptionHealth({ signal }),
     }),
 };

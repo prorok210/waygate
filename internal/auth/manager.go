@@ -5,7 +5,9 @@ import (
 	"crypto/subtle"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"sync"
@@ -163,6 +165,24 @@ type sessionStepUpStore interface {
 
 var _ sessionStepUpStore = (*store.Store)(nil)
 
+type sessionStepUpClearStore interface {
+	ClearSessionStepUpExpiresAt(ctx context.Context, sessionID, adminID int64) error
+}
+
+var _ sessionStepUpClearStore = (*store.Store)(nil)
+
+type sessionExtendStore interface {
+	TouchSessionAndExtend(ctx context.Context, id int64, seenAt, expiresAt time.Time) error
+}
+
+var _ sessionExtendStore = (*store.Store)(nil)
+
+type recoveryCodesStore interface {
+	ReplaceAdminRecoveryCodes(ctx context.Context, adminID int64, recoveryHashesJSON string) error
+}
+
+var _ recoveryCodesStore = (*store.Store)(nil)
+
 // adminRoleStore is an optional extension interface satisfied by *store.Store
 // to atomically update an admin's RBAC role while enforcing the last-owner invariant.
 type adminRoleStore interface {
@@ -182,6 +202,8 @@ type ManagerConfig struct {
 	Store                Store
 	Cipher               Cipher
 	SessionTTL           time.Duration
+	SessionMaxTTL        time.Duration
+	SessionTouchInterval time.Duration
 	ChallengeTTL         time.Duration
 	StepUpGraceWindow    time.Duration
 	Issuer               string
@@ -200,12 +222,18 @@ type AdminIdentity struct {
 	TOTPEnabled bool   `json:"totp_enabled"`
 }
 
-// AuthContext holds the verified session and admin identity for a request.
+// AuthContext holds the verified session (or scoped API token) and admin identity for a request.
 //
 //nolint:revive // AuthContext is part of the exported cross-package API consumed by internal/server.
 type AuthContext struct {
-	Admin   AdminIdentity
-	Session store.Session
+	Admin           AdminIdentity
+	Session         store.Session
+	SessionExtended bool
+	IsPAT           bool
+	APITokenID      int64
+	APITokenName    string
+	APITokenPrefix  string
+	APITokenScopes  []string
 }
 
 // LoginResult is returned by Login and CompleteTOTP.
@@ -228,41 +256,61 @@ type TOTPSetupResult struct {
 // Manager coordinates Argon2id authentication, PostgreSQL sessions, TOTP 2FA,
 // recovery codes, and secret-free audit logging.
 type Manager struct {
-	store              Store
-	cipher             Cipher
-	sessionTTL         time.Duration
-	stepUpTTL          time.Duration
-	issuer             string
-	now                func() time.Time
-	audit              *AuditLogger
-	challenges         *challengeStore
-	replay             *totpReplayGuard
-	totpBackoff        *ratelimit.AccountBackoff
-	hashSem            chan struct{}
-	hashAcquireTimeout time.Duration
+	store                Store
+	cipher               Cipher
+	sessionTTL           time.Duration
+	sessionMaxTTL        time.Duration
+	sessionTouchInterval time.Duration
+	stepUpTTL            time.Duration
+	issuer               string
+	now                  func() time.Time
+	audit                *AuditLogger
+	challenges           *challengeStore
+	replay               *totpReplayGuard
+	totpBackoff          *ratelimit.AccountBackoff
+	stepUpBackoff        *ratelimit.AccountBackoff
+	hashSem              chan struct{}
+	hashAcquireTimeout   time.Duration
 
 	hookMu        sync.RWMutex
 	onTOTPBackoff TOTPBackoffHook
 
-	stepUpFailMu   sync.Mutex
-	stepUpFailures map[int64]int
+	stepUpFailMu    sync.Mutex
+	stepUpFailures  map[int64]int
+	stepUpFailAdmin map[int64]int64
 
 	totpMu sync.Mutex // serializes TOTP/recovery-code state transitions per process
 }
 
 // NewManager validates configuration and constructs a Manager.
+func resolveSessionTimings(cfg ManagerConfig) (sessionTTL, sessionMaxTTL, touchInterval, stepUpTTL time.Duration) {
+	sessionTTL = cfg.SessionTTL
+	if sessionTTL <= 0 {
+		sessionTTL = DefaultSessionTTL
+	}
+	sessionMaxTTL = cfg.SessionMaxTTL
+	if sessionMaxTTL <= 0 {
+		sessionMaxTTL = DefaultSessionMaxTTL
+	}
+	if sessionMaxTTL < sessionTTL {
+		sessionMaxTTL = sessionTTL
+	}
+	touchInterval = cfg.SessionTouchInterval
+	if touchInterval <= 0 {
+		touchInterval = DefaultSessionTouchInterval
+	}
+	stepUpTTL = cfg.StepUpGraceWindow
+	if stepUpTTL <= 0 {
+		stepUpTTL = DefaultStepUpGraceWindow
+	}
+	return sessionTTL, sessionMaxTTL, touchInterval, stepUpTTL
+}
+
 func NewManager(cfg ManagerConfig) (*Manager, error) {
 	if cfg.Store == nil {
 		return nil, errors.New("auth: store is required")
 	}
-	sessionTTL := cfg.SessionTTL
-	if sessionTTL <= 0 {
-		sessionTTL = DefaultSessionTTL
-	}
-	stepUpTTL := cfg.StepUpGraceWindow
-	if stepUpTTL <= 0 {
-		stepUpTTL = DefaultStepUpGraceWindow
-	}
+	sessionTTL, sessionMaxTTL, sessionTouchInterval, stepUpTTL := resolveSessionTimings(cfg)
 	issuer := strings.TrimSpace(cfg.Issuer)
 	if issuer == "" {
 		issuer = TOTPIssuer
@@ -296,21 +344,33 @@ func NewManager(cfg ManagerConfig) (*Manager, error) {
 		})
 	}
 
+	stepUpBackoff := ratelimit.NewAccountBackoff(ratelimit.AccountBackoffConfig{
+		Threshold:  3,
+		BaseDelay:  2 * time.Second,
+		Multiplier: 3,
+		MaxDelay:   5 * time.Minute,
+		Now:        nowFn,
+	})
+
 	return &Manager{
-		store:              cfg.Store,
-		cipher:             cfg.Cipher,
-		sessionTTL:         sessionTTL,
-		stepUpTTL:          stepUpTTL,
-		issuer:             issuer,
-		now:                nowFn,
-		audit:              NewAuditLogger(cfg.Store, nowFn),
-		challenges:         newChallengeStore(cfg.ChallengeTTL, maxPendingChallenges),
-		replay:             newTOTPReplayGuard(),
-		totpBackoff:        totpBackoff,
-		onTOTPBackoff:      cfg.OnTOTPBackoff,
-		stepUpFailures:     make(map[int64]int),
-		hashSem:            hashSem,
-		hashAcquireTimeout: hashAcquireTimeout,
+		store:                cfg.Store,
+		cipher:               cfg.Cipher,
+		sessionTTL:           sessionTTL,
+		sessionMaxTTL:        sessionMaxTTL,
+		sessionTouchInterval: sessionTouchInterval,
+		stepUpTTL:            stepUpTTL,
+		issuer:               issuer,
+		now:                  nowFn,
+		audit:                NewAuditLogger(cfg.Store, nowFn),
+		challenges:           newChallengeStore(cfg.ChallengeTTL, maxPendingChallenges),
+		replay:               newTOTPReplayGuard(),
+		totpBackoff:          totpBackoff,
+		stepUpBackoff:        stepUpBackoff,
+		onTOTPBackoff:        cfg.OnTOTPBackoff,
+		stepUpFailures:       make(map[int64]int),
+		stepUpFailAdmin:      make(map[int64]int64),
+		hashSem:              hashSem,
+		hashAcquireTimeout:   hashAcquireTimeout,
 	}, nil
 }
 
@@ -478,6 +538,57 @@ func (m *Manager) HasActiveStepUp(sess store.Session) bool {
 	return m.Now().Before(*sess.StepUpExpiresAt)
 }
 
+// StepUpSecondsRemaining returns the remaining step-up elevation TTL in seconds (rounded up), or 0.
+func (m *Manager) StepUpSecondsRemaining(sess store.Session) int {
+	if sess.StepUpExpiresAt == nil {
+		return 0
+	}
+	rem := sess.StepUpExpiresAt.Sub(m.Now())
+	if rem <= 0 {
+		return 0
+	}
+	return int(math.Ceil(rem.Seconds()))
+}
+
+// ClearStepUp immediately clears step-up elevation on sessionID owned by adminID and audits the lock.
+func (m *Manager) ClearStepUp(ctx context.Context, sessionID, adminID int64, actor string) error {
+	cs, ok := m.store.(sessionStepUpClearStore)
+	if !ok {
+		return errors.New("auth: store does not support clearing step-up elevation")
+	}
+	if err := cs.ClearSessionStepUpExpiresAt(ctx, sessionID, adminID); err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return ErrUnauthenticated
+		}
+		return err
+	}
+	if strings.TrimSpace(actor) == "" {
+		actor = "system"
+	}
+	_ = m.audit.Record(ctx, actor, "auth.step_up.locked", "session", strconv.FormatInt(sessionID, 10), map[string]any{
+		"admin_id": adminID,
+	})
+	return nil
+}
+
+// UnlockAdmin clears in-memory TOTP, step-up backoff, and per-session step-up failure counters for adminID.
+func (m *Manager) UnlockAdmin(adminID int64) {
+	if m == nil || adminID <= 0 {
+		return
+	}
+	m.resetTOTPBackoff(adminID)
+	m.resetStepUpBackoff(adminID)
+	m.challenges.revokeAdmin(adminID)
+	m.stepUpFailMu.Lock()
+	for sessID, ownerID := range m.stepUpFailAdmin {
+		if ownerID == adminID {
+			delete(m.stepUpFailures, sessID)
+			delete(m.stepUpFailAdmin, sessID)
+		}
+	}
+	m.stepUpFailMu.Unlock()
+}
+
 // VerifyStepUp re-authenticates adminID using their password and (when TOTP 2FA is enabled)
 // either a live TOTP code (with persistent replay guard) or a single-use recovery code.
 // On success, when sessionID > 0 and the store supports step-up persistence, it records
@@ -570,6 +681,41 @@ func (m *Manager) resetTOTPBackoff(adminID int64) {
 	m.totpBackoff.Reset(strconv.FormatInt(adminID, 10))
 }
 
+func (m *Manager) checkStepUpBackoff(ctx context.Context, admin *store.Admin, clientIP string) error {
+	// Honor cross-session per-account TOTP backoff tripped by login, password change, or TOTP disable.
+	if err := m.checkTOTPBackoff(ctx, admin, clientIP); err != nil {
+		return err
+	}
+	backoffKey := strconv.FormatInt(admin.ID, 10)
+	if allowed, retryAfter := m.stepUpBackoff.Check(backoffKey); !allowed {
+		_ = m.audit.Record(ctx, admin.Username, "auth.step_up.throttled", "admin", backoffKey, map[string]any{
+			"client_ip":       clientIP,
+			"retry_after_sec": int(math.Ceil(retryAfter.Seconds())),
+		})
+		return &TOTPBackoffError{RetryAfter: retryAfter}
+	}
+	return nil
+}
+
+func (m *Manager) recordStepUpBackoffFailure(ctx context.Context, admin *store.Admin, clientIP string) (*store.Admin, time.Duration) {
+	backoffKey := strconv.FormatInt(admin.ID, 10)
+	delay := m.stepUpBackoff.RecordFailure(backoffKey)
+	if delay <= 0 {
+		return nil, 0
+	}
+	_ = m.audit.Record(ctx, admin.Username, "auth.step_up.backoff_triggered", "admin", backoffKey, map[string]any{
+		"client_ip":       clientIP,
+		"retry_after_sec": int(math.Ceil(delay.Seconds())),
+	})
+	return admin, delay
+}
+
+func (m *Manager) resetStepUpBackoff(adminID int64) {
+	if m.stepUpBackoff != nil {
+		m.stepUpBackoff.Reset(strconv.FormatInt(adminID, 10))
+	}
+}
+
 func (m *Manager) recordStepUpFailure(ctx context.Context, sessionID int64, admin *store.Admin, reason, action string) error {
 	baseCtx := ctx
 	if baseCtx == nil {
@@ -585,7 +731,7 @@ func (m *Manager) recordStepUpFailure(ctx context.Context, sessionID int64, admi
 	if sessionID <= 0 {
 		return nil
 	}
-	failures := m.incrementStepUpFailures(sessionID)
+	failures := m.incrementStepUpFailures(sessionID, admin.ID)
 	if failures < maxStepUpFailuresPerSession {
 		return nil
 	}
@@ -604,19 +750,26 @@ func (m *Manager) recordStepUpFailure(ctx context.Context, sessionID int64, admi
 	return ErrStepUpSessionRevoked
 }
 
-func (m *Manager) incrementStepUpFailures(sessionID int64) int {
+func (m *Manager) incrementStepUpFailures(sessionID, adminID int64) int {
 	m.stepUpFailMu.Lock()
 	defer m.stepUpFailMu.Unlock()
 	if m.stepUpFailures == nil {
 		m.stepUpFailures = make(map[int64]int)
 	}
+	if m.stepUpFailAdmin == nil {
+		m.stepUpFailAdmin = make(map[int64]int64)
+	}
 	if _, ok := m.stepUpFailures[sessionID]; !ok && len(m.stepUpFailures) >= maxStepUpFailureSessions {
 		for k := range m.stepUpFailures {
 			delete(m.stepUpFailures, k)
+			delete(m.stepUpFailAdmin, k)
 			break
 		}
 	}
 	m.stepUpFailures[sessionID]++
+	if adminID > 0 {
+		m.stepUpFailAdmin[sessionID] = adminID
+	}
 	return m.stepUpFailures[sessionID]
 }
 
@@ -626,6 +779,7 @@ func (m *Manager) resetStepUpFailures(sessionID int64) {
 	}
 	m.stepUpFailMu.Lock()
 	delete(m.stepUpFailures, sessionID)
+	delete(m.stepUpFailAdmin, sessionID)
 	m.stepUpFailMu.Unlock()
 }
 
@@ -652,10 +806,10 @@ func (m *Manager) verifyStepUpPreLock(ctx context.Context, sessionID, adminID in
 		return nil, nil, 0, ErrInvalidCredentials
 	}
 	if admin.TOTPEnabled && strings.TrimSpace(totpCode) == "" {
-		if backoffErr := m.checkTOTPBackoff(ctx, admin, clientIP); backoffErr != nil {
+		if backoffErr := m.checkStepUpBackoff(ctx, admin, clientIP); backoffErr != nil {
 			return nil, nil, 0, backoffErr
 		}
-		alertAdmin, alertDelay := m.recordTOTPBackoffFailure(ctx, admin, clientIP)
+		alertAdmin, alertDelay := m.recordStepUpBackoffFailure(ctx, admin, clientIP)
 		if revErr := m.recordStepUpFailure(ctx, sessionID, admin, "invalid_code", action); revErr != nil {
 			return nil, alertAdmin, alertDelay, revErr
 		}
@@ -684,7 +838,7 @@ func (m *Manager) verifyStepUpLocked(ctx context.Context, sessionID int64, verif
 	if m.cipher == nil {
 		return nil, "", nil, 0, ErrEncryptionRequired
 	}
-	if backoffErr := m.checkTOTPBackoff(ctx, currentAdmin, clientIP); backoffErr != nil {
+	if backoffErr := m.checkStepUpBackoff(ctx, currentAdmin, clientIP); backoffErr != nil {
 		return nil, "", nil, 0, backoffErr
 	}
 	secondFactor, verifyErr := m.verifySecondFactorLocked(ctx, currentAdmin, totpCode, m.Now())
@@ -693,13 +847,13 @@ func (m *Manager) verifyStepUpLocked(ctx context.Context, sessionID int64, verif
 		if errors.Is(verifyErr, ErrTOTPReplay) {
 			reason = "totp_replayed"
 		}
-		alertAdmin, alertDelay := m.recordTOTPBackoffFailure(ctx, currentAdmin, clientIP)
+		alertAdmin, alertDelay := m.recordStepUpBackoffFailure(ctx, currentAdmin, clientIP)
 		if revErr := m.recordStepUpFailure(ctx, sessionID, currentAdmin, reason, action); revErr != nil {
 			return nil, "", alertAdmin, alertDelay, revErr
 		}
 		return nil, "", alertAdmin, alertDelay, verifyErr
 	}
-	m.resetTOTPBackoff(currentAdmin.ID)
+	m.resetStepUpBackoff(currentAdmin.ID)
 	return currentAdmin, "password+" + secondFactor, nil, 0, nil
 }
 
@@ -906,11 +1060,21 @@ func (m *Manager) completeTOTPLocked(
 	return res, nil, 0, nil
 }
 
-// AuthenticateRequest validates the session cookie against PostgreSQL and returns the
-// authenticated admin and session metadata.
+// AuthenticateRequest validates either a scoped Bearer PAT or the session cookie
+// against PostgreSQL and returns the authenticated admin and session/token metadata.
 func (m *Manager) AuthenticateRequest(ctx context.Context, r *http.Request) (*AuthContext, error) {
+	return m.AuthenticateRequestWithClientAddr(ctx, r, ratelimit.ExactClientAddr(r, false))
+}
+
+// AuthenticateRequestWithClientAddr behaves like AuthenticateRequest while checking
+// PAT allowed_cidrs against the caller-resolved trusted-proxy-aware client address.
+func (m *Manager) AuthenticateRequestWithClientAddr(ctx context.Context, r *http.Request, clientAddr netip.Addr) (*AuthContext, error) {
 	if r == nil {
 		return nil, ErrUnauthenticated
+	}
+	// If an Authorization: Bearer header is explicitly supplied, never silently fall back to cookies.
+	if rawBearer, hasBearer := ExtractBearerToken(r); hasBearer {
+		return m.authenticatePAT(ctx, rawBearer, clientAddr)
 	}
 	cookie, err := r.Cookie(SessionCookieName)
 	if err != nil || strings.TrimSpace(cookie.Value) == "" {
@@ -927,7 +1091,8 @@ func (m *Manager) AuthenticateRequest(ctx context.Context, r *http.Request) (*Au
 	}
 
 	now := m.Now()
-	if !now.Before(sess.ExpiresAt) {
+	absExpiresAt := sess.CreatedAt.Add(m.sessionMaxTTL)
+	if !now.Before(sess.ExpiresAt) || !now.Before(absExpiresAt) {
 		_ = m.store.DeleteSessionByTokenHash(ctx, tokenHash)
 		return nil, ErrUnauthenticated
 	}
@@ -940,10 +1105,8 @@ func (m *Manager) AuthenticateRequest(ctx context.Context, r *http.Request) (*Au
 		return nil, err
 	}
 
-	if now.Sub(sess.LastSeenAt) >= time.Second {
-		_ = m.store.TouchSession(ctx, sess.ID, now)
-		sess.LastSeenAt = now
-	}
+	// Throttle DB last_seen_at / sliding expires_at writes to reduce read-traffic write amplification.
+	extended := m.refreshSessionSlidingTTL(ctx, sess, now, absExpiresAt)
 
 	return &AuthContext{
 		Admin: AdminIdentity{
@@ -952,8 +1115,35 @@ func (m *Manager) AuthenticateRequest(ctx context.Context, r *http.Request) (*Au
 			Role:        admin.Role,
 			TOTPEnabled: admin.TOTPEnabled,
 		},
-		Session: *sess,
+		Session:         *sess,
+		SessionExtended: extended,
 	}, nil
+}
+
+func (m *Manager) refreshSessionSlidingTTL(ctx context.Context, sess *store.Session, now, absExpiresAt time.Time) bool {
+	if now.Sub(sess.LastSeenAt) < m.sessionTouchInterval {
+		return false
+	}
+	nextExpiresAt := now.Add(m.sessionTTL)
+	if nextExpiresAt.After(absExpiresAt) {
+		nextExpiresAt = absExpiresAt
+	}
+	if nextExpiresAt.Before(sess.ExpiresAt) {
+		nextExpiresAt = sess.ExpiresAt
+	}
+	if extStore, ok := m.store.(sessionExtendStore); ok {
+		if err := extStore.TouchSessionAndExtend(ctx, sess.ID, now, nextExpiresAt); err == nil {
+			extended := nextExpiresAt.After(sess.ExpiresAt)
+			sess.LastSeenAt = now
+			sess.ExpiresAt = nextExpiresAt
+			return extended
+		}
+		return false
+	}
+	if err := m.store.TouchSession(ctx, sess.ID, now); err == nil {
+		sess.LastSeenAt = now
+	}
+	return false
 }
 
 // Logout revokes the session identified by the session cookie.
@@ -1593,6 +1783,60 @@ func (m *Manager) decodeRecoveryHashes(adminID int64, stored string) (string, er
 	}
 	// Backwards-compatible fallback for legacy plaintext JSON rows.
 	return trimmed, nil
+}
+
+// GetRecoveryCodesRemaining returns the count of unused TOTP recovery codes for adminID (0 if TOTP is disabled).
+func (m *Manager) GetRecoveryCodesRemaining(ctx context.Context, adminID int64) (int, error) {
+	admin, err := m.store.GetAdminByID(ctx, adminID)
+	if err != nil {
+		return 0, err
+	}
+	if !admin.TOTPEnabled {
+		return 0, nil
+	}
+	hashesJSON, err := m.decodeRecoveryHashes(admin.ID, admin.RecoveryHashesJSON)
+	if err != nil {
+		return 0, err
+	}
+	return CountRecoveryCodes(hashesJSON)
+}
+
+// RegenerateRecoveryCodes atomically replaces an admin's TOTP recovery codes inside a DB transaction,
+// returns the new plaintext codes ONCE, and records an audit event without plaintext codes.
+func (m *Manager) RegenerateRecoveryCodes(ctx context.Context, adminID int64) ([]string, error) {
+	if m.cipher == nil {
+		return nil, ErrEncryptionRequired
+	}
+	m.totpMu.Lock()
+	defer m.totpMu.Unlock()
+
+	admin, err := m.store.GetAdminByID(ctx, adminID)
+	if err != nil {
+		return nil, err
+	}
+	if !admin.TOTPEnabled {
+		return nil, ErrTOTPNotEnabled
+	}
+
+	codes, hashesJSON, err := GenerateRecoveryCodes()
+	if err != nil {
+		return nil, err
+	}
+	encHashes, err := crypto.EncryptField(m.cipher, hashesJSON, store.AADAdminRecoveryHashes(admin.ID))
+	if err != nil {
+		return nil, fmt.Errorf("auth: encrypt recovery hashes: %w", err)
+	}
+	if rcStore, ok := m.store.(recoveryCodesStore); ok {
+		if err := rcStore.ReplaceAdminRecoveryCodes(ctx, admin.ID, encHashes); err != nil {
+			return nil, fmt.Errorf("auth: replace recovery codes: %w", err)
+		}
+	} else if err := m.store.UpdateAdminTOTP(ctx, admin.ID, admin.TOTPSecretEnc, admin.TOTPEnabled, encHashes); err != nil {
+		return nil, err
+	}
+	_ = m.audit.Record(ctx, admin.Username, "auth.totp.recovery_codes.regenerate", "admin", strconv.FormatInt(admin.ID, 10), map[string]any{
+		"recovery_codes_issued": len(codes),
+	})
+	return codes, nil
 }
 
 func (m *Manager) prepareSession(admin *store.Admin, userAgent string) (*store.Session, *LoginResult, error) {

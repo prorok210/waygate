@@ -26,6 +26,8 @@ const LazyCommandPalette = lazy(() => import('./CommandPalette'));
 
 export interface AppShellProps {
   admin: Schemas['AdminIdentity'] | null;
+  elevatedUntil?: string | null;
+  onLockStepUp?: () => Promise<void> | void;
   sseState: SSEConnectionState;
   ssePaused?: boolean;
   onTogglePauseSSE?: () => void;
@@ -64,6 +66,8 @@ interface AppShellInternalProps extends AppShellProps {
 
 function AppShellLayout({
   admin,
+  elevatedUntil,
+  onLockStepUp,
   sseState,
   ssePaused,
   onTogglePauseSSE,
@@ -125,6 +129,8 @@ function AppShellLayout({
 
       <TopPillNavBar
         admin={admin}
+        elevatedUntil={elevatedUntil}
+        onLockStepUp={onLockStepUp}
         sseState={effectiveSseState}
         ssePaused={effectivePaused}
         onTogglePauseSSE={effectiveTogglePause}

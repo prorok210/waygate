@@ -20,6 +20,9 @@ var (
 	// Waygate join token.
 	reJoinToken = regexp.MustCompile(`\bwgj_[A-Za-z0-9_-]{8,}`)
 
+	// Waygate personal access token (scoped API token).
+	reAPIToken = regexp.MustCompile(`\bwg_pat_[A-Za-z0-9_-]{8,}`)
+
 	// Waygate subscription bearer token embedded in /sub/<token> path.
 	reSubTokenPath = regexp.MustCompile(`(/sub/)[A-Za-z0-9_-]{16,128}`)
 
@@ -114,6 +117,7 @@ func applySurgicalMasks(raw, marker string) string {
 	out = maskAllURLUserinfo(out, marker)
 	out = reTelegramBotToken.ReplaceAllString(out, "/bot"+marker)
 	out = reJoinToken.ReplaceAllString(out, marker)
+	out = reAPIToken.ReplaceAllString(out, marker)
 	out = reSubTokenPath.ReplaceAllString(out, "${1}"+marker)
 	if m := customSubPrefixMatcher.Load(); m != nil {
 		out = m.re.ReplaceAllString(out, "${1}"+marker)
@@ -365,6 +369,7 @@ var secretRawRegexps = []*regexp.Regexp{
 	reProxyURI,
 	reTelegramBotToken,
 	reJoinToken,
+	reAPIToken,
 	reSubTokenPath,
 	reEncryptedV2,
 	reEncryptedV1,

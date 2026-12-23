@@ -1,6 +1,7 @@
 import type { FormEvent } from 'react';
 import {
   Button,
+  ConfirmDialog,
   Copy,
   FormField,
   InlineAlertBanner,
@@ -55,7 +56,60 @@ export function TotpSecurityCard() {
             </div>
           </div>
 
+          <div className="flex flex-col gap-2.5 border-t border-line-divider pt-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col gap-0.5">
+                <p className="type-table text-fg">{t('account.totp.recoveryCodesHeading')}</p>
+                <p className="type-meta text-fg-secondary">{t('account.totp.recoveryCodesDescription')}</p>
+              </div>
+              <StatusBadge
+                variant={
+                  totp.recoveryCodesRemaining === 0
+                    ? 'muted'
+                    : totp.recoveryCodesRemaining <= 2
+                      ? 'degraded'
+                      : 'active'
+                }
+                tone={totp.recoveryCodesRemaining === 0 ? 'crit' : undefined}
+                size="sm"
+                label={t('account.totp.recoveryCodesRemaining', {
+                  count: totp.recoveryCodesRemaining,
+                })}
+              />
+            </div>
+
+            {totp.recoveryCodesRemaining <= 2 ? (
+              <InlineAlertBanner
+                severity={totp.recoveryCodesRemaining === 0 ? 'error' : 'warning'}
+                message={
+                  totp.recoveryCodesRemaining === 0
+                    ? t('account.totp.recoveryCodesEmptyWarning')
+                    : t('account.totp.recoveryCodesLowWarning', {
+                        count: totp.recoveryCodesRemaining,
+                      })
+                }
+              />
+            ) : null}
+
+            {totp.regenerateError ? (
+              <InlineAlertBanner
+                severity="error"
+                code={totp.regenerateError.code}
+                message={totp.regenerateError.message}
+                retryAfterSec={totp.regenerateError.retryAfterSec}
+              />
+            ) : null}
+          </div>
+
           <div className="flex flex-wrap items-center justify-end gap-2">
+            <Button
+              variant="secondary"
+              size="md"
+              loading={totp.isRegenerating}
+              onClick={() => totp.setRegenerateConfirmOpen(true)}
+            >
+              {t('account.totp.regenerateCodesButton')}
+            </Button>
             <Button variant="danger-outline" size="md" onClick={() => totp.setDisableDialogOpen(true)}>
               {t('account.totp.disableButton')}
             </Button>
@@ -202,6 +256,18 @@ export function TotpSecurityCard() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={totp.regenerateConfirmOpen}
+        onOpenChange={totp.setRegenerateConfirmOpen}
+        variant="destructive"
+        title={t('account.totp.regenerateConfirmDialog.title')}
+        description={t('account.totp.regenerateConfirmDialog.description')}
+        confirmLabel={t('account.totp.regenerateConfirmDialog.confirmLabel')}
+        cancelLabel={t('account.cancel')}
+        loading={totp.isRegenerating}
+        onConfirm={totp.regenerateRecoveryCodes}
+      />
 
       <RecoveryCodesDialog
         open={Boolean(totp.recoveryCodes && totp.recoveryCodes.length > 0)}

@@ -13,6 +13,8 @@ const meta = preview.meta({
     onVerify: fn(async () => ({
       ok: true,
       step_up_expires_at: '2026-12-22T03:30:00Z',
+      elevated_until: '2026-12-22T03:30:00Z',
+      elevated_seconds_remaining: 600,
     })),
     onSuccess: fn(),
     onCancel: fn(),

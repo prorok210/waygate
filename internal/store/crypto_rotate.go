@@ -115,6 +115,45 @@ var rotateBytesIDColumns = []bytesIDColumnSpec{
 	},
 }
 
+// CountLegacyV1EncryptedRows counts non-empty encrypted rows across all Waygate tables
+// that do not yet carry the v2:/WGV2: envelope prefix. It performs read-only aggregate
+// queries without locking rows or decrypting secrets.
+func (s *Store) CountLegacyV1EncryptedRows(ctx context.Context) (int, map[string]int, error) {
+	if s == nil || s.pool == nil {
+		return 0, nil, fmt.Errorf("%w: store is not open", ErrInvalidInput)
+	}
+	type countSpec struct {
+		name  string
+		query string
+	}
+	specs := []countSpec{
+		{"admins.totp_secret_enc", `SELECT COUNT(*) FROM admins WHERE totp_secret_enc <> '' AND totp_secret_enc NOT LIKE 'v2:%'`},
+		{"admins.recovery_hashes_json", `SELECT COUNT(*) FROM admins WHERE recovery_hashes_json <> '' AND recovery_hashes_json <> '[]' AND recovery_hashes_json NOT LIKE 'v2:%'`},
+		{"providers.config_enc", `SELECT COUNT(*) FROM providers WHERE config_enc <> '' AND config_enc NOT LIKE 'v2:%'`},
+		{"nodes.config_template_enc", `SELECT COUNT(*) FROM nodes WHERE config_template_enc <> '' AND config_template_enc NOT LIKE 'v2:%'`},
+		{"nodes.reality_private_key_enc", `SELECT COUNT(*) FROM nodes WHERE reality_private_key_enc <> '' AND reality_private_key_enc NOT LIKE 'v2:%'`},
+		{"external_gateways.config_enc", `SELECT COUNT(*) FROM external_gateways WHERE config_enc <> '' AND config_enc NOT LIKE 'v2:%'`},
+		{"app_settings.secret_enc", `SELECT COUNT(*) FROM app_settings WHERE secret_enc <> '' AND secret_enc NOT LIKE 'v2:%'`},
+		{"subscription_mirrors.key_pem_enc", `SELECT COUNT(*) FROM subscription_mirrors WHERE key_pem_enc IS NOT NULL AND octet_length(key_pem_enc) > 0 AND substring(key_pem_enc from 1 for 5) <> convert_to('WGV2:', 'UTF8')`},
+		{"node_tls_certs.key_pem_enc", `SELECT COUNT(*) FROM node_tls_certs WHERE key_pem_enc IS NOT NULL AND octet_length(key_pem_enc) > 0 AND substring(key_pem_enc from 1 for 5) <> convert_to('WGV2:', 'UTF8')`},
+		{"acme_accounts.account_key_enc", `SELECT COUNT(*) FROM acme_accounts WHERE account_key_enc IS NOT NULL AND octet_length(account_key_enc) > 0 AND substring(account_key_enc from 1 for 5) <> convert_to('WGV2:', 'UTF8')`},
+	}
+
+	byCol := make(map[string]int)
+	total := 0
+	for _, spec := range specs {
+		var n int
+		if err := s.pool.QueryRow(ctx, spec.query).Scan(&n); err != nil {
+			return 0, nil, mapDBError("store: count legacy v1 "+spec.name, err)
+		}
+		if n > 0 {
+			byCol[spec.name] = n
+			total += n
+		}
+	}
+	return total, byCol, nil
+}
+
 // RotateEncryptionKey atomically re-encrypts every encrypted column across all Waygate tables
 // from oldBox (including legacy v1/raw envelopes) into v2:<newKeyID> envelopes bound to row-level AAD.
 // Every re-encrypted value is round-trip decrypted and verified with newBox before commit.

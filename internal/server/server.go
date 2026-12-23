@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
+	"github.com/prorok210/waygate/internal/ratelimit"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/web"
@@ -488,9 +490,11 @@ func (s *Server) registerAuthRoutes(m *http.ServeMux) {
 	s.handleRoute(m, "/api/v1/auth/logout", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeLogout)
 	s.handleRoute(m, "/api/v1/auth/me", routePolicy{http.MethodGet: auth.RoleViewer}, s.routeMe)
 	s.handleRoute(m, "/api/v1/auth/step-up", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeAuthStepUp)
+	s.handleRoute(m, "/api/v1/auth/step-up/lock", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeAuthStepUpLock)
 	s.handleRoute(m, "/api/v1/auth/totp/setup", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeTOTPSetup)
 	s.handleRoute(m, "/api/v1/auth/totp/enable", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeTOTPEnable)
 	s.handleRoute(m, "/api/v1/auth/totp/disable", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeTOTPDisable)
+	s.handleRoute(m, "/api/v1/auth/totp/recovery-codes/regenerate", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeTOTPRecoveryCodesRegenerate)
 	s.handleRoute(m, "/api/v1/auth/sessions", routePolicy{http.MethodGet: auth.RoleViewer}, s.routeAuthSessions)
 	s.handleRoute(m, "/api/v1/auth/sessions/revoke-others", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeAuthSessionsRevokeOthers)
 	s.handleRoute(m, "/api/v1/auth/sessions/{id}", routePolicy{http.MethodDelete: auth.RoleViewer}, s.routeAuthSessionByID)
@@ -586,6 +590,8 @@ func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	s.handleRoute(m, "/api/v1/admins", routePolicy{http.MethodGet: auth.RoleOwner, http.MethodPost: auth.RoleOwner}, s.routeAdmins)
 	s.handleRoute(m, "/api/v1/admins/{id}", routePolicy{http.MethodPatch: auth.RoleOwner, http.MethodDelete: auth.RoleOwner}, s.routeAdminByID)
 	s.handleRoute(m, "/api/v1/admins/{id}/reset-password", ownerPost, s.routeAdminResetPassword)
+	s.handleRoute(m, "/api/v1/api-tokens", routePolicy{http.MethodGet: auth.RoleOwner, http.MethodPost: auth.RoleOwner}, s.routeAPITokens)
+	s.handleRoute(m, "/api/v1/api-tokens/{id}", routePolicy{http.MethodDelete: auth.RoleOwner}, s.routeAPITokenByID)
 	s.handleRoute(m, "/api/v1/settings", readOwnerWrite, s.routeSettingsCore)
 	s.handleRoute(m, "/api/v1/settings/general", readOwnerWrite, s.routeSettingsGeneral)
 	s.handleRoute(m, "/api/v1/settings/mirrors", readOwnerWrite, s.routeSettingsMirrors)
@@ -597,29 +603,35 @@ func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	s.handleRoute(m, "/api/v1/audit", readOnly, s.routeAudit)
 	s.handleRoute(m, "/api/v1/notify/test", opPost, s.routeNotifyTest)
 	s.handleRoute(m, "/api/v1/system/database", readOnly, s.routeSystemDatabase)
+	s.handleRoute(m, "/api/v1/system/proxy-check", routePolicy{http.MethodGet: auth.RoleOperator}, s.routeSystemProxyCheck)
+	s.handleRoute(m, "/api/v1/system/encryption-health", routePolicy{http.MethodGet: auth.RoleOperator}, s.routeSystemEncryptionHealth)
 }
 
 func (s *Server) handleAPINotFound(w http.ResponseWriter, _ *http.Request) {
 	writeError(w, http.StatusNotFound, "not_found", "endpoint not found")
 }
 
-// requireAuth verifies the session cookie and, on unsafe HTTP methods, enforces
-// both same-origin Origin/Sec-Fetch-Site validation and constant-time X-Waygate-CSRF matching.
+// requireAuth verifies either a scoped Bearer PAT or the session cookie and, on unsafe HTTP
+// methods using cookie auth, enforces both same-origin validation and constant-time CSRF matching.
 func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*auth.AuthContext, bool) {
 	if ac, ok := r.Context().Value(authContextKey{}).(*auth.AuthContext); ok && ac != nil {
 		return ac, true
 	}
-	ac, err := s.auth.AuthenticateRequest(r.Context(), r)
+	clientAddr := ratelimit.ExactClientAddr(r, s.trustProxyClient, s.trustedProxies...)
+	ac, err := s.auth.AuthenticateRequestWithClientAddr(r.Context(), r, clientAddr)
 	if err != nil {
-		if errors.Is(err, auth.ErrUnauthenticated) {
+		switch {
+		case errors.Is(err, auth.ErrAPITokenCIDRDenied):
+			writeError(w, http.StatusForbidden, "forbidden", "API token is not allowed from this IP address")
+		case errors.Is(err, auth.ErrUnauthenticated):
 			writeError(w, http.StatusUnauthorized, "unauthorized", "authentication required")
-		} else {
+		default:
 			writeError(w, http.StatusInternalServerError, "internal_error", "authentication check failed")
 		}
 		return nil, false
 	}
 
-	if auth.IsUnsafeMethod(r.Method) {
+	if !ac.IsPAT && auth.IsUnsafeMethod(r.Method) {
 		if err := auth.ValidateCSRF(r, ac.Session.CSRFToken, s.trustProxyClient, s.trustedProxies...); err != nil {
 			if errors.Is(err, auth.ErrCrossSiteRequest) {
 				writeError(w, http.StatusForbidden, "csrf_failed", "cross-site request blocked")
@@ -629,7 +641,40 @@ func (s *Server) requireAuth(w http.ResponseWriter, r *http.Request) (*auth.Auth
 			return nil, false
 		}
 	}
+	if !ac.IsPAT && ac.SessionExtended {
+		if cookie, err := r.Cookie(auth.SessionCookieName); err == nil && strings.TrimSpace(cookie.Value) != "" {
+			auth.SetSessionCookie(w, r, cookie.Value, ac.Session.ExpiresAt, s.now(), s.cookieOptions())
+		}
+	}
 	return ac, true
+}
+
+// UnlockAdminByUsername clears in-memory login, TOTP, and step-up backoff counters for username.
+func (s *Server) UnlockAdminByUsername(ctx context.Context, username string) {
+	normUser := strings.ToLower(strings.TrimSpace(username))
+	if normUser == "" {
+		return
+	}
+	if s.loginGlobalBackoff != nil {
+		s.loginGlobalBackoff.Reset(normUser)
+	}
+	s.loginGlobalIPsMu.Lock()
+	ips := s.loginGlobalIPs[normUser]
+	delete(s.loginGlobalIPs, normUser)
+	s.loginGlobalIPsMu.Unlock()
+	if s.loginBackoff != nil {
+		for ipBucket := range ips {
+			s.loginBackoff.Reset(loginBackoffPairKey(ipBucket, normUser))
+		}
+	}
+	if s.store != nil && s.auth != nil {
+		if adm, err := s.store.GetAdminByUsername(ctx, normUser); err == nil && adm != nil {
+			s.auth.UnlockAdmin(adm.ID)
+			if s.stepUpLimiter != nil {
+				s.stepUpLimiter.Reset("admin:" + strconv.FormatInt(adm.ID, 10))
+			}
+		}
+	}
 }
 
 // requireStepUp enforces an active step-up verification grace window on ac.Session,

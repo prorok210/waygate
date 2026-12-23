@@ -47,9 +47,10 @@ function AuthenticatedOutlet() {
 }
 
 function AuthenticatedShell() {
-  const { admin, clearSession } = useAuth();
+  const { admin, elevatedUntil, lockStepUp, clearSession } = useAuth();
   const { state: sseState, paused: ssePaused, togglePaused, reconnectNow } = useSSE();
   const { toast } = useToast();
+  const { t } = useI18n();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
 
@@ -59,9 +60,27 @@ function AuthenticatedShell() {
     void authSignOut(queryClient, clearSession, navigate);
   }, [clearSession, navigate, queryClient]);
 
+  const handleLockStepUp = useCallback(async () => {
+    try {
+      await lockStepUp();
+      toast({
+        severity: 'info',
+        title: t('nav.elevatedLockedToastTitle'),
+        description: t('nav.elevatedLockedToastDescription'),
+      });
+    } catch {
+      toast({
+        severity: 'error',
+        title: t('nav.elevatedLockErrorToastTitle'),
+      });
+    }
+  }, [lockStepUp, t, toast]);
+
   return (
     <AppShell
       admin={admin}
+      elevatedUntil={elevatedUntil}
+      onLockStepUp={handleLockStepUp}
       sseState={sseState}
       ssePaused={ssePaused}
       onTogglePauseSSE={togglePaused}

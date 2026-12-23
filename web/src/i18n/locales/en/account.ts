@@ -76,6 +76,24 @@ export const accountEn = {
     enableFallbackError: 'Verification failed. Check your authenticator code.',
     enabledToastTitle: 'Two-factor authentication enabled',
     enabledToastDescription: 'Save your recovery codes before closing the dialog.',
+    recoveryCodesHeading: 'Recovery Codes',
+    recoveryCodesDescription:
+      'Single-use backup codes if you lose access to your authenticator app. Regenerating invalidates all previous codes.',
+    recoveryCodesRemaining: '{{count}} remaining',
+    recoveryCodesLowWarning:
+      'Only {{count}} recovery code(s) left. Regenerate a fresh set so you are not locked out.',
+    recoveryCodesEmptyWarning:
+      'No recovery codes remain. Regenerate a new set immediately while you still have authenticator access.',
+    regenerateCodesButton: 'Regenerate Codes',
+    regenerateConfirmDialog: {
+      title: 'Regenerate Recovery Codes?',
+      description:
+        'Generating a new set immediately invalidates all previously issued recovery codes. Continue?',
+      confirmLabel: 'Regenerate Codes',
+    },
+    regenerateFallbackError: 'Unable to regenerate recovery codes.',
+    regeneratedToastTitle: 'Recovery codes regenerated',
+    regeneratedToastDescription: 'Save your {{count}} new recovery codes before closing the dialog.',
   },
   disableTotp: {
     title: 'Disable Two-Factor Authentication',

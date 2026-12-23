@@ -80,6 +80,24 @@ export const accountRu = {
     enableFallbackError: 'Проверка не удалась. Проверьте код в приложении-аутентификаторе.',
     enabledToastTitle: 'Двухфакторная аутентификация включена',
     enabledToastDescription: 'Сохраните резервные коды перед закрытием окна.',
+    recoveryCodesHeading: 'Резервные коды',
+    recoveryCodesDescription:
+      'Одноразовые коды на случай потери доступа к приложению-аутентификатору. Перевыпуск аннулирует все старые коды.',
+    recoveryCodesRemaining: 'Осталось: {{count}}',
+    recoveryCodesLowWarning:
+      'Осталось мало резервных кодов ({{count}}). Перевыпустите новый набор, чтобы не потерять доступ.',
+    recoveryCodesEmptyWarning:
+      'Резервные коды закончились. Немедленно перевыпустите новый набор, пока доступен аутентификатор.',
+    regenerateCodesButton: 'Перевыпустить коды',
+    regenerateConfirmDialog: {
+      title: 'Перевыпустить резервные коды?',
+      description:
+        'Выпуск нового набора немедленно аннулирует все ранее выданные резервные коды. Продолжить?',
+      confirmLabel: 'Перевыпустить коды',
+    },
+    regenerateFallbackError: 'Не удалось перевыпустить резервные коды.',
+    regeneratedToastTitle: 'Резервные коды перевыпущены',
+    regeneratedToastDescription: 'Сохраните {{count}} новых резервных кодов перед закрытием окна.',
   },
   disableTotp: {
     title: 'Отключить двухфакторную аутентификацию',

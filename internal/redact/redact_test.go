@@ -126,6 +126,12 @@ func TestMaskDiagnosticSurgicalPreservesContextAndMasksAllSchemes(t *testing.T) 
 			wantAbsent:   []string{"123456:AAFakeSecretToken99", "wgj_SecretJoinToken12345"},
 		},
 		{
+			name:         "masks_api_pat_token",
+			input:        "Authorization failed for token wg_pat_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_- on /api/v1/nodes",
+			wantContains: []string{"[redacted]", "/api/v1/nodes"},
+			wantAbsent:   []string{"wg_pat_AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-"},
+		},
+		{
 			name:         "masks_v1_and_v2_ciphertexts_without_false_positive_on_v1_prose",
 			input:        "v1: ready; decrypt v1:YWJjZGVmZ2hpamts and v2:a1b2c3d4:YWJjZGVmZ2hpamts failed",
 			wantContains: []string{"v1: ready;", "decrypt [redacted] and [redacted] failed"},

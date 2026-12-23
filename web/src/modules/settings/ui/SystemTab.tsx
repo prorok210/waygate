@@ -1,10 +1,14 @@
 import { Button, InlineAlertBanner, InsetMiniTile, Skeleton, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
+import { useSecurityDiagnostics } from '../hooks/useSecurityDiagnostics';
 import { useSystemDatabase } from '../hooks/useSystemDatabase';
+import { EncryptionHealthCard } from './EncryptionHealthCard';
+import { ProxyTLSSelfCheckCard } from './ProxyTLSSelfCheckCard';
 
 export function SystemTab() {
   const { t } = useI18n();
   const state = useSystemDatabase();
+  const diagnostics = useSecurityDiagnostics();
 
   return (
     <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
@@ -166,6 +170,25 @@ export function SystemTab() {
           <InlineAlertBanner severity="info" message={t('settings.system.databaseBackupNotice')} />
         </div>
       </section>
+
+      {diagnostics.isOperator ? (
+        <>
+          <ProxyTLSSelfCheckCard
+            data={diagnostics.proxyCheck}
+            loading={diagnostics.isProxyCheckLoading}
+            refreshing={diagnostics.isProxyCheckRefreshing}
+            error={diagnostics.proxyCheckError}
+            onRefresh={diagnostics.refreshProxyCheck}
+          />
+          <EncryptionHealthCard
+            data={diagnostics.encryptionHealth}
+            loading={diagnostics.isEncryptionLoading}
+            refreshing={diagnostics.isEncryptionRefreshing}
+            error={diagnostics.encryptionError}
+            onRefresh={diagnostics.refreshEncryptionHealth}
+          />
+        </>
+      ) : null}
     </div>
   );
 }

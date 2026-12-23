@@ -29,6 +29,7 @@ import {
   resetMockCoreInstallJobs,
   resetMockGeneralSettings,
 } from './handlersOps';
+import { resetMockSecurityStore, securityHandlers } from './handlersSecurity';
 import { listMockMirrors, resetMockMirrorStore } from './mirrorStore';
 import { resetMockIpStore } from './ipStore';
 import { resetMockNodeStore } from './nodeStore';
@@ -54,6 +55,7 @@ export function resetMockState(): void {
   resetMockProviderStore();
   resetMockGeneralSettings();
   resetMockPendingStore();
+  resetMockSecurityStore();
 }
 
 function buildMockEffectiveMirrorOrigins(): string[] {
@@ -134,12 +136,16 @@ const coreHandlers = [
     }),
   ),
   http.post('/api/v1/auth/logout', () => HttpResponse.json({ ok: true })),
-  http.post('/api/v1/auth/step-up', () =>
-    HttpResponse.json({
+  http.post('/api/v1/auth/step-up', () => {
+    const expiresAt = new Date(Date.now() + 10 * 60_000).toISOString();
+    return HttpResponse.json({
       ok: true,
-      step_up_expires_at: new Date(Date.now() + 10 * 60_000).toISOString(),
-    }),
-  ),
+      step_up_expires_at: expiresAt,
+      elevated_until: expiresAt,
+      elevated_seconds_remaining: 600,
+    });
+  }),
+  ...securityHandlers,
   http.post('/api/v1/auth/change-password', () =>
     HttpResponse.json({ ok: true, csrf_token: MOCK_ME.csrf_token }),
   ),

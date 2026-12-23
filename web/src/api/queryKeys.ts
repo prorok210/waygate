@@ -47,6 +47,7 @@ export type InstallableCoreKeyType = 'xray' | 'singbox';
 
 const healthScope = createQueryKeys('health');
 const authScope = createQueryKeys('auth');
+const apiTokensScope = createQueryKeys('api-tokens');
 const adminsScope = createQueryKeys('admins');
 const alertsScope = createQueryKeys('alerts');
 const auditScope = createQueryKeys('audit');
@@ -71,6 +72,10 @@ export const authKeys = {
 
 export const accountKeys = {
   sessions: () => authScope.of('sessions'),
+};
+
+export const apiTokensKeys = {
+  all: () => apiTokensScope.all,
 };
 
 export const adminsKeys = {
@@ -160,6 +165,8 @@ export const settingsKeys = {
   telegram: () => settingsScope.of('telegram'),
   subscriptionPage: () => settingsScope.of('subscription-page'),
   database: () => settingsScope.of('system-database'),
+  proxyCheck: () => settingsScope.of('system-proxy-check'),
+  encryptionHealth: () => settingsScope.of('system-encryption-health'),
 };
 
 export const subscriptionsKeys = {
@@ -178,6 +185,7 @@ export const usersKeys = {
 export const queryKeys = {
   auth: authKeys,
   account: accountKeys,
+  apiTokens: apiTokensKeys,
   admins: adminsKeys,
   alerts: alertsKeys,
   audit: auditKeys,
