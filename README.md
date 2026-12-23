@@ -41,7 +41,8 @@ flowchart LR
 - **Multi-hop routing:** Build 1–16 hop chains across managed nodes and external gateways, with IPv4/IPv6/overlay transit, failover, and route probing.
 - **Subscriptions and mirrors:** Serve VLESS, sing-box, Clash/Mihomo, Xray JSON, and a QR web portal, backed by managed HTTPS mirrors with stale-cache fallback.
 - **Monitoring and alerts:** Track live host vitals, per-user traffic, IP reachability, certificate expiry, threshold alerts, read-only Telegram updates, and Cloudflare DNS sync.
-- **Access control and encryption:** Protect the console with `owner` / `operator` / `viewer` roles, optional TOTP 2FA, step-up checks, encrypted secrets at rest, and an audit log.
+- **Access control and encryption:** Protect the console with `owner` / `operator` / `viewer` roles, optional TOTP 2FA, WebAuthn passkeys, step-up checks with instant lock, scoped personal access tokens (`wg_pat_*`), encrypted secrets at rest, and an audit log.
+- **Access groups and routing profiles:** Organize subscriptions into reusable access groups with optional HWID device limits, attach Xray L7 or HAProxy L4 routing profiles to nodes, and configure hop failover or latency pools inside chains.
 
 ## 60-Second Quickstart (Docker Compose)
 
@@ -53,9 +54,9 @@ cd waygate
 ./scripts/quickstart.sh
 ```
 
-The script creates private `0700` secret and data directories, generates `master.key` and PostgreSQL credentials, handles container file permissions, initializes internal PKI, pulls the digest-pinned PostgreSQL 17 image, builds `waygated` locally as `waygate/waygated:local`, starts the stack, and waits for `/api/v1/health`.
+The script prepares private secret and data directories, generates `master.key` and database credentials, initializes the internal PKI, builds `waygated` locally, starts PostgreSQL 17 and `waygated`, and waits for `/api/v1/health`.
 
-> Pass `--pull` to `./scripts/quickstart.sh` only after setting `WAYGATE_IMAGE` in `deploy/docker/.env` to a published release tag whose config schema matches `deploy/docker/waygated.docker.json` (published `v0.12.0` predates `allowed_custom_api_origins` and `crypto`).
+> Pass `--pull` to `./scripts/quickstart.sh` only after setting `WAYGATE_IMAGE` in `deploy/docker/.env` to a release tag whose config schema matches `deploy/docker/waygated.docker.json`.
 
 Create your first admin account and open the console:
 
