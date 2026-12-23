@@ -500,6 +500,14 @@ func (s *Server) registerAuthRoutes(m *http.ServeMux) {
 	s.handleRoute(m, "/api/v1/auth/sessions/revoke-others", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeAuthSessionsRevokeOthers)
 	s.handleRoute(m, "/api/v1/auth/sessions/{id}", routePolicy{http.MethodDelete: auth.RoleViewer}, s.routeAuthSessionByID)
 	s.handleRoute(m, "/api/v1/auth/change-password", routePolicy{http.MethodPost: auth.RoleViewer}, s.routeAuthChangePassword)
+	s.handleRoute(m, "/api/v1/auth/passkeys", routePolicy{http.MethodGet: auth.RoleViewer}, s.routePasskeys)
+	s.handleRoute(m, "/api/v1/auth/passkeys/{id}", routePolicy{http.MethodDelete: auth.RoleViewer}, s.routePasskeyByID)
+	s.handleRoute(m, "/api/v1/auth/passkeys/register/begin", routePolicy{http.MethodPost: auth.RoleViewer}, s.routePasskeyRegisterBegin)
+	s.handleRoute(m, "/api/v1/auth/passkeys/register/finish", routePolicy{http.MethodPost: auth.RoleViewer}, s.routePasskeyRegisterFinish)
+	s.handleRoute(m, "/api/v1/auth/passkeys/login/begin", routePolicy{http.MethodPost: rolePublic}, s.routePasskeyLoginBegin)
+	s.handleRoute(m, "/api/v1/auth/passkeys/login/finish", routePolicy{http.MethodPost: rolePublic}, s.routePasskeyLoginFinish)
+	s.handleRoute(m, "/api/v1/auth/passkeys/step-up/begin", routePolicy{http.MethodPost: auth.RoleViewer}, s.routePasskeyStepUpBegin)
+	s.handleRoute(m, "/api/v1/auth/passkeys/step-up/finish", routePolicy{http.MethodPost: auth.RoleViewer}, s.routePasskeyStepUpFinish)
 }
 
 func (s *Server) registerClusterRoutes(m *http.ServeMux) {

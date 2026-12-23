@@ -70,10 +70,12 @@ export const authKeys = {
   health: () => healthScope.all,
   me: () => authScope.of('me'),
   sessions: () => authScope.of('sessions'),
+  passkeys: () => authScope.of('passkeys'),
 };
 
 export const accountKeys = {
   sessions: () => authScope.of('sessions'),
+  passkeys: () => authScope.of('passkeys'),
 };
 
 export const apiTokensKeys = {

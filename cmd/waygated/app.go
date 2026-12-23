@@ -534,11 +534,14 @@ func (a *App) initCoreStorage() error {
 	}
 
 	authMgr, err := auth.NewManager(auth.ManagerConfig{
-		Store:         st,
-		Cipher:        box,
-		SessionTTL:    a.cfg.SessionTTL(),
-		SessionMaxTTL: a.cfg.SessionMaxTTL(),
-		Now:           a.clock,
+		Store:             st,
+		Cipher:            box,
+		SessionTTL:        a.cfg.SessionTTL(),
+		SessionMaxTTL:     a.cfg.SessionMaxTTL(),
+		WebAuthnRPID:      a.cfg.WebAuthnRPID,
+		WebAuthnRPOrigins: a.cfg.WebAuthnRPOrigins,
+		WebAuthnRPName:    a.cfg.WebAuthnRPName,
+		Now:               a.clock,
 	})
 	if err != nil {
 		_ = st.Close()

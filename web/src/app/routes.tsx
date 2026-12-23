@@ -326,13 +326,11 @@ function UnauthenticatedGate() {
 }
 
 function AppContent() {
-  const { status, clearSession } = useAuth();
-  const queryClient = useQueryClient();
+  const { status, triggerSoftLock } = useAuth();
 
   const handleUnauthorized = useCallback(() => {
-    queryClient.clear();
-    clearSession({ preserveReturnUrl: true });
-  }, [clearSession, queryClient]);
+    triggerSoftLock();
+  }, [triggerSoftLock]);
 
   if (status === 'booting' || status === 'unreachable') {
     return (

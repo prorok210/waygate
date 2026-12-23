@@ -13,7 +13,13 @@ import { ApiError, clearCsrfToken, configureApiClient, setCsrfToken } from '@/ap
 import type { Schemas } from '@/api/types';
 import { authApi } from '../api/auth.queries';
 import { isOperatorRole, isOwnerRole, isViewerRole } from '../model/rbac';
-import { BOOTING_OPTIONAL_AUTH, DEFAULT_OPTIONAL_AUTH, captureReturnUrl } from './authContextHelpers';
+import {
+  BOOTING_OPTIONAL_AUTH,
+  DEFAULT_OPTIONAL_AUTH,
+  captureReturnUrl,
+  extractAuthErrorMessage,
+  resetUnauthenticatedState,
+} from './authContextHelpers';
 import type {
   AuthContextValue,
   AuthProviderProps,
@@ -25,12 +31,13 @@ import type {
 export type { AuthContextValue, AuthProviderProps, AuthStatus, OptionalAuthState, TotpChallengeState };
 
 const StepUpDialog = lazy(() => import('../ui/StepUpDialog').then((m) => ({ default: m.StepUpDialog })));
-
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export interface ExtendedAuthProviderProps extends AuthProviderProps {
   initialElevatedUntil?: string | null;
   initialRecoveryCodesRemaining?: number;
+  initialPasskeysEnabled?: boolean;
+  initialPasskeysCount?: number;
 }
 
 export function AuthProvider({
@@ -39,6 +46,8 @@ export function AuthProvider({
   initialAdmin = null,
   initialElevatedUntil = null,
   initialRecoveryCodesRemaining = 0,
+  initialPasskeysEnabled = false,
+  initialPasskeysCount = 0,
   onSyncWarning,
   onSessionCleared,
 }: ExtendedAuthProviderProps) {
@@ -51,9 +60,10 @@ export function AuthProvider({
   const [admin, setAdmin] = useState<Schemas['AdminIdentity'] | null>(initialAdmin);
   const [csrfToken, setCsrfTokenState] = useState<string | null>(null);
   const [elevatedUntil, setElevatedUntilState] = useState<string | null>(initialElevatedUntil);
-  const [recoveryCodesRemaining, setRecoveryCodesRemainingState] = useState<number>(
-    initialRecoveryCodesRemaining,
-  );
+  const [recoveryCodesRemaining, setRecoveryCodesRemainingState] = useState(initialRecoveryCodesRemaining);
+  const [passkeysEnabled, setPasskeysEnabled] = useState(initialPasskeysEnabled);
+  const [passkeysCount, setPasskeysCountState] = useState(initialPasskeysCount);
+  const [isSoftLocked, setIsSoftLocked] = useState(false);
   const [totpChallenge, setTotpChallengeState] = useState<TotpChallengeState | null>(null);
   const [health, setHealth] = useState<Schemas['HealthResponse'] | null>(null);
   const [bootError, setBootError] = useState<string | null>(null);
@@ -62,6 +72,7 @@ export function AuthProvider({
   const [stepUpOpen, setStepUpOpen] = useState(false);
 
   const statusRef = useRef<AuthStatus>(initialStatus);
+  const adminRef = useRef<Schemas['AdminIdentity'] | null>(initialAdmin);
   const suppressReturnUrlRef = useRef(false);
   const stepUpPromiseRef = useRef<Promise<boolean> | null>(null);
   const stepUpResolveRef = useRef<((verified: boolean) => void) | null>(null);
@@ -69,23 +80,26 @@ export function AuthProvider({
   const setElevatedUntil = useCallback((expiresAt: string | null) => {
     setElevatedUntilState(expiresAt && expiresAt.trim().length > 0 ? expiresAt : null);
   }, []);
-
   const setRecoveryCodesRemaining = useCallback((count: number) => {
     setRecoveryCodesRemainingState(Math.max(0, Math.floor(count)));
+  }, []);
+  const setPasskeysCount = useCallback((count: number) => {
+    setPasskeysCountState(Math.max(0, Math.floor(count)));
   }, []);
 
   const applyMeState = useCallback((me: Schemas['MeResponse']) => {
     setCsrfToken(me.csrf_token);
     setCsrfTokenState(me.csrf_token);
+    adminRef.current = me.admin;
     setAdmin(me.admin);
     setElevatedUntilState(me.elevated_until && me.elevated_seconds_remaining > 0 ? me.elevated_until : null);
     setRecoveryCodesRemainingState(Math.max(0, me.recovery_codes_remaining ?? 0));
+    setPasskeysEnabled(Boolean(me.passkeys_enabled));
+    setPasskeysCountState(Math.max(0, me.passkeys_count ?? 0));
   }, []);
 
   const settleStepUp = useCallback((verified: boolean, expiresAt?: string) => {
-    if (verified && expiresAt) {
-      setElevatedUntilState(expiresAt);
-    }
+    if (verified && expiresAt) setElevatedUntilState(expiresAt);
     const resolve = stepUpResolveRef.current;
     stepUpResolveRef.current = null;
     stepUpPromiseRef.current = null;
@@ -94,9 +108,7 @@ export function AuthProvider({
   }, []);
 
   const requestStepUp = useCallback((): Promise<boolean> => {
-    if (stepUpPromiseRef.current) {
-      return stepUpPromiseRef.current;
-    }
+    if (stepUpPromiseRef.current) return stepUpPromiseRef.current;
     const pending = new Promise<boolean>((resolve) => {
       stepUpResolveRef.current = resolve;
     });
@@ -118,7 +130,9 @@ export function AuthProvider({
   const setSession = useCallback((nextAdmin: Schemas['AdminIdentity'], nextCsrfToken: string) => {
     setCsrfToken(nextCsrfToken);
     setCsrfTokenState(nextCsrfToken);
+    adminRef.current = nextAdmin;
     setAdmin(nextAdmin);
+    setIsSoftLocked(false);
     setTotpChallengeState(null);
     setBootError(null);
     suppressReturnUrlRef.current = false;
@@ -126,6 +140,31 @@ export function AuthProvider({
     statusRef.current = 'authenticated';
     setStatus('authenticated');
   }, []);
+
+  const unlockSession = useCallback((nextAdmin: Schemas['AdminIdentity'], nextCsrfToken: string) => {
+    const prevId = adminRef.current?.id ?? null;
+    const switchedAdmin = prevId !== null && prevId !== nextAdmin.id;
+    setCsrfToken(nextCsrfToken);
+    setCsrfTokenState(nextCsrfToken);
+    adminRef.current = nextAdmin;
+    setAdmin(nextAdmin);
+    setElevatedUntilState(null);
+    if (switchedAdmin) {
+      setRecoveryCodesRemainingState(0);
+      setPasskeysCountState(0);
+    }
+    setIsSoftLocked(false);
+    setTotpChallengeState(null);
+    statusRef.current = 'authenticated';
+    setStatus('authenticated');
+    return { switchedAdmin };
+  }, []);
+
+  const triggerSoftLock = useCallback(() => {
+    if (statusRef.current !== 'authenticated' || !adminRef.current) return;
+    settleStepUp(false);
+    setIsSoftLocked(true);
+  }, [settleStepUp]);
 
   const setTotpChallenge = useCallback((challenge: TotpChallengeState | null) => {
     setTotpChallengeState(challenge);
@@ -141,18 +180,19 @@ export function AuthProvider({
       settleStepUp(false);
       clearCsrfToken();
       setCsrfTokenState(null);
+      adminRef.current = null;
       setAdmin(null);
+      setIsSoftLocked(false);
       setElevatedUntilState(null);
       setRecoveryCodesRemainingState(0);
+      setPasskeysCountState(0);
       setTotpChallengeState(null);
       if (options?.preserveReturnUrl) {
         if (!(statusRef.current === 'unauthenticated' && suppressReturnUrlRef.current)) {
           suppressReturnUrlRef.current = false;
           setSuppressReturnUrlRedirect(false);
           const captured = captureReturnUrl();
-          if (captured) {
-            setReturnUrl(captured);
-          }
+          if (captured) setReturnUrl(captured);
         }
       } else {
         suppressReturnUrlRef.current = true;
@@ -166,27 +206,44 @@ export function AuthProvider({
     [onSessionCleared, settleStepUp],
   );
 
-  const clearReturnUrl = useCallback(() => {
-    setReturnUrl(null);
-  }, []);
-
+  const clearReturnUrl = useCallback(() => setReturnUrl(null), []);
   const clearReturnUrlSuppression = useCallback(() => {
     suppressReturnUrlRef.current = false;
     setSuppressReturnUrlRedirect(false);
+  }, []);
+
+  const handleBootFailure = useCallback((err: unknown, phase: 'health' | 'me') => {
+    if (phase === 'me' && err instanceof ApiError && err.status === 401) {
+      resetUnauthenticatedState({
+        clearCsrf: clearCsrfToken,
+        setCsrfTokenState,
+        setAdmin,
+        setElevatedUntilState,
+        setRecoveryCodesRemainingState,
+        setPasskeysCountState,
+        setReturnUrl,
+        setSuppressReturnUrlRedirect,
+        setStatus,
+        adminRef,
+        suppressReturnUrlRef,
+        statusRef,
+      });
+      return;
+    }
+    setBootError(extractAuthErrorMessage(err));
+    statusRef.current = 'unreachable';
+    setStatus('unreachable');
   }, []);
 
   const executeBootProbe = useCallback(async () => {
     try {
       const nextHealth = await authApi.health();
       setHealth(nextHealth);
+      setPasskeysEnabled(Boolean(nextHealth.passkeys_enabled));
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Control plane unreachable';
-      setBootError(msg);
-      statusRef.current = 'unreachable';
-      setStatus('unreachable');
+      handleBootFailure(err, 'health');
       return;
     }
-
     try {
       const me = await authApi.me();
       applyMeState(me);
@@ -196,28 +253,9 @@ export function AuthProvider({
       statusRef.current = 'authenticated';
       setStatus('authenticated');
     } catch (err) {
-      if (err instanceof ApiError && err.status === 401) {
-        clearCsrfToken();
-        setCsrfTokenState(null);
-        setAdmin(null);
-        setElevatedUntilState(null);
-        setRecoveryCodesRemainingState(0);
-        suppressReturnUrlRef.current = false;
-        setSuppressReturnUrlRedirect(false);
-        const captured = captureReturnUrl();
-        if (captured) {
-          setReturnUrl(captured);
-        }
-        statusRef.current = 'unauthenticated';
-        setStatus('unauthenticated');
-        return;
-      }
-      const msg = err instanceof Error ? err.message : 'Control plane unreachable';
-      setBootError(msg);
-      statusRef.current = 'unreachable';
-      setStatus('unreachable');
+      handleBootFailure(err, 'me');
     }
-  }, [applyMeState]);
+  }, [applyMeState, handleBootFailure]);
 
   const retryBoot = useCallback(async () => {
     statusRef.current = 'booting';
@@ -232,35 +270,39 @@ export function AuthProvider({
       applyMeState(me);
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
+        if (statusRef.current === 'authenticated' && adminRef.current) {
+          triggerSoftLock();
+          return;
+        }
         clearSession({ preserveReturnUrl: true });
       }
     }
-  }, [applyMeState, clearSession]);
+  }, [applyMeState, clearSession, triggerSoftLock]);
 
   useEffect(() => {
     configureApiClient({
       onUnauthorized: () => {
+        if (statusRef.current === 'authenticated' && adminRef.current) {
+          triggerSoftLock();
+          return;
+        }
         clearSession({ preserveReturnUrl: true });
       },
-      onCsrfRotated: (token) => {
-        setCsrfTokenState(token);
-      },
-      onSyncWarning: (warning) => {
-        onSyncWarning?.(warning);
-      },
+      onCsrfRotated: (token) => setCsrfTokenState(token),
+      onSyncWarning: (warning) => onSyncWarning?.(warning),
       onStepUpRequired: () => requestStepUp(),
     });
-  }, [clearSession, onSyncWarning, requestStepUp]);
+  }, [clearSession, onSyncWarning, requestStepUp, triggerSoftLock]);
 
   useEffect(() => {
     if (skipInitialBoot) return;
     let active = true;
-
     void authApi
       .health()
       .then((nextHealth) => {
         if (!active) return;
         setHealth(nextHealth);
+        setPasskeysEnabled(Boolean(nextHealth.passkeys_enabled));
         return authApi.me();
       })
       .then((me) => {
@@ -274,49 +316,30 @@ export function AuthProvider({
       })
       .catch((err: unknown) => {
         if (!active) return;
-        if (err instanceof ApiError && err.status === 401) {
-          clearCsrfToken();
-          setCsrfTokenState(null);
-          setAdmin(null);
-          setElevatedUntilState(null);
-          setRecoveryCodesRemainingState(0);
-          suppressReturnUrlRef.current = false;
-          setSuppressReturnUrlRedirect(false);
-          const captured = captureReturnUrl();
-          if (captured) {
-            setReturnUrl(captured);
-          }
-          statusRef.current = 'unauthenticated';
-          setStatus('unauthenticated');
-          return;
-        }
-        const msg = err instanceof Error ? err.message : 'Control plane unreachable';
-        setBootError(msg);
-        statusRef.current = 'unreachable';
-        setStatus('unreachable');
+        handleBootFailure(err, 'me');
       });
-
     return () => {
       active = false;
     };
-  }, [applyMeState, skipInitialBoot]);
+  }, [applyMeState, handleBootFailure, skipInitialBoot]);
 
   const value = useMemo<AuthContextValue>(() => {
     const role = admin?.role ?? null;
-    const isOwner = isOwnerRole(role);
     const isOperator = isOperatorRole(role);
-    const isViewer = isViewerRole(role);
     return {
       status,
       admin,
       role,
-      isOwner,
+      isOwner: isOwnerRole(role),
       isOperator,
-      isViewer,
+      isViewer: isViewerRole(role),
       canMutate: isOperator,
       csrfToken,
       elevatedUntil,
       recoveryCodesRemaining,
+      passkeysEnabled,
+      passkeysCount,
+      isSoftLocked,
       totpChallenge,
       health,
       bootError,
@@ -325,11 +348,14 @@ export function AuthProvider({
       retryBoot,
       refreshSession,
       setSession,
+      unlockSession,
       setElevatedUntil,
       setRecoveryCodesRemaining,
+      setPasskeysCount,
       lockStepUp,
       setTotpChallenge,
       clearSession,
+      triggerSoftLock,
       clearReturnUrl,
       clearReturnUrlSuppression,
       syncCsrf,
@@ -340,6 +366,9 @@ export function AuthProvider({
     csrfToken,
     elevatedUntil,
     recoveryCodesRemaining,
+    passkeysEnabled,
+    passkeysCount,
+    isSoftLocked,
     totpChallenge,
     health,
     bootError,
@@ -348,11 +377,14 @@ export function AuthProvider({
     retryBoot,
     refreshSession,
     setSession,
+    unlockSession,
     setElevatedUntil,
     setRecoveryCodesRemaining,
+    setPasskeysCount,
     lockStepUp,
     setTotpChallenge,
     clearSession,
+    triggerSoftLock,
     clearReturnUrl,
     clearReturnUrlSuppression,
     syncCsrf,
@@ -361,11 +393,12 @@ export function AuthProvider({
   return (
     <AuthContext.Provider value={value}>
       {children}
-      {stepUpOpen ? (
+      {stepUpOpen && !isSoftLocked ? (
         <Suspense fallback={null}>
           <StepUpDialog
             open={stepUpOpen}
             requiresTotp={Boolean(admin?.totp_enabled)}
+            passkeysAvailable={passkeysEnabled && passkeysCount > 0}
             username={admin?.username}
             onSuccess={(expiresAt) => settleStepUp(true, expiresAt)}
             onCancel={() => settleStepUp(false)}
@@ -379,21 +412,15 @@ export function AuthProvider({
 // eslint-disable-next-line react-refresh/only-export-components
 export function useAuth(): AuthContextValue {
   const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
+  if (!ctx) throw new Error('useAuth must be used within an AuthProvider');
   return ctx;
 }
 
 // eslint-disable-next-line react-refresh/only-export-components
 export function useOptionalAuth(): OptionalAuthState {
   const ctx = useContext(AuthContext);
-  if (!ctx) {
-    return DEFAULT_OPTIONAL_AUTH;
-  }
-  if (!ctx.admin) {
-    return BOOTING_OPTIONAL_AUTH;
-  }
+  if (!ctx) return DEFAULT_OPTIONAL_AUTH;
+  if (!ctx.admin) return BOOTING_OPTIONAL_AUTH;
   return {
     admin: ctx.admin,
     role: ctx.role,

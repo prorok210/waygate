@@ -32,6 +32,9 @@
   "session_ttl_hours": 24,
   "session_max_ttl_hours": 168,
   "secure_cookies": "auto",
+  "webauthn_rp_id": "",
+  "webauthn_rp_origins": [],
+  "webauthn_rp_name": "Waygate",
   "trust_proxy_client": false,
   "trusted_proxies": [
     "127.0.0.0/8",

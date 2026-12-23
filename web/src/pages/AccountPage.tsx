@@ -5,7 +5,13 @@ import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { ConfirmDialog, Pill, StatusBadge, SubHeaderStrip, Tabs } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { I18nKey } from '@/i18n';
-import { ChangePasswordCard, SessionsTab, TotpSecurityCard, resolveAccountTab } from '@/modules/account';
+import {
+  ChangePasswordCard,
+  PasskeysCard,
+  SessionsTab,
+  TotpSecurityCard,
+  resolveAccountTab,
+} from '@/modules/account';
 import type { AccountTabId } from '@/modules/account';
 import { useAuth } from '@/modules/auth';
 import { useDirtyGuard } from '@/modules/live';
@@ -101,6 +107,9 @@ export function AccountPage() {
                 </div>
                 <div className="flex flex-col lg:col-span-6">
                   <ChangePasswordCard onDirtyChange={setPasswordDirty} />
+                </div>
+                <div className="flex flex-col lg:col-span-12">
+                  <PasskeysCard />
                 </div>
               </div>
             ),

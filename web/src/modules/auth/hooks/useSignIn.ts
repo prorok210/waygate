@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { parseRouterTarget } from '@/common/router';
 import type { InlineAlertSeverity } from '@/common/ui';
+import { getPasskeyAssertion, isPasskeyCancelledError, isWebAuthnSupported } from '@/common/webauthn';
 import { useI18n } from '@/i18n';
 import { authApi } from '../api/auth.queries';
 import { resolveOptionalReturnUrl } from '../model/returnUrl';
@@ -34,7 +35,11 @@ type FormErrorStateInternal =
         | 'auth.tooManyAttempts'
         | 'auth.serviceBusyMessage'
         | 'auth.serviceUnavailableMessage'
-        | 'auth.networkErrorMessage';
+        | 'auth.networkErrorMessage'
+        | 'auth.passkeyCancelled'
+        | 'auth.passkeyFailed'
+        | 'auth.passkeyCloneWarning'
+        | 'auth.passkeyDisabled';
       rawMessage?: string;
       retryAfterSec?: number | null;
     }
@@ -47,10 +52,18 @@ type FormErrorStateInternal =
     };
 
 export function useSignIn() {
-  const { returnUrl: contextReturnUrl, setSession, setTotpChallenge } = useAuth();
+  const {
+    returnUrl: contextReturnUrl,
+    passkeysEnabled,
+    refreshSession,
+    setSession,
+    setTotpChallenge,
+  } = useAuth();
   const [searchParams] = useSyncedSearchParams();
   const navigate = useNavigate();
   const { t } = useI18n();
+  const [passkeySubmitting, setPasskeySubmitting] = useState(false);
+  const canSignInWithPasskey = passkeysEnabled && isWebAuthnSupported();
 
   const queryReturnUrl = searchParams.get('returnUrl');
   const returnUrl = queryReturnUrl
@@ -138,6 +151,7 @@ export function useSignIn() {
 
       if (res.authenticated && res.admin && res.csrf_token) {
         setSession(res.admin, res.csrf_token);
+        void refreshSession();
         void navigate({ ...parseRouterTarget(returnUrl ?? '/'), replace: true });
         return;
       }
@@ -221,6 +235,62 @@ export function useSignIn() {
         }
     : null;
 
+  const handlePasskeySignIn = async () => {
+    if (inFlightRef.current || submitting || passkeySubmitting || cooldownSec > 0 || !canSignInWithPasskey) {
+      return;
+    }
+    inFlightRef.current = true;
+    setRawFormError(null);
+    setPasskeySubmitting(true);
+    try {
+      const begin = await authApi.beginPasskeyLogin();
+      const credential = await getPasskeyAssertion(begin.options);
+      const res = await authApi.finishPasskeyLogin({
+        challenge_token: begin.challenge_token,
+        credential,
+      });
+      if (res.authenticated && res.admin && res.csrf_token) {
+        setSession(res.admin, res.csrf_token);
+        void refreshSession();
+        void navigate({ ...parseRouterTarget(returnUrl ?? '/'), replace: true });
+        return;
+      }
+      setRawFormError({
+        kind: 'i18n',
+        severity: 'error',
+        codeKey: 'auth.authErrorCode',
+        messageKey: 'auth.unexpectedAuthResponse',
+      });
+    } catch (err) {
+      if (isPasskeyCancelledError(err)) {
+        setRawFormError({ kind: 'i18n', severity: 'info', messageKey: 'auth.passkeyCancelled' });
+      } else if (err instanceof ApiError) {
+        if (err.status === 429) {
+          setCooldownSec(err.retryAfterSec ?? 60);
+        }
+        setRawFormError({
+          kind: 'i18n',
+          severity: err.status === 429 ? 'warning' : 'error',
+          codeKey: err.status === 429 ? 'auth.rateLimitedCode' : 'auth.authErrorCode',
+          messageKey:
+            err.code === 'passkey_clone_detected'
+              ? 'auth.passkeyCloneWarning'
+              : err.code === 'passkeys_disabled'
+                ? 'auth.passkeyDisabled'
+                : err.status === 429
+                  ? 'auth.tooManyAttempts'
+                  : 'auth.passkeyFailed',
+          retryAfterSec: err.retryAfterSec,
+        });
+      } else {
+        setRawFormError({ kind: 'i18n', severity: 'error', messageKey: 'auth.passkeyFailed' });
+      }
+    } finally {
+      inFlightRef.current = false;
+      setPasskeySubmitting(false);
+    }
+  };
+
   return {
     returnUrl,
     username,
@@ -228,10 +298,13 @@ export function useSignIn() {
     fieldErrors,
     formError,
     submitting,
+    passkeySubmitting,
+    canSignInWithPasskey,
     cooldownSec,
     usernameRef,
     handleUsernameChange,
     handlePasswordChange,
     handleSubmit,
+    handlePasskeySignIn,
   };
 }

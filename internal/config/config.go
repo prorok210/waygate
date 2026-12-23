@@ -34,6 +34,7 @@ const (
 	DefaultSessionTTLHours                = 24
 	DefaultSessionMaxTTLHours             = 168 // 7 days absolute max session lifetime
 	DefaultSecureCookies                  = "auto"
+	DefaultWebAuthnRPName                 = "Waygate"
 	DefaultTelegramAPIBaseURL             = "https://api.telegram.org"
 	DefaultSecurityWebhookRateLimitPerMin = 30
 
@@ -59,6 +60,8 @@ const (
 	MaxSubMirrorURLs                  = 64
 	MaxTrustedProxies                 = 64
 	MaxAllowedCustomAPIOrigins        = 32
+	MaxWebAuthnRPOrigins              = 16
+	MaxWebAuthnRPNameRunes            = 128
 
 	redactedValue = "[REDACTED]"
 )
@@ -255,6 +258,9 @@ type Config struct {
 	SessionTTLHours         int      `json:"session_ttl_hours"`
 	SessionMaxTTLHours      int      `json:"session_max_ttl_hours"`
 	SecureCookies           string   `json:"secure_cookies"`
+	WebAuthnRPID            string   `json:"webauthn_rp_id,omitempty"`
+	WebAuthnRPOrigins       []string `json:"webauthn_rp_origins,omitempty"`
+	WebAuthnRPName          string   `json:"webauthn_rp_name,omitempty"`
 	TrustProxyClient        bool     `json:"trust_proxy_client"`
 	TrustedProxies          []string `json:"trusted_proxies"`
 	AllowUnsafeRawConfig    bool     `json:"allow_unsafe_raw_config"`
@@ -290,6 +296,7 @@ func Default() Config {
 		SessionTTLHours:      DefaultSessionTTLHours,
 		SessionMaxTTLHours:   DefaultSessionMaxTTLHours,
 		SecureCookies:        DefaultSecureCookies,
+		WebAuthnRPName:       DefaultWebAuthnRPName,
 		TrustProxyClient:     false,
 		TrustedProxies:       DefaultTrustedProxies(),
 		Telegram: TelegramConfig{
@@ -548,7 +555,7 @@ func (c *Config) validateAuth() error {
 	if _, err := ParseTrustedProxies(c.TrustedProxies); err != nil {
 		return err
 	}
-	return nil
+	return c.validateWebAuthn()
 }
 
 // ParsedTrustedProxies parses Config.TrustedProxies into canonical masked netip.Prefix entries.
@@ -662,7 +669,7 @@ func (c Config) String() string {
 		subPrefixDisplay = redactedValue
 	}
 	return fmt.Sprintf(
-		"Config{DataDir:%q, Database:%s, MasterKeyPath:%q, PKIDir:%q, AdminListen:%q, SubListen:%q, AgentTunnelListen:%q, AgentTunnelPublicURL:%q, SubBaseURL:%q, SubMirrorURLs:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, TransitPayloadProbeIntervalSec:%d, TransitPayloadProbeBytes:%d, TransitPayloadProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, TrustProxyClient:%t, TrustedProxies:%q, AllowUnsafeRawConfig:%t, AllowedCustomAPIOrigins:%q, Crypto:%s, Telegram:%s, SecurityWebhook:%s}",
+		"Config{DataDir:%q, Database:%s, MasterKeyPath:%q, PKIDir:%q, AdminListen:%q, SubListen:%q, AgentTunnelListen:%q, AgentTunnelPublicURL:%q, SubBaseURL:%q, SubMirrorURLs:%q, SubPrefix:%q, ProfileTitle:%q, ProfileUpdateHours:%d, SubPageTemplateFile:%q, MetricsIntervalSec:%d, MetricsRetentionDays:%d, IPCheckIntervalSec:%d, AgentTimeoutSec:%d, ProbeURL:%q, TransitPayloadProbeIntervalSec:%d, TransitPayloadProbeBytes:%d, TransitPayloadProbeURL:%q, SessionTTLHours:%d, SecureCookies:%q, WebAuthnRPID:%q, WebAuthnRPOrigins:%q, WebAuthnRPName:%q, TrustProxyClient:%t, TrustedProxies:%q, AllowUnsafeRawConfig:%t, AllowedCustomAPIOrigins:%q, Crypto:%s, Telegram:%s, SecurityWebhook:%s}",
 		c.DataDir, c.Database.String(), c.MasterKeyPath, c.PKIDir,
 		c.AdminListen, c.SubListen, c.AgentTunnelListen, c.AgentTunnelPublicURL,
 		c.SubBaseURL, c.SubMirrorURLs, subPrefixDisplay,
@@ -670,7 +677,7 @@ func (c Config) String() string {
 		c.MetricsIntervalSec, c.MetricsRetentionDays, c.IPCheckIntervalSec,
 		c.AgentTimeoutSec, c.ProbeURL,
 		c.TransitPayloadProbeIntervalSec, c.TransitPayloadProbeBytes, c.TransitPayloadProbeURL,
-		c.SessionTTLHours, c.SecureCookies, c.TrustProxyClient, c.TrustedProxies,
+		c.SessionTTLHours, c.SecureCookies, c.WebAuthnRPID, c.WebAuthnRPOrigins, c.WebAuthnRPName, c.TrustProxyClient, c.TrustedProxies,
 		c.AllowUnsafeRawConfig, c.AllowedCustomAPIOrigins,
 		c.Crypto.String(),
 		c.Telegram.String(), c.SecurityWebhook.String(),
@@ -709,6 +716,9 @@ func (c Config) LogValue() slog.Value {
 		slog.String("transit_payload_probe_url", c.TransitPayloadProbeURL),
 		slog.Int("session_ttl_hours", c.SessionTTLHours),
 		slog.String("secure_cookies", c.SecureCookies),
+		slog.String("webauthn_rp_id", c.WebAuthnRPID),
+		slog.Any("webauthn_rp_origins", c.WebAuthnRPOrigins),
+		slog.String("webauthn_rp_name", c.WebAuthnRPName),
 		slog.Bool("trust_proxy_client", c.TrustProxyClient),
 		slog.Any("trusted_proxies", c.TrustedProxies),
 		slog.Bool("allow_unsafe_raw_config", c.AllowUnsafeRawConfig),
@@ -804,6 +814,9 @@ type rawConfig struct {
 	SessionTTLHours                *int                      `json:"session_ttl_hours"`
 	SessionMaxTTLHours             *int                      `json:"session_max_ttl_hours"`
 	SecureCookies                  *string                   `json:"secure_cookies"`
+	WebAuthnRPID                   *string                   `json:"webauthn_rp_id"`
+	WebAuthnRPOrigins              *[]string                 `json:"webauthn_rp_origins"`
+	WebAuthnRPName                 *string                   `json:"webauthn_rp_name"`
 	TrustProxyClient               *bool                     `json:"trust_proxy_client"`
 	TrustedProxies                 *[]string                 `json:"trusted_proxies"`
 	AllowUnsafeRawConfig           *bool                     `json:"allow_unsafe_raw_config"`
@@ -868,6 +881,13 @@ func applyEnvOverrides(raw *rawConfig, lookup func(string) (string, bool)) error
 		}
 		raw.AllowedCustomAPIOrigins = &origins
 	}
+	if v, ok := lookup("WAYGATE_WEBAUTHN_RP_ORIGINS"); ok {
+		origins, err := parseStringCSVList(v, "webauthn_rp_origins")
+		if err != nil {
+			return fmt.Errorf("%w: invalid WAYGATE_WEBAUTHN_RP_ORIGINS: %w", ErrInvalidConfig, err)
+		}
+		raw.WebAuthnRPOrigins = &origins
+	}
 	if err := applyDatabaseEnvOverrides(raw, lookup); err != nil {
 		return err
 	}
@@ -899,6 +919,8 @@ func applyStringEnvOverrides(raw *rawConfig, lookup func(string) (string, bool))
 		{"WAYGATE_PROBE_URL", &raw.ProbeURL},
 		{"WAYGATE_TRANSIT_PAYLOAD_PROBE_URL", &raw.TransitPayloadProbeURL},
 		{"WAYGATE_SECURE_COOKIES", &raw.SecureCookies},
+		{"WAYGATE_WEBAUTHN_RP_ID", &raw.WebAuthnRPID},
+		{"WAYGATE_WEBAUTHN_RP_NAME", &raw.WebAuthnRPName},
 	}
 	for _, b := range bindings {
 		if v, ok := lookup(b.env); ok {
@@ -1130,6 +1152,11 @@ func materializeConfig(raw rawConfig) Config {
 		cfg.SessionMaxTTLHours = cfg.SessionTTLHours
 	}
 	applyOpt(&cfg.SecureCookies, raw.SecureCookies)
+	applyOpt(&cfg.WebAuthnRPID, raw.WebAuthnRPID)
+	if raw.WebAuthnRPOrigins != nil {
+		cfg.WebAuthnRPOrigins = append([]string{}, (*raw.WebAuthnRPOrigins)...)
+	}
+	applyOpt(&cfg.WebAuthnRPName, raw.WebAuthnRPName)
 	applyOpt(&cfg.TrustProxyClient, raw.TrustProxyClient)
 	if raw.TrustedProxies != nil {
 		cfg.TrustedProxies = append([]string{}, (*raw.TrustedProxies)...)
