@@ -1758,7 +1758,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ChainCanvas</h2>
       <div class="badges">
-        <label for="c-4-chains-chaincanvastransitinbound-props" class="badge ok as-toggle">24 prop types</label>
+        <label for="c-4-chains-chaincanvastransitinbound-props" class="badge ok as-toggle">25 prop types</label>
         <label for="c-4-chains-chaincanvastransitinbound-info" class="badge info as-toggle">1 info</label>
         <label for="c-4-chains-chaincanvastransitinbound-stories" class="badge ok as-toggle">12 stories</label>
         
@@ -1794,11 +1794,13 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">24 prop types</span>
+              <span class="badge ok">25 prop types</span>
             </div>
             <pre><code>Component: src/modules/chains/ui/ChainCanvas.tsx::ChainCanvas</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>analysis: GraphAnalysis
+
+canMutate?: boolean = true
 
 chain?: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; } | null | undefined = null
 
@@ -2020,7 +2022,7 @@ import { DndContext } from '@dnd-kit/core';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ChainCanvas</h2>
       <div class="badges">
-        <label for="c-5-chains-chaincanvas-props" class="badge ok as-toggle">24 prop types</label>
+        <label for="c-5-chains-chaincanvas-props" class="badge ok as-toggle">25 prop types</label>
         <label for="c-5-chains-chaincanvas-info" class="badge info as-toggle">1 info</label>
         <label for="c-5-chains-chaincanvas-stories" class="badge ok as-toggle">5 stories</label>
         
@@ -2056,11 +2058,13 @@ import { DndContext } from '@dnd-kit/core';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">24 prop types</span>
+              <span class="badge ok">25 prop types</span>
             </div>
             <pre><code>Component: src/modules/chains/ui/ChainCanvas.tsx::ChainCanvas</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>analysis: GraphAnalysis
+
+canMutate?: boolean = true
 
 chain?: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; } | null | undefined = null
 
@@ -2641,7 +2645,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ChainsTable</h2>
       <div class="badges">
-        <label for="c-7-chains-chainstable-props" class="badge ok as-toggle">20 prop types</label>
+        <label for="c-7-chains-chainstable-props" class="badge ok as-toggle">21 prop types</label>
         <label for="c-7-chains-chainstable-info" class="badge info as-toggle">1 info</label>
         <label for="c-7-chains-chainstable-stories" class="badge ok as-toggle">7 stories</label>
         
@@ -2677,11 +2681,13 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">20 prop types</span>
+              <span class="badge ok">21 prop types</span>
             </div>
             <pre><code>Component: src/modules/chains/ui/ChainsTable.tsx::ChainsTable</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]
+            <pre><code>canMutate?: boolean = true
+
+chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]
 
 error: string | null
 
@@ -5122,7 +5128,7 @@ import { MOCK_NODES, MOCK_GATEWAYS } from '@/app/mocks/fixtures';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> GatewaysTable</h2>
       <div class="badges">
-        <label for="c-21-gateways-gatewaystable-props" class="badge ok as-toggle">16 prop types</label>
+        <label for="c-21-gateways-gatewaystable-props" class="badge ok as-toggle">17 prop types</label>
         <label for="c-21-gateways-gatewaystable-info" class="badge info as-toggle">1 info</label>
         <label for="c-21-gateways-gatewaystable-stories" class="badge ok as-toggle">9 stories · 6 incomplete</label>
         
@@ -5158,11 +5164,13 @@ import { MOCK_NODES, MOCK_GATEWAYS } from '@/app/mocks/fixtures';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">16 prop types</span>
+              <span class="badge ok">17 prop types</span>
             </div>
             <pre><code>Component: src/modules/gateways/ui/GatewaysTable.tsx::GatewaysTable</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>error: string | null
+            <pre><code>canMutate?: boolean = true
+
+error: string | null
 
 gateways: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: &quot;vless&quot; | ... 5 more ... | &quot;wireguard&quot;; summary: ({ ...; } &amp; { ...; }) | null; updated_at: string; }[]
 
@@ -6032,7 +6040,7 @@ trigger: ReactNode</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> IngressConfigForm</h2>
       <div class="badges">
-        <label for="c-25-gateways-ingressconfigform-props" class="badge ok as-toggle">7 prop types</label>
+        <label for="c-25-gateways-ingressconfigform-props" class="badge ok as-toggle">6 prop types</label>
         <label for="c-25-gateways-ingressconfigform-info" class="badge info as-toggle">1 info</label>
         <label for="c-25-gateways-ingressconfigform-stories" class="badge ok as-toggle">4 stories</label>
         
@@ -6068,7 +6076,7 @@ trigger: ReactNode</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">7 prop types</span>
+              <span class="badge ok">6 prop types</span>
             </div>
             <pre><code>Component: src/modules/gateways/ui/IngressConfigForm.tsx::IngressConfigForm</code></pre>
             <pre><code>Props:</code></pre>
@@ -6079,8 +6087,6 @@ externalError?: string | null | undefined
 initialProtocol?: &quot;http&quot; | &quot;shadowsocks&quot; | &quot;socks&quot; | &quot;trojan&quot; | &quot;vless&quot; | &quot;vmess&quot; | &quot;wireguard&quot; = &#39;vless&#39;
 
 onChange?: (next: IngressBuilderState) =&gt; void
-
-onGenerateRawConfig: (rawConfig: string, protocol: &quot;vless&quot; | &quot;vmess&quot; | &quot;trojan&quot; | &quot;shadowsocks&quot; | &quot;socks&quot; | &quot;http&quot; | &quot;wireguard&quot;) =&gt; void
 
 onValidationError?: (error: string | null) =&gt; void
 
@@ -6096,8 +6102,7 @@ value?: IngressBuilderState</code></pre>
                 <div class="row">
                   <span class="ex-name">Imports</span>
                 </div>
-                <pre><code>import { IngressConfigForm } from './IngressConfigForm';
-import { fn } from 'storybook/test';</code></pre>
+                <pre><code>import { IngressConfigForm } from './IngressConfigForm';</code></pre>
               </div>
           
           
@@ -6108,9 +6113,7 @@ import { fn } from 'storybook/test';</code></pre>
               </div>
               
               
-              <pre><code>const VlessDefault = () =&gt; (
-  &lt;IngressConfigForm initialProtocol=&quot;vless&quot; onGenerateRawConfig={fn()} /&gt;
-);</code></pre>
+              <pre><code>const VlessDefault = () =&gt; &lt;IngressConfigForm initialProtocol=&quot;vless&quot; /&gt;;</code></pre>
               
             </div>
             <div class="note ok">
@@ -6120,9 +6123,7 @@ import { fn } from 'storybook/test';</code></pre>
               </div>
               
               
-              <pre><code>const WireGuardPeer = () =&gt; (
-  &lt;IngressConfigForm initialProtocol=&quot;wireguard&quot; onGenerateRawConfig={fn()} /&gt;
-);</code></pre>
+              <pre><code>const WireGuardPeer = () =&gt; &lt;IngressConfigForm initialProtocol=&quot;wireguard&quot; /&gt;;</code></pre>
               
             </div>
             <div class="note ok">
@@ -6133,7 +6134,11 @@ import { fn } from 'storybook/test';</code></pre>
               
               
               <pre><code>const ValidationError = () =&gt; (
-  &lt;IngressConfigForm initialProtocol=&quot;trojan&quot; onGenerateRawConfig={fn()} /&gt;
+  &lt;IngressConfigForm
+    initialProtocol=&quot;trojan&quot;
+    externalError=&quot;Trojan password is required.&quot;
+    onValidationError={() =&gt; {}}
+  /&gt;
 );</code></pre>
               
             </div>
@@ -6144,9 +6149,7 @@ import { fn } from 'storybook/test';</code></pre>
               </div>
               
               
-              <pre><code>const RussianLocale = () =&gt; (
-  &lt;IngressConfigForm initialProtocol=&quot;shadowsocks&quot; onGenerateRawConfig={fn()} /&gt;
-);</code></pre>
+              <pre><code>const RussianLocale = () =&gt; &lt;IngressConfigForm initialProtocol=&quot;shadowsocks&quot; /&gt;;</code></pre>
               
             </div>
         </div>
@@ -7423,7 +7426,7 @@ tone?: &quot;ok&quot; | &quot;info&quot; | &quot;purple&quot; | &quot;warn&quot;
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> LiveFleetList</h2>
       <div class="badges">
-        <label for="c-32-overview-livefleetlist-props" class="badge ok as-toggle">14 prop types</label>
+        <label for="c-32-overview-livefleetlist-props" class="badge ok as-toggle">15 prop types</label>
         <label for="c-32-overview-livefleetlist-info" class="badge info as-toggle">1 info</label>
         <label for="c-32-overview-livefleetlist-stories" class="badge ok as-toggle">3 stories · 2 incomplete</label>
         
@@ -7459,11 +7462,13 @@ tone?: &quot;ok&quot; | &quot;info&quot; | &quot;purple&quot; | &quot;warn&quot;
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">14 prop types</span>
+              <span class="badge ok">15 prop types</span>
             </div>
             <pre><code>Component: src/modules/overview/ui/LiveFleetList.tsx::LiveFleetList</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>busyActions: Readonly&lt;Record&lt;number, &quot;sync&quot; | &quot;restart&quot;&gt;&gt;
+
+canMutate?: boolean = true
 
 className?: string
 
@@ -7736,7 +7741,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> MirrorsSettingsTab</h2>
       <div class="badges">
-        <label for="c-34-mirrors-managedmirrors-props" class="badge ok as-toggle">8 prop types</label>
+        <label for="c-34-mirrors-managedmirrors-props" class="badge ok as-toggle">9 prop types</label>
         <label for="c-34-mirrors-managedmirrors-info" class="badge info as-toggle">1 info</label>
         <label for="c-34-mirrors-managedmirrors-stories" class="badge ok as-toggle">10 stories · 10 incomplete</label>
         
@@ -7772,11 +7777,13 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">8 prop types</span>
+              <span class="badge ok">9 prop types</span>
             </div>
             <pre><code>Component: src/modules/mirrors/ui/MirrorsSettingsTab.tsx::MirrorsSettingsTab</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>createOpen?: boolean
+            <pre><code>canMutate?: boolean = true
+
+createOpen?: boolean
 
 externalSection?: ReactNode
 
@@ -8886,7 +8893,7 @@ import { buildCoreAvailabilityBuckets, classifyCoreUptime, computeCoreUptimePct 
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeCoreSetupView</h2>
       <div class="badges">
-        <label for="c-38-nodes-nodecoresetupview-props" class="badge ok as-toggle">8 prop types</label>
+        <label for="c-38-nodes-nodecoresetupview-props" class="badge ok as-toggle">9 prop types</label>
         <label for="c-38-nodes-nodecoresetupview-info" class="badge info as-toggle">1 info</label>
         <label for="c-38-nodes-nodecoresetupview-stories" class="badge ok as-toggle">5 stories · 5 incomplete</label>
         
@@ -8922,11 +8929,13 @@ import { buildCoreAvailabilityBuckets, classifyCoreUptime, computeCoreUptimePct 
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">8 prop types</span>
+              <span class="badge ok">9 prop types</span>
             </div>
             <pre><code>Component: src/modules/node-config/ui/NodeCoreSetupView.tsx::NodeCoreSetupView</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>activatingCore?: string | null | undefined = null
+
+canMutate?: boolean = true
 
 installActive?: boolean = false
 
@@ -9419,7 +9428,7 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeCoreTab</h2>
       <div class="badges">
-        <label for="c-40-nodes-nodecoretab-props" class="badge ok as-toggle">19 prop types</label>
+        <label for="c-40-nodes-nodecoretab-props" class="badge ok as-toggle">20 prop types</label>
         <label for="c-40-nodes-nodecoretab-info" class="badge info as-toggle">1 info</label>
         <label for="c-40-nodes-nodecoretab-stories" class="badge ok as-toggle">12 stories · 12 incomplete</label>
         
@@ -9455,11 +9464,13 @@ import { MOCK_NODES } from '@/app/mocks/fixtures';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">19 prop types</span>
+              <span class="badge ok">20 prop types</span>
             </div>
             <pre><code>Component: src/modules/node-config/ui/NodeCoreTab.tsx::NodeCoreTab</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>activatingCore: string | null
+
+canMutate?: boolean = true
 
 chains: readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]
 
@@ -10031,7 +10042,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeDetailHeader</h2>
       <div class="badges">
-        <label for="c-41-nodes-nodedetailheader-props" class="badge ok as-toggle">10 prop types</label>
+        <label for="c-41-nodes-nodedetailheader-props" class="badge ok as-toggle">8 prop types</label>
         <label for="c-41-nodes-nodedetailheader-info" class="badge info as-toggle">1 info</label>
         <label for="c-41-nodes-nodedetailheader-stories" class="badge ok as-toggle">8 stories · 8 incomplete</label>
         
@@ -10067,13 +10078,11 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">10 prop types</span>
+              <span class="badge ok">8 prop types</span>
             </div>
             <pre><code>Component: src/modules/nodes/ui/NodeDetailHeader.tsx::NodeDetailHeader</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>canRevokeCert?: boolean = false
-
-detail: { chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 5 more ...; xray_status: { ...; }; }
+            <pre><code>detail: { chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 5 more ...; xray_status: { ...; }; }
 
 hostInfo?: { arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; detected_ipv4?: string | undefined; detected_ipv6?: string | undefined; ... 11 more ...; uptime_sec: number; }
 
@@ -10087,9 +10096,7 @@ onOpenCoreTab?: () =&gt; void
 
 onOpenProvidersTab?: () =&gt; void
 
-onRetryHostInfo?: () =&gt; void
-
-onRevokeCert?: () =&gt; void</code></pre>
+onRetryHostInfo?: () =&gt; void</code></pre>
           </div>
         </div>
     
@@ -11203,7 +11210,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeIPAndProvidersTab</h2>
       <div class="badges">
-        <label for="c-45-nodes-nodeipandproviderstab-props" class="badge ok as-toggle">2 prop types</label>
+        <label for="c-45-nodes-nodeipandproviderstab-props" class="badge ok as-toggle">3 prop types</label>
         <label for="c-45-nodes-nodeipandproviderstab-info" class="badge info as-toggle">1 info</label>
         <label for="c-45-nodes-nodeipandproviderstab-stories" class="badge ok as-toggle">8 stories · 5 incomplete</label>
         
@@ -11239,11 +11246,13 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">2 prop types</span>
+              <span class="badge ok">3 prop types</span>
             </div>
             <pre><code>Component: src/modules/nodes/ui/NodeIPAndProvidersTab.tsx::NodeIPAndProvidersTab</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>detail: { chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 5 more ...; xray_status: { ...; }; }
+            <pre><code>canMutate?: boolean = true
+
+detail: { chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 5 more ...; xray_status: { ...; }; }
 
 onEditNode?: () =&gt; void</code></pre>
           </div>
@@ -11724,7 +11733,7 @@ remainingSec: number</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeOverviewTab</h2>
       <div class="badges">
-        <label for="c-47-nodes-nodeoverviewtab-props" class="badge ok as-toggle">11 prop types</label>
+        <label for="c-47-nodes-nodeoverviewtab-props" class="badge ok as-toggle">12 prop types</label>
         <label for="c-47-nodes-nodeoverviewtab-info" class="badge info as-toggle">1 info</label>
         <label for="c-47-nodes-nodeoverviewtab-stories" class="badge ok as-toggle">9 stories · 1 incomplete</label>
         
@@ -11760,11 +11769,13 @@ remainingSec: number</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">11 prop types</span>
+              <span class="badge ok">12 prop types</span>
             </div>
             <pre><code>Component: src/modules/nodes/ui/NodeOverviewTab.tsx::NodeOverviewTab</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>canRevokeCert?: boolean = false
+            <pre><code>canMutate?: boolean = true
+
+canRevokeCert?: boolean = false
 
 detail: { chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 5 more ...; xray_status: { ...; }; }
 
@@ -12318,7 +12329,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodeProvidersCard</h2>
       <div class="badges">
-        <label for="c-49-nodes-nodeproviderscard-props" class="badge ok as-toggle">17 prop types</label>
+        <label for="c-49-nodes-nodeproviderscard-props" class="badge ok as-toggle">18 prop types</label>
         <label for="c-49-nodes-nodeproviderscard-info" class="badge info as-toggle">1 info</label>
         <label for="c-49-nodes-nodeproviderscard-stories" class="badge ok as-toggle">7 stories · 7 incomplete</label>
         
@@ -12354,13 +12365,15 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">17 prop types</span>
+              <span class="badge ok">18 prop types</span>
             </div>
             <pre><code>Component: src/modules/nodes/ui/NodeProvidersCard.tsx::NodeProvidersCard</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>allProviders: { category: &quot;dns&quot;; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | null | undefined; name: string; public_config: { ...; }; updated_at: string; }[]
 
 boundDnsProvider: { capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: &quot;dns&quot;; configured_keys: string[]; id: number; kind: string; meta: { [key: string]: string; }; name: string; } | null
+
+canMutate?: boolean = true
 
 descriptorByKind: ReadonlyMap&lt;string, { capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: &quot;dns&quot;; description: string; display_name: string; fields: { advanced?: boolean | undefined; ... 6 more ...; type: &quot;text&quot; | ... 1 more ... | &quot;password&quot;; }[]; kind: string; node_fields?: { ...; }[] | undef...
 
@@ -12874,7 +12887,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> NodesTable</h2>
       <div class="badges">
-        <label for="c-50-nodes-nodestable-props" class="badge ok as-toggle">24 prop types</label>
+        <label for="c-50-nodes-nodestable-props" class="badge ok as-toggle">25 prop types</label>
         <label for="c-50-nodes-nodestable-info" class="badge info as-toggle">1 info</label>
         <label for="c-50-nodes-nodestable-stories" class="badge ok as-toggle">12 stories · 12 incomplete</label>
         
@@ -12910,11 +12923,13 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">24 prop types</span>
+              <span class="badge ok">25 prop types</span>
             </div>
             <pre><code>Component: src/modules/nodes/ui/NodesTable.tsx::NodesTable</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>coreFilter: &quot;all&quot; | &quot;none&quot; | &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;
+            <pre><code>canMutate?: boolean = true
+
+coreFilter: &quot;all&quot; | &quot;none&quot; | &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;
 
 counts: { total: number; online: number; enabled: number; disabled: number; attention: number; }
 
@@ -17138,7 +17153,7 @@ import { fn } from 'storybook/test';</code></pre>
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> ProvidersTable</h2>
       <div class="badges">
-        <label for="c-67-providers-providerstable-props" class="badge ok as-toggle">17 prop types</label>
+        <label for="c-67-providers-providerstable-props" class="badge ok as-toggle">18 prop types</label>
         <label for="c-67-providers-providerstable-info" class="badge info as-toggle">1 info</label>
         <label for="c-67-providers-providerstable-stories" class="badge ok as-toggle">6 stories · 1 incomplete</label>
         
@@ -17174,11 +17189,13 @@ import { fn } from 'storybook/test';</code></pre>
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">17 prop types</span>
+              <span class="badge ok">18 prop types</span>
             </div>
             <pre><code>Component: src/modules/providers/ui/ProvidersTable.tsx::ProvidersTable</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>boundNodesByProvider: ReadonlyMap&lt;number, { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }[]&gt;
+
+canMutate?: boolean = true
 
 catalogError?: boolean = false
 
@@ -18839,7 +18856,7 @@ size?: &quot;sm&quot; | &quot;md&quot; = &#39;md&#39;
 
 tone?: &quot;ok&quot; | &quot;warn&quot; | &quot;crit&quot; | &quot;info&quot; | &quot;violet&quot; | &quot;teal&quot; | &quot;orchid&quot; | &quot;muted&quot;
 
-variant?: &quot;up&quot; | &quot;degraded&quot; | &quot;unreachable&quot; | &quot;disabled&quot; | &quot;in_sync&quot; | &quot;drifted&quot; | &quot;apply_error&quot; | &quot;unknown&quot; | &quot;active&quot; | &quot;limited&quot; | &quot;expired&quot; | &quot;critical&quot; | &quot;warning&quot; | &quot;info&quot; | &quot;resolved&quot; | &quot;muted&quot; | &quot;neutral&quot; | &quot;planned&quot; | &quot;gated&quot; | &quot;cutting_over&quot; | &quot;verifying&quot; | &quot;rolling_back&quot; | &quot;completed&quot; | &quot;rolled_back&quot; | &quot;failed&quot; | &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;</code></pre>
+variant?: &quot;up&quot; | &quot;degraded&quot; | &quot;unreachable&quot; | &quot;disabled&quot; | &quot;in_sync&quot; | &quot;drifted&quot; | &quot;apply_error&quot; | &quot;unknown&quot; | &quot;active&quot; | &quot;limited&quot; | &quot;expired&quot; | &quot;critical&quot; | &quot;warning&quot; | &quot;info&quot; | &quot;resolved&quot; | &quot;muted&quot; | &quot;neutral&quot; | &quot;rolled_back&quot; | &quot;failed&quot; | &quot;xray&quot; | &quot;haproxy&quot; | &quot;singbox&quot;</code></pre>
           </div>
         </div>
     
@@ -21587,7 +21604,7 @@ export const RussianLocale = meta.story({
     <div class="title">
       <h2><span class="status-dot dot-ok"></span> UserExpandedSubscriptions</h2>
       <div class="badges">
-        <label for="c-88-users-userexpandedsubscriptions-props" class="badge ok as-toggle">8 prop types</label>
+        <label for="c-88-users-userexpandedsubscriptions-props" class="badge ok as-toggle">9 prop types</label>
         <label for="c-88-users-userexpandedsubscriptions-info" class="badge info as-toggle">1 info</label>
         <label for="c-88-users-userexpandedsubscriptions-stories" class="badge ok as-toggle">8 stories · 6 incomplete</label>
         
@@ -21623,11 +21640,13 @@ export const RussianLocale = meta.story({
           <div class="note ok">
             <div class="row">
               <span class="ex-name">Prop types <small>(react-component-meta)</small></span>
-              <span class="badge ok">8 prop types</span>
+              <span class="badge ok">9 prop types</span>
             </div>
             <pre><code>Component: src/modules/users/ui/UserExpandedSubscriptions.tsx::UserExpandedSubscriptions</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>error?: string | null | undefined = null
+            <pre><code>canMutate?: boolean = true
+
+error?: string | null | undefined = null
 
 loading?: boolean = false
 

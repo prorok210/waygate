@@ -178,6 +178,27 @@
                 "fileName": "src/modules/mirrors/ui/MirrorsSettingsTab.tsx"
               }
             ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "MirrorsSettingsTabProps",
+              "fileName": "src/modules/mirrors/ui/MirrorsSettingsTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "MirrorsSettingsTabProps",
+                "fileName": "src/modules/mirrors/ui/MirrorsSettingsTab.tsx"
+              }
+            ]
           }
         }
       },
@@ -301,6 +322,22 @@
           "table": {
             "type": {
               "summary": "(open: boolean) => void"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
             }
           }
         }

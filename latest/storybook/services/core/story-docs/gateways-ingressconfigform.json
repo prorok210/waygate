@@ -4,14 +4,14 @@
       "id": "gateways-ingressconfigform",
       "name": "IngressConfigForm",
       "path": "./src/modules/gateways/ui/IngressConfigForm.stories.tsx",
-      "import": "import { IngressConfigForm } from './IngressConfigForm';\nimport { fn } from 'storybook/test';",
+      "import": "import { IngressConfigForm } from './IngressConfigForm';",
       "stories": {
         "gateways-ingressconfigform--vless-default": {
           "id": "gateways-ingressconfigform--vless-default",
           "name": "Vless Default",
-          "snippet": "const VlessDefault = () => (\n  <IngressConfigForm initialProtocol=\"vless\" onGenerateRawConfig={fn()} />\n);",
+          "snippet": "const VlessDefault = () => <IngressConfigForm initialProtocol=\"vless\" />;",
           "template": [
-            "const VlessDefault = () => (\n  <IngressConfigForm",
+            "const VlessDefault = () => <IngressConfigForm",
             {
               "kind": "attr",
               "arg": "initialProtocol",
@@ -19,31 +19,24 @@
               "space": " "
             },
             {
-              "kind": "attr",
-              "arg": "onGenerateRawConfig",
-              "text": " onGenerateRawConfig={fn()}",
-              "space": " "
-            },
-            {
               "kind": "attrs",
               "spread": true,
               "except": [
-                "initialProtocol",
-                "onGenerateRawConfig"
+                "initialProtocol"
               ],
               "separator": " ",
               "text": "",
               "space": " "
             },
-            " />\n);"
+            " />;"
           ]
         },
         "gateways-ingressconfigform--wire-guard-peer": {
           "id": "gateways-ingressconfigform--wire-guard-peer",
           "name": "Wire Guard Peer",
-          "snippet": "const WireGuardPeer = () => (\n  <IngressConfigForm initialProtocol=\"wireguard\" onGenerateRawConfig={fn()} />\n);",
+          "snippet": "const WireGuardPeer = () => <IngressConfigForm initialProtocol=\"wireguard\" />;",
           "template": [
-            "const WireGuardPeer = () => (\n  <IngressConfigForm",
+            "const WireGuardPeer = () => <IngressConfigForm",
             {
               "kind": "attr",
               "arg": "initialProtocol",
@@ -51,63 +44,63 @@
               "space": " "
             },
             {
-              "kind": "attr",
-              "arg": "onGenerateRawConfig",
-              "text": " onGenerateRawConfig={fn()}",
-              "space": " "
-            },
-            {
               "kind": "attrs",
               "spread": true,
               "except": [
-                "initialProtocol",
-                "onGenerateRawConfig"
+                "initialProtocol"
               ],
               "separator": " ",
               "text": "",
               "space": " "
             },
-            " />\n);"
+            " />;"
           ]
         },
         "gateways-ingressconfigform--validation-error": {
           "id": "gateways-ingressconfigform--validation-error",
           "name": "Validation Error",
-          "snippet": "const ValidationError = () => (\n  <IngressConfigForm initialProtocol=\"trojan\" onGenerateRawConfig={fn()} />\n);",
+          "snippet": "const ValidationError = () => (\n  <IngressConfigForm\n    initialProtocol=\"trojan\"\n    externalError=\"Trojan password is required.\"\n    onValidationError={() => {}}\n  />\n);",
           "template": [
             "const ValidationError = () => (\n  <IngressConfigForm",
             {
               "kind": "attr",
               "arg": "initialProtocol",
-              "text": " initialProtocol=\"trojan\"",
-              "space": " "
+              "text": "\n    initialProtocol=\"trojan\"",
+              "space": "\n    "
             },
             {
               "kind": "attr",
-              "arg": "onGenerateRawConfig",
-              "text": " onGenerateRawConfig={fn()}",
-              "space": " "
+              "arg": "externalError",
+              "text": "\n    externalError=\"Trojan password is required.\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onValidationError",
+              "text": "\n    onValidationError={() => {}}",
+              "space": "\n    "
             },
             {
               "kind": "attrs",
               "spread": true,
               "except": [
                 "initialProtocol",
-                "onGenerateRawConfig"
+                "externalError",
+                "onValidationError"
               ],
-              "separator": " ",
+              "separator": "\n    ",
               "text": "",
-              "space": " "
+              "space": "\n    "
             },
-            " />\n);"
+            "\n  />\n);"
           ]
         },
         "gateways-ingressconfigform--russian-locale": {
           "id": "gateways-ingressconfigform--russian-locale",
           "name": "Russian Locale",
-          "snippet": "const RussianLocale = () => (\n  <IngressConfigForm initialProtocol=\"shadowsocks\" onGenerateRawConfig={fn()} />\n);",
+          "snippet": "const RussianLocale = () => <IngressConfigForm initialProtocol=\"shadowsocks\" />;",
           "template": [
-            "const RussianLocale = () => (\n  <IngressConfigForm",
+            "const RussianLocale = () => <IngressConfigForm",
             {
               "kind": "attr",
               "arg": "initialProtocol",
@@ -115,23 +108,16 @@
               "space": " "
             },
             {
-              "kind": "attr",
-              "arg": "onGenerateRawConfig",
-              "text": " onGenerateRawConfig={fn()}",
-              "space": " "
-            },
-            {
               "kind": "attrs",
               "spread": true,
               "except": [
-                "initialProtocol",
-                "onGenerateRawConfig"
+                "initialProtocol"
               ],
               "separator": " ",
               "text": "",
               "space": " "
             },
-            " />\n);"
+            " />;"
           ]
         }
       }

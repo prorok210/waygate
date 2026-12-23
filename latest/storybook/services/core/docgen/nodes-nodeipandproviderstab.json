@@ -47,6 +47,27 @@
                 "fileName": "src/modules/nodes/ui/NodeIPAndProvidersTab.tsx"
               }
             ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "NodeIPAndProvidersTabProps",
+              "fileName": "src/modules/nodes/ui/NodeIPAndProvidersTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeIPAndProvidersTabProps",
+                "fileName": "src/modules/nodes/ui/NodeIPAndProvidersTab.tsx"
+              }
+            ]
           }
         }
       },
@@ -76,6 +97,22 @@
           "table": {
             "type": {
               "summary": "() => void"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
             }
           }
         }

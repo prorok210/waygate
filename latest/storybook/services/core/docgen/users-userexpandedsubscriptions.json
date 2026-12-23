@@ -168,6 +168,27 @@
                 "fileName": "src/modules/users/ui/UserExpandedSubscriptions.tsx"
               }
             ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "UserExpandedSubscriptionsProps",
+              "fileName": "src/modules/users/ui/UserExpandedSubscriptions.tsx"
+            },
+            "declarations": [
+              {
+                "name": "UserExpandedSubscriptionsProps",
+                "fileName": "src/modules/users/ui/UserExpandedSubscriptions.tsx"
+              }
+            ]
           }
         }
       },
@@ -287,6 +308,22 @@
           "table": {
             "type": {
               "summary": "(sub: { chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; connected_ip?: string | null | undefined; created_at: string; expire_at: string | null; ... 17 more ...; xray_email: string; }) => void"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
             }
           }
         }

@@ -339,6 +339,27 @@
                 "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
               }
             ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
           }
         }
       },
@@ -584,6 +605,22 @@
           "table": {
             "type": {
               "summary": "(provider: { category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
             }
           }
         }

@@ -407,6 +407,27 @@
                 "fileName": "src/modules/chains/ui/ChainsTable.tsx"
               }
             ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "ChainsTableProps",
+              "fileName": "src/modules/chains/ui/ChainsTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainsTableProps",
+                "fileName": "src/modules/chains/ui/ChainsTable.tsx"
+              }
+            ]
           }
         }
       },
@@ -698,6 +719,22 @@
           "table": {
             "type": {
               "summary": "(chain: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }) => void"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
             }
           }
         }

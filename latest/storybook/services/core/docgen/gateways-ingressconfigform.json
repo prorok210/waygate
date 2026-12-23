@@ -131,25 +131,6 @@
               }
             ]
           },
-          "onGenerateRawConfig": {
-            "name": "onGenerateRawConfig",
-            "required": true,
-            "type": {
-              "name": "(rawConfig: string, protocol: \"vless\" | \"vmess\" | \"trojan\" | \"shadowsocks\" | \"socks\" | \"http\" | \"wireguard\") => void"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "IngressConfigFormProps",
-              "fileName": "src/modules/gateways/ui/IngressConfigForm.tsx"
-            },
-            "declarations": [
-              {
-                "name": "IngressConfigFormProps",
-                "fileName": "src/modules/gateways/ui/IngressConfigForm.tsx"
-              }
-            ]
-          },
           "className": {
             "name": "className",
             "required": false,
@@ -251,20 +232,6 @@
           "table": {
             "type": {
               "summary": "(error: string | null) => void"
-            }
-          }
-        },
-        "onGenerateRawConfig": {
-          "name": "onGenerateRawConfig",
-          "description": "",
-          "type": {
-            "required": true,
-            "name": "function",
-            "value": "(rawConfig: string, protocol: \"vless\" | \"vmess\" | \"trojan\" | \"shadowsocks\" | \"socks\" | \"http\" | \"wireguard\") => void"
-          },
-          "table": {
-            "type": {
-              "summary": "(rawConfig: string, protocol: \"vless\" | \"vmess\" | \"trojan\" | \"shadowsocks\" | \"socks\" | \"http\" | \"wireguard\") => void"
             }
           }
         },

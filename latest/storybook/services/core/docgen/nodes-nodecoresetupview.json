@@ -167,6 +167,27 @@
                 "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
               }
             ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "NodeCoreSetupViewProps",
+              "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreSetupViewProps",
+                "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
+              }
+            ]
           }
         }
       },
@@ -284,6 +305,22 @@
             },
             "defaultValue": {
               "summary": "false"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
             }
           }
         }

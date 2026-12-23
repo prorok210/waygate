@@ -15,7 +15,7 @@
             "required": false,
             "type": {
               "name": "enum",
-              "raw": "\"up\" | \"degraded\" | \"unreachable\" | \"disabled\" | \"in_sync\" | \"drifted\" | \"apply_error\" | \"unknown\" | \"active\" | \"limited\" | \"expired\" | \"critical\" | \"warning\" | \"info\" | \"resolved\" | \"muted\" | \"neutral\" | \"planned\" | \"gated\" | \"cutting_over\" | \"verifying\" | \"rolling_back\" | \"completed\" | \"rolled_back\" | \"failed\" | \"xray\" | \"haproxy\" | \"singbox\"",
+              "raw": "\"up\" | \"degraded\" | \"unreachable\" | \"disabled\" | \"in_sync\" | \"drifted\" | \"apply_error\" | \"unknown\" | \"active\" | \"limited\" | \"expired\" | \"critical\" | \"warning\" | \"info\" | \"resolved\" | \"muted\" | \"neutral\" | \"rolled_back\" | \"failed\" | \"xray\" | \"haproxy\" | \"singbox\"",
               "value": [
                 {
                   "value": "\"up\""
@@ -67,24 +67,6 @@
                 },
                 {
                   "value": "\"neutral\""
-                },
-                {
-                  "value": "\"planned\""
-                },
-                {
-                  "value": "\"gated\""
-                },
-                {
-                  "value": "\"cutting_over\""
-                },
-                {
-                  "value": "\"verifying\""
-                },
-                {
-                  "value": "\"rolling_back\""
-                },
-                {
-                  "value": "\"completed\""
                 },
                 {
                   "value": "\"rolled_back\""
@@ -257,7 +239,7 @@
           "description": "",
           "type": {
             "required": false,
-            "raw": "\"up\" | \"degraded\" | \"unreachable\" | \"disabled\" | \"in_sync\" | \"drifted\" | \"apply_error\" | \"unknown\" | \"active\" | \"limited\" | \"expired\" | \"critical\" | \"warning\" | \"info\" | \"resolved\" | \"muted\" | \"neutral\" | \"planned\" | \"gated\" | \"cutting_over\" | \"verifying\" | \"rolling_back\" | \"completed\" | \"rolled_back\" | \"failed\" | \"xray\" | \"haproxy\" | \"singbox\"",
+            "raw": "\"up\" | \"degraded\" | \"unreachable\" | \"disabled\" | \"in_sync\" | \"drifted\" | \"apply_error\" | \"unknown\" | \"active\" | \"limited\" | \"expired\" | \"critical\" | \"warning\" | \"info\" | \"resolved\" | \"muted\" | \"neutral\" | \"rolled_back\" | \"failed\" | \"xray\" | \"haproxy\" | \"singbox\"",
             "name": "enum",
             "value": [
               "up",
@@ -277,12 +259,6 @@
               "resolved",
               "muted",
               "neutral",
-              "planned",
-              "gated",
-              "cutting_over",
-              "verifying",
-              "rolling_back",
-              "completed",
               "rolled_back",
               "failed",
               "xray",
@@ -292,7 +268,7 @@
           },
           "table": {
             "type": {
-              "summary": "\"up\" | \"degraded\" | \"unreachable\" | \"disabled\" | \"in_sync\" | \"drifted\" | \"apply_error\" | \"unknown\" | \"active\" | \"limited\" | \"expired\" | \"critical\" | \"warning\" | \"info\" | \"resolved\" | \"muted\" | \"neutral\" | \"planned\" | \"gated\" | \"cutting_over\" | \"verifying\" | \"rolling_back\" | \"completed\" | \"rolled_back\" | \"failed\" | \"xray\" | \"haproxy\" | \"singbox\""
+              "summary": "\"up\" | \"degraded\" | \"unreachable\" | \"disabled\" | \"in_sync\" | \"drifted\" | \"apply_error\" | \"unknown\" | \"active\" | \"limited\" | \"expired\" | \"critical\" | \"warning\" | \"info\" | \"resolved\" | \"muted\" | \"neutral\" | \"rolled_back\" | \"failed\" | \"xray\" | \"haproxy\" | \"singbox\""
             }
           }
         },

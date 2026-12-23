@@ -378,6 +378,27 @@
                 "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
               }
             ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "NodeCoreTabProps",
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreTabProps",
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
+              }
+            ]
           }
         }
       },
@@ -651,6 +672,22 @@
           "table": {
             "type": {
               "summary": "(dirty: boolean) => void"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
             }
           }
         }
