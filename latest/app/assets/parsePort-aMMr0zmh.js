@@ -1,1 +1,0 @@
-var e=/^\d+$/;function t(t,n={}){let{label:r=`Port`,allowZero:i=!1}=n,a=+!i,o=i?`0 (auto) and 65535`:`1 and 65535`,s=t.trim();if(!s||!e.test(s))return{value:null,error:`${r} must be a whole integer between ${o}.`};let c=Number(s);return!Number.isSafeInteger(c)||c<a||c>65535?{value:null,error:`${r} must be a whole integer between ${o}.`}:{value:c,error:null}}export{t};

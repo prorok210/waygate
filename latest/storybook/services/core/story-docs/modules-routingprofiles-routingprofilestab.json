@@ -107,6 +107,23 @@
             },
             " />;"
           ]
+        },
+        "modules-routingprofiles-routingprofilestab--drawer-combobox-and-dirty-guard": {
+          "id": "modules-routingprofiles-routingprofilestab--drawer-combobox-and-dirty-guard",
+          "name": "Drawer Combobox And Dirty Guard",
+          "snippet": "const DrawerComboboxAndDirtyGuard = () => <RoutingProfilesTab />;",
+          "template": [
+            "const DrawerComboboxAndDirtyGuard = () => <RoutingProfilesTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
         }
       }
     }
