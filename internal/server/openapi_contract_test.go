@@ -35,6 +35,7 @@ import (
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/server/gen"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/topology"
@@ -1149,6 +1150,48 @@ func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 	// GET /api/v1/subscriptions/{id}/subscription
 	h.do(env, http.MethodGet, "/api/v1/subscriptions/"+sidStr+"/subscription", nil, sess, http.StatusOK)
 
+	// Access groups CRUD (GET/POST /api/v1/access-groups, GET/PATCH/DELETE /api/v1/access-groups/{id})
+	agRec := h.do(env, http.MethodPost, "/api/v1/access-groups", map[string]any{
+		"name":                        "contract-squad",
+		"description":                 "Contract test squad",
+		"default_traffic_limit_bytes": int64(10 << 30),
+		"default_reset_strategy":      "month",
+		"chain_ids":                   []int64{},
+	}, sess, http.StatusCreated)
+	var agDTO gen.AccessGroupDTO
+	require.NoError(t, json.Unmarshal(agRec.Body.Bytes(), &agDTO))
+	agIDStr := strconv.FormatInt(agDTO.Id, 10)
+	h.do(env, http.MethodGet, "/api/v1/access-groups", nil, sess, http.StatusOK)
+	h.do(env, http.MethodGet, "/api/v1/access-groups/"+agIDStr, nil, sess, http.StatusOK)
+	h.do(env, http.MethodPatch, "/api/v1/access-groups/"+agIDStr, map[string]any{"description": "Updated"}, sess, http.StatusOK)
+
+	// POST /api/v1/subscriptions/bulk
+	h.do(env, http.MethodPost, "/api/v1/subscriptions/bulk", map[string]any{
+		"subscription_ids": []int64{subDTO.ID},
+		"action":           "assign_access_group",
+		"access_group_id":  agDTO.Id,
+	}, sess, http.StatusOK)
+	h.do(env, http.MethodPost, "/api/v1/subscriptions/bulk", map[string]any{
+		"subscription_ids": []int64{subDTO.ID},
+		"action":           "assign_access_group",
+		"access_group_id":  nil,
+	}, sess, http.StatusOK)
+
+	// GET/DELETE /api/v1/subscriptions/{id}/devices
+	subForDev, err := env.st.GetSubscriptionByID(context.Background(), subDTO.ID)
+	require.NoError(t, err)
+	fakeHash := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	devRes, err := env.st.CheckAndRecordSubscriptionDevice(context.Background(), subForDev.SubToken, fakeHash, fakeHash[:8], "Test", "Happ/1.0", env.currentTime())
+	require.NoError(t, err)
+	h.do(env, http.MethodGet, "/api/v1/subscriptions/"+sidStr+"/devices", nil, sess, http.StatusOK)
+	h.do(env, http.MethodDelete, "/api/v1/subscriptions/"+sidStr+"/devices/"+strconv.FormatInt(devRes.Device.ID, 10), nil, sess, http.StatusOK)
+
+	// DELETE /api/v1/access-groups/{id}
+	h.do(env, http.MethodDelete, "/api/v1/access-groups/"+agIDStr, nil, sess, http.StatusOK)
+
+	// GET /api/v1/search
+	h.do(env, http.MethodGet, "/api/v1/search?q=contract&limit=5", nil, sess, http.StatusOK)
+
 	// DELETE /api/v1/subscriptions/{id}
 	h.do(env, http.MethodDelete, "/api/v1/subscriptions/"+sidStr, nil, sess, http.StatusOK)
 
@@ -1945,6 +1988,15 @@ func testOpenAPIGatewaysAndChains(t *testing.T, h *contractHarness) {
 			},
 		}, nil).Once()
 	h.do(env, http.MethodPost, "/api/v1/chains/"+chainIDStr+"/probe", map[string]any{}, sess, http.StatusOK)
+
+	// POST /api/v1/chains/validate
+	h.do(env, http.MethodPost, "/api/v1/chains/validate", map[string]any{
+		"egress_mode": "direct",
+		"enabled":     true,
+		"hops": []map[string]any{
+			{"hop_order": 0, "kind": "node", "node_id": n1.ID},
+		},
+	}, sess, http.StatusOK)
 
 	// Bind chain via subscription create & patch to verify OpenAPI contract for chain_ids/chains.
 	uRec := h.do(env, http.MethodPost, "/api/v1/users", map[string]any{

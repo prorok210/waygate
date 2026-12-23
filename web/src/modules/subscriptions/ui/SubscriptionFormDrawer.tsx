@@ -5,6 +5,7 @@ import { useI18n } from '@/i18n';
 import { formatChainEntryPortSummary, resolveChainEntryPort } from '@/modules/chains';
 import { useSubscriptionForm } from '../hooks/useSubscriptionForm';
 import { formatBytesCompact } from '../model/formatters';
+import { SubscriptionAccessFields } from './SubscriptionAccessFields';
 
 export interface SubscriptionFormDrawerProps {
   open: boolean;
@@ -15,6 +16,7 @@ export interface SubscriptionFormDrawerProps {
   users?: readonly Schemas['UserDTO'][];
   chains?: readonly Schemas['ChainDTO'][];
   nodes?: readonly Schemas['NodeDTO'][];
+  accessGroups?: readonly Schemas['AccessGroupDTO'][];
   chainsLoading?: boolean;
   onSuccess?: (sub: Schemas['SubscriptionDTO']) => void;
 }
@@ -26,6 +28,7 @@ interface SubscriptionFormBodyProps {
   users: readonly Schemas['UserDTO'][];
   chains: readonly Schemas['ChainDTO'][];
   nodes: readonly Schemas['NodeDTO'][];
+  accessGroups: readonly Schemas['AccessGroupDTO'][];
   chainsLoading: boolean;
   onClose: () => void;
   onSuccess?: (sub: Schemas['SubscriptionDTO']) => void;
@@ -43,12 +46,20 @@ function SubscriptionFormBody({
   users,
   chains,
   nodes,
+  accessGroups,
   chainsLoading,
   onClose,
   onSuccess,
 }: SubscriptionFormBodyProps) {
   const { t, lang } = useI18n();
   const nodesById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const formState = useSubscriptionForm({
+    mode,
+    subscription,
+    defaultUserId,
+    onClose,
+    onSuccess,
+  });
   const {
     form,
     initialStatus,
@@ -63,13 +74,7 @@ function SubscriptionFormBody({
     computedLimitBytes,
     isPending,
     handleSubmit,
-  } = useSubscriptionForm({
-    mode,
-    subscription,
-    defaultUserId,
-    onClose,
-    onSuccess,
-  });
+  } = formState;
 
   const needsUserSelector = mode === 'create' && !defaultUserId;
 
@@ -376,6 +381,16 @@ function SubscriptionFormBody({
           </div>
         </fieldset>
 
+        <SubscriptionAccessFields
+          accessGroups={accessGroups}
+          accessGroupIdStr={formState.accessGroupIdStr}
+          maxDevicesStr={formState.maxDevicesStr}
+          hwidMode={formState.hwidMode}
+          onAccessGroupChange={formState.setAccessGroupIdStr}
+          onMaxDevicesChange={formState.setMaxDevicesStr}
+          onHWIDModeChange={formState.setHWIDMode}
+        />
+
         <form.Field name="note">
           {(field) => (
             <FormField
@@ -410,6 +425,7 @@ export function SubscriptionFormDrawer({
   users = [],
   chains = [],
   nodes = [],
+  accessGroups = [],
   chainsLoading = false,
   onSuccess,
 }: SubscriptionFormDrawerProps) {
@@ -424,6 +440,7 @@ export function SubscriptionFormDrawer({
       users={users}
       chains={chains}
       nodes={nodes}
+      accessGroups={accessGroups}
       chainsLoading={chainsLoading}
       onClose={() => onOpenChange(false)}
       onSuccess={onSuccess}

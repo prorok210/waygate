@@ -1,12 +1,27 @@
 export { subscriptionsMutations } from './api/subscriptions.mutations';
+export {
+  accessGroupsApi,
+  accessGroupsQueries,
+  subscriptionDevicesApi,
+  subscriptionDevicesQueries,
+  subscriptionsBulkApi,
+} from './api/accessGroups.api';
 export { subscriptionsApi, subscriptionsKeys, subscriptionsQueries } from './api/subscriptions.queries';
 export type { SubscriptionsListParams } from './api/subscriptions.queries';
+export { useAccessGroups } from './hooks/useAccessGroups';
 export { useSubscriptionDelivery } from './hooks/useSubscriptionDelivery';
 export type { DeliveryFormatTab, UseSubscriptionDeliveryOptions } from './hooks/useSubscriptionDelivery';
+export { useSubscriptionDevices } from './hooks/useSubscriptionDevices';
 export { useSubscriptionForm } from './hooks/useSubscriptionForm';
 export type { UseSubscriptionFormOptions } from './hooks/useSubscriptionForm';
+export { useSubscriptionsBulk } from './hooks/useSubscriptionsBulk';
 export { useSubscriptionsPage } from './hooks/useSubscriptionsPage';
 export type { SubscriptionStatusFilter, SubscriptionsTab } from './hooks/useSubscriptionsPage';
+export { AccessGroupFormDrawer } from './ui/AccessGroupFormDrawer';
+export { AccessGroupsTab } from './ui/AccessGroupsTab';
+export { SubscriptionsBulkBar } from './ui/SubscriptionsBulkBar';
+export { SubscriptionDevicesSection } from './ui/SubscriptionDevicesSection';
+export { useSubscriptionColumns } from './ui/useSubscriptionColumns';
 export {
   areIdArraysEqual,
   buildDerivedFormatUrl,

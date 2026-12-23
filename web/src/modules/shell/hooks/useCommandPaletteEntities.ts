@@ -1,17 +1,13 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import type { Schemas } from '@/api/types';
-import { formatHostPort } from '@/common/format';
-import { loadLocaleNamespaces, useI18n, usePlural, useStatusLabel } from '@/i18n';
-import { chainsQueries, formatChainEntryPortSummary, resolveChainEntryPort } from '@/modules/chains';
-import { gatewaysQueries } from '@/modules/gateways';
-import { nodesQueries } from '@/modules/nodes';
-import { subscriptionsQueries } from '@/modules/subscriptions';
-import { usersQueries } from '@/modules/users';
+import { type LocalizableStatusKey, loadLocaleNamespaces, useI18n, usePlural, useStatusLabel } from '@/i18n';
+import { searchQueries } from '../api/search.queries';
 import type { CommandPaletteEntity } from '../model/shellTypes';
 
 export interface UseCommandPaletteEntitiesOptions {
   enabled: boolean;
+  query?: string;
   firingAlerts?: readonly Schemas['AlertEventDTO'][];
 }
 
@@ -21,143 +17,117 @@ export interface CommandPaletteEntitiesResult {
 }
 
 const EMPTY_FIRING_ALERTS: readonly Schemas['AlertEventDTO'][] = [];
+const SEARCH_DEBOUNCE_MS = 180;
+const KNOWN_SEARCH_STATUSES = new Set<LocalizableStatusKey>([
+  'active',
+  'disabled',
+  'limited',
+  'expired',
+  'unknown',
+]);
+
+function formatSearchStatus(raw: string, statusLabel: (k: LocalizableStatusKey) => string): string {
+  return KNOWN_SEARCH_STATUSES.has(raw as LocalizableStatusKey)
+    ? statusLabel(raw as LocalizableStatusKey)
+    : raw;
+}
 
 export function useCommandPaletteEntities({
   enabled,
+  query = '',
   firingAlerts = EMPTY_FIRING_ALERTS,
 }: UseCommandPaletteEntitiesOptions): CommandPaletteEntitiesResult {
   const { t, lang } = useI18n();
   const plural = usePlural();
   const statusLabel = useStatusLabel();
+  const trimmedQuery = query.trim();
+  const [debouncedQuery, setDebouncedQuery] = useState(trimmedQuery);
 
   useEffect(() => {
     if (!enabled) return;
     void loadLocaleNamespaces(lang, ['chains']).catch(() => undefined);
   }, [enabled, lang]);
 
-  const nodesQuery = useQuery({
-    ...nodesQueries.list(),
-    enabled,
-    staleTime: 30_000,
+  useEffect(() => {
+    if (!enabled) return;
+    const delay = trimmedQuery.length > 0 ? SEARCH_DEBOUNCE_MS : 0;
+    const timer = window.setTimeout(() => {
+      setDebouncedQuery(trimmedQuery);
+    }, delay);
+    return () => window.clearTimeout(timer);
+  }, [enabled, trimmedQuery]);
+
+  const effectiveQuery = trimmedQuery.length === 0 ? '' : debouncedQuery;
+  const shouldFetch = enabled && effectiveQuery.length > 0;
+  const searchQuery = useQuery({
+    ...searchQueries.entities(effectiveQuery, 8),
+    enabled: shouldFetch,
   });
 
-  const gatewaysQuery = useQuery({
-    ...gatewaysQueries.list(),
-    enabled,
-    staleTime: 30_000,
-  });
-
-  const chainsQuery = useQuery({
-    ...chainsQueries.list(),
-    enabled,
-    staleTime: 30_000,
-  });
-
-  const usersQuery = useQuery({
-    ...usersQueries.list(),
-    enabled,
-    staleTime: 30_000,
-  });
-
-  const subscriptionsQuery = useQuery({
-    ...subscriptionsQueries.list(),
-    enabled,
-    staleTime: 30_000,
-  });
-
-  const loading =
-    enabled &&
-    (nodesQuery.isLoading ||
-      gatewaysQuery.isLoading ||
-      chainsQuery.isLoading ||
-      usersQuery.isLoading ||
-      subscriptionsQuery.isLoading);
+  const loading = shouldFetch && searchQuery.isFetching;
 
   const entities = useMemo<CommandPaletteEntity[]>(() => {
     if (!enabled) return [];
     const items: CommandPaletteEntity[] = [];
+    const data = searchQuery.data;
 
-    for (const node of nodesQuery.data?.items ?? []) {
-      const endpoint = node.public_ipv4 || node.public_domain || node.agent_addr;
-      items.push({
-        id: `node-${node.id}`,
-        group: 'Nodes',
-        title: node.name,
-        subtitle: `${endpoint} · ${node.core_type}`,
-        to: `/nodes/${node.id}`,
-      });
-    }
+    if (shouldFetch && data) {
+      for (const node of data.nodes) {
+        items.push({
+          id: `node-${node.id}`,
+          group: 'Nodes',
+          title: node.name,
+          subtitle: `${node.endpoint} · ${node.core_type}`,
+          to: `/nodes/${node.id}`,
+        });
+      }
 
-    for (const gw of gatewaysQuery.data?.items ?? []) {
-      const hostPort =
-        formatHostPort(gw.summary?.host, gw.summary?.port) ||
-        gw.last_probe_egress_ip ||
-        t('nav.commandEntityGatewayFallback');
-      items.push({
-        id: `gateway-${gw.id}`,
-        group: 'Gateways',
-        title: gw.name,
-        subtitle: `${gw.protocol} · ${hostPort}`,
-        to: '/gateways',
-      });
-    }
+      for (const gw of data.gateways) {
+        items.push({
+          id: `gateway-${gw.id}`,
+          group: 'Gateways',
+          title: gw.name,
+          subtitle: `${gw.protocol} · ${gw.endpoint || t('nav.commandEntityGatewayFallback')}`,
+          to: '/gateways',
+        });
+      }
 
-    const nodesById = new Map((nodesQuery.data?.items ?? []).map((n) => [n.id, n]));
+      for (const chain of data.chains) {
+        const hopLabel = plural(chain.hop_count, {
+          one: t('chains.hopCountSingle'),
+          few: t('chains.hopCountFew'),
+          many: t('chains.hopCountPlural'),
+          other: t('chains.hopCountPlural'),
+        });
+        const portText = chain.entry_port > 0 ? `:${chain.entry_port}` : t('chains.entryPortDefaultTag');
+        items.push({
+          id: `chain-${chain.id}`,
+          group: 'Chains',
+          title: chain.label ? `${chain.name} (${chain.label})` : chain.name,
+          subtitle: `${portText} · ${hopLabel}`,
+          to: `/chains?chain=${chain.id}`,
+        });
+      }
 
-    for (const chain of chainsQuery.data?.items ?? []) {
-      const hopCount = chain.hops.length;
-      const hopLabel = plural(hopCount, {
-        one: t('chains.hopCountSingle'),
-        few: t('chains.hopCountFew'),
-        many: t('chains.hopCountPlural'),
-        other: t('chains.hopCountPlural'),
-      });
-      const entryPortLabel = formatChainEntryPortSummary(
-        resolveChainEntryPort({
-          entryPort: chain.entry_port,
-          hops: chain.hops,
-          nodesById,
-          clientInboundTag: chain.client_inbound_tag,
-        }),
-        t('chains.entryPortDefaultTag'),
-      );
-      items.push({
-        id: `chain-${chain.id}`,
-        group: 'Chains',
-        title: chain.label ? `${chain.name} (${chain.label})` : chain.name,
-        subtitle: `${entryPortLabel} · ${hopLabel}`,
-        to: `/chains?chain=${chain.id}`,
-      });
-    }
+      for (const user of data.users) {
+        items.push({
+          id: `user-${user.id}`,
+          group: 'Users',
+          title: user.display_name ? `${user.username} (${user.display_name})` : user.username,
+          subtitle: formatSearchStatus(user.status, statusLabel),
+          to: `/users/${user.id}`,
+        });
+      }
 
-    for (const user of usersQuery.data?.items ?? []) {
-      const activeSubsSummary = plural(
-        user.active_subscriptions_count,
-        {
-          one: t('nav.commandEntityActiveSubsOne'),
-          few: t('nav.commandEntityActiveSubsFew'),
-          many: t('nav.commandEntityActiveSubsMany'),
-          other: t('nav.commandEntityActiveSubsMany'),
-        },
-        { total: user.subscriptions_count },
-      );
-      items.push({
-        id: `user-${user.id}`,
-        group: 'Users',
-        title: user.display_name ? `${user.username} (${user.display_name})` : user.username,
-        subtitle: `${statusLabel(user.status)} · ${activeSubsSummary}`,
-        to: `/users/${user.id}`,
-      });
-    }
-
-    for (const sub of subscriptionsQuery.data?.items ?? []) {
-      items.push({
-        id: `sub-${sub.id}`,
-        group: 'Subscriptions',
-        title: sub.name || t('nav.commandEntitySubFallback', { id: sub.id }),
-        subtitle: `${sub.username} · ${statusLabel(sub.status)}`,
-        to: `/subscriptions?user_id=${sub.user_id}&sub=${sub.id}`,
-      });
+      for (const sub of data.subscriptions) {
+        items.push({
+          id: `sub-${sub.id}`,
+          group: 'Subscriptions',
+          title: sub.name || t('nav.commandEntitySubFallback', { id: sub.id }),
+          subtitle: `${sub.username} · ${formatSearchStatus(sub.status, statusLabel)}`,
+          to: `/subscriptions?user_id=${sub.user_id}&sub=${sub.id}`,
+        });
+      }
     }
 
     for (const alert of firingAlerts) {
@@ -171,18 +141,7 @@ export function useCommandPaletteEntities({
     }
 
     return items;
-  }, [
-    enabled,
-    nodesQuery.data,
-    gatewaysQuery.data,
-    chainsQuery.data,
-    usersQuery.data,
-    subscriptionsQuery.data,
-    firingAlerts,
-    plural,
-    statusLabel,
-    t,
-  ]);
+  }, [enabled, shouldFetch, searchQuery.data, firingAlerts, plural, statusLabel, t]);
 
   return { entities, loading };
 }

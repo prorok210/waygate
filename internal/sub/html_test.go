@@ -35,9 +35,13 @@ func TestRenderHTML_ActiveSelfContainedPage(t *testing.T) {
 		`href="?format=clash"`,
 		`href="happ://add/https://sub.example.com/s/test_sub_token_00001"`,
 		`href="v2rayng://install-sub?url=`,
+		`href="v2raytun://import/https%3A%2F%2Fsub.example.com%2Fs%2Ftest_sub_token_00001"`,
 		`href="hiddify://import/https://sub.example.com/s/test_sub_token_00001"`,
 		`href="streisand://import/https://sub.example.com/s/test_sub_token_00001"`,
 		`href="shadowrocket://add/sub://`,
+		`href="clash://install-config?url=`,
+		`href="sing-box://import-remote-profile?url=https%3A%2F%2Fsub.example.com%2Fs%2Ftest_sub_token_00001#Waygate%20Personal"`,
+		"Clash Verge / Mihomo",
 		"Happ, v2rayNG, Hiddify, Streisand, and Mihomo/Clash",
 		`data-en="Account:"`,
 	}
@@ -78,7 +82,7 @@ func TestRenderHTML_ZeroExternalAssetsAndValidCSPHashes(t *testing.T) {
 	scrubbed = strings.ReplaceAll(scrubbed, `http://www.w3.org/2000/svg`, "")
 	scrubbed = strings.ReplaceAll(scrubbed, "https%3A%2F%2Fsub.example.com%2Fs%2Ftest_sub_token_00001", "")
 	// Also scrub custom deep-link prefixes (scheme://) which are local app launchers, not network URLs.
-	for _, scheme := range []string{"happ://", "v2rayng://", "hiddify://", "streisand://", "shadowrocket://add/sub://", "clash://"} {
+	for _, scheme := range []string{"happ://", "v2rayng://", "v2raytun://", "hiddify://", "streisand://", "shadowrocket://add/sub://", "clash://", "sing-box://"} {
 		scrubbed = strings.ReplaceAll(scrubbed, scheme, "")
 	}
 
@@ -144,10 +148,12 @@ func TestRenderHTML_InactiveProfilesNeverLeakEndpointsOrDeepLinks(t *testing.T) 
 				`id="qr-toggle-btn"`,
 				"happ://",
 				"v2rayng://",
+				"v2raytun://",
 				"hiddify://",
 				"streisand://",
 				"shadowrocket://",
 				"clash://",
+				"sing-box://",
 				"?format=vless",
 				"?format=singbox",
 				"?format=clash",

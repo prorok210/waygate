@@ -30,6 +30,7 @@ import {
   resetMockGeneralSettings,
 } from './handlersOps';
 import { resetMockSecurityStore, securityHandlers } from './handlersSecurity';
+import { pr11Handlers, resetMockPR11Store } from './handlersPR11';
 import { listMockMirrors, resetMockMirrorStore } from './mirrorStore';
 import { resetMockIpStore } from './ipStore';
 import { resetMockNodeStore } from './nodeStore';
@@ -56,6 +57,7 @@ export function resetMockState(): void {
   resetMockGeneralSettings();
   resetMockPendingStore();
   resetMockSecurityStore();
+  resetMockPR11Store();
 }
 
 function buildMockEffectiveMirrorOrigins(): string[] {
@@ -409,37 +411,28 @@ const coreHandlers = [
   http.get('/api/v1/subscriptions/:id/subscription', ({ params }) => {
     const sub = MOCK_SUBSCRIPTIONS.find((s) => s.id === parseId(params.id));
     if (!sub) return notFound('subscription');
+    const fmts = (u: string) => ({
+      html: `${u}?format=html`,
+      vless: `${u}?format=vless`,
+      clash: `${u}?format=clash`,
+      singbox: `${u}?format=singbox`,
+      json: `${u}?format=json`,
+    });
     const mirrors = buildMockEffectiveMirrorOrigins().map((origin) => {
       const mSubUrl = buildMockSubMirrorPath(origin, sub.sub_token);
-      return {
-        base_url: origin,
-        sub_url: mSubUrl,
-        formats: {
-          html: `${mSubUrl}?format=html`,
-          vless: `${mSubUrl}?format=vless`,
-          clash: `${mSubUrl}?format=clash`,
-          singbox: `${mSubUrl}?format=singbox`,
-          json: `${mSubUrl}?format=json`,
-        },
-        qr_svg: MOCK_QR_SVG,
-      };
+      return { base_url: origin, sub_url: mSubUrl, formats: fmts(mSubUrl), qr_svg: MOCK_QR_SVG };
     });
     return HttpResponse.json({
       sub_url: sub.sub_url,
       qr_svg: MOCK_QR_SVG,
-      formats: {
-        html: `${sub.sub_url}?format=html`,
-        vless: `${sub.sub_url}?format=vless`,
-        clash: `${sub.sub_url}?format=clash`,
-        singbox: `${sub.sub_url}?format=singbox`,
-        json: `${sub.sub_url}?format=json`,
-      },
+      formats: fmts(sub.sub_url),
       mirrors,
     });
   }),
 ];
 
 export const handlers = [
+  ...pr11Handlers,
   ...coreHandlers,
   ...clusterHandlers,
   ...nodeHandlers,

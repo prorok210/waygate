@@ -21,6 +21,7 @@ type ClusterSnapshot struct {
 	Chains             []Chain
 	Gateways           []ExternalGateway
 	SubscriptionChains []SubscriptionChain
+	AccessGroupChains  []AccessGroupChain
 	Mirrors            []SubscriptionMirror
 }
 
@@ -277,6 +278,10 @@ func loadClusterSnapshotQuery(ctx context.Context, q pgQuerier) (*ClusterSnapsho
 	if err != nil {
 		return nil, err
 	}
+	groupChains, err := listAllAccessGroupChainsQuery(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 	mirrors, err := listMirrorsQuery(ctx, q)
 	if err != nil {
 		return nil, err
@@ -287,6 +292,7 @@ func loadClusterSnapshotQuery(ctx context.Context, q pgQuerier) (*ClusterSnapsho
 		Chains:             chains,
 		Gateways:           gateways,
 		SubscriptionChains: subChains,
+		AccessGroupChains:  groupChains,
 		Mirrors:            mirrors,
 	}, nil
 }

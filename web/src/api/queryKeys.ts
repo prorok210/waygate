@@ -48,6 +48,7 @@ export type InstallableCoreKeyType = 'xray' | 'singbox';
 const healthScope = createQueryKeys('health');
 const authScope = createQueryKeys('auth');
 const apiTokensScope = createQueryKeys('api-tokens');
+const accessGroupsScope = createQueryKeys('accessGroups');
 const adminsScope = createQueryKeys('admins');
 const alertsScope = createQueryKeys('alerts');
 const auditScope = createQueryKeys('audit');
@@ -60,6 +61,7 @@ const metricsScope = createQueryKeys('metrics');
 const mirrorsScope = createQueryKeys('mirrors');
 const nodesScope = createQueryKeys('nodes');
 const providersScope = createQueryKeys('providers');
+const searchScope = createQueryKeys('search');
 const settingsScope = createQueryKeys('settings');
 const subscriptionsScope = createQueryKeys('subscriptions');
 const usersScope = createQueryKeys('users');
@@ -76,6 +78,16 @@ export const accountKeys = {
 
 export const apiTokensKeys = {
   all: () => apiTokensScope.all,
+};
+
+export const accessGroupsKeys = {
+  all: () => accessGroupsScope.all,
+  detail: (id: number) => accessGroupsScope.of(id),
+};
+
+export const searchKeys = {
+  all: () => searchScope.all,
+  query: (q: string, limit: number) => searchScope.of({ q, limit }),
 };
 
 export const adminsKeys = {
@@ -174,6 +186,7 @@ export const subscriptionsKeys = {
   list: (params?: SubscriptionsListParams) => subscriptionsScope.of(params ?? {}),
   detail: (id: number) => subscriptionsScope.of(id),
   links: (id: number) => subscriptionsScope.of(id, 'links'),
+  devices: (id: number) => subscriptionsScope.of(id, 'devices'),
 };
 
 export const usersKeys = {
@@ -183,7 +196,9 @@ export const usersKeys = {
 };
 
 export const queryKeys = {
+  accessGroups: accessGroupsKeys,
   auth: authKeys,
+  search: searchKeys,
   account: accountKeys,
   apiTokens: apiTokensKeys,
   admins: adminsKeys,

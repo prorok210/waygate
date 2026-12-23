@@ -5,10 +5,10 @@ import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { parseRouterTarget } from '@/common/router';
 import { CloseButton, Dialog, Plus, Search } from '@/common/ui';
-import { type I18nKey, useI18n, usePlural } from '@/i18n';
+import { useI18n, usePlural } from '@/i18n';
 import { useCommandPaletteEntities } from '../hooks/useCommandPaletteEntities';
 import { useCommandPaletteShortcut } from '../hooks/useCommandPaletteShortcut';
-import { NAV_ITEMS, type NavIconId, isNavItemVisible } from '../model/navConfig';
+import { type PaletteEntry, buildPaletteEntries } from '../model/commandPaletteEntries';
 import type { CommandPaletteAction, CommandPaletteEntity } from '../model/shellTypes';
 import { NavIcon } from './navIcons';
 
@@ -27,27 +27,6 @@ export interface CommandPaletteProps {
   registerShortcut?: boolean;
 }
 
-const MAX_ENTITY_RESULTS = 40;
-
-const ENTITY_GROUP_META: Record<CommandPaletteEntity['group'], { labelKey: I18nKey; iconId: NavIconId }> = {
-  Nodes: { labelKey: 'nav.nodes', iconId: 'nodes' },
-  Gateways: { labelKey: 'nav.gateways', iconId: 'gateways' },
-  Chains: { labelKey: 'nav.chains', iconId: 'chains' },
-  Users: { labelKey: 'nav.usersShort', iconId: 'users' },
-  Subscriptions: { labelKey: 'nav.subscriptions', iconId: 'subscriptions' },
-  Alerts: { labelKey: 'nav.alerts', iconId: 'alerts' },
-};
-
-interface PaletteEntry {
-  id: string;
-  group: string;
-  iconId?: NavIconId;
-  isQuickAction?: boolean;
-  label: string;
-  subtitle?: string;
-  onSelect: () => void;
-}
-
 const EMPTY_ENTITIES: CommandPaletteEntity[] = [];
 
 function CommandPaletteBody({
@@ -58,149 +37,60 @@ function CommandPaletteBody({
   loading = false,
   pendingChangesCount = 0,
   onApplyPendingChanges,
-}: Omit<CommandPaletteProps, 'open' | 'firingAlerts' | 'registerShortcut'>) {
+  queryValue,
+  onQueryValueChange,
+}: Omit<CommandPaletteProps, 'open' | 'firingAlerts' | 'registerShortcut'> & {
+  queryValue?: string;
+  onQueryValueChange?: (q: string) => void;
+}) {
   const navigate = useNavigate();
   const { t } = useI18n();
   const plural = usePlural();
-  const [query, setQuery] = useState('');
+  const [internalQuery, setInternalQuery] = useState('');
+  const query = queryValue ?? internalQuery;
+  const setQuery = (next: string) => {
+    setInternalQuery(next);
+    onQueryValueChange?.(next);
+  };
   const [activeIndex, setActiveIndex] = useState(0);
   const listboxRef = useRef<HTMLDivElement | null>(null);
 
-  const { entries, truncatedEntityCount } = useMemo(() => {
-    const needle = query.trim().toLowerCase();
-    const canMutate = adminRole === 'owner' || adminRole === 'operator';
-
-    const defaultActions: CommandPaletteAction[] =
-      quickActions ??
-      (canMutate
-        ? [
-            ...(pendingChangesCount > 0 && onApplyPendingChanges
-              ? [
-                  {
-                    id: 'action-apply-pending',
-                    label: t('nav.commandActionApplyPending'),
-                    subtitle: t('nav.commandActionApplyPendingSub', { count: pendingChangesCount }),
-                    onSelect: onApplyPendingChanges,
-                  },
-                ]
-              : []),
-            {
-              id: 'action-add-node',
-              label: t('nav.commandActionAddNode'),
-              subtitle: t('nav.commandActionAddNodeSub'),
-              onSelect: () => void navigate({ to: '/nodes', search: { action: 'new' } }),
-            },
-            {
-              id: 'action-create-chain',
-              label: t('nav.commandActionCreateChain'),
-              subtitle: t('nav.commandActionCreateChainSub'),
-              onSelect: () => void navigate({ to: '/chains/new' }),
-            },
-            {
-              id: 'action-add-user',
-              label: t('nav.commandActionAddUser'),
-              subtitle: t('nav.commandActionAddUserSub'),
-              onSelect: () => void navigate({ to: '/users', search: { action: 'new' } }),
-            },
-            {
-              id: 'action-add-subscription',
-              label: t('nav.commandActionAddSubscription'),
-              subtitle: t('nav.commandActionAddSubscriptionSub'),
-              onSelect: () => void navigate({ to: '/subscriptions', search: { action: 'new' } }),
-            },
-            {
-              id: 'action-add-gateway',
-              label: t('nav.commandActionAddGateway'),
-              subtitle: t('nav.commandActionAddGatewaySub'),
-              onSelect: () => void navigate({ to: '/gateways', search: { action: 'new' } }),
-            },
-            {
-              id: 'action-add-mirror',
-              label: t('nav.commandActionAddMirror'),
-              subtitle: t('nav.commandActionAddMirrorSub'),
-              onSelect: () =>
-                void navigate({ to: '/subscriptions', search: { tab: 'mirrors', action: 'new' } }),
-            },
-            {
-              id: 'action-add-provider',
-              label: t('nav.commandActionAddProvider'),
-              subtitle: t('nav.commandActionAddProviderSub'),
-              onSelect: () => void navigate({ to: '/settings', search: { tab: 'dns', action: 'new' } }),
-            },
-          ]
-        : []);
-
-    const navGroup = t('nav.commandGroupNavigation');
-    const quickGroup = t('nav.commandGroupQuickActions');
-
-    const visibleNavItems = NAV_ITEMS.filter((item) => isNavItemVisible(item, adminRole));
-    const navEntries: PaletteEntry[] = [
-      ...visibleNavItems.map((item) => ({
-        id: `nav-${item.id}`,
-        group: navGroup,
-        iconId: item.iconId,
-        label: t(item.labelKey),
-        subtitle: t(item.sectionLabelKey),
-        onSelect: () => void navigate(parseRouterTarget(item.to)),
-      })),
-      ...(adminRole === 'owner'
-        ? [
-            {
-              id: 'nav-admins',
-              group: navGroup,
-              iconId: 'admins' as const,
-              label: t('nav.admins'),
-              subtitle: t('nav.sectionAdmins'),
-              onSelect: () => void navigate({ to: '/settings', search: { tab: 'admins' } }),
-            },
-          ]
-        : []),
-      {
-        id: 'nav-account',
-        group: navGroup,
-        iconId: 'account' as const,
-        label: t('nav.account'),
-        subtitle: t('nav.sectionAccount'),
-        onSelect: () => void navigate({ to: '/account' }),
-      },
-    ];
-
-    const actionEntries: PaletteEntry[] = defaultActions.map((act) => ({
-      id: act.id,
-      group: quickGroup,
-      isQuickAction: true,
-      label: act.label,
-      subtitle: act.subtitle,
-      onSelect: act.onSelect,
-    }));
-
-    const entityEntries: PaletteEntry[] = entities.map((ent) => {
-      const meta = ENTITY_GROUP_META[ent.group];
-      return {
-        id: `entity-${ent.id}`,
-        group: meta ? t(meta.labelKey) : ent.group,
-        iconId: meta?.iconId,
-        label: ent.title,
-        subtitle: ent.subtitle,
-        onSelect: () => void navigate(parseRouterTarget(ent.to)),
-      };
-    });
-
-    const matchesNeedle = (entry: PaletteEntry) =>
-      !needle ||
-      entry.label.toLowerCase().includes(needle) ||
-      (entry.subtitle?.toLowerCase().includes(needle) ?? false) ||
-      entry.group.toLowerCase().includes(needle);
-
-    const matchedNavAndActions = [...navEntries, ...actionEntries].filter(matchesNeedle);
-    const matchedEntities = entityEntries.filter(matchesNeedle);
-    const cappedEntities = matchedEntities.slice(0, MAX_ENTITY_RESULTS);
-
-    return {
-      entries: [...matchedNavAndActions, ...cappedEntities],
-      truncatedEntityCount: Math.max(0, matchedEntities.length - cappedEntities.length),
-    };
-  }, [query, adminRole, entities, quickActions, pendingChangesCount, onApplyPendingChanges, navigate, t]);
+  const { entries, truncatedEntityCount } = useMemo(
+    () =>
+      buildPaletteEntries({
+        query,
+        adminRole,
+        entities,
+        quickActions,
+        pendingChangesCount,
+        onApplyPendingChanges,
+        serverSearchActive: queryValue !== undefined,
+        onNavigateTarget: (to) => void navigate(parseRouterTarget(to)),
+        onNavigateNodeNew: () => void navigate({ to: '/nodes', search: { action: 'new' } }),
+        onNavigateChainNew: () => void navigate({ to: '/chains/new' }),
+        onNavigateUserNew: () => void navigate({ to: '/users', search: { action: 'new' } }),
+        onNavigateSubNew: () => void navigate({ to: '/subscriptions', search: { action: 'new' } }),
+        onNavigateGatewayNew: () => void navigate({ to: '/gateways', search: { action: 'new' } }),
+        onNavigateMirrorNew: () =>
+          void navigate({ to: '/subscriptions', search: { tab: 'mirrors', action: 'new' } }),
+        onNavigateProviderNew: () =>
+          void navigate({ to: '/settings', search: { tab: 'dns', action: 'new' } }),
+        onNavigateAdmins: () => void navigate({ to: '/settings', search: { tab: 'admins' } }),
+        onNavigateAccount: () => void navigate({ to: '/account' }),
+        t,
+      }),
+    [
+      query,
+      queryValue,
+      adminRole,
+      entities,
+      quickActions,
+      pendingChangesCount,
+      onApplyPendingChanges,
+      navigate,
+      t,
+    ],
+  );
 
   const safeIndex = entries.length === 0 ? -1 : Math.min(activeIndex, entries.length - 1);
   const activeEntry = safeIndex >= 0 ? entries[safeIndex] : undefined;
@@ -362,8 +252,17 @@ function CommandPaletteBody({
 }
 
 function CommandPaletteWithEntities(props: CommandPaletteProps) {
+  const [query, setQuery] = useState('');
+  const [prevOpen, setPrevOpen] = useState(props.open);
+  if (props.open !== prevOpen) {
+    setPrevOpen(props.open);
+    if (props.open) {
+      setQuery('');
+    }
+  }
   const selfFetch = useCommandPaletteEntities({
     enabled: props.open && props.entities === undefined,
+    query,
     firingAlerts: props.firingAlerts,
   });
   return (
@@ -371,6 +270,8 @@ function CommandPaletteWithEntities(props: CommandPaletteProps) {
       {...props}
       entities={props.entities ?? selfFetch.entities}
       loading={props.loading ?? (props.entities === undefined ? selfFetch.loading : false)}
+      queryValue={query}
+      onQueryValueChange={setQuery}
     />
   );
 }
@@ -385,7 +286,12 @@ function CommandPaletteDialog({
   pendingChangesCount,
   onApplyPendingChanges,
   registerShortcut = true,
-}: CommandPaletteProps) {
+  queryValue,
+  onQueryValueChange,
+}: CommandPaletteProps & {
+  queryValue?: string;
+  onQueryValueChange?: (q: string) => void;
+}) {
   const { t } = useI18n();
   const [sessionKey, setSessionKey] = useState(0);
   const [prevOpen, setPrevOpen] = useState(open);
@@ -417,6 +323,8 @@ function CommandPaletteDialog({
         loading={loading}
         pendingChangesCount={pendingChangesCount}
         onApplyPendingChanges={onApplyPendingChanges}
+        queryValue={queryValue}
+        onQueryValueChange={onQueryValueChange}
       />
     </Dialog>
   );

@@ -393,7 +393,7 @@ export const MOCK_SUB_PAGE_SETTINGS: Schemas['SubscriptionPageSettingsDTO'] = {
   support_url: 'https://support.example.com',
   default_lang: 'en',
   default_theme: 'dark',
-  enabled_apps: ['happ', 'v2rayng', 'hiddify', 'streisand', 'shadowrocket', 'clash'],
+  enabled_apps: ['happ', 'v2rayng', 'v2raytun', 'hiddify', 'streisand', 'shadowrocket', 'clash', 'singbox'],
   custom_template_enabled: false,
   custom_template_html: '',
   using_template_file: false,

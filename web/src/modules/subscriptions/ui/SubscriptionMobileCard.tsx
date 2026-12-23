@@ -17,6 +17,8 @@ export interface SubscriptionMobileCardProps {
   onDelete: (sub: Schemas['SubscriptionDTO']) => void;
   onRotateToken?: (sub: Schemas['SubscriptionDTO']) => void;
   canMutate?: boolean;
+  checked?: boolean;
+  onToggleSelect?: (subId: number) => void;
 }
 
 export function SubscriptionMobileCard({
@@ -29,27 +31,48 @@ export function SubscriptionMobileCard({
   onDelete,
   onRotateToken,
   canMutate = true,
+  checked = false,
+  onToggleSelect,
 }: SubscriptionMobileCardProps) {
   const { t } = useI18n();
 
   return (
     <div className="flex flex-col gap-2.5">
       <div className="flex items-start justify-between gap-2">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span translate="no" className="type-table truncate text-fg">
-            {sub.name}
-          </span>
-          <span translate="no" className="type-mono-sm truncate text-fg-secondary">
-            <Link
-              to="/users/$id"
-              params={{ id: String(sub.user_id) }}
-              onClick={(event) => event.stopPropagation()}
-              className="hover:text-accent-signal hover:underline"
+        <div className="flex min-w-0 items-start gap-1.5">
+          {canMutate && onToggleSelect ? (
+            <label
+              onClick={(e) => e.stopPropagation()}
+              className="waygate-touch-target flex min-h-10 min-w-10 shrink-0 cursor-pointer items-center justify-center"
             >
-              {sub.username}
-            </Link>{' '}
-            · {formatDateShortUTC(sub.expire_at, t('common.never'))}
-          </span>
+              <input
+                type="checkbox"
+                checked={checked}
+                aria-label={t('subscriptions.bulk.selectRowAria', { name: sub.name })}
+                onChange={() => onToggleSelect(sub.id)}
+                className="size-5 accent-accent"
+              />
+            </label>
+          ) : null}
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <span translate="no" className="type-table truncate text-fg">
+              {sub.name}
+            </span>
+            <span translate="no" className="type-mono-sm truncate text-fg-secondary">
+              <Link
+                to="/users/$id"
+                params={{ id: String(sub.user_id) }}
+                onClick={(event) => event.stopPropagation()}
+                className="hover:text-accent-signal hover:underline"
+              >
+                {sub.username}
+              </Link>{' '}
+              · {formatDateShortUTC(sub.expire_at, t('common.never'))}
+            </span>
+            {sub.access_group_name ? (
+              <span className="type-meta truncate text-accent-signal">{sub.access_group_name}</span>
+            ) : null}
+          </div>
         </div>
         <StatusBadge variant={sub.status} label={t(`subscriptions.statuses.${sub.status}`)} size="sm" />
       </div>
@@ -63,7 +86,16 @@ export function SubscriptionMobileCard({
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="type-meta text-fg-muted">{t('subscriptions.columns.chains')}</span>
-        <SubscriptionChainsBadge chains={sub.chains} />
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <SubscriptionChainsBadge chains={sub.chains} />
+          {(sub.effective_chain_ids?.length ?? 0) > sub.chain_ids.length ? (
+            <span className="type-meta text-accent-signal">
+              {t('subscriptions.accessGroups.inheritedCount', {
+                count: (sub.effective_chain_ids?.length ?? 0) - sub.chain_ids.length,
+              })}
+            </span>
+          ) : null}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2">

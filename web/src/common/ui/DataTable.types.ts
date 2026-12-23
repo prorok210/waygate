@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 export interface DataTableColumn<T> {
   key: string;
-  header: string;
+  header: ReactNode;
   sortLabel?: string;
   sortable?: boolean;
   sortAccessor?: (row: T) => string | number | boolean | null | undefined;
