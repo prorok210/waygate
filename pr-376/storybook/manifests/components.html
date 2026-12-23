@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/103 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">101/103 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">7/103 without API description</a><span class="filter-pill ok" aria-disabled="true">561 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">200/561 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/103 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">101/103 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">7/103 without API description</a><span class="filter-pill ok" aria-disabled="true">563 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">201/563 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -13374,7 +13374,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <label for="c-52-nodes-nodestable-props" class="badge ok as-toggle">25 prop types</label>
         <label for="c-52-nodes-nodestable-info" class="badge info as-toggle">1 info</label>
-        <label for="c-52-nodes-nodestable-stories" class="badge ok as-toggle">12 stories · 12 incomplete</label>
+        <label for="c-52-nodes-nodestable-stories" class="badge ok as-toggle">13 stories · 13 incomplete</label>
         
         
       </div>
@@ -13472,7 +13472,8 @@ search: string</code></pre>
                 <div class="row">
                   <span class="ex-name">Imports</span>
                 </div>
-                <pre><code>import { NodesTable } from './NodesTable';
+                <pre><code>import { NodeMirrorIndicator } from '@/modules/mirrors';
+import { NodesTable } from './NodesTable';
 import { StatusBadge } from '@/common/ui';
 import { MOCK_NODES } from '@/app/mocks/fixtures';
 import { fn } from 'storybook/test';</code></pre>
@@ -14089,6 +14090,84 @@ import { fn } from 'storybook/test';</code></pre>
     onRestart={fn()}
     onToggleEnabled={fn()}
     onDelete={fn()}
+  /&gt;
+);</code></pre>
+              <div class="snippet-warning">Incomplete snippet: `...MOCK_NODES[0]!`, `...MOCK_NODES[1]!`, `...MOCK_NODES[2]!`, `...MOCK_NODES[3]!`, `computeCounts`, `MIXED_CLUSTER_NODES` could not be resolved statically.</div>
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">With Mirror Badges</span>
+                <span class="badge info">incomplete example</span>
+              </div>
+              
+              
+              <pre><code>const WithMirrorBadges = () =&gt; (
+  &lt;NodesTable
+    nodes={[{
+      ...MOCK_NODES[0]!,
+      core_running: true,
+    }, {
+      ...MOCK_NODES[1]!,
+      public_domain: &#39;&#39;,
+      public_ipv6: &#39;&#39;,
+      core_running: true,
+    }, {
+      ...MOCK_NODES[2]!,
+      core_running: false,
+    }, {
+      ...MOCK_NODES[3]!,
+      public_domain: &#39;&#39;,
+      last_seen_at: null,
+    }]}
+    loading={false}
+    error={null}
+    onRetry={fn()}
+    counts={computeCounts(MIXED_CLUSTER_NODES)}
+    filter=&quot;all&quot;
+    onFilterChange={fn()}
+    coreFilter=&quot;all&quot;
+    onCoreFilterChange={fn()}
+    search=&quot;&quot;
+    onSearchChange={fn()}
+    isFiltered={false}
+    onClearFilters={fn()}
+    onAddNode={fn()}
+    pendingActionNodeId={null}
+    onSync={fn()}
+    onRestart={fn()}
+    onToggleEnabled={fn()}
+    onDelete={fn()}
+    renderMirrorBadge={(node) =&gt; {
+      if (node.id === 2) {
+        return (
+          &lt;NodeMirrorIndicator
+            summary={{
+              total: 1,
+              active: 1,
+              degraded: 0,
+              error: 0,
+              expiringSoon: 0,
+              urls: [&#39;https://mirror-1.example.com&#39;],
+            }}
+          /&gt;
+        );
+      }
+      if (node.id === 4) {
+        return (
+          &lt;NodeMirrorIndicator
+            summary={{
+              total: 2,
+              active: 1,
+              degraded: 1,
+              error: 0,
+              expiringSoon: 0,
+              urls: [&#39;https://mirror-2.example.com&#39;, &#39;https://mirror-3.example.com&#39;],
+            }}
+          /&gt;
+        );
+      }
+      return null;
+    }}
   /&gt;
 );</code></pre>
               <div class="snippet-warning">Incomplete snippet: `...MOCK_NODES[0]!`, `...MOCK_NODES[1]!`, `...MOCK_NODES[2]!`, `...MOCK_NODES[3]!`, `computeCounts`, `MIXED_CLUSTER_NODES` could not be resolved statically.</div>
@@ -18698,7 +18777,7 @@ import { fn } from 'storybook/test';</code></pre>
       <div class="badges">
         <span class="badge">no API description</span>
         <label for="c-73-modules-routingprofiles-routingprofilestab-info" class="badge info as-toggle">1 info</label>
-        <label for="c-73-modules-routingprofiles-routingprofilestab-stories" class="badge ok as-toggle">6 stories</label>
+        <label for="c-73-modules-routingprofiles-routingprofilestab-stories" class="badge ok as-toggle">7 stories</label>
         
         
       </div>
@@ -18799,6 +18878,16 @@ import { fn } from 'storybook/test';</code></pre>
               
               
               <pre><code>const MobileViewport = () =&gt; &lt;RoutingProfilesTab /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Drawer Combobox And Dirty Guard</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const DrawerComboboxAndDirtyGuard = () =&gt; &lt;RoutingProfilesTab /&gt;;</code></pre>
               
             </div>
         </div>
