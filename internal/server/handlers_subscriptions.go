@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,24 +18,30 @@ import (
 
 type createSubscriptionRequest struct {
 	UserID               int64        `json:"user_id"`
+	AccessGroupID        *int64       `json:"access_group_id"`
 	Name                 string       `json:"name"`
 	Status               string       `json:"status"`
 	TrafficLimitBytes    int64        `json:"traffic_limit_bytes"`
 	TrafficResetStrategy string       `json:"traffic_reset_strategy"`
+	MaxDevices           int          `json:"max_devices"`
+	HWIDMode             string       `json:"hwid_mode"`
 	ExpireAt             OptionalTime `json:"expire_at"`
 	ChainIDs             []int64      `json:"chain_ids"`
 	Note                 string       `json:"note"`
 }
 
 type patchSubscriptionRequest struct {
-	Name                 *string      `json:"name"`
-	Status               *string      `json:"status"`
-	TrafficLimitBytes    *int64       `json:"traffic_limit_bytes"`
-	TrafficResetStrategy *string      `json:"traffic_reset_strategy"`
-	ExpireAt             OptionalTime `json:"expire_at"`
-	ChainIDs             *[]int64     `json:"chain_ids"`
-	Note                 *string      `json:"note"`
-	ResetTraffic         bool         `json:"reset_traffic"`
+	AccessGroupID        OptionalInt64 `json:"access_group_id"`
+	Name                 *string       `json:"name"`
+	Status               *string       `json:"status"`
+	TrafficLimitBytes    *int64        `json:"traffic_limit_bytes"`
+	TrafficResetStrategy *string       `json:"traffic_reset_strategy"`
+	MaxDevices           *int          `json:"max_devices"`
+	HWIDMode             *string       `json:"hwid_mode"`
+	ExpireAt             OptionalTime  `json:"expire_at"`
+	ChainIDs             *[]int64      `json:"chain_ids"`
+	Note                 *string       `json:"note"`
+	ResetTraffic         bool          `json:"reset_traffic"`
 }
 
 type rotateSubscriptionTokenRequest struct {
@@ -137,14 +144,7 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	subSpec, err := buildSubscriptionFromSpec(subscriptionSpec{
-		Name:                 req.Name,
-		Status:               req.Status,
-		TrafficLimitBytes:    req.TrafficLimitBytes,
-		TrafficResetStrategy: req.TrafficResetStrategy,
-		ExpireAt:             req.ExpireAt,
-		Note:                 req.Note,
-	})
+	subSpec, err := s.buildCreateSubscriptionSpec(ctx, req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
 		return
@@ -190,6 +190,9 @@ func (s *Server) handleCreateSubscription(w http.ResponseWriter, r *http.Request
 	}
 
 	auditMeta := subscriptionAuditMeta(created)
+	if req.ChainIDs != nil {
+		auditMeta["chain_ids"] = explicitChainIDs
+	}
 	s.notifyTopologyChanged()
 	if isEffectiveActiveSubscription(created) {
 		s.maybeSyncUsersLive(w, r, "subscription.create", created.ID, auditMeta)
@@ -271,6 +274,10 @@ func (s *Server) handlePatchSubscription(w http.ResponseWriter, r *http.Request,
 	if !ok {
 		return
 	}
+	if err := s.applyPatchAccessAndHWID(ctx, subRec, req); err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
 
 	if err := applyPatchSubscriptionFields(subRec, req, s.now().UTC()); err != nil {
 		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
@@ -299,7 +306,10 @@ func (s *Server) handlePatchSubscription(w http.ResponseWriter, r *http.Request,
 
 	auditMeta := subscriptionAuditMeta(updated)
 	auditMeta["reset_traffic"] = req.ResetTraffic
-	if !isEffectiveActiveSubscription(updated) || bindingsChanged {
+	if req.ChainIDs != nil {
+		auditMeta["chain_ids"] = explicitChainIDs
+	}
+	if shouldInvalidateMirrorOnPatch(prev, updated, bindingsChanged) {
 		s.invalidateMirrorTokenCache(updated.SubToken)
 	}
 	s.notifyTopologyChanged()
@@ -627,7 +637,19 @@ func subscriptionPatchAffectsLiveSync(prev store.Subscription, cur *store.Subscr
 		return true
 	}
 	return isEffective && (prev.VLESSUUID != cur.VLESSUUID ||
-		prev.XrayEmail != cur.XrayEmail)
+		prev.XrayEmail != cur.XrayEmail ||
+		!int64PtrEqual(prev.AccessGroupID, cur.AccessGroupID))
+}
+
+func shouldInvalidateMirrorOnPatch(prev store.Subscription, updated *store.Subscription, bindingsChanged bool) bool {
+	return !isEffectiveActiveSubscription(updated) || bindingsChanged || !int64PtrEqual(prev.AccessGroupID, updated.AccessGroupID)
+}
+
+func int64PtrEqual(a, b *int64) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }
 
 func reevaluateSubscriptionQuotaStatus(s *store.Subscription, now time.Time) string {
@@ -644,12 +666,20 @@ func reevaluateSubscriptionQuotaStatus(s *store.Subscription, now time.Time) str
 }
 
 func subscriptionAuditMeta(s *store.Subscription) map[string]any {
-	return map[string]any{
-		"user_id":    s.UserID,
-		"name":       s.Name,
-		"xray_email": s.XrayEmail,
-		"status":     s.Status,
+	meta := map[string]any{
+		"user_id":     s.UserID,
+		"name":        s.Name,
+		"xray_email":  s.XrayEmail,
+		"status":      s.Status,
+		"max_devices": s.MaxDevices,
+		"hwid_mode":   s.HWIDMode,
 	}
+	if s.AccessGroupID != nil {
+		meta["access_group_id"] = *s.AccessGroupID
+	} else {
+		meta["access_group_id"] = nil
+	}
+	return meta
 }
 
 func (s *Server) validateExplicitChainIDs(ctx context.Context, rawIDs []int64) ([]int64, map[int64]store.Chain, error) {
@@ -909,14 +939,82 @@ func (s *Server) hydrateSubscriptionDTO(ctx context.Context, subRec store.Subscr
 	return items[0], nil
 }
 
-func (s *Server) hydrateSubscriptionDTOs(ctx context.Context, subs []store.Subscription) ([]SubscriptionDTO, error) {
-	items := make([]SubscriptionDTO, 0, len(subs))
-	if len(subs) == 0 {
-		return items, nil
-	}
-	chains, err := s.store.ListChains(ctx)
+func (s *Server) buildCreateSubscriptionSpec(ctx context.Context, req createSubscriptionRequest) (*store.Subscription, error) {
+	group, err := s.validateSubscriptionAccessGroupID(ctx, req.AccessGroupID)
 	if err != nil {
 		return nil, err
+	}
+	limitBytes := req.TrafficLimitBytes
+	strategy := req.TrafficResetStrategy
+	if group != nil {
+		if limitBytes == 0 && group.DefaultTrafficLimitBytes > 0 {
+			limitBytes = group.DefaultTrafficLimitBytes
+		}
+		if strings.TrimSpace(strategy) == "" && group.DefaultResetStrategy != "" {
+			strategy = group.DefaultResetStrategy
+		}
+	}
+	subSpec, err := buildSubscriptionFromSpec(subscriptionSpec{
+		Name:                 req.Name,
+		Status:               req.Status,
+		TrafficLimitBytes:    limitBytes,
+		TrafficResetStrategy: strategy,
+		ExpireAt:             req.ExpireAt,
+		Note:                 req.Note,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if req.MaxDevices < 0 {
+		return nil, errors.New("max_devices must be >= 0")
+	}
+	hwidMode := strings.ToLower(strings.TrimSpace(req.HWIDMode))
+	if hwidMode == "" {
+		hwidMode = store.HWIDModeOff
+	}
+	if !store.ValidHWIDMode(hwidMode) {
+		return nil, errors.New("invalid hwid_mode")
+	}
+	subSpec.AccessGroupID = req.AccessGroupID
+	subSpec.MaxDevices = req.MaxDevices
+	subSpec.HWIDMode = hwidMode
+	return subSpec, nil
+}
+
+func (s *Server) applyPatchAccessAndHWID(ctx context.Context, subRec *store.Subscription, req patchSubscriptionRequest) error {
+	if req.AccessGroupID.Set {
+		if _, err := s.validateSubscriptionAccessGroupID(ctx, req.AccessGroupID.Value); err != nil {
+			return err
+		}
+		subRec.AccessGroupID = req.AccessGroupID.Value
+	}
+	if req.MaxDevices != nil {
+		if *req.MaxDevices < 0 {
+			return errors.New("max_devices must be >= 0")
+		}
+		subRec.MaxDevices = *req.MaxDevices
+	}
+	if req.HWIDMode != nil {
+		mode := strings.ToLower(strings.TrimSpace(*req.HWIDMode))
+		if !store.ValidHWIDMode(mode) {
+			return errors.New("invalid hwid_mode")
+		}
+		subRec.HWIDMode = mode
+	}
+	return nil
+}
+
+type subscriptionHydrationMaps struct {
+	chainByID     map[int64]store.Chain
+	bindingsBySub map[int64][]store.SubscriptionChain
+	chainsByGroup map[int64][]int64
+	deviceCounts  map[int64]int
+}
+
+func (s *Server) loadSubscriptionHydrationMaps(ctx context.Context, subs []store.Subscription) (subscriptionHydrationMaps, error) {
+	chains, err := s.store.ListChains(ctx)
+	if err != nil {
+		return subscriptionHydrationMaps{}, err
 	}
 	var allBindings []store.SubscriptionChain
 	if len(subs) == 1 {
@@ -925,27 +1023,60 @@ func (s *Server) hydrateSubscriptionDTOs(ctx context.Context, subs []store.Subsc
 		allBindings, err = s.store.ListAllSubscriptionChains(ctx)
 	}
 	if err != nil {
-		return nil, err
+		return subscriptionHydrationMaps{}, err
 	}
-
-	chainByID := make(map[int64]store.Chain, len(chains))
+	groupLinks, err := s.store.ListAllAccessGroupChains(ctx)
+	if err != nil {
+		return subscriptionHydrationMaps{}, err
+	}
+	subIDs := make([]int64, len(subs))
+	for i := range subs {
+		subIDs[i] = subs[i].ID
+	}
+	deviceCounts, err := s.store.CountSubscriptionDevicesBySubIDs(ctx, subIDs)
+	if err != nil {
+		return subscriptionHydrationMaps{}, err
+	}
+	maps := subscriptionHydrationMaps{
+		chainByID:     make(map[int64]store.Chain, len(chains)),
+		bindingsBySub: make(map[int64][]store.SubscriptionChain),
+		chainsByGroup: make(map[int64][]int64),
+		deviceCounts:  deviceCounts,
+	}
 	for _, c := range chains {
-		chainByID[c.ID] = c
+		maps.chainByID[c.ID] = c
 	}
-	bindingsBySub := make(map[int64][]store.SubscriptionChain)
 	for _, b := range allBindings {
-		bindingsBySub[b.SubscriptionID] = append(bindingsBySub[b.SubscriptionID], b)
+		maps.bindingsBySub[b.SubscriptionID] = append(maps.bindingsBySub[b.SubscriptionID], b)
+	}
+	for _, l := range groupLinks {
+		maps.chainsByGroup[l.GroupID] = append(maps.chainsByGroup[l.GroupID], l.ChainID)
+	}
+	return maps, nil
+}
+
+func (s *Server) hydrateSubscriptionDTOs(ctx context.Context, subs []store.Subscription) ([]SubscriptionDTO, error) {
+	items := make([]SubscriptionDTO, 0, len(subs))
+	if len(subs) == 0 {
+		return items, nil
+	}
+	maps, err := s.loadSubscriptionHydrationMaps(ctx, subs)
+	if err != nil {
+		return nil, err
 	}
 	onlineByEmail := s.snapshotConnectedIPs()
 
 	for _, subRec := range subs {
 		dto := subscriptionToDTO(subRec, s.subPreviewer)
+		dto.DeviceCount = maps.deviceCounts[subRec.ID]
 		if len(onlineByEmail) > 0 && isEffectiveActiveSubscription(&subRec) {
 			dto.ConnectedIP = onlineByEmail[subRec.XrayEmail]
 		}
-		for _, b := range bindingsBySub[subRec.ID] {
-			c := chainByID[b.ChainID]
+		effSet := make(map[int64]struct{})
+		for _, b := range maps.bindingsBySub[subRec.ID] {
+			c := maps.chainByID[b.ChainID]
 			dto.ChainIDs = append(dto.ChainIDs, b.ChainID)
+			effSet[b.ChainID] = struct{}{}
 			dto.Chains = append(dto.Chains, SubscriptionChainDTO{
 				ChainID:    b.ChainID,
 				ChainName:  c.Name,
@@ -953,6 +1084,16 @@ func (s *Server) hydrateSubscriptionDTOs(ctx context.Context, subs []store.Subsc
 				ClientUUID: b.ClientUUID,
 			})
 		}
+		if subRec.AccessGroupID != nil {
+			for _, cid := range maps.chainsByGroup[*subRec.AccessGroupID] {
+				effSet[cid] = struct{}{}
+			}
+		}
+		dto.EffectiveChainIDs = make([]int64, 0, len(effSet))
+		for cid := range effSet {
+			dto.EffectiveChainIDs = append(dto.EffectiveChainIDs, cid)
+		}
+		slices.Sort(dto.EffectiveChainIDs)
 		items = append(items, dto)
 	}
 	return items, nil

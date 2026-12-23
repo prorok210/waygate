@@ -915,15 +915,19 @@ func buildClientDeepLinks(subURL, title string, enabledApps []string) []HTMLDeep
 	encodedURL := url.QueryEscape(subURL)
 	b64URL := base64.StdEncoding.EncodeToString([]byte(subURL))
 	remark := url.QueryEscape(title)
+	// Fragments follow RFC 3986 percent-encoding rather than form-urlencoded '+'.
+	fragmentRemark := strings.ReplaceAll(remark, "+", "%20")
 
 	//nolint:gosec // G203: subURL is strictly validated by validateSubscriptionURL (http/https, no quotes/HTML/control chars); custom app schemes require template.URL to avoid ZgotmplZ.
 	catalog := map[string]HTMLDeepLink{
 		AppHapp:         {ID: AppHapp, Name: "Happ", URL: template.URL("happ://add/" + subURL)},
 		AppV2RayNG:      {ID: AppV2RayNG, Name: "v2rayNG", URL: template.URL("v2rayng://install-sub?url=" + encodedURL)},
+		AppV2RayTun:     {ID: AppV2RayTun, Name: "v2rayTun", URL: template.URL("v2raytun://import/" + encodedURL)},
 		AppHiddify:      {ID: AppHiddify, Name: "Hiddify", URL: template.URL("hiddify://import/" + subURL)},
 		AppStreisand:    {ID: AppStreisand, Name: "Streisand", URL: template.URL("streisand://import/" + subURL)},
 		AppShadowrocket: {ID: AppShadowrocket, Name: "Shadowrocket", URL: template.URL("shadowrocket://add/sub://" + b64URL + "?remark=" + remark)},
-		AppClash:        {ID: AppClash, Name: "Clash / Mihomo", URL: template.URL("clash://install-config?url=" + encodedURL + "&name=" + remark)},
+		AppClash:        {ID: AppClash, Name: "Clash Verge / Mihomo", URL: template.URL("clash://install-config?url=" + encodedURL + "&name=" + remark)},
+		AppSingBox:      {ID: AppSingBox, Name: "sing-box", URL: template.URL("sing-box://import-remote-profile?url=" + encodedURL + "#" + fragmentRemark)},
 	}
 
 	if len(enabledApps) == 0 {
@@ -945,11 +949,11 @@ type osTabSpec struct {
 }
 
 var osTabSpecs = []osTabSpec{
-	{id: "ios", label: "iOS", apps: []string{AppHapp, AppStreisand, AppShadowrocket, AppHiddify}},
-	{id: "android", label: "Android", apps: []string{AppHapp, AppV2RayNG, AppHiddify, AppClash}},
-	{id: "macos", label: "macOS", apps: []string{AppHapp, AppHiddify, AppClash}},
-	{id: "windows", label: "Windows", apps: []string{AppHiddify, AppClash, AppHapp}},
-	{id: "linux", label: "Linux", apps: []string{AppHiddify, AppClash}},
+	{id: "ios", label: "iOS", apps: []string{AppHapp, AppStreisand, AppV2RayTun, AppShadowrocket, AppHiddify, AppSingBox}},
+	{id: "android", label: "Android", apps: []string{AppHapp, AppV2RayNG, AppV2RayTun, AppHiddify, AppSingBox, AppClash}},
+	{id: "macos", label: "macOS", apps: []string{AppHapp, AppHiddify, AppClash, AppSingBox}},
+	{id: "windows", label: "Windows", apps: []string{AppHiddify, AppClash, AppSingBox, AppHapp}},
+	{id: "linux", label: "Linux", apps: []string{AppHiddify, AppClash, AppSingBox}},
 }
 
 func appDisplayName(id string) string {
@@ -958,6 +962,8 @@ func appDisplayName(id string) string {
 		return "Happ"
 	case AppV2RayNG:
 		return "v2rayNG"
+	case AppV2RayTun:
+		return "v2rayTun"
 	case AppHiddify:
 		return "Hiddify"
 	case AppStreisand:
@@ -965,7 +971,9 @@ func appDisplayName(id string) string {
 	case AppShadowrocket:
 		return "Shadowrocket"
 	case AppClash:
-		return "Clash / Mihomo"
+		return "Clash Verge / Mihomo"
+	case AppSingBox:
+		return "sing-box"
 	default:
 		return id
 	}

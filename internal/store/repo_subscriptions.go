@@ -35,6 +35,15 @@ func prepareNewSubscription(sub *Subscription, requireUserID bool) error {
 	if sub.TrafficResetStrategy == "" {
 		sub.TrafficResetStrategy = "none"
 	}
+	if sub.HWIDMode == "" {
+		sub.HWIDMode = HWIDModeOff
+	}
+	if !ValidHWIDMode(sub.HWIDMode) {
+		return fmt.Errorf("%w: invalid hwid_mode", ErrInvalidInput)
+	}
+	if sub.MaxDevices < 0 {
+		return fmt.Errorf("%w: max_devices must be >= 0", ErrInvalidInput)
+	}
 	return nil
 }
 
@@ -42,14 +51,16 @@ func insertSubscriptionTx(ctx context.Context, q rowQuerier, sub *Subscription) 
 	var id int64
 	err := q.QueryRow(ctx, `
 		INSERT INTO subscriptions(
-			user_id, name, xray_email, vless_uuid, sub_token, status,
+			user_id, access_group_id, name, xray_email, vless_uuid, sub_token, status,
 			traffic_limit_bytes, traffic_used_bytes, traffic_reset_strategy,
+			max_devices, hwid_mode,
 			last_reset_at, expire_at,
 			note, created_at, updated_at
-		) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+		) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 		RETURNING id`,
-		sub.UserID, sub.Name, sub.XrayEmail, sub.VLESSUUID, sub.SubToken, sub.Status,
+		sub.UserID, sub.AccessGroupID, sub.Name, sub.XrayEmail, sub.VLESSUUID, sub.SubToken, sub.Status,
 		sub.TrafficLimitBytes, sub.TrafficUsedBytes, sub.TrafficResetStrategy,
+		sub.MaxDevices, sub.HWIDMode,
 		sub.LastResetAt, sub.ExpireAt,
 		sub.Note, sub.CreatedAt, sub.UpdatedAt,
 	).Scan(&id)
@@ -74,27 +85,33 @@ func (s *Store) CreateSubscription(ctx context.Context, sub *Subscription) error
 		sub.Username = joined.Username
 		sub.UserDisplayName = joined.UserDisplayName
 		sub.UserStatus = joined.UserStatus
+		sub.AccessGroupName = joined.AccessGroupName
 	}
 	return nil
 }
 
 const subscriptionSelectColumns = `
 	s.id, s.user_id, u.username, u.display_name, u.status,
+	s.access_group_id, COALESCE(ag.name, ''),
 	s.name, s.xray_email, s.vless_uuid, s.sub_token, s.status,
 	s.traffic_limit_bytes, s.traffic_used_bytes, s.traffic_reset_strategy,
+	s.max_devices, s.hwid_mode,
 	s.last_reset_at, s.expire_at,
 	s.note, s.created_at, s.updated_at`
 
 const subscriptionFromJoin = `
 	FROM subscriptions s
-	JOIN users u ON u.id = s.user_id`
+	JOIN users u ON u.id = s.user_id
+	LEFT JOIN access_groups ag ON ag.id = s.access_group_id`
 
 func scanSubscription(scanner pgx.Row) (*Subscription, error) {
 	var sub Subscription
 	if err := scanner.Scan(
 		&sub.ID, &sub.UserID, &sub.Username, &sub.UserDisplayName, &sub.UserStatus,
+		&sub.AccessGroupID, &sub.AccessGroupName,
 		&sub.Name, &sub.XrayEmail, &sub.VLESSUUID, &sub.SubToken, &sub.Status,
 		&sub.TrafficLimitBytes, &sub.TrafficUsedBytes, &sub.TrafficResetStrategy,
+		&sub.MaxDevices, &sub.HWIDMode,
 		&sub.LastResetAt, &sub.ExpireAt,
 		&sub.Note, &sub.CreatedAt, &sub.UpdatedAt,
 	); err != nil {
@@ -219,19 +236,30 @@ func (s *Store) UpdateSubscription(ctx context.Context, sub *Subscription) error
 	if sub == nil || sub.ID <= 0 || sub.Name == "" || sub.XrayEmail == "" || sub.VLESSUUID == "" || sub.SubToken == "" {
 		return fmt.Errorf("%w: subscription id, name, xray_email, vless_uuid, and sub_token are required", ErrInvalidInput)
 	}
+	if sub.HWIDMode == "" {
+		sub.HWIDMode = HWIDModeOff
+	}
+	if !ValidHWIDMode(sub.HWIDMode) {
+		return fmt.Errorf("%w: invalid hwid_mode", ErrInvalidInput)
+	}
+	if sub.MaxDevices < 0 {
+		return fmt.Errorf("%w: max_devices must be >= 0", ErrInvalidInput)
+	}
 	sub.UpdatedAt = nowUTC()
 	sub.LastResetAt = utcPtrTime(sub.LastResetAt)
 	sub.ExpireAt = utcPtrTime(sub.ExpireAt)
 
 	tag, err := s.pool.Exec(ctx, `
 		UPDATE subscriptions SET
-			name = $1, xray_email = $2, vless_uuid = $3, sub_token = $4, status = $5,
-			traffic_limit_bytes = $6, traffic_used_bytes = $7, traffic_reset_strategy = $8,
-			last_reset_at = $9, expire_at = $10,
-			note = $11, updated_at = $12
-		WHERE id = $13`,
-		sub.Name, sub.XrayEmail, sub.VLESSUUID, sub.SubToken, sub.Status,
+			access_group_id = $1, name = $2, xray_email = $3, vless_uuid = $4, sub_token = $5, status = $6,
+			traffic_limit_bytes = $7, traffic_used_bytes = $8, traffic_reset_strategy = $9,
+			max_devices = $10, hwid_mode = $11,
+			last_reset_at = $12, expire_at = $13,
+			note = $14, updated_at = $15
+		WHERE id = $16`,
+		sub.AccessGroupID, sub.Name, sub.XrayEmail, sub.VLESSUUID, sub.SubToken, sub.Status,
 		sub.TrafficLimitBytes, sub.TrafficUsedBytes, sub.TrafficResetStrategy,
+		sub.MaxDevices, sub.HWIDMode,
 		sub.LastResetAt, sub.ExpireAt,
 		sub.Note, sub.UpdatedAt, sub.ID,
 	)
@@ -239,6 +267,128 @@ func (s *Store) UpdateSubscription(ctx context.Context, sub *Subscription) error
 		return mapDBError("store: update subscription", err)
 	}
 	return requireAffected(tag)
+}
+
+// GetSubscriptionsByIDs fetches subscriptions matching ids, ordered by id ASC.
+func (s *Store) GetSubscriptionsByIDs(ctx context.Context, ids []int64) ([]Subscription, error) {
+	if len(ids) == 0 {
+		return []Subscription{}, nil
+	}
+	rows, err := s.pool.Query(ctx,
+		`SELECT `+subscriptionSelectColumns+subscriptionFromJoin+` WHERE s.id = ANY($1) ORDER BY s.id ASC`,
+		ids)
+	if err != nil {
+		return nil, mapDBError("store: get subscriptions by ids", err)
+	}
+	defer rows.Close()
+
+	out := make([]Subscription, 0, len(ids))
+	for rows.Next() {
+		sub, scanErr := scanSubscription(rows)
+		if scanErr != nil {
+			return nil, fmt.Errorf("store: scan subscription: %w", scanErr)
+		}
+		out = append(out, *sub)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate subscriptions: %w", err)
+	}
+	return out, nil
+}
+
+// ApplySubscriptionsBulkUpdate updates subscription rows and optional chain bindings atomically.
+func (s *Store) ApplySubscriptionsBulkUpdate(
+	ctx context.Context,
+	ids []int64,
+	mutate func(sub *Subscription),
+	chainUpdates []SubscriptionBindingsUpdate,
+) ([]Subscription, error) {
+	if len(ids) == 0 {
+		return nil, fmt.Errorf("%w: subscription_ids must not be empty", ErrInvalidInput)
+	}
+	for i := range chainUpdates {
+		if err := validateSubscriptionBindings(chainUpdates[i].SubscriptionID, chainUpdates[i].Bindings); err != nil {
+			return nil, err
+		}
+	}
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, mapDBError("store: begin bulk update subscriptions", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			rollbackTxDetached(ctx, tx)
+		}
+	}()
+
+	subs, err := lockSubscriptionsForBulkTx(ctx, tx, ids)
+	if err != nil {
+		return nil, err
+	}
+	if err := applyBulkSubscriptionMutationsTx(ctx, tx, subs, mutate); err != nil {
+		return nil, err
+	}
+	if err := applySubscriptionBindingsUpdatesTx(ctx, tx, chainUpdates); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, mapDBError("store: commit bulk update subscriptions", err)
+	}
+	committed = true
+	return subs, nil
+}
+
+func lockSubscriptionsForBulkTx(ctx context.Context, tx pgx.Tx, ids []int64) ([]Subscription, error) {
+	rows, err := tx.Query(ctx,
+		`SELECT `+subscriptionSelectColumns+subscriptionFromJoin+` WHERE s.id = ANY($1) ORDER BY s.id ASC FOR UPDATE OF s`,
+		ids)
+	if err != nil {
+		return nil, mapDBError("store: lock subscriptions for bulk update", err)
+	}
+	subs := make([]Subscription, 0, len(ids))
+	for rows.Next() {
+		sub, scanErr := scanSubscription(rows)
+		if scanErr != nil {
+			rows.Close()
+			return nil, fmt.Errorf("store: scan subscription for bulk update: %w", scanErr)
+		}
+		subs = append(subs, *sub)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("store: iterate subscriptions for bulk update: %w", err)
+	}
+	if len(subs) != len(ids) {
+		return nil, ErrNotFound
+	}
+	return subs, nil
+}
+
+func applyBulkSubscriptionMutationsTx(ctx context.Context, tx pgx.Tx, subs []Subscription, mutate func(sub *Subscription)) error {
+	if mutate == nil {
+		return nil
+	}
+	now := nowUTC()
+	for i := range subs {
+		mutate(&subs[i])
+		subs[i].UpdatedAt = now
+		subs[i].LastResetAt = utcPtrTime(subs[i].LastResetAt)
+		subs[i].ExpireAt = utcPtrTime(subs[i].ExpireAt)
+		if _, err := tx.Exec(ctx, `
+			UPDATE subscriptions SET
+				access_group_id = $1, status = $2,
+				traffic_used_bytes = $3, last_reset_at = $4,
+				expire_at = $5, updated_at = $6
+			WHERE id = $7`,
+			subs[i].AccessGroupID, subs[i].Status,
+			subs[i].TrafficUsedBytes, subs[i].LastResetAt,
+			subs[i].ExpireAt, subs[i].UpdatedAt, subs[i].ID,
+		); err != nil {
+			return mapDBError("store: bulk update subscription row", err)
+		}
+	}
+	return nil
 }
 
 // AddSubscriptionTraffic atomically increments traffic_used_bytes for a subscription by deltaBytes (>= 0).

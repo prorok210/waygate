@@ -22,6 +22,9 @@ export interface SubscriptionFormValues {
   expireDate: string;
   expiryMode: SubscriptionExpiryMode;
   selectedChainIds: number[];
+  accessGroupIdStr: string;
+  maxDevicesStr: string;
+  hwidMode: Schemas['HWIDMode'];
   note: string;
   resetTraffic: boolean;
 }
@@ -50,6 +53,10 @@ export function createSubscriptionFormDefaultValues(
     expireDate: mode === 'edit' && subscription ? toDateInputValueUTC(subscription.expire_at) : '',
     expiryMode: 'untouched',
     selectedChainIds: mode === 'edit' && subscription ? [...subscription.chain_ids] : [],
+    accessGroupIdStr:
+      mode === 'edit' && subscription?.access_group_id ? String(subscription.access_group_id) : '',
+    maxDevicesStr: mode === 'edit' && subscription ? String(subscription.max_devices ?? 0) : '0',
+    hwidMode: mode === 'edit' && subscription ? (subscription.hwid_mode ?? 'off') : 'off',
     note: mode === 'edit' && subscription ? subscription.note : '',
     resetTraffic: false,
   };
@@ -76,6 +83,9 @@ export function createSubscriptionFormSchema(mode: 'create' | 'edit') {
       expireDate: z.string(),
       expiryMode: z.enum(['untouched', 'set', 'clear']),
       selectedChainIds: z.array(z.number()),
+      accessGroupIdStr: z.string(),
+      maxDevicesStr: z.string(),
+      hwidMode: z.enum(['off', 'warn', 'enforce']),
       note: z.string(),
       resetTraffic: z.boolean(),
     })
@@ -137,12 +147,16 @@ export function createSubscriptionFormSchema(mode: 'create' | 'edit') {
 export function buildCreateSubscriptionPayload(
   values: SubscriptionFormValues,
 ): Schemas['CreateSubscriptionRequest'] {
+  const parsedMaxDevices = Number.parseInt(values.maxDevicesStr.trim() || '0', 10);
   const body: Schemas['CreateSubscriptionRequest'] = {
     user_id: Number.parseInt(values.userIdStr, 10),
     name: values.name.trim() || 'default',
     status: values.status,
     traffic_limit_bytes: computeSubscriptionLimitBytes(values.limitGiB),
     traffic_reset_strategy: values.resetStrategy,
+    access_group_id: values.accessGroupIdStr ? Number.parseInt(values.accessGroupIdStr, 10) : null,
+    max_devices: Number.isFinite(parsedMaxDevices) && parsedMaxDevices >= 0 ? parsedMaxDevices : 0,
+    hwid_mode: values.hwidMode,
     chain_ids: values.selectedChainIds,
     note: values.note.trim(),
   };
@@ -180,6 +194,21 @@ export function buildPatchSubscriptionPayload(
   }
   if (!areIdArraysEqual(values.selectedChainIds, initialChainIds)) {
     patch.chain_ids = values.selectedChainIds;
+  }
+  const nextGroupId = values.accessGroupIdStr ? Number.parseInt(values.accessGroupIdStr, 10) : null;
+  if (nextGroupId !== (subscription.access_group_id ?? null)) {
+    patch.access_group_id = nextGroupId;
+  }
+  const nextMaxDevices = Number.parseInt(values.maxDevicesStr.trim() || '0', 10);
+  if (
+    Number.isFinite(nextMaxDevices) &&
+    nextMaxDevices >= 0 &&
+    nextMaxDevices !== (subscription.max_devices ?? 0)
+  ) {
+    patch.max_devices = nextMaxDevices;
+  }
+  if (values.hwidMode !== (subscription.hwid_mode ?? 'off')) {
+    patch.hwid_mode = values.hwidMode;
   }
   if (values.note.trim() !== subscription.note) patch.note = values.note.trim();
   if (values.resetTraffic) patch.reset_traffic = true;

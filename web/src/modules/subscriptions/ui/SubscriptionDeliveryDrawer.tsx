@@ -7,6 +7,7 @@ import { useSubscriptionDelivery } from '../hooks/useSubscriptionDelivery';
 import { extractSubscriptionOnlineIps } from '../model/formatters';
 import { OnlineIpsList } from './OnlineIpsList';
 import { SubscriptionDeliveryHero } from './SubscriptionDeliveryHero';
+import { SubscriptionDevicesSection } from './SubscriptionDevicesSection';
 import { SubscriptionFormatPreview } from './SubscriptionFormatPreview';
 
 export interface SubscriptionDeliveryDrawerProps {
@@ -216,6 +217,12 @@ export function SubscriptionDeliveryDrawer({
               <span className="type-meta text-fg-muted">{t('subscriptions.columns.onlineIps')}</span>
               <OnlineIpsList ips={extractSubscriptionOnlineIps(sub)} />
             </section>
+
+            <SubscriptionDevicesSection
+              subscriptionId={sub.id}
+              open={open}
+              canMutate={delivery.canViewLinks}
+            />
           </div>
         ) : null}
       </Drawer>

@@ -77,19 +77,23 @@ const (
 	// Supported subscription client app identifiers for PageConfig.EnabledApps.
 	AppHapp         = "happ"
 	AppV2RayNG      = "v2rayng"
+	AppV2RayTun     = "v2raytun"
 	AppHiddify      = "hiddify"
 	AppStreisand    = "streisand"
 	AppShadowrocket = "shadowrocket"
 	AppClash        = "clash"
+	AppSingBox      = "singbox"
 )
 
 var defaultEnabledApps = []string{
 	AppHapp,
 	AppV2RayNG,
+	AppV2RayTun,
 	AppHiddify,
 	AppStreisand,
 	AppShadowrocket,
 	AppClash,
+	AppSingBox,
 }
 
 // Sentinel errors returned by the subscription package.
@@ -110,6 +114,7 @@ type PageConfig struct {
 	Subtitle              string   `json:"subtitle,omitempty"`
 	SupportURL            string   `json:"support_url,omitempty"`
 	Announcement          string   `json:"announcement,omitempty"`
+	AnnounceURL           string   `json:"announce_url,omitempty"`
 	DefaultLang           string   `json:"default_lang,omitempty"`
 	DefaultTheme          string   `json:"default_theme,omitempty"`
 	EnabledApps           []string `json:"enabled_apps,omitempty"`
@@ -172,6 +177,12 @@ func ValidatePageConfig(cfg PageConfig) (PageConfig, error) {
 		return PageConfig{}, err
 	}
 	out.SupportURL = supportURL
+
+	announceURL, err := validateStrictHTTPURL(strings.TrimSpace(cfg.AnnounceURL), "announce_url")
+	if err != nil {
+		return PageConfig{}, err
+	}
+	out.AnnounceURL = announceURL
 
 	lang, err := normalizePageLang(cfg.DefaultLang)
 	if err != nil {
@@ -240,6 +251,33 @@ func validateSupportURL(raw string) (string, error) {
 	}
 	if u.Host == "" {
 		return "", fmt.Errorf("%w: support_url missing host", ErrInvalidPageConfig)
+	}
+	return u.String(), nil
+}
+
+func validateStrictHTTPURL(raw, field string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	if err := validateNoControl(raw, field); err != nil {
+		return "", fmt.Errorf("%w: %w", ErrInvalidPageConfig, err)
+	}
+	if strings.ContainsAny(raw, " \t\"'<>\\`") {
+		return "", fmt.Errorf("%w: %s contains forbidden characters", ErrInvalidPageConfig, field)
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("%w: invalid %s", ErrInvalidPageConfig, field)
+	}
+	if u.User != nil {
+		return "", fmt.Errorf("%w: %s must not contain userinfo", ErrInvalidPageConfig, field)
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return "", fmt.Errorf("%w: %s must use http or https scheme", ErrInvalidPageConfig, field)
+	}
+	if u.Host == "" {
+		return "", fmt.Errorf("%w: %s missing host", ErrInvalidPageConfig, field)
 	}
 	return u.String(), nil
 }
@@ -477,6 +515,19 @@ func FilterXrayCompatibleProfile(p *Profile) (*Profile, bool) {
 // Provider fetches subscription profiles by subscription token.
 type Provider interface {
 	GetProfileByToken(ctx context.Context, subToken string) (*Profile, error)
+}
+
+// DeviceCheckResult summarizes an atomic HWID device-limit check.
+type DeviceCheckResult struct {
+	Allowed  bool
+	Warning  string
+	Count    int
+	MaxCount int
+}
+
+// DeviceTracker records hashed HWID bindings and evaluates per-subscription device limits.
+type DeviceTracker interface {
+	CheckAndRecordDevice(ctx context.Context, subToken, hwidHash, hwidPrefix, userAgent string, now time.Time) (DeviceCheckResult, error)
 }
 
 // EffectiveStatus evaluates the effective enforcement status of a profile at time now.

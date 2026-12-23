@@ -128,7 +128,8 @@ func (s *ClusterSyncer) buildLoadedClusterFromSnapshot(ctx context.Context, snap
 		if err != nil {
 			return nil, err
 		}
-		bindings = buildSubscriptionBindings(snap.Subscriptions, snap.SubscriptionChains, now)
+		effectiveBindings := mergeEffectiveSubscriptionChains(snap.Subscriptions, snap.SubscriptionChains, snap.AccessGroupChains)
+		bindings = buildSubscriptionBindings(snap.Subscriptions, effectiveBindings, now)
 	}
 
 	defaults := s.effectiveCoreDefaults()
@@ -223,11 +224,20 @@ func (s *ClusterSyncer) loadGraphChainState(
 			Err:    fmt.Errorf("sync: list subscription chains: %w", err),
 		}
 	}
+	groupChains, err := s.store.ListAllAccessGroupChains(ctx)
+	if err != nil {
+		return nil, nil, &ReconcileError{
+			Stage:  ReconcileStageValidate,
+			Reason: "failed to load cluster state",
+			Err:    fmt.Errorf("sync: list access group chains: %w", err),
+		}
+	}
 	chainConfigs, err := s.buildClusterChainConfigs(ctx, chains, gateways, clusterIPs, decryptSecrets, dnsValidationBlocking)
 	if err != nil {
 		return nil, nil, err
 	}
-	return chainConfigs, buildSubscriptionBindings(subs, subChains, now), nil
+	effectiveBindings := mergeEffectiveSubscriptionChains(subs, subChains, groupChains)
+	return chainConfigs, buildSubscriptionBindings(subs, effectiveBindings, now), nil
 }
 
 func (s *ClusterSyncer) buildClusterChainConfigs(

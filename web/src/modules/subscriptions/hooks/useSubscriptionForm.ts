@@ -177,6 +177,9 @@ export function useSubscriptionForm({
       s.values.resetStrategy !== initialValues.resetStrategy ||
       s.values.expiryMode !== 'untouched' ||
       !areIdArraysEqual(s.values.selectedChainIds, initialValues.selectedChainIds) ||
+      s.values.accessGroupIdStr !== initialValues.accessGroupIdStr ||
+      s.values.maxDevicesStr !== initialValues.maxDevicesStr ||
+      s.values.hwidMode !== initialValues.hwidMode ||
       s.values.note !== initialValues.note ||
       s.values.resetTraffic,
   );
@@ -227,6 +230,12 @@ export function useSubscriptionForm({
     initialStatus: initialValues.status,
     expiryMode: values.expiryMode,
     selectedChainIds: values.selectedChainIds,
+    accessGroupIdStr: values.accessGroupIdStr,
+    maxDevicesStr: values.maxDevicesStr,
+    hwidMode: values.hwidMode,
+    setAccessGroupIdStr: (v: string) => form.setFieldValue('accessGroupIdStr', v),
+    setMaxDevicesStr: (v: string) => form.setFieldValue('maxDevicesStr', v),
+    setHWIDMode: (v: Schemas['HWIDMode']) => form.setFieldValue('hwidMode', v),
     handleExpireChange,
     handleClearExpiry,
     handleToggleChain,

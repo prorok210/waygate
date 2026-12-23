@@ -13,7 +13,7 @@ import type { MirrorsSectionView } from '@/modules/mirrors';
 import { subscriptionsApi, subscriptionsKeys } from '../api/subscriptions.queries';
 
 export type SubscriptionStatusFilter = '' | Schemas['SubscriptionStatus'];
-export type SubscriptionsTab = 'subscriptions' | 'mirrors';
+export type SubscriptionsTab = 'subscriptions' | 'groups' | 'mirrors';
 
 type PendingMirrorLeave =
   { kind: 'tab'; tab: SubscriptionsTab } | { kind: 'section'; section: MirrorsSectionView };
@@ -38,7 +38,9 @@ export function useSubscriptionsPage() {
   const { canMutate } = useOptionalAuth();
   const [searchParams, updateSearchParams] = useSyncedSearchParams();
 
-  const activeTab: SubscriptionsTab = searchParams.get('tab') === 'mirrors' ? 'mirrors' : 'subscriptions';
+  const rawTab = searchParams.get('tab');
+  const activeTab: SubscriptionsTab =
+    rawTab === 'mirrors' ? 'mirrors' : rawTab === 'groups' ? 'groups' : 'subscriptions';
   const activeMirrorSection: MirrorsSectionView = resolveMirrorSection(searchParams.get('section'));
   const actionNew = searchParams.get('action') === 'new';
   const actionNewSub = actionNew && activeTab === 'subscriptions' && canMutate;
@@ -182,7 +184,9 @@ export function useSubscriptionsPage() {
     updateSearchParams(
       next === 'mirrors'
         ? { tab: 'mirrors', sub: null, action: null }
-        : { tab: null, section: null, action: null },
+        : next === 'groups'
+          ? { tab: 'groups', sub: null, section: null, action: null }
+          : { tab: null, section: null, action: null },
     );
   };
 
