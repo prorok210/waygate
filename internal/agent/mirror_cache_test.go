@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/prorok210/waygate/internal/proto"
 )
 
 func TestNormalizeMirrorCacheFormat(t *testing.T) {
@@ -134,4 +136,34 @@ func TestNormalizeMirrorCacheFormat(t *testing.T) {
 			assert.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestMirrorCacheBypassesHWIDRequestsAndResponses(t *testing.T) {
+	t.Parallel()
+
+	cm := &compiledMirror{
+		item: proto.MirrorSyncItem{
+			ID:        42,
+			Domain:    "hwid.example.com",
+			SubPrefix: "s",
+		},
+	}
+
+	plainReq := httptest.NewRequest(http.MethodGet, "/s/valid-token-123456?format=vless", nil)
+	plainLookup := buildMirrorCacheLookup(plainReq, cm)
+	assert.True(t, plainLookup.hasToken)
+	assert.True(t, plainLookup.canCache)
+
+	hwidReq := httptest.NewRequest(http.MethodGet, "/s/valid-token-123456?format=vless", nil)
+	hwidReq.Header.Set(headerHWID, "device-abc")
+	hwidLookup := buildMirrorCacheLookup(hwidReq, cm)
+	assert.True(t, hwidLookup.hasToken, "token hash must still be tracked for invalidation on 401/403/404/410")
+	assert.Equal(t, plainLookup.tokenHash, hwidLookup.tokenHash)
+	assert.False(t, hwidLookup.canCache, "X-HWID requests must bypass shared stale cache")
+
+	assert.False(t, isHWIDBoundResponse(http.Header{}))
+	assert.False(t, isHWIDBoundResponse(http.Header{"Vary": {"Accept-Encoding"}}))
+	assert.True(t, isHWIDBoundResponse(http.Header{"Vary": {"Accept-Encoding, x-hwid"}}))
+	assert.True(t, isHWIDBoundResponse(http.Header{"Vary": {"Accept-Language", "X-HWID"}}))
+	assert.True(t, isHWIDBoundResponse(http.Header{headerDeviceWarning: {"device-limit-exceeded"}}))
 }

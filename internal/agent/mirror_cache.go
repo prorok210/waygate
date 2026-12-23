@@ -462,6 +462,11 @@ func buildMirrorCacheLookup(r *http.Request, cm *compiledMirror) mirrorCacheLook
 		tokenHash: tokenHash,
 		hasToken:  true,
 	}
+	if hasMirrorHWIDHeader(r) {
+		// Never share or serve cached {mirrorID, tokenHash, format} entries for
+		// HWID-bearing requests so device-limit tracking is always evaluated live.
+		return lookup
+	}
 	format, formatOK := normalizeMirrorCacheFormat(r)
 	if !formatOK {
 		return lookup
@@ -529,6 +534,28 @@ func cloneCacheableHeaders(src http.Header) http.Header {
 		dst[k] = cp
 	}
 	return dst
+}
+
+func hasMirrorHWIDHeader(r *http.Request) bool {
+	// Treat any X-HWID header occurrence (including whitespace-only) as cache-bypassing fail-closed.
+	return r != nil && len(r.Header.Values(headerHWID)) > 0
+}
+
+func isHWIDBoundResponse(h http.Header) bool {
+	if len(h) == 0 {
+		return false
+	}
+	if strings.TrimSpace(h.Get(headerDeviceWarning)) != "" {
+		return true
+	}
+	for _, raw := range h.Values("Vary") {
+		for _, tok := range strings.Split(raw, ",") {
+			if strings.EqualFold(strings.TrimSpace(tok), headerHWID) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func isExcludedMirrorCacheHeader(k string) bool {

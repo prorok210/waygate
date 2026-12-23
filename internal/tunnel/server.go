@@ -329,20 +329,24 @@ func (s *Server) Serve(ctx context.Context, ln net.Listener) error {
 	return acceptErr
 }
 
-func (s *Server) acquirePendingHandshake(pool chan struct{}, remoteIP string) (func(), bool) {
+func (s *Server) acquirePendingHandshake(pool chan struct{}, remoteIP string, exemptPerIP bool) (func(), bool) {
 	key := handshakeIPBucketKey(remoteIP)
-	s.pendingPerIPMu.Lock()
-	if s.pendingPerIP[key] >= s.maxPendingPerIP {
+	if !exemptPerIP {
+		s.pendingPerIPMu.Lock()
+		if s.pendingPerIP[key] >= s.maxPendingPerIP {
+			s.pendingPerIPMu.Unlock()
+			return nil, false
+		}
+		s.pendingPerIP[key]++
 		s.pendingPerIPMu.Unlock()
-		return nil, false
 	}
-	s.pendingPerIP[key]++
-	s.pendingPerIPMu.Unlock()
 
 	select {
 	case pool <- struct{}{}:
 	default:
-		s.releasePendingIP(key)
+		if !exemptPerIP {
+			s.releasePendingIP(key)
+		}
 		return nil, false
 	}
 
@@ -350,7 +354,9 @@ func (s *Server) acquirePendingHandshake(pool chan struct{}, remoteIP string) (f
 	return func() {
 		once.Do(func() {
 			<-pool
-			s.releasePendingIP(key)
+			if !exemptPerIP {
+				s.releasePendingIP(key)
+			}
 		})
 	}, true
 }
@@ -379,7 +385,11 @@ func handshakeIPBucketKey(remoteIP string) string {
 
 func (s *Server) handleRawConn(ctx context.Context, rawConn net.Conn, chanLn *chanListener) {
 	remoteIP := remoteIPString(rawConn.RemoteAddr())
-	releaseHS, ok := s.acquirePendingHandshake(s.directHandshakeSem, remoteIP)
+	// Behind an explicitly trusted reverse proxy, all agents share the proxy socket
+	// address, so exempt the proxy from the per-IP pending handshake cap while
+	// retaining the global directHandshakeSem cap (matching trackUnauthHTTPConn).
+	exemptPerIP := s.trustProxyClient && ratelimit.IsTrustedProxyRemote(remoteIP, s.trustedProxies)
+	releaseHS, ok := s.acquirePendingHandshake(s.directHandshakeSem, remoteIP, exemptPerIP)
 	if !ok {
 		_ = rawConn.Close()
 		return
@@ -697,7 +707,7 @@ func (s *Server) handleWebSocketTunnel(runCtx context.Context, w http.ResponseWr
 	}
 
 	remoteIP := s.clientIPFromRequest(r)
-	releaseHS, ok := s.acquirePendingHandshake(s.wssHandshakeSem, remoteIP)
+	releaseHS, ok := s.acquirePendingHandshake(s.wssHandshakeSem, remoteIP, false)
 	if !ok {
 		writeTunnelJSONError(w, http.StatusServiceUnavailable, "tunnel_busy", "too many concurrent tunnel handshakes")
 		return

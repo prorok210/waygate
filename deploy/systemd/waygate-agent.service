@@ -5,9 +5,10 @@
 #   - Binary:  /usr/local/bin/waygate-agent (0755 root:root)
 #   - Config:  /etc/waygate-agent/ (0700 waygate-agent:waygate-agent),
 #              /etc/waygate-agent/agent.json (0600 waygate-agent:waygate-agent)
-#   - PKI:     /etc/waygate-agent/pki/ (0700 waygate-agent:waygate-agent),
+#   - PKI:     /var/lib/waygate-agent/pki/ (0700 waygate-agent:waygate-agent),
 #              ca.crt, node.crt, node.key (strictly 0600 waygate-agent:waygate-agent)
 #   - Data:    /var/lib/waygate-agent/ (0700 waygate-agent:waygate-agent):
+#                pki/        (0700, writable mTLS ca.crt, node.crt, node.key for auto-renewal)
 #                state.json  (0600, active core_type and intentional stopped flag)
 #                cores/      (0700, agent-managed xray & sing-box binaries)
 #                runtime/    (0700, active/last-good core configs and proc.json)

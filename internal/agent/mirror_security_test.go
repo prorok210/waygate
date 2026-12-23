@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -372,4 +373,136 @@ func TestMirrorServerReconnectFlushAndSyncEpochHeaders(t *testing.T) {
 	require.NoError(t, err)
 	_ = outageResp.Body.Close()
 	assert.Equal(t, http.StatusBadGateway, outageResp.StatusCode)
+}
+
+func TestMirrorServerHWIDForwardingValidationAndCacheBypass(t *testing.T) {
+	t.Parallel()
+
+	// Direct unit check on copyMirrorRequestHeaders.
+	dst := make(http.Header)
+	src := make(http.Header)
+	src.Set(headerHWID, "  device-unit-01  ")
+	copyMirrorRequestHeaders(dst, src)
+	assert.Equal(t, "device-unit-01", dst.Get(headerHWID))
+
+	for _, bad := range []http.Header{
+		{headerHWID: {"dup-1", "dup-2"}},
+		{headerHWID: {"bad\x00value"}},
+		{headerHWID: {"bad\nvalue"}},
+		{headerHWID: {strings.Repeat("x", maxMirrorHWIDHeaderLen+1)}},
+	} {
+		cleanDst := make(http.Header)
+		copyMirrorRequestHeaders(cleanDst, bad)
+		assert.Empty(t, cleanDst.Values(headerHWID))
+	}
+
+	cert, key, pool := generateTestLeafCertPEM(t, "hwid-mirror.example.com", time.Now().Add(24*time.Hour))
+	port := reserveFreeTCPPort(t)
+
+	var (
+		upstreamCalls atomic.Int32
+		lastHWID      atomic.Value
+		emitVaryHWID  atomic.Bool
+		dialFail      atomic.Bool
+	)
+	lastHWID.Store("")
+
+	pipeDial := startPipeUpstreamServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		upstreamCalls.Add(1)
+		lastHWID.Store(r.Header.Get(headerHWID))
+		if emitVaryHWID.Load() {
+			w.Header().Add("Vary", headerHWID)
+		}
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = io.WriteString(w, "payload:"+r.Header.Get(headerHWID))
+	}))
+
+	ms := NewMirrorServer(MirrorServerConfig{
+		ListenHost: "127.0.0.1",
+		DialSubProxy: func(ctx context.Context) (net.Conn, error) {
+			if dialFail.Load() {
+				return nil, io.EOF
+			}
+			return pipeDial(ctx)
+		},
+	})
+	defer ms.Close(context.Background())
+
+	_, err := ms.Apply(context.Background(), []proto.MirrorSyncItem{
+		{ID: 301, Domain: "hwid-mirror.example.com", ListenPort: port, CertPEM: cert, KeyPEM: key, SubPrefix: "s"},
+	})
+	require.NoError(t, err)
+
+	cli := newMirrorHTTPClient(t, pool, "hwid-mirror.example.com", ms.BoundAddr(port))
+	defer cli.CloseIdleConnections()
+	subURL := "https://hwid-mirror.example.com:" + strconv.Itoa(port) + "/s/token-hwid-12345678?format=vless"
+
+	// 1. Non-HWID request warms shared cache.
+	r1, err := cli.Get(subURL)
+	require.NoError(t, err)
+	_, _ = io.Copy(io.Discard, r1.Body)
+	_ = r1.Body.Close()
+	require.Equal(t, http.StatusOK, r1.StatusCode)
+	assert.Equal(t, 1, ms.CacheStats().Entries)
+
+	// 2. Valid X-HWID request is trimmed, forwarded upstream, and never stored as a separate entry.
+	reqHWID, err := http.NewRequest(http.MethodGet, subURL, nil)
+	require.NoError(t, err)
+	reqHWID.Header.Set(headerHWID, "  phone-hwid-001  ")
+	r2, err := cli.Do(reqHWID)
+	require.NoError(t, err)
+	b2, _ := io.ReadAll(r2.Body)
+	_ = r2.Body.Close()
+	require.Equal(t, http.StatusOK, r2.StatusCode)
+	assert.Equal(t, "phone-hwid-001", lastHWID.Load())
+	assert.Equal(t, "payload:phone-hwid-001", string(b2))
+
+	// 3. Duplicate or invalid X-HWID is rejected with 400 before hitting upstream.
+	beforeBad := upstreamCalls.Load()
+	for _, tc := range []struct {
+		name string
+		vals []string
+	}{
+		{"duplicate", []string{"dev-a", "dev-b"}},
+		{"oversized", []string{strings.Repeat("a", maxMirrorHWIDHeaderLen+1)}},
+	} {
+		badReq, rerr := http.NewRequest(http.MethodGet, subURL, nil)
+		require.NoError(t, rerr)
+		for _, v := range tc.vals {
+			badReq.Header.Add(headerHWID, v)
+		}
+		badResp, derr := cli.Do(badReq)
+		require.NoError(t, derr, tc.name)
+		_ = badResp.Body.Close()
+		assert.Equal(t, http.StatusBadRequest, badResp.StatusCode, tc.name)
+	}
+	assert.Equal(t, beforeBad, upstreamCalls.Load())
+
+	// 4. Response carrying Vary: X-HWID evicts prior cached non-HWID entry and is not cached.
+	emitVaryHWID.Store(true)
+	r3, err := cli.Get(subURL)
+	require.NoError(t, err)
+	_, _ = io.Copy(io.Discard, r3.Body)
+	_ = r3.Body.Close()
+	require.Equal(t, http.StatusOK, r3.StatusCode)
+	assert.Equal(t, 0, ms.CacheStats().Entries)
+
+	// 5. Re-warm without Vary: X-HWID, then verify X-HWID request during outage gets 502 (never cached payload).
+	emitVaryHWID.Store(false)
+	r4, err := cli.Get(subURL)
+	require.NoError(t, err)
+	_, _ = io.Copy(io.Discard, r4.Body)
+	_ = r4.Body.Close()
+	require.Equal(t, 1, ms.CacheStats().Entries)
+
+	dialFail.Store(true)
+	ms.CloseUpstreamIdleConnections()
+	outageHWIDReq, err := http.NewRequest(http.MethodGet, subURL, nil)
+	require.NoError(t, err)
+	outageHWIDReq.Header.Set(headerHWID, "unbound-device-999")
+	r5, err := cli.Do(outageHWIDReq)
+	require.NoError(t, err)
+	_ = r5.Body.Close()
+	assert.Equal(t, http.StatusBadGateway, r5.StatusCode)
+	assert.Empty(t, r5.Header.Get(HeaderMirrorCache))
 }
