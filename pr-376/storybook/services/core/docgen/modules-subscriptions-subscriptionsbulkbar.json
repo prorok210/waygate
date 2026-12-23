@@ -1,0 +1,229 @@
+{
+  "components": {
+    "modules-subscriptions-subscriptionsbulkbar": {
+      "id": "modules-subscriptions-subscriptionsbulkbar",
+      "path": "./src/modules/subscriptions/ui/SubscriptionsBulkBar.stories.tsx",
+      "name": "SubscriptionsBulkBar",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "SubscriptionsBulkBar",
+        "exportName": "SubscriptionsBulkBar",
+        "filePath": "src/modules/subscriptions/ui/SubscriptionsBulkBar.tsx",
+        "props": {
+          "selectedCount": {
+            "name": "selectedCount",
+            "required": true,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionsBulkBarProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionsBulkBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionsBulkBarProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionsBulkBar.tsx"
+              }
+            ]
+          },
+          "accessGroups": {
+            "name": "accessGroups",
+            "required": true,
+            "type": {
+              "name": "readonly { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }[]",
+              "element": {
+                "name": "{ chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionsBulkBarProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionsBulkBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionsBulkBarProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionsBulkBar.tsx"
+              }
+            ]
+          },
+          "chains": {
+            "name": "chains",
+            "required": true,
+            "type": {
+              "name": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]",
+              "element": {
+                "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionsBulkBarProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionsBulkBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionsBulkBarProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionsBulkBar.tsx"
+              }
+            ]
+          },
+          "isPending": {
+            "name": "isPending",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionsBulkBarProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionsBulkBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionsBulkBarProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionsBulkBar.tsx"
+              }
+            ]
+          },
+          "onClear": {
+            "name": "onClear",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionsBulkBarProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionsBulkBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionsBulkBarProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionsBulkBar.tsx"
+              }
+            ]
+          },
+          "onApply": {
+            "name": "onApply",
+            "required": true,
+            "type": {
+              "name": "(payload: Omit<{ access_group_id?: number | null | undefined; action: \"assign_access_group\" | \"set_chains\" | \"extend_expiry_days\" | \"reset_traffic\" | \"set_status\"; chain_ids?: number[] | undefined; extend_days?: number | undefined; status?: \"disabled\" | ... 1 more ... | undefined; subscription_ids: number[]; }, \"sub..."
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionsBulkBarProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionsBulkBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionsBulkBarProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionsBulkBar.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "selectedCount": {
+          "name": "selectedCount",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            }
+          }
+        },
+        "accessGroups": {
+          "name": "accessGroups",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "readonly { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { chain_ids: number[]; created_at: string; default_reset_strategy: \"none\" | \"day\" | \"week\" | \"month\"; default_traffic_limit_bytes: number; description: string; id: number; name: string; subscription_count: number; updated_at: string; }[]"
+            }
+          }
+        },
+        "chains": {
+          "name": "chains",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]"
+            }
+          }
+        },
+        "isPending": {
+          "name": "isPending",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onClear": {
+          "name": "onClear",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onApply": {
+          "name": "onApply",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "(payload: Omit<{ access_group_id?: number | null | undefined; action: \"assign_access_group\" | \"set_chains\" | \"extend_expiry_days\" | \"reset_traffic\" | \"set_status\"; chain_ids?: number[] | undefined; extend_days?: number | undefined; status?: \"disabled\" | ... 1 more ... | undefined; subscription_ids: number[]; }, \"sub..."
+          },
+          "table": {
+            "type": {
+              "summary": "(payload: Omit<{ access_group_id?: number | null | undefined; action: \"assign_access_group\" | \"set_chains\" | \"extend_expiry_days\" | \"reset_traffic\" | \"set_status\"; chain_ids?: number[] | undefined; extend_days?: number | undefined; status?: \"disabled\" | ... 1 more ... | undefined; subscription_ids: number[]; }, \"sub..."
+            }
+          }
+        }
+      }
+    }
+  }
+}
