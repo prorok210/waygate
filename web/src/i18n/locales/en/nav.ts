@@ -21,6 +21,7 @@ export const navEn = {
   chains: 'Chains',
   users: 'Users & Subscriptions',
   usersShort: 'Users',
+  usersMobileShort: 'Users',
   subscriptions: 'Subscriptions',
   subscriptionsDelivery: 'Subscriptions & Delivery',
   createChain: 'Create Chain',

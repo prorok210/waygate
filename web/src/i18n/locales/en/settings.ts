@@ -177,7 +177,7 @@ export const settingsEn = {
     themeDark: 'Dark',
     themeLight: 'Light',
     enabledAppsLegend: 'Enabled Client Apps',
-    enabledAppsHelper: 'Leaving all apps unchecked restores all 6 supported client apps on save.',
+    enabledAppsHelper: 'Leaving all apps unchecked restores all 8 supported client apps on save.',
     customHtmlToggle: 'Enable Custom HTML Template',
     customHtmlLabel: 'Custom Go HTML Template',
     customHtmlHelper:

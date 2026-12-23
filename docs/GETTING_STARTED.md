@@ -6,6 +6,23 @@ For installation, reverse proxies, and TLS setup, see [`docs/DEPLOYMENT.md`](DEP
 
 ---
 
+## How It Fits Together
+
+Waygate splits management from proxy traffic:
+
+```text
+Operator (Web UI) ──► waygated (Control Plane + PostgreSQL)
+                           ▲
+                           │ outbound TLS 1.3 mTLS (:9443 or wss://)
+                      waygate-agent (per server, no inbound mgmt port)
+                           │ supervises Xray / sing-box / HAProxy
+VPN Clients ───────────────┴──► Internet or External Gateway
+```
+
+For the full topology diagram and internals, see [`docs/ARCHITECTURE.md`](ARCHITECTURE.md).
+
+---
+
 ## Core Concepts Glossary
 
 - **Control Plane (`waygated`):** The management server backed by PostgreSQL (Active-Standby when multiple replicas share a database). It serves the Web UI and Admin API, stores topology and users, issues mTLS certificates, collects telemetry, and serves read-only client subscriptions. User proxy traffic never passes through it.
@@ -30,7 +47,7 @@ Each managed node runs one active core at a time. You can mix different cores ac
 | Core | Best For | Key Protocols & Features | Reload & Telemetry |
 | --- | --- | --- | --- |
 | **Xray** (`xray`) | General-purpose entry, relay, and exit nodes | VLESS (`xhttp`, `vision`, `ws`, `grpc`, `httpupgrade`) with REALITY or TLS/ACME; full multi-inbound support | Restarts on config change; live user sync and per-user traffic stats |
-| **sing-box** (`singbox`) | UDP-first or modern multi-protocol nodes (`1.12+`) | Hysteria2, TUIC, AnyTLS, and VLESS; interoperable with Xray hops | Full process restart; traffic and online-IP stats when built with local APIs |
+| **sing-box** (`singbox`) | UDP-first or modern multi-protocol nodes (`1.12+`) | Hysteria2, TUIC, AnyTLS, and VLESS; interoperable with Xray hops | `SIGHUP` reload (recreates listeners and drops active sessions); traffic and online-IP stats when built with local APIs |
 | **HAProxy** (`haproxy`) | Lightweight L4 TCP/SNI relay edges | TCP/SNI passthrough relays and SNI-based mirror sharing on `:443` | Graceful `SIGUSR2` reload; host metrics only (no per-user stats) |
 | **None** (`none`) | Dedicated mirror hosts, probe nodes, or newly enrolled servers | Host telemetry, route probes, and HTTPS subscription mirrors without running a proxy | No proxy process |
 
@@ -71,7 +88,7 @@ Clients ──► [relay-01 (haproxy)] ──► [node-02 (xray)] ──► [ext
 
 ## Your First 15 Minutes
 
-Before starting, make sure `waygated` is running and `WAYGATE_AGENT_TUNNEL_PUBLIC_URL` and `WAYGATE_SUB_BASE_URL` point to addresses your nodes and clients can reach (see [`docs/DEPLOYMENT.md`](DEPLOYMENT.md)).
+Before starting, make sure `waygated` is running and `WAYGATE_AGENT_TUNNEL_PUBLIC_URL` and `WAYGATE_SUB_BASE_URL` point to addresses your nodes and clients can reach (see [Default Listen Addresses & Ports](DEPLOYMENT.md#default-listen-addresses--ports) and [Reverse Proxy & Listener Isolation](DEPLOYMENT.md#5-reverse-proxy--listener-isolation)).
 
 ### 1. Enroll Your First Node
 
@@ -80,7 +97,7 @@ Before starting, make sure `waygated` is running and `WAYGATE_AGENT_TUNNEL_PUBLI
 3. Copy the generated `install-agent.sh` command and run it on your target Linux VPS (`amd64` or `arm64`).
 4. Wait a few seconds until the node appears online in **Nodes**. The agent automatically detects the host's public IPv4/IPv6 addresses.
 
-> **Tip:** To avoid exposing an inbound port for the agent itself, leave the default reverse mode enabled. Only port `9443` (or your `wss://` HTTPS proxy) needs to be reachable *on `waygated`*, not on the node.
+> **Tip:** To avoid exposing an inbound port for the agent itself, leave the default reverse mode enabled. Only TCP port `9443` (or your `wss://` HTTPS proxy — see [Node Agent](DEPLOYMENT.md#3-node-agent-waygate-agent) and [Reverse Proxy](DEPLOYMENT.md#5-reverse-proxy--listener-isolation)) needs to be reachable *on `waygated`*, not on the node.
 
 ### 2. Install and Activate a Proxy Core
 
@@ -111,7 +128,7 @@ Nothing restarts while you edit. When your node and chain are saved:
 3. Copy the subscription link or open its HTML portal URL (`?lang=en|ru` supported) for one-click import across 8 clients (with an OS-aware primary button, **All apps** drawer, inline QR code, live device-limit counter, and copyable fallback mirrors).
 4. *(Optional)* Add one or more **Managed Subscription Mirrors** under **Subscriptions** so clients can fetch profiles through your reverse-tunnel nodes with automatic HTTPS and stale-cache fallback.
 
-The console's live 4-step onboarding checklist tracks your progress from live cluster state, and Settings are organized into five tabs: **General**, **Client Experience**, **Infrastructure**, **Integrations**, and **Access & System** (legacy `?tab=` links redirect automatically).
+The console's onboarding checklist tracks your progress from live cluster state. Settings are organized under **General**, **Client Experience**, **Infrastructure**, **Integrations**, and **Access & System** (legacy `?tab=` links redirect automatically).
 
 ---
 

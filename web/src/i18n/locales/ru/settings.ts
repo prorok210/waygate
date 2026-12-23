@@ -55,7 +55,7 @@ export const settingsRu = {
     updateHoursLabel: 'Интервал обновления профиля (часы)',
     updateHoursHelper: 'Рекомендуемая периодичность обновления в клиентах (1–720 часов).',
     subBaseUrlLabel: 'Базовый URL подписок',
-    subBaseUrlHelper: 'Публичный адрес (https://..., только схема и хост) либо пусто для автоопределения.',
+    subBaseUrlHelper: 'Публичный адрес (https://…, только схема и хост) либо пусто для автоопределения.',
     subBaseUrlPlaceholder: 'https://sub.example.com…',
     subPrefixLabel: 'Префикс пути подписок',
     subPrefixHelper: 'Префикс маршрута сервера подписок (например, /sub).',
@@ -183,7 +183,7 @@ export const settingsRu = {
     themeLight: 'Светлая',
     enabledAppsLegend: 'Доступные клиентские приложения',
     enabledAppsHelper:
-      'Если снять все отметки, при сохранении будут восстановлены все 6 поддерживаемых приложений.',
+      'Если снять все отметки, при сохранении будут восстановлены все 8 поддерживаемых приложений.',
     customHtmlToggle: 'Включить пользовательский HTML-шаблон',
     customHtmlLabel: 'Пользовательский Go HTML-шаблон',
     customHtmlHelper:

@@ -39,11 +39,11 @@ flowchart LR
 - **Outbound node enrollment:** Add servers with a single-use join token; agents dial outbound to `waygated` over TLS 1.3 mTLS with no inbound management ports.
 - **Multi-core management:** Install, upgrade, and switch between Xray, sing-box, and HAProxy from the UI, with dry-run checks and automatic rollback on failure.
 - **Multi-hop routing:** Build 1–16 hop chains across managed nodes and external gateways, with IPv4/IPv6/overlay transit, failover, and route probing.
-- **Subscriptions and mirrors:** Serve VLESS, sing-box, Clash/Mihomo, Xray JSON, and a self-contained HTML portal (8 one-click clients, OS-aware primary action, expandable all-apps drawer, live device-limit pill, `?lang=en|ru`, and fallback mirrors), backed by managed HTTPS mirrors with stale-cache fallback.
+- **Subscriptions and mirrors:** Serve VLESS, sing-box, Clash/Mihomo, Xray JSON, and a bilingual self-contained HTML portal (`?lang=en|ru`) with one-click client imports, live device-limit status, and managed HTTPS mirrors with stale-cache fallback.
 - **Monitoring and alerts:** Track live host vitals, per-user traffic, IP reachability, certificate expiry, threshold alerts, read-only Telegram updates, and Cloudflare DNS sync.
 - **Access control and encryption:** Protect the console with `owner` / `operator` / `viewer` roles, optional TOTP 2FA, WebAuthn passkeys, step-up checks with instant lock, role-capped scoped personal access tokens (`wg_pat_*`), encrypted secrets at rest, and an audit log.
 - **Access groups and routing profiles:** Organize subscriptions into reusable access groups with optional HWID device limits, attach Xray L7, sing-box L7 (with `rule_set` validation), or HAProxy L4 routing profiles to nodes, and configure hop failover or latency pools inside chains.
-- **Console workflow:** Five-tab Settings console (`General`, `Client Experience`, `Infrastructure`, `Integrations`, `Access & System`), live 4-step onboarding checklist, quick setup presets, unified `Save Draft` / `Apply Now`, and a readable pan-and-zoom Chain Canvas.
+- **Console workflow:** Five-tab Settings console, live onboarding checklist, quick setup presets, unified `Save Draft` / `Apply Now`, and a pan-and-zoom Chain Canvas.
 
 ## 60-Second Quickstart (Docker Compose)
 
@@ -52,21 +52,21 @@ Requires Docker with the Compose plugin on Linux or macOS.
 ```sh
 git clone https://github.com/prorok210/waygate.git
 cd waygate
-./scripts/quickstart.sh
+./scripts/quickstart.sh --init-admin
 ```
 
-The script prepares private secret and data directories, generates `master.key` and database credentials, initializes the internal PKI, builds `waygated` locally, starts PostgreSQL 17 and `waygated`, and waits for `/api/v1/health`.
+The script prepares private secret and data directories, generates `master.key` and database credentials, initializes the internal PKI, builds `waygated` locally, starts PostgreSQL 17 and `waygated`, waits for `/api/v1/health`, and prompts you to create the first admin account.
 
 > Pass `--pull` to `./scripts/quickstart.sh` only after setting `WAYGATE_IMAGE` in `deploy/docker/.env` to a release tag whose config schema matches `deploy/docker/waygated.docker.json`.
 
-Create your first admin account and open the console:
+To add or recreate an admin later:
 
 ```sh
 cd deploy/docker
 docker compose run --rm -it waygated admin init --username admin
 ```
 
-Open `http://127.0.0.1:8090` (or forward it from a remote server with `ssh -L 8090:127.0.0.1:8090 user@panel.example.com`). Before enrolling remote nodes, set your public domains in `deploy/docker/.env` and follow [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for reverse proxy and TLS setup.
+Open `http://127.0.0.1:8090` (or forward it from a remote server with `ssh -L 8090:127.0.0.1:8090 user@panel.example.com`). Before enrolling remote nodes, set your public domains in `deploy/docker/.env`, re-run `docker compose up -d` inside `deploy/docker/`, and follow [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md#5-reverse-proxy--listener-isolation) for reverse proxy and TLS setup (and [Node Agent enrollment](docs/DEPLOYMENT.md#3-node-agent-waygate-agent)).
 
 Prefer bare-metal packages? Grab Linux `.tar.gz` archives or `.deb`/`.rpm` packages from [GitHub Releases](https://github.com/prorok210/waygate/releases).
 

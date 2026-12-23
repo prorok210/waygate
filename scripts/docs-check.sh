@@ -88,10 +88,29 @@ for md in "${md_files[@]}"; do
 done
 
 checked_release_docs=("${md_files[@]}")
-if [ -f "deploy/docker/.env.example" ]; then
-  checked_release_docs+=("deploy/docker/.env.example")
+for extra_file in \
+  "deploy/docker/.env.example" \
+  "deploy/cloud-init/waygate-agent.yaml" \
+  "configs/waygate-agent.example.json" \
+  "deploy/packaging/waygate-agent.postinst"; do
+  if [ -f "$extra_file" ]; then
+    checked_release_docs+=("$extra_file")
+  fi
+done
+check_forbidden_pattern "stale hardcoded 'v0.12.0' disclaimer in docs and deploy templates" 'v0\.12\.0' "${checked_release_docs[@]}"
+
+checked_agent_pki_paths=()
+for extra_file in \
+  "configs/waygate-agent.example.json" \
+  "deploy/packaging/waygate-agent.postinst" \
+  "deploy/cloud-init/waygate-agent.yaml"; do
+  if [ -f "$extra_file" ]; then
+    checked_agent_pki_paths+=("$extra_file")
+  fi
+done
+if [ "${#checked_agent_pki_paths[@]}" -gt 0 ]; then
+  check_forbidden_pattern "stale '/etc/waygate-agent/pki' path in agent configs/packaging (use /var/lib/waygate-agent/pki)" '/etc/waygate-agent/pki' "${checked_agent_pki_paths[@]}"
 fi
-check_forbidden_pattern "stale hardcoded 'v0.12.0' disclaimer in docs" 'v0\.12\.0' "${checked_release_docs[@]}"
 
 # 3. Verify all local relative Markdown links, #anchor fragments, and local HTML asset paths resolve inside ROOT_DIR.
 extract_md_anchors() {

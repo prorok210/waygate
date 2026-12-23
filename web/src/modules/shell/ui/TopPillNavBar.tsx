@@ -184,7 +184,6 @@ export function TopPillNavBar({
           type="button"
           data-testid="theme-toggle"
           onClick={toggleTheme}
-          aria-pressed={theme === 'light'}
           aria-label={theme === 'light' ? t('nav.themeSwitchToDark') : t('nav.themeSwitchToLight')}
           title={theme === 'light' ? t('nav.themeSwitchToDark') : t('nav.themeSwitchToLight')}
           className="waygate-touch-target grid size-9 shrink-0 place-items-center rounded-md text-fg-secondary transition-[background-color,color] duration-150 ease-out hover:bg-elevated hover:text-fg"

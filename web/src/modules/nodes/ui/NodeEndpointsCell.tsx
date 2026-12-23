@@ -31,11 +31,11 @@ function CopyableEndpoint({ value, testId, className, copied, copyLabel, onCopy 
         onCopy();
       }}
       className={cn(
-        'waygate-touch-target group type-mono-sm inline-flex items-center gap-1 rounded-sm px-1 -mx-1 py-0.5 text-left whitespace-nowrap transition-colors hover:bg-elevated/70 hover:text-accent-signal focus-visible:text-accent-signal',
+        'waygate-touch-target group type-mono-sm inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm px-1 -mx-1 py-0.5 text-left whitespace-nowrap transition-colors hover:bg-elevated/70 hover:text-accent-signal focus-visible:text-accent-signal',
         className,
       )}
     >
-      <span>{value}</span>
+      <span className="max-w-[132px] truncate xl:max-w-none">{value}</span>
       {copied ? (
         <Check size={11} className="shrink-0 text-ok" aria-hidden="true" />
       ) : (

@@ -146,7 +146,7 @@ export const RussianLocale = meta.story({
   },
   play: async ({ canvas, userEvent }) => {
     const trigger = canvas.getByTestId('subscription-chains-trigger');
-    await expect(trigger).toHaveTextContent('+ещё 2');
+    await expect(trigger).toHaveTextContent('+ ещё 2');
     await userEvent.click(trigger);
     const popover = await screen.findByTestId('subscription-chains-popover');
     await expect(within(popover).getByText('Ещё цепочки')).toBeVisible();

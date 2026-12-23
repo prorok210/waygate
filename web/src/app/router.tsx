@@ -21,6 +21,7 @@ import {
   GatewaysRouteView,
   IPLifecycleRedirectRoute,
   LoginRouteView,
+  MirrorsRedirectRoute,
   NodeCoreEditRouteView,
   NodeDetailRouteView,
   NodesInventoryRoute,
@@ -126,6 +127,12 @@ const subscriptionsRoute = createRoute({
   component: SubscriptionsRouteView,
 });
 
+const mirrorsRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/mirrors',
+  component: MirrorsRedirectRoute,
+});
+
 const alertsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/alerts',
@@ -207,6 +214,7 @@ const routeTree = rootRoute.addChildren([
   usersRoute,
   userDetailRoute,
   subscriptionsRoute,
+  mirrorsRoute,
   alertsRoute,
   ipLifecycleRoute,
   auditRoute,

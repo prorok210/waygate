@@ -1157,12 +1157,31 @@ describe('AppRoot & routes integration', () => {
       await user.click(ruButton);
 
       await waitFor(() => {
-        expect(document.title).toBe('waygate · Системные настройки');
+        expect(document.title).toBe('waygate · Настройки системы');
       });
       expect(await screen.findByRole('heading', { name: 'Настройки системы' })).toBeInTheDocument();
     } finally {
       window.localStorage.removeItem('waygate.lang');
       document.documentElement.lang = 'en';
     }
+  });
+
+  it('redirects /mirrors to /subscriptions?tab=mirrors', async () => {
+    installApiMock({ authenticated: true });
+    function MirrorsLocationProbe() {
+      const location = useLocation();
+      return <span data-testid="mirrors-redirect-loc">{formatLocationHref(location)}</span>;
+    }
+
+    render(
+      <AppRoot queryClient={createTestQueryClient()} initialEntries={['/mirrors']}>
+        <MirrorsLocationProbe />
+      </AppRoot>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('mirrors-redirect-loc')).toHaveTextContent('/subscriptions?tab=mirrors');
+    });
+    expect(await screen.findByRole('tab', { name: 'Mirrors' })).toHaveAttribute('aria-selected', 'true');
   });
 });
