@@ -893,6 +893,16 @@
         "$ref": "../services/core/story-docs/subscriptions-subscriptionformdrawer.json#/components/subscriptions-subscriptionformdrawer"
       }
     },
+    "subscriptions-subscriptionstoolbar": {
+      "id": "subscriptions-subscriptionstoolbar",
+      "name": "SubscriptionsToolbar",
+      "docgen": {
+        "$ref": "../services/core/docgen/subscriptions-subscriptionstoolbar.json#/components/subscriptions-subscriptionstoolbar"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/subscriptions-subscriptionstoolbar.json#/components/subscriptions-subscriptionstoolbar"
+      }
+    },
     "users-userexpandedsubscriptions": {
       "id": "users-userexpandedsubscriptions",
       "name": "UserExpandedSubscriptions",
@@ -921,6 +931,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/users-useroverviewcard.json#/components/users-useroverviewcard"
+      }
+    },
+    "users-userstoolbar": {
+      "id": "users-userstoolbar",
+      "name": "UsersToolbar",
+      "docgen": {
+        "$ref": "../services/core/docgen/users-userstoolbar.json#/components/users-userstoolbar"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/users-userstoolbar.json#/components/users-userstoolbar"
       }
     },
     "pages-overviewpage": {
