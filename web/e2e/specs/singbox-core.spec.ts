@@ -95,7 +95,7 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await expect(page.getByTestId('singbox-inbound-drawer-form')).toBeVisible();
     await page.getByLabel('Port Hopping Range').fill('20000-20020');
     await selectRadixOption(page, page.getByRole('combobox', { name: /^Masquerade$/i }), 'file');
-    await page.getByRole('textbox', { name: /Local directory/i }).fill('/var/lib/cover-site');
+    await page.getByRole('textbox', { name: /Local directory/i }).fill('/var/lib/waygate-agent/masquerade/cover-site');
     await page.getByTestId('singbox-inbound-drawer-apply-btn').click();
     await expect(page.getByTestId('singbox-inbound-row-hy2-8443')).toBeVisible();
 
@@ -122,7 +122,7 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await expect(page.getByTestId('node-singbox-inbound-detail-drawer')).toBeVisible();
     await expect(page.getByTestId('node-singbox-inbound-detail-drawer')).toContainText('20000-20020');
     await expect(page.getByTestId('node-singbox-inbound-detail-drawer')).toContainText(
-      'file:///var/lib/cover-site',
+      'file:///var/lib/waygate-agent/masquerade/cover-site',
     );
     await page.keyboard.press('Escape');
 
@@ -157,7 +157,7 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     const previewDialog = page.getByRole('dialog');
     await expect(previewDialog).toBeVisible();
     await expect(previewDialog).toContainText('"hysteria2"');
-    await expect(previewDialog).toContainText('"file:///var/lib/cover-site"');
+    await expect(previewDialog).toContainText('"file:///var/lib/waygate-agent/masquerade/cover-site"');
     await expect(previewDialog).toContainText('"tuic"');
     await expect(previewDialog).toContainText('127.0.0.1:10085');
     await expect(previewDialog).toContainText('127.0.0.1:9090');

@@ -751,7 +751,9 @@ func renderXrayTemplateMode(managed *xraywire.Config, templateText string) ([]by
 		return nil, "", err
 	}
 
-	if err := validateXrayTemplateSafety(tmplObj, managed, managedBlocksPrivateCIDRs(managed)); err != nil {
+	enforcePrivateCIDR := managedBlocksPrivateCIDRs(managed) &&
+		(managedHasFreedomOutbound(managed) || templateHasFreedomOutbound(tmplObj))
+	if err := validateXrayTemplateSafety(tmplObj, managed, enforcePrivateCIDR); err != nil {
 		return nil, "", err
 	}
 
@@ -939,6 +941,21 @@ func isExplicitlyEnabledBlockPrivateIPs(mode string) bool {
 	default:
 		return false
 	}
+}
+
+func managedHasFreedomOutbound(managed *xraywire.Config) bool {
+	if managed == nil {
+		return false
+	}
+	for _, raw := range managed.Outbounds {
+		var ob struct {
+			Protocol string `json:"protocol"`
+		}
+		if json.Unmarshal(raw, &ob) == nil && strings.EqualFold(strings.TrimSpace(ob.Protocol), "freedom") {
+			return true
+		}
+	}
+	return false
 }
 
 func templateHasFreedomOutbound(tmplObj map[string]any) bool {
