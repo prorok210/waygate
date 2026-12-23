@@ -1,0 +1,300 @@
+{
+  "components": {
+    "overview-livefleetlist": {
+      "id": "overview-livefleetlist",
+      "name": "LiveFleetList",
+      "path": "./src/modules/overview/ui/LiveFleetList.stories.tsx",
+      "import": "import { LiveFleetList } from './LiveFleetList';\nimport { buildSortedFleetRows } from '../model/fleetStatus';\nimport { MOCK_NODES } from '@/app/mocks/fixtures';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "overview-livefleetlist--mixed-with-agent-only": {
+          "id": "overview-livefleetlist--mixed-with-agent-only",
+          "name": "Mixed With Agent Only",
+          "snippet": "const MixedWithAgentOnly = () => (\n  <LiveFleetList\n    rows={buildSortedFleetRows(MOCK_NODES, metricsById)}\n    totalNodesCount={MOCK_NODES.length}\n    enabledNodesCount={MOCK_NODES.filter((n) => n.enabled).length}\n    scope=\"all\"\n    onScopeChange={fn()}\n    washedNodeIds={new Set<number>()}\n    reducedMotion\n    busyActions={{}}\n    rowErrors={{}}\n    onSyncNode={fn()}\n    onRequestRestart={fn()}\n  />\n);",
+          "template": [
+            "const MixedWithAgentOnly = () => (\n  <LiveFleetList",
+            {
+              "kind": "attr",
+              "arg": "rows",
+              "text": "\n    rows={buildSortedFleetRows(MOCK_NODES, metricsById)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "totalNodesCount",
+              "text": "\n    totalNodesCount={MOCK_NODES.length}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "enabledNodesCount",
+              "text": "\n    enabledNodesCount={MOCK_NODES.filter((n) => n.enabled).length}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "scope",
+              "text": "\n    scope=\"all\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onScopeChange",
+              "text": "\n    onScopeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "washedNodeIds",
+              "text": "\n    washedNodeIds={new Set<number>()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "reducedMotion",
+              "text": "\n    reducedMotion",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "busyActions",
+              "text": "\n    busyActions={{}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "rowErrors",
+              "text": "\n    rowErrors={{}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSyncNode",
+              "text": "\n    onSyncNode={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRequestRestart",
+              "text": "\n    onRequestRestart={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "rows",
+                "totalNodesCount",
+                "enabledNodesCount",
+                "scope",
+                "onScopeChange",
+                "washedNodeIds",
+                "reducedMotion",
+                "busyActions",
+                "rowErrors",
+                "onSyncNode",
+                "onRequestRestart"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `metricsById` could not be resolved statically."
+        },
+        "overview-livefleetlist--empty-filtered": {
+          "id": "overview-livefleetlist--empty-filtered",
+          "name": "Empty Filtered",
+          "snippet": "const EmptyFiltered = () => (\n  <LiveFleetList\n    rows={[]}\n    totalNodesCount={MOCK_NODES.length}\n    enabledNodesCount={0}\n    scope=\"enabled\"\n    onScopeChange={fn()}\n    washedNodeIds={new Set<number>()}\n    reducedMotion\n    busyActions={{}}\n    rowErrors={{}}\n    onSyncNode={fn()}\n    onRequestRestart={fn()}\n  />\n);",
+          "template": [
+            "const EmptyFiltered = () => (\n  <LiveFleetList",
+            {
+              "kind": "attr",
+              "arg": "rows",
+              "text": "\n    rows={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "totalNodesCount",
+              "text": "\n    totalNodesCount={MOCK_NODES.length}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "enabledNodesCount",
+              "text": "\n    enabledNodesCount={0}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "scope",
+              "text": "\n    scope=\"enabled\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onScopeChange",
+              "text": "\n    onScopeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "washedNodeIds",
+              "text": "\n    washedNodeIds={new Set<number>()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "reducedMotion",
+              "text": "\n    reducedMotion",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "busyActions",
+              "text": "\n    busyActions={{}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "rowErrors",
+              "text": "\n    rowErrors={{}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSyncNode",
+              "text": "\n    onSyncNode={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRequestRestart",
+              "text": "\n    onRequestRestart={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "rows",
+                "totalNodesCount",
+                "enabledNodesCount",
+                "scope",
+                "onScopeChange",
+                "washedNodeIds",
+                "reducedMotion",
+                "busyActions",
+                "rowErrors",
+                "onSyncNode",
+                "onRequestRestart"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "overview-livefleetlist--russian-locale": {
+          "id": "overview-livefleetlist--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <LiveFleetList\n    rows={buildSortedFleetRows(MOCK_NODES, metricsById)}\n    totalNodesCount={MOCK_NODES.length}\n    enabledNodesCount={MOCK_NODES.filter((n) => n.enabled).length}\n    scope=\"all\"\n    onScopeChange={fn()}\n    washedNodeIds={new Set<number>()}\n    reducedMotion\n    busyActions={{}}\n    rowErrors={{}}\n    onSyncNode={fn()}\n    onRequestRestart={fn()}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <LiveFleetList",
+            {
+              "kind": "attr",
+              "arg": "rows",
+              "text": "\n    rows={buildSortedFleetRows(MOCK_NODES, metricsById)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "totalNodesCount",
+              "text": "\n    totalNodesCount={MOCK_NODES.length}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "enabledNodesCount",
+              "text": "\n    enabledNodesCount={MOCK_NODES.filter((n) => n.enabled).length}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "scope",
+              "text": "\n    scope=\"all\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onScopeChange",
+              "text": "\n    onScopeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "washedNodeIds",
+              "text": "\n    washedNodeIds={new Set<number>()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "reducedMotion",
+              "text": "\n    reducedMotion",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "busyActions",
+              "text": "\n    busyActions={{}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "rowErrors",
+              "text": "\n    rowErrors={{}}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSyncNode",
+              "text": "\n    onSyncNode={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRequestRestart",
+              "text": "\n    onRequestRestart={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "rows",
+                "totalNodesCount",
+                "enabledNodesCount",
+                "scope",
+                "onScopeChange",
+                "washedNodeIds",
+                "reducedMotion",
+                "busyActions",
+                "rowErrors",
+                "onSyncNode",
+                "onRequestRestart"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `metricsById` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
