@@ -3,7 +3,6 @@ package server
 import (
 	"bufio"
 	"context"
-	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -131,8 +130,8 @@ func TestStreamSSELoopCheckExpiryOutcomes(t *testing.T) {
 			hub,
 			client,
 			func() time.Time { return now },
-			func(context.Context, time.Time) (time.Time, bool, error) {
-				return time.Time{}, false, nil
+			func(context.Context, time.Time) (time.Time, sseSessionCheckStatus) {
+				return time.Time{}, sseSessionCheckExpired
 			},
 		)
 		assert.Contains(t, rec.Body.String(), "event: session_expired")
@@ -155,8 +154,8 @@ func TestStreamSSELoopCheckExpiryOutcomes(t *testing.T) {
 			hub,
 			client,
 			func() time.Time { return now },
-			func(context.Context, time.Time) (time.Time, bool, error) {
-				return time.Time{}, false, errors.New("temporary db outage")
+			func(context.Context, time.Time) (time.Time, sseSessionCheckStatus) {
+				return time.Time{}, sseSessionCheckFailed
 			},
 		)
 		assert.NotContains(t, rec.Body.String(), "event: session_expired")

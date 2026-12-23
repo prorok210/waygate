@@ -963,13 +963,7 @@ func (h *subHandler) checkDeviceAccess(w http.ResponseWriter, r *http.Request, t
 		return "", true
 	}
 	rawValues := r.Header.Values(HeaderHWID)
-	if h.deviceTracker == nil {
-		if len(rawValues) == 0 || strings.TrimSpace(rawValues[0]) == "" {
-			return "", h.checkMissingHWIDAccess(w, r, token, format)
-		}
-		return "", true
-	}
-	// Duplicate X-HWID headers are ambiguous and rejected fail-closed.
+	// Duplicate X-HWID headers are ambiguous and rejected fail-closed regardless of deviceTracker wiring.
 	if len(rawValues) > 1 {
 		writePlainError(w, r, http.StatusBadRequest, "duplicate X-HWID header\n")
 		return "", false
@@ -978,6 +972,9 @@ func (h *subHandler) checkDeviceAccess(w http.ResponseWriter, r *http.Request, t
 	// formats while browser HTML portal views remain accessible.
 	if len(rawValues) == 0 || strings.TrimSpace(rawValues[0]) == "" {
 		return "", h.checkMissingHWIDAccess(w, r, token, format)
+	}
+	if h.deviceTracker == nil {
+		return "", true
 	}
 	rawHWID := strings.TrimSpace(rawValues[0])
 	hwidHash, hwidPrefix, ok := sanitizeHWIDHeader(rawHWID)

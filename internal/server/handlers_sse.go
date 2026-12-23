@@ -15,7 +15,15 @@ import (
 
 const sseSessionCheckTimeout = 2 * time.Second
 
-type sseSessionExpiryCheck func(ctx context.Context, now time.Time) (nextExpiresAt time.Time, active bool, err error)
+type sseSessionCheckStatus uint8
+
+const (
+	sseSessionCheckExpired sseSessionCheckStatus = iota
+	sseSessionCheckActive
+	sseSessionCheckFailed
+)
+
+type sseSessionExpiryCheck func(ctx context.Context, now time.Time) (nextExpiresAt time.Time, status sseSessionCheckStatus)
 
 func (s *Server) routeEventsStream(w http.ResponseWriter, r *http.Request) {
 	ac, ok := s.requireAuth(w, r)
@@ -69,21 +77,21 @@ func (s *Server) makeSSESessionExpiryCheck(ac *auth.AuthContext) sseSessionExpir
 	tokenHash := ac.Session.TokenHash
 	sessionID := ac.Session.ID
 	adminID := ac.Admin.ID
-	return func(ctx context.Context, now time.Time) (time.Time, bool, error) {
+	return func(ctx context.Context, now time.Time) (time.Time, sseSessionCheckStatus) {
 		checkCtx, cancel := context.WithTimeout(ctx, sseSessionCheckTimeout)
 		defer cancel()
 		sess, err := s.store.GetSessionByTokenHash(checkCtx, tokenHash)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
-				return time.Time{}, false, nil
+				return time.Time{}, sseSessionCheckExpired
 			}
-			s.effectiveLogger().Warn("sse session expiry check failed; closing stream", "admin_id", adminID, "session_id", sessionID)
-			return time.Time{}, false, err
+			s.effectiveLogger().Warn("sse session expiry check failed; closing stream", "admin_id", adminID, "session_id", sessionID, "err", err)
+			return time.Time{}, sseSessionCheckFailed
 		}
 		if sess == nil || sess.ID != sessionID || sess.AdminID != adminID || !now.Before(sess.ExpiresAt) {
-			return time.Time{}, false, nil
+			return time.Time{}, sseSessionCheckExpired
 		}
-		return sess.ExpiresAt.UTC(), true, nil
+		return sess.ExpiresAt.UTC(), sseSessionCheckActive
 	}
 }
 
@@ -205,11 +213,11 @@ func (tr *sseExpiryTracker) handle(ctx context.Context, w http.ResponseWriter, r
 		writeSSESessionExpired(w, rc, "session_expired", frameTimeout)
 		return true
 	}
-	nextExp, active, err := tr.checkExpiry(ctx, now)
-	if err != nil {
+	nextExp, status := tr.checkExpiry(ctx, now)
+	if status == sseSessionCheckFailed {
 		return true
 	}
-	if !active || !now.Before(nextExp) {
+	if status != sseSessionCheckActive || !now.Before(nextExp) {
 		writeSSESessionExpired(w, rc, "session_expired", frameTimeout)
 		return true
 	}

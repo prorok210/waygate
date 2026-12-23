@@ -250,6 +250,13 @@ func TestHWIDEnforceModeRejectsMissingHWIDOnConfigFormats(t *testing.T) {
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format=vless", nil))
 		assert.Equal(t, http.StatusForbidden, rec.Code)
 		assert.Equal(t, HeaderHWID, rec.Header().Get("Vary"))
+
+		dupReq := httptest.NewRequest(http.MethodGet, "/s/"+p.SubToken+"?format=vless", nil)
+		dupReq.Header.Add(HeaderHWID, "")
+		dupReq.Header.Add(HeaderHWID, "device-2")
+		dupRec := httptest.NewRecorder()
+		h.ServeHTTP(dupRec, dupReq)
+		assert.Equal(t, http.StatusBadRequest, dupRec.Code)
 	})
 }
 

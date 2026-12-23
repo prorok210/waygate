@@ -909,7 +909,8 @@ func (m *MirrorServer) servePortHTTP(port int, w http.ResponseWriter, r *http.Re
 }
 
 func (m *MirrorServer) forwardOverTunnel(w http.ResponseWriter, r *http.Request, cm *compiledMirror, clientIP string) {
-	if _, _, err := validateMirrorHWIDHeader(r.Header); err != nil {
+	hwid, _, err := validateMirrorHWIDHeader(r.Header)
+	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
@@ -931,7 +932,7 @@ func (m *MirrorServer) forwardOverTunnel(w http.ResponseWriter, r *http.Request,
 	}
 	upReq.Host = cm.hostHeader
 
-	copyMirrorRequestHeaders(upReq.Header, r.Header)
+	copyMirrorRequestHeaders(upReq.Header, r.Header, hwid)
 	upReq.Header.Set("X-Waygate-Mirror-Origin", cm.canonicalOrigin)
 	upReq.Header.Set("X-Forwarded-Proto", "https")
 	upReq.Header.Set("X-Forwarded-Host", cm.hostHeader)
@@ -1344,7 +1345,7 @@ func validateMirrorHWIDHeader(src http.Header) (value string, present bool, err 
 	return trimmed, true, nil
 }
 
-func copyMirrorRequestHeaders(dst, src http.Header) {
+func copyMirrorRequestHeaders(dst, src http.Header, validatedHWID string) {
 	for _, key := range []string{
 		"Accept",
 		"Accept-Encoding",
@@ -1357,8 +1358,8 @@ func copyMirrorRequestHeaders(dst, src http.Header) {
 			dst.Add(key, v)
 		}
 	}
-	if hwid, present, err := validateMirrorHWIDHeader(src); err == nil && present {
-		dst.Set(headerHWID, hwid)
+	if validatedHWID != "" {
+		dst.Set(headerHWID, validatedHWID)
 	}
 }
 

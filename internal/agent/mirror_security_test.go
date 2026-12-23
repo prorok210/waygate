@@ -378,21 +378,31 @@ func TestMirrorServerReconnectFlushAndSyncEpochHeaders(t *testing.T) {
 func TestMirrorServerHWIDForwardingValidationAndCacheBypass(t *testing.T) {
 	t.Parallel()
 
-	// Direct unit check on copyMirrorRequestHeaders.
+	// Direct unit check on copyMirrorRequestHeaders using validated HWID.
 	dst := make(http.Header)
 	src := make(http.Header)
 	src.Set(headerHWID, "  device-unit-01  ")
-	copyMirrorRequestHeaders(dst, src)
+	hwid, present, err := validateMirrorHWIDHeader(src)
+	require.NoError(t, err)
+	require.True(t, present)
+	copyMirrorRequestHeaders(dst, src, hwid)
 	assert.Equal(t, "device-unit-01", dst.Get(headerHWID))
 
-	for _, bad := range []http.Header{
-		{headerHWID: {"dup-1", "dup-2"}},
-		{headerHWID: {"bad\x00value"}},
-		{headerHWID: {"bad\nvalue"}},
-		{headerHWID: {strings.Repeat("x", maxMirrorHWIDHeaderLen+1)}},
+	for _, badVals := range [][]string{
+		{"dup-1", "dup-2"},
+		{"bad\x00value"},
+		{"bad\nvalue"},
+		{strings.Repeat("x", maxMirrorHWIDHeaderLen+1)},
 	} {
+		bad := make(http.Header)
+		for _, v := range badVals {
+			bad.Add(headerHWID, v)
+		}
+		badHWID, _, badErr := validateMirrorHWIDHeader(bad)
+		require.Error(t, badErr)
+		assert.Empty(t, badHWID)
 		cleanDst := make(http.Header)
-		copyMirrorRequestHeaders(cleanDst, bad)
+		copyMirrorRequestHeaders(cleanDst, bad, badHWID)
 		assert.Empty(t, cleanDst.Values(headerHWID))
 	}
 
@@ -428,7 +438,7 @@ func TestMirrorServerHWIDForwardingValidationAndCacheBypass(t *testing.T) {
 	})
 	defer ms.Close(context.Background())
 
-	_, err := ms.Apply(context.Background(), []proto.MirrorSyncItem{
+	_, err = ms.Apply(context.Background(), []proto.MirrorSyncItem{
 		{ID: 301, Domain: "hwid-mirror.example.com", ListenPort: port, CertPEM: cert, KeyPEM: key, SubPrefix: "s"},
 	})
 	require.NoError(t, err)
