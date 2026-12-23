@@ -29,6 +29,8 @@ export const Populated = meta.story({
   play: async ({ canvas }) => {
     await expect(await canvas.findByText('ci-cluster-sync')).toBeVisible();
     await expect(canvas.getByText('wg_pat_CI01ab…')).toBeVisible();
+    await expect(canvas.getByText('Operator')).toBeVisible();
+    await expect(canvas.getByText('Viewer')).toBeVisible();
     await expect(canvas.getByText('metrics-scraper')).toBeVisible();
   },
 });

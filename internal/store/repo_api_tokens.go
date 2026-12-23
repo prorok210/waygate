@@ -10,7 +10,7 @@ import (
 )
 
 //nolint:gosec // SQL column list, not hardcoded credentials
-const apiTokenSelectColumns = `id, admin_id, name, token_prefix, token_hash, scopes, allowed_cidrs, expires_at, last_used_at, revoked_at, created_at`
+const apiTokenSelectColumns = `id, admin_id, name, token_prefix, token_hash, role, scopes, allowed_cidrs, expires_at, last_used_at, revoked_at, created_at`
 
 func scanAPIToken(scanner pgx.Row) (*APIToken, error) {
 	var tok APIToken
@@ -22,6 +22,7 @@ func scanAPIToken(scanner pgx.Row) (*APIToken, error) {
 		&tok.Name,
 		&tok.TokenPrefix,
 		&tok.TokenHash,
+		&tok.Role,
 		&scopes,
 		&cidrs,
 		&tok.ExpiresAt,
@@ -54,6 +55,13 @@ func (s *Store) CreateAPIToken(ctx context.Context, tok *APIToken) error {
 	if tok == nil || tok.AdminID <= 0 || strings.TrimSpace(tok.Name) == "" || tok.TokenPrefix == "" || tok.TokenHash == "" {
 		return fmt.Errorf("%w: admin_id, name, token_prefix, and token_hash are required", ErrInvalidInput)
 	}
+	role := strings.ToLower(strings.TrimSpace(tok.Role))
+	if role == "" {
+		role = AdminRoleOwner
+	}
+	if !ValidAdminRole(role) {
+		return fmt.Errorf("%w: invalid api token role", ErrInvalidInput)
+	}
 	scopes := tok.Scopes
 	if scopes == nil {
 		scopes = []string{}
@@ -73,13 +81,14 @@ func (s *Store) CreateAPIToken(ctx context.Context, tok *APIToken) error {
 	var id int64
 	err := s.pool.QueryRow(ctx, `
 		INSERT INTO api_tokens(
-			admin_id, name, token_prefix, token_hash, scopes, allowed_cidrs, expires_at, created_at
-		) VALUES($1, $2, $3, $4, $5, $6, $7, $8)
+			admin_id, name, token_prefix, token_hash, role, scopes, allowed_cidrs, expires_at, created_at
+		) VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		RETURNING id`,
 		tok.AdminID,
 		strings.TrimSpace(tok.Name),
 		tok.TokenPrefix,
 		tok.TokenHash,
+		role,
 		scopes,
 		cidrs,
 		exp,
@@ -89,6 +98,7 @@ func (s *Store) CreateAPIToken(ctx context.Context, tok *APIToken) error {
 		return mapDBError("store: create api token", err)
 	}
 	tok.ID = id
+	tok.Role = role
 	tok.Scopes = scopes
 	tok.AllowedCIDRs = cidrs
 	tok.ExpiresAt = exp

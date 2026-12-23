@@ -1,12 +1,14 @@
 package server
 
 import (
-	"context"
+	"fmt"
+	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/auth"
-	"github.com/prorok210/waygate/internal/server/gen"
 	"github.com/prorok210/waygate/internal/store"
 )
 
@@ -15,6 +17,60 @@ const (
 	maxSearchLimit     = 20
 	maxSearchQueryLen  = 128
 )
+
+// SearchNodeDTO is a compact node search hit.
+type SearchNodeDTO struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Endpoint string `json:"endpoint"`
+	CoreType string `json:"core_type"`
+	Enabled  bool   `json:"enabled"`
+}
+
+// SearchChainDTO is a compact routing chain search hit.
+type SearchChainDTO struct {
+	ID        int64  `json:"id"`
+	Name      string `json:"name"`
+	Label     string `json:"label"`
+	EntryPort int    `json:"entry_port"`
+	HopCount  int    `json:"hop_count"`
+	Enabled   bool   `json:"enabled"`
+}
+
+// SearchGatewayDTO is a compact external gateway search hit.
+type SearchGatewayDTO struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Protocol string `json:"protocol"`
+	Endpoint string `json:"endpoint"`
+}
+
+// SearchUserDTO is a compact VPN user search hit.
+type SearchUserDTO struct {
+	ID          int64  `json:"id"`
+	Username    string `json:"username"`
+	DisplayName string `json:"display_name"`
+	Status      string `json:"status"`
+}
+
+// SearchSubscriptionDTO is a compact subscription search hit.
+type SearchSubscriptionDTO struct {
+	ID       int64  `json:"id"`
+	UserID   int64  `json:"user_id"`
+	Username string `json:"username"`
+	Name     string `json:"name"`
+	Status   string `json:"status"`
+}
+
+// SearchResponse is returned by GET /api/v1/search.
+type SearchResponse struct {
+	Query         string                  `json:"query"`
+	Nodes         []SearchNodeDTO         `json:"nodes"`
+	Chains        []SearchChainDTO        `json:"chains"`
+	Gateways      []SearchGatewayDTO      `json:"gateways"`
+	Users         []SearchUserDTO         `json:"users"`
+	Subscriptions []SearchSubscriptionDTO `json:"subscriptions"`
+}
 
 func searchScopesForAuth(ac *auth.AuthContext) (store.SearchOptions, bool) {
 	if ac == nil || !ac.IsPAT {
@@ -37,50 +93,81 @@ func searchScopesForAuth(ac *auth.AuthContext) (store.SearchOptions, bool) {
 	return opts, hasAny
 }
 
-func (s *Server) searchEntitiesStrict(ctx context.Context, ac *auth.AuthContext, params gen.SearchEntitiesParams) (gen.SearchEntitiesResponseObject, error) {
+func singleQueryParam(values url.Values, name string) (string, bool, error) {
+	rawVals, ok := values[name]
+	if !ok || len(rawVals) == 0 {
+		return "", false, nil
+	}
+	if len(rawVals) > 1 {
+		return "", false, fmt.Errorf("duplicate query parameter %q", name)
+	}
+	return rawVals[0], true, nil
+}
+
+func (s *Server) routeSearchEntities(w http.ResponseWriter, r *http.Request) {
+	ac, ok := s.requireAuth(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeMethodNotAllowed(w, http.MethodGet)
+		return
+	}
 	opts, allowed := searchScopesForAuth(ac)
 	if !allowed {
-		return gen.SearchEntities403JSONResponse{
-			ForbiddenJSONResponse: forbiddenErr("insufficient_scope", "API token lacks any read scope required for search"),
-		}, nil
+		writeError(w, http.StatusForbidden, "insufficient_scope", "API token lacks any read scope required for search")
+		return
 	}
 
+	values := r.URL.Query()
+	rawQ, hasQ, err := singleQueryParam(values, "q")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
+	}
 	var q string
-	if params.Q != nil {
-		q = strings.TrimSpace(*params.Q)
+	if hasQ {
+		q = strings.TrimSpace(rawQ)
 	}
 	if utf8.RuneCountInString(q) > maxSearchQueryLen {
-		return gen.SearchEntities400JSONResponse{
-			BadRequestJSONResponse: badReqErr("search query exceeds 128 characters"),
-		}, nil
+		writeError(w, http.StatusBadRequest, "bad_request", "search query exceeds 128 characters")
+		return
+	}
+
+	rawLimit, hasLimit, err := singleQueryParam(values, "limit")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "bad_request", err.Error())
+		return
 	}
 	limit := defaultSearchLimit
-	if params.Limit != nil {
-		if *params.Limit < 1 || *params.Limit > maxSearchLimit {
-			return gen.SearchEntities400JSONResponse{
-				BadRequestJSONResponse: badReqErr("limit must be between 1 and 20"),
-			}, nil
+	if hasLimit && strings.TrimSpace(rawLimit) != "" {
+		parsed, convErr := strconv.Atoi(strings.TrimSpace(rawLimit))
+		if convErr != nil || parsed < 1 || parsed > maxSearchLimit {
+			writeError(w, http.StatusBadRequest, "bad_request", "limit must be between 1 and 20")
+			return
 		}
-		limit = *params.Limit
+		limit = parsed
 	}
 
 	opts.Query = q
 	opts.Limit = limit
-	res, err := s.store.Search(ctx, opts)
+	res, err := s.store.Search(r.Context(), opts)
 	if err != nil {
-		return nil, err
+		s.effectiveLogger().ErrorContext(r.Context(), "search query failed", "error", err)
+		writeError(w, http.StatusInternalServerError, "internal_error", "failed to search entities")
+		return
 	}
-	return gen.SearchEntities200JSONResponse(toSearchResponse(q, res)), nil
+	writeJSON(w, http.StatusOK, toSearchResponse(q, res))
 }
 
-func toSearchResponse(query string, res *store.SearchResults) gen.SearchResponse {
-	out := gen.SearchResponse{
+func toSearchResponse(query string, res *store.SearchResults) SearchResponse {
+	out := SearchResponse{
 		Query:         query,
-		Nodes:         make([]gen.SearchNodeDTO, 0, len(res.Nodes)),
-		Chains:        make([]gen.SearchChainDTO, 0, len(res.Chains)),
-		Gateways:      make([]gen.SearchGatewayDTO, 0, len(res.Gateways)),
-		Users:         make([]gen.SearchUserDTO, 0, len(res.Users)),
-		Subscriptions: make([]gen.SearchSubscriptionDTO, 0, len(res.Subscriptions)),
+		Nodes:         make([]SearchNodeDTO, 0, len(res.Nodes)),
+		Chains:        make([]SearchChainDTO, 0, len(res.Chains)),
+		Gateways:      make([]SearchGatewayDTO, 0, len(res.Gateways)),
+		Users:         make([]SearchUserDTO, 0, len(res.Users)),
+		Subscriptions: make([]SearchSubscriptionDTO, 0, len(res.Subscriptions)),
 	}
 	for _, n := range res.Nodes {
 		endpoint := n.PublicIPv4
@@ -90,8 +177,8 @@ func toSearchResponse(query string, res *store.SearchResults) gen.SearchResponse
 		if endpoint == "" {
 			endpoint = n.AgentAddr
 		}
-		out.Nodes = append(out.Nodes, gen.SearchNodeDTO{
-			Id:       n.ID,
+		out.Nodes = append(out.Nodes, SearchNodeDTO{
+			ID:       n.ID,
 			Name:     n.Name,
 			Endpoint: endpoint,
 			CoreType: n.CoreType,
@@ -99,8 +186,8 @@ func toSearchResponse(query string, res *store.SearchResults) gen.SearchResponse
 		})
 	}
 	for _, c := range res.Chains {
-		out.Chains = append(out.Chains, gen.SearchChainDTO{
-			Id:        c.ID,
+		out.Chains = append(out.Chains, SearchChainDTO{
+			ID:        c.ID,
 			Name:      c.Name,
 			Label:     c.Label,
 			EntryPort: c.EntryPort,
@@ -109,25 +196,25 @@ func toSearchResponse(query string, res *store.SearchResults) gen.SearchResponse
 		})
 	}
 	for _, gw := range res.Gateways {
-		out.Gateways = append(out.Gateways, gen.SearchGatewayDTO{
-			Id:       gw.ID,
+		out.Gateways = append(out.Gateways, SearchGatewayDTO{
+			ID:       gw.ID,
 			Name:     gw.Name,
 			Protocol: gw.Protocol,
 			Endpoint: gw.LastProbeEgress,
 		})
 	}
 	for _, u := range res.Users {
-		out.Users = append(out.Users, gen.SearchUserDTO{
-			Id:          u.ID,
+		out.Users = append(out.Users, SearchUserDTO{
+			ID:          u.ID,
 			Username:    u.Username,
 			DisplayName: u.DisplayName,
 			Status:      u.Status,
 		})
 	}
 	for _, sub := range res.Subscriptions {
-		out.Subscriptions = append(out.Subscriptions, gen.SearchSubscriptionDTO{
-			Id:       sub.ID,
-			UserId:   sub.UserID,
+		out.Subscriptions = append(out.Subscriptions, SearchSubscriptionDTO{
+			ID:       sub.ID,
+			UserID:   sub.UserID,
 			Username: sub.Username,
 			Name:     sub.Name,
 			Status:   sub.Status,

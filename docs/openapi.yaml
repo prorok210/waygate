@@ -11,9 +11,15 @@ info:
     encryption at rest, and security headers, see [`docs/SECURITY_MODEL.md`](SECURITY_MODEL.md).
 
     Request JSON bodies are capped at 1 MiB, reject unknown fields and trailing
-    tokens, and use UTC RFC 3339 timestamps. Authentication uses the
+    tokens, and use UTC RFC 3339 timestamps. Interactive authentication uses the
     `waygate_session` cookie (`HttpOnly; SameSite=Strict; Path=/`), with
     same-origin checks and `X-Waygate-CSRF` required on unsafe authenticated requests.
+    Programmatic automation on allow-listed endpoints also accepts scoped personal
+    access tokens (`apiTokenBearer`: `Authorization: Bearer wg_pat_...`), bounded by
+    both an RBAC role ceiling (`owner`/`operator`/`viewer`), explicit permission scopes,
+    and optional CIDR allowlists (CSRF is not used with Bearer PATs). Privileged auth,
+    admin, token-management, settings, PKI revocation, and raw/template node config
+    routes strictly deny PATs.
 
 servers:
   - url: /
@@ -23,7 +29,7 @@ tags:
   - name: Health
     description: Control-plane liveness, PostgreSQL readiness (`/api/v1/ready`), and build metadata.
   - name: Auth
-    description: Admin authentication, TOTP 2FA, session management, and password rotation.
+    description: Admin authentication (password, TOTP 2FA, WebAuthn passkeys), session management, step-up verification, scoped API tokens (`wg_pat_*`), and password rotation.
   - name: Cores
     description: Registered proxy/relay core drivers, capabilities, and configuration field schemas.
   - name: Nodes
@@ -31,7 +37,7 @@ tags:
   - name: Users
     description: VPN user accounts (owners) and per-user subscription summaries.
   - name: Subscriptions
-    description: VPN device profiles (subscriptions), VLESS UUIDs, tokens, quotas, and subscription links.
+    description: VPN device profiles (subscriptions), reusable access groups (squads), bulk operations, optional HWID device bindings, VLESS UUIDs, tokens, quotas, and subscription links.
   - name: Metrics
     description: Node health summary, aggregated time-series metrics, and real-time SSE event stream (`/api/v1/events/stream`).
   - name: Alerts
@@ -40,9 +46,11 @@ tags:
     description: Standalone external proxy gateways (`vless`, `vmess`, `trojan`, `shadowsocks`, `socks`, `http`, `wireguard`) with isolated node probing.
   - name: Chains
     description: >-
-      Multi-hop proxy routing chains (1..16 polymorphic node and external gateway hops over IPv4, IPv6,
-      dual-stack prefer, Private/Overlay `wg0`, or `auto`) with cluster reconciliation and stepwise
-      probing.
+      Multi-hop proxy routing chains (1..16 polymorphic node and external gateway hops with failover/`urltest`
+      pools and multi-protocol transit over IPv4, IPv6, dual-stack prefer, Private/Overlay `wg0`, or `auto`),
+      dry-run topology validation, cluster reconciliation, and stepwise probing.
+  - name: Routing
+    description: Reusable core-aware routing profiles (Xray L7 / HAProxy L4) and per-node routing profile bindings.
   - name: IP Management
     description: Public IPv4/IPv6 health probes and host-detected IP drift monitoring.
   - name: Providers
@@ -58,7 +66,7 @@ tags:
   - name: Audit
     description: Immutable sanitized operator audit trail.
   - name: Operations
-    description: Notification test delivery and PostgreSQL database status inspection.
+    description: Cross-entity search, notification test delivery, PostgreSQL database status, proxy/TLS self-check, and encryption health diagnostics.
 
 paths:
   /api/v1/health:
@@ -183,6 +191,8 @@ paths:
       tags: [Auth]
       operationId: logout
       summary: Revoke current session and clear cookies
+      description: >-
+        Revokes the caller's active session and clears session/CSRF cookies. Requires any authenticated role (`viewer+`); denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -872,8 +882,11 @@ paths:
       tags: [Cores]
       operationId: listCores
       summary: List registered proxy and relay core drivers
+      description: >-
+        Returns registered proxy/relay core drivers, capabilities, and field schemas. Requires `viewer+` (PAT scope: `read:nodes`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       responses:
         "200":
           description: Registered core drivers with capabilities, default configs, and field metadata.
@@ -891,8 +904,11 @@ paths:
       tags: [Nodes]
       operationId: listNodes
       summary: List cluster nodes
+      description: >-
+        Lists cluster nodes with runtime, tunnel, and drift status (filtered optionally by `enabled`). Requires `viewer+` (PAT scope: `read:nodes`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - name: enabled
           in: query
@@ -917,9 +933,12 @@ paths:
       tags: [Nodes]
       operationId: createNode
       summary: Register a new cluster node
+      description: >-
+        Registers a new managed cluster node. Requires `operator+` (`owner`, `allow_unsafe_raw_config`, and step-up for `config_mode: raw`; PAT scope: `write:nodes`, managed mode only).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       requestBody:
         required: true
         content:
@@ -953,6 +972,8 @@ paths:
       tags: [Nodes]
       operationId: listNodeJoinTokens
       summary: List one-time node reverse-tunnel enrollment tokens and tunnel listener metadata
+      description: >-
+        Lists secret-free metadata for one-time reverse-tunnel enrollment tokens and tunnel settings. Requires `viewer+`; denied for PATs.
       security:
         - sessionCookie: []
       responses:
@@ -1013,6 +1034,8 @@ paths:
       tags: [Nodes]
       operationId: revokeNodeJoinToken
       summary: Revoke an unused node join token
+      description: >-
+        Revokes an unused one-time reverse-tunnel node join token. Requires `operator+`; denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1132,6 +1155,7 @@ paths:
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/NodeId"
       requestBody:
@@ -1167,9 +1191,12 @@ paths:
       tags: [Nodes]
       operationId: deleteNode
       summary: Delete a cluster node
+      description: >-
+        Deletes a cluster node and associated metadata. Requires `operator+` (`owner`, `allow_unsafe_raw_config`, and step-up for `config_mode: raw`; PAT scope: `write:nodes`, managed mode only).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/NodeId"
       responses:
@@ -1303,6 +1330,7 @@ paths:
         `core_running`) best-effort and emits an SSE `node_status` update.
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/NodeId"
       responses:
@@ -1338,6 +1366,7 @@ paths:
         (`core_type=singbox`) whose matching release assets expose verified 64-character hex SHA-256 digests.
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/NodeId"
         - name: core_type
@@ -1386,8 +1415,11 @@ paths:
       tags: [Nodes]
       operationId: getNodeHostInfo
       summary: Query live host telemetry from a node's mTLS agent
+      description: >-
+        Queries live host hardware, OS, and network telemetry from the node agent over mTLS. Requires `viewer+` (PAT scope: `read:nodes`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/NodeId"
       responses:
@@ -1415,8 +1447,11 @@ paths:
       tags: [Nodes]
       operationId: getNodeDetail
       summary: Get aggregated node detail view (DNS provider, active core status, mTLS cert, chains, metrics)
+      description: >-
+        Returns aggregated node detail including bound DNS provider, active core state, mTLS cert metadata, chains, metrics, and IP checks. Requires `viewer+` (PAT scope: `read:nodes`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/NodeId"
       responses:
@@ -1643,6 +1678,8 @@ paths:
       tags: [Nodes]
       operationId: resetNodeConfig
       summary: Reset node config_mode to managed and clear stored template/raw overrides
+      description: >-
+        Resets node `config_mode` back to `managed` and clears stored template/raw overrides. Requires `operator+` (`owner`, `allow_unsafe_raw_config`, and step-up when resetting from `raw`); denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1690,6 +1727,7 @@ paths:
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/NodeId"
       requestBody:
@@ -1729,9 +1767,12 @@ paths:
       tags: [Nodes]
       operationId: syncNode
       summary: Render and push active core configuration to a node
+      description: >-
+        Renders and pushes the active proxy core configuration to a node over mTLS with dry-run validation and rollback. Requires `operator+` (`owner`, `allow_unsafe_raw_config`, and step-up for `raw` nodes; PAT scope: `write:nodes`, managed mode only).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/NodeId"
       requestBody:
@@ -1771,9 +1812,12 @@ paths:
       tags: [Nodes]
       operationId: restartNode
       summary: Restart active core service on a node
+      description: >-
+        Restarts the active core service on a node over mTLS. Requires `operator+` (PAT scope: `write:nodes`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/NodeId"
       requestBody:
@@ -1813,8 +1857,11 @@ paths:
       tags: [Nodes]
       operationId: listNodeTLSCerts
       summary: List managed ACME TLS certificates associated with a node
+      description: >-
+        Lists managed ACME TLS certificates associated with a node. Requires `viewer+` (PAT scope: `read:nodes`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/NodeId"
       responses:
@@ -1838,6 +1885,8 @@ paths:
       tags: [Nodes]
       operationId: renewNodeTLSCert
       summary: Manually issue or renew a node-scoped ACME TLS certificate and sync to agent
+      description: >-
+        Manually issues or renews a node-scoped ACME TLS certificate and syncs it to the agent. Requires `operator+`; denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -1920,6 +1969,7 @@ paths:
         disruption impact metadata and any prior apply failure.
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       responses:
         "200":
           description: Current pending structural changes across enabled cluster nodes.
@@ -1944,6 +1994,7 @@ paths:
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       requestBody:
         required: false
         content:
@@ -1977,8 +2028,11 @@ paths:
       tags: [Users]
       operationId: listUsers
       summary: List VPN user accounts with subscription summaries
+      description: >-
+        Lists VPN user accounts with aggregated subscription counts and traffic totals. Requires `viewer+` (PAT scope: `read:users`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - name: status
           in: query
@@ -2036,6 +2090,7 @@ paths:
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       requestBody:
         required: true
         content:
@@ -2079,6 +2134,7 @@ paths:
         `vless_uuid`, and `chains[].client_uuid`) are masked.
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/UserId"
       responses:
@@ -2106,6 +2162,7 @@ paths:
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/UserId"
       requestBody:
@@ -2145,9 +2202,12 @@ paths:
       tags: [Users]
       operationId: deleteUser
       summary: Delete a VPN user account and all owned subscriptions
+      description: >-
+        Deletes a VPN user account and cascades to all owned subscriptions. Requires `operator+` (PAT scope: `write:users`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/UserId"
       responses:
@@ -2184,6 +2244,7 @@ paths:
         (`sub_token`, `sub_url`, `mirror_urls`, `vless_uuid`, and chain `client_uuid`) are masked.
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - name: user_id
           in: query
@@ -2242,6 +2303,7 @@ paths:
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       requestBody:
         required: true
         content:
@@ -2286,6 +2348,7 @@ paths:
         (`sub_token`, `sub_url`, `mirror_urls`, `vless_uuid`, and chain `client_uuid`) are masked.
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/SubscriptionId"
       responses:
@@ -2314,6 +2377,7 @@ paths:
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/SubscriptionId"
       requestBody:
@@ -2353,9 +2417,12 @@ paths:
       tags: [Subscriptions]
       operationId: deleteSubscription
       summary: Delete a VPN subscription
+      description: >-
+        Deletes a VPN subscription profile and marks pending cluster reconciliation. Requires `operator+` (PAT scope: `write:subscriptions`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/SubscriptionId"
       responses:
@@ -2398,6 +2465,7 @@ paths:
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/SubscriptionId"
       requestBody:
@@ -2434,6 +2502,7 @@ paths:
       description: Returns subscription links and an inline SVG QR code. Requires `operator` or `owner` role (`viewer` receives `403 forbidden`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/SubscriptionId"
       responses:
@@ -2459,9 +2528,12 @@ paths:
       tags: [Subscriptions]
       operationId: bulkUpdateSubscriptions
       summary: Execute a bounded atomic bulk action over up to 200 subscriptions
+      description: >-
+        Atomically applies an access-group, chain, expiry, traffic-reset, or status update to up to 200 subscriptions. Requires `operator+` (PAT scope: `write:subscriptions`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       requestBody:
         required: true
         content:
@@ -2493,8 +2565,11 @@ paths:
       tags: [Subscriptions]
       operationId: listSubscriptionDevices
       summary: List hashed HWID devices observed for a subscription
+      description: >-
+        Lists hashed HWID device bindings recorded for a subscription without exposing raw identifiers. Requires `viewer+` (PAT scope: `read:subscriptions`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/SubscriptionId"
       responses:
@@ -2518,9 +2593,12 @@ paths:
       tags: [Subscriptions]
       operationId: deleteSubscriptionDevice
       summary: Revoke a recorded HWID device binding for a subscription
+      description: >-
+        Removes a recorded HWID device binding slot from a subscription. Requires `operator+` (PAT scope: `write:subscriptions`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/SubscriptionId"
         - name: deviceId
@@ -2553,8 +2631,11 @@ paths:
       tags: [Subscriptions]
       operationId: listAccessGroups
       summary: List reusable access groups (squads)
+      description: >-
+        Lists reusable access groups (squads) with default quota settings and chain bindings. Requires `viewer+` (PAT scope: `read:subscriptions`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       responses:
         "200":
           description: Access groups ordered by name.
@@ -2570,9 +2651,12 @@ paths:
       tags: [Subscriptions]
       operationId: createAccessGroup
       summary: Create a reusable access group
+      description: >-
+        Creates a reusable access group (squad) and marks cluster pending state updated. Requires `operator+` (PAT scope: `write:subscriptions`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       requestBody:
         required: true
         content:
@@ -2602,8 +2686,11 @@ paths:
       tags: [Subscriptions]
       operationId: getAccessGroup
       summary: Get an access group by ID
+      description: >-
+        Returns a single access group (squad) by ID. Requires `viewer+` (PAT scope: `read:subscriptions`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - name: id
           in: path
@@ -2631,9 +2718,12 @@ paths:
       tags: [Subscriptions]
       operationId: updateAccessGroup
       summary: Update an access group and propagate chain membership changes
+      description: >-
+        Partially updates an access group and invalidates cached member subscription tokens. Requires `operator+` (PAT scope: `write:subscriptions`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       parameters:
         - name: id
           in: path
@@ -2671,9 +2761,12 @@ paths:
       tags: [Subscriptions]
       operationId: deleteAccessGroup
       summary: Delete an unassigned access group
+      description: >-
+        Deletes an unassigned access group (`409` if still referenced by subscriptions). Requires `operator+` (PAT scope: `write:subscriptions`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       parameters:
         - name: id
           in: path
@@ -2707,8 +2800,11 @@ paths:
       tags: [Operations]
       operationId: searchEntities
       summary: Bounded RBAC/PAT-scoped server-side search across cluster entities
+      description: >-
+        Runs bounded server-side search across nodes, chains, gateways, users, and subscriptions (rejects duplicate query params). Requires `viewer+` (PAT requires at least one matching `read:*` scope).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - name: q
           in: query
@@ -2745,8 +2841,11 @@ paths:
       tags: [Metrics]
       operationId: getMetricsSummary
       summary: Get cluster-wide health and metrics summary
+      description: >-
+        Returns cluster-wide node health, active alert count, and user/subscription totals. Requires `viewer+` (PAT scope: `read:metrics`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       responses:
         "200":
           description: Cluster summary with latest per-node telemetry.
@@ -2764,8 +2863,11 @@ paths:
       tags: [Metrics]
       operationId: getMetricsTimeseries
       summary: Get bucketed time-series metrics for a node
+      description: >-
+        Returns bucketed CPU, memory, network, disk, load, and active-user time series for a node. Requires `viewer+` (PAT scope: `read:metrics`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - name: node_id
           in: query
@@ -2802,8 +2904,11 @@ paths:
       tags: [Alerts]
       operationId: listAlertRules
       summary: List alert rules
+      description: >-
+        Lists configured built-in and custom threshold alert rules. Requires `viewer+` (PAT scope: `read:alerts`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       responses:
         "200":
           description: Alert rules list.
@@ -2819,6 +2924,8 @@ paths:
       tags: [Alerts]
       operationId: createAlertRule
       summary: Create an alert rule
+      description: >-
+        Creates a custom threshold alert rule. Requires `operator+`; denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -2890,6 +2997,8 @@ paths:
       tags: [Alerts]
       operationId: deleteAlertRule
       summary: Delete an alert rule
+      description: >-
+        Deletes a custom alert rule. Requires `operator+`; denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -2920,8 +3029,11 @@ paths:
       tags: [Alerts]
       operationId: listAlertEvents
       summary: List alert events
+      description: >-
+        Lists firing and resolved alert events with rule and node metadata. Requires `viewer+` (PAT scope: `read:alerts`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - name: state
           in: query
@@ -2964,6 +3076,7 @@ paths:
       description: Returns currently active duration and `until_resolved` mutes enriched with rule and node names.
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       responses:
         "200":
           description: Active alert mutes list.
@@ -3160,8 +3273,11 @@ paths:
       tags: [Routing]
       operationId: listRoutingProfiles
       summary: List reusable routing profiles
+      description: >-
+        Lists reusable core-aware routing profiles (Xray L7 / HAProxy L4). Requires `viewer+` (PAT scope: `read:chains`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       responses:
         "200":
           description: List of routing profiles.
@@ -3177,9 +3293,12 @@ paths:
       tags: [Routing]
       operationId: createRoutingProfile
       summary: Create a reusable routing profile
+      description: >-
+        Creates a reusable routing profile. Requires `operator+` (PAT scope: `write:chains`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       requestBody:
         required: true
         content:
@@ -3215,8 +3334,11 @@ paths:
       tags: [Routing]
       operationId: getRoutingProfile
       summary: Get a routing profile by ID
+      description: >-
+        Returns a single routing profile by ID. Requires `viewer+` (PAT scope: `read:chains`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       responses:
         "200":
           description: Routing profile.
@@ -3232,9 +3354,12 @@ paths:
       tags: [Routing]
       operationId: updateRoutingProfile
       summary: Update a routing profile
+      description: >-
+        Partially updates a routing profile and marks bound nodes pending reconciliation. Requires `operator+` (PAT scope: `write:chains`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       requestBody:
         required: true
         content:
@@ -3262,9 +3387,12 @@ paths:
       tags: [Routing]
       operationId: deleteRoutingProfile
       summary: Delete an unbound routing profile
+      description: >-
+        Deletes an unbound routing profile (`409` if bound to nodes). Requires `operator+` (PAT scope: `write:chains`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       responses:
         "204":
           description: Routing profile deleted.
@@ -3290,8 +3418,11 @@ paths:
       tags: [Nodes]
       operationId: listNodeRoutingProfiles
       summary: List routing profile bindings for a node
+      description: >-
+        Lists routing profile bindings attached to a node. Requires `viewer+` (PAT scope: `read:nodes`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       responses:
         "200":
           description: Node routing profile bindings ordered by priority.
@@ -3307,9 +3438,12 @@ paths:
       tags: [Nodes]
       operationId: replaceNodeRoutingProfiles
       summary: Replace routing profile bindings for a node
+      description: >-
+        Replaces the ordered set of routing profile bindings attached to a node. Requires `operator+` (PAT scope: `write:nodes`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       requestBody:
         required: true
         content:
@@ -3340,6 +3474,7 @@ paths:
       description: Returns secret-free metadata summaries and last probe state for all external gateways.
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       responses:
         "200":
           description: List of external gateways.
@@ -3355,6 +3490,8 @@ paths:
       tags: [Gateways]
       operationId: createGateway
       summary: Create an external gateway
+      description: >-
+        Creates a standalone external proxy gateway (credentials encrypted at rest). Requires `operator+`; denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3435,8 +3572,11 @@ paths:
       tags: [Gateways]
       operationId: getGateway
       summary: Get an external gateway by ID
+      description: >-
+        Returns secret-free external gateway metadata and latest probe status. Requires `viewer+` (PAT scope: `read:gateways`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/GatewayId"
       responses:
@@ -3458,6 +3598,8 @@ paths:
       tags: [Gateways]
       operationId: updateGateway
       summary: Update an external gateway
+      description: >-
+        Partially updates an external gateway configuration and marks dependent chains pending. Requires `operator+`; denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3529,6 +3671,8 @@ paths:
       tags: [Gateways]
       operationId: probeGateway
       summary: Probe an external gateway from a cluster node
+      description: >-
+        Probes an external gateway from a selected cluster node via its mTLS agent. Requires `operator+`; denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -3571,8 +3715,11 @@ paths:
       tags: [Chains]
       operationId: listChains
       summary: List routing chains
+      description: >-
+        Lists multi-hop routing chains and their ordered hop definitions. Requires `viewer+` (PAT scope: `read:chains`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       responses:
         "200":
           description: List of routing chains and their ordered hops.
@@ -3588,9 +3735,12 @@ paths:
       tags: [Chains]
       operationId: createChain
       summary: Create a routing chain
+      description: >-
+        Creates a multi-hop routing chain and marks cluster reconciliation pending. Requires `operator+` (PAT scope: `write:chains`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       requestBody:
         required: true
         content:
@@ -3626,8 +3776,11 @@ paths:
       tags: [Chains]
       operationId: getChain
       summary: Get a routing chain by ID
+      description: >-
+        Returns a single routing chain and its ordered hops by ID. Requires `viewer+` (PAT scope: `read:chains`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/ChainId"
       responses:
@@ -3649,9 +3802,12 @@ paths:
       tags: [Chains]
       operationId: updateChain
       summary: Update a routing chain
+      description: >-
+        Partially updates a routing chain and marks affected nodes pending reconciliation. Requires `operator+` (PAT scope: `write:chains`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/ChainId"
       requestBody:
@@ -3689,9 +3845,12 @@ paths:
       tags: [Chains]
       operationId: deleteChain
       summary: Delete a routing chain
+      description: >-
+        Deletes a routing chain and marks affected nodes pending reconciliation. Requires `operator+` (PAT scope: `write:chains`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/ChainId"
       responses:
@@ -3721,9 +3880,12 @@ paths:
       tags: [Chains]
       operationId: validateChainTopology
       summary: Dry-run validate a routing chain topology against the current cluster graph
+      description: >-
+        Dry-run compiles and validates a candidate routing chain topology against the current cluster graph without persisting changes. Requires `viewer+` (PAT scope: `read:chains`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       requestBody:
         required: true
         content:
@@ -3751,9 +3913,12 @@ paths:
       tags: [Chains]
       operationId: probeChain
       summary: Probe transit hops and optional gateway egress for a routing chain
+      description: >-
+        Runs stepwise transit-hop and optional egress probes for a routing chain. Requires `operator+` (PAT scope: `read:chains`).
       security:
         - sessionCookie: []
           csrfHeader: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/ChainId"
       requestBody:
@@ -3791,8 +3956,11 @@ paths:
       tags: [IP Management]
       operationId: listIPChecks
       summary: List public IP health probe records
+      description: >-
+        Lists recorded public IPv4/IPv6 health probe results. Requires `viewer+` (PAT scope: `read:metrics`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - name: node_id
           in: query
@@ -4439,6 +4607,8 @@ paths:
       tags: [Settings]
       operationId: getCoreSettings
       summary: Get global core transport defaults and default client subscription templates
+      description: >-
+        Returns global core transport defaults and default client subscription templates. Requires `viewer+`; denied for PATs.
       security:
         - sessionCookie: []
       responses:
@@ -4458,6 +4628,8 @@ paths:
       tags: [Settings]
       operationId: updateCoreSettings
       summary: Update global core transport defaults and default client subscription templates
+      description: >-
+        Updates global core transport defaults and default client subscription templates. Requires `owner`; denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -4492,6 +4664,8 @@ paths:
       tags: [Settings]
       operationId: getGeneralSettings
       summary: Get effective general profile and subscription settings
+      description: >-
+        Returns effective general profile and subscription URL settings. Requires `viewer+`; denied for PATs.
       security:
         - sessionCookie: []
       responses:
@@ -4509,6 +4683,8 @@ paths:
       tags: [Settings]
       operationId: updateGeneralSettings
       summary: Update general profile and subscription settings live
+      description: >-
+        Updates general profile and subscription URL settings live. Requires `owner`; denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -4541,6 +4717,8 @@ paths:
       tags: [Settings]
       operationId: getMirrorSettings
       summary: Get bound mirror DNS zones and deployment defaults
+      description: >-
+        Returns bound mirror DNS zones and deployment defaults. Requires `viewer+`; denied for PATs.
       security:
         - sessionCookie: []
       responses:
@@ -4560,6 +4738,8 @@ paths:
       tags: [Settings]
       operationId: updateMirrorSettings
       summary: Update bound mirror DNS zones and deployment defaults
+      description: >-
+        Updates bound mirror DNS zones and deployment defaults. Requires `owner`; denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -4594,6 +4774,8 @@ paths:
       tags: [Settings]
       operationId: getTelegramSettings
       summary: Get Telegram bot settings (token never returned)
+      description: >-
+        Returns Telegram alert/bot runtime settings (bot token is never returned). Requires `viewer+`; denied for PATs.
       security:
         - sessionCookie: []
       responses:
@@ -4651,6 +4833,8 @@ paths:
       tags: [Settings]
       operationId: getSubscriptionPageSettings
       summary: Get effective subscription landing page configuration
+      description: >-
+        Returns effective subscription landing page appearance and template settings. Requires `viewer+`; denied for PATs.
       security:
         - sessionCookie: []
       responses:
@@ -4704,6 +4888,8 @@ paths:
       tags: [Settings]
       operationId: previewSubscriptionPage
       summary: Render an HTML + CSP preview of the subscription landing page
+      description: >-
+        Renders a sandboxed HTML + CSP preview of the subscription landing page. Requires `operator+`; denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -4736,6 +4922,8 @@ paths:
       tags: [Settings]
       operationId: resetSubscriptionPageSettings
       summary: Reset database subscription page overrides back to default/file fallback
+      description: >-
+        Resets database subscription landing page overrides back to default/file fallback. Requires `owner`; denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -4768,8 +4956,11 @@ paths:
       tags: [Audit]
       operationId: listAuditLogs
       summary: Query immutable audit log entries
+      description: >-
+        Queries immutable sanitized operator audit log entries with optional actor/action filters. Requires `viewer+` (PAT scope: `read:audit`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - name: actor
           in: query
@@ -4937,6 +5128,7 @@ paths:
       description: Returns managed reverse-node subscription mirrors without exposing encrypted private keys.
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - name: node_id
           in: query
@@ -5016,6 +5208,8 @@ paths:
       tags: [Mirrors]
       operationId: preflightMirror
       summary: Run preflight readiness checks for a mirror configuration
+      description: >-
+        Runs DNS, host, and port readiness preflight checks for a candidate managed mirror configuration. Requires `operator+`; denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -5054,8 +5248,11 @@ paths:
       tags: [Mirrors]
       operationId: getMirror
       summary: Get a managed subscription mirror by ID
+      description: >-
+        Returns a managed subscription mirror configuration and health status by ID. Requires `viewer+` (PAT scope: `read:mirrors`).
       security:
         - sessionCookie: []
+        - apiTokenBearer: []
       parameters:
         - $ref: "#/components/parameters/MirrorId"
       responses:
@@ -5125,6 +5322,8 @@ paths:
       tags: [Mirrors]
       operationId: deleteMirror
       summary: Delete a managed subscription mirror
+      description: >-
+        Deletes a managed subscription mirror and cleans up its deployment state. Requires `operator+`; denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -5164,6 +5363,8 @@ paths:
       tags: [Mirrors]
       operationId: checkMirror
       summary: Trigger an immediate health check for a managed mirror
+      description: >-
+        Triggers an immediate health check against a managed subscription mirror. Requires `operator+`; denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -5196,6 +5397,8 @@ paths:
       tags: [Mirrors]
       operationId: renewMirror
       summary: Issue or renew an ACME TLS certificate for a managed mirror
+      description: >-
+        Issues or renews the ACME TLS certificate for a managed subscription mirror. Requires `operator+`; denied for PATs.
       security:
         - sessionCookie: []
           csrfHeader: []
@@ -5235,6 +5438,15 @@ components:
       in: header
       name: X-Waygate-CSRF
       description: Double-submit CSRF token matching the active session (required on all authenticated unsafe methods).
+    apiTokenBearer:
+      type: http
+      scheme: bearer
+      bearerFormat: wg_pat
+      description: >-
+        Scoped personal access token (`Authorization: Bearer wg_pat_...`) bound to an RBAC role
+        ceiling (`owner`/`operator`/`viewer`), least-privilege scopes, and optional CIDR allowlist.
+        Accepted only on allow-listed endpoints; strictly denied on auth, admin, API token,
+        settings, PKI revocation, and raw/template node config routes.
     webhookBearer:
       type: http
       scheme: bearer
@@ -6014,7 +6226,7 @@ components:
 
     APITokenDTO:
       type: object
-      required: [id, admin_id, name, token_prefix, scopes, allowed_cidrs, created_at]
+      required: [id, admin_id, name, token_prefix, role, scopes, allowed_cidrs, created_at]
       properties:
         id:
           type: integer
@@ -6030,6 +6242,11 @@ components:
         token_prefix:
           type: string
           example: wg_pat_AbCdEf
+        role:
+          type: string
+          enum: [owner, operator, viewer]
+          description: Effective RBAC role ceiling bound to this token.
+          example: viewer
         scopes:
           type: array
           items:
@@ -6074,6 +6291,14 @@ components:
           minLength: 1
           maxLength: 64
           example: ci-sync
+        role:
+          type: string
+          enum: [owner, operator, viewer]
+          default: owner
+          description: >-
+            RBAC role ceiling for this token (must not exceed the creating admin's role).
+            Defaults to `owner` when omitted for backward compatibility.
+          example: viewer
         scopes:
           type: array
           minItems: 1

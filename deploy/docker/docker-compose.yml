@@ -4,7 +4,7 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
-    mem_limit: 384m
+    mem_limit: 512m
     pids_limit: 128
     command:
       - postgres
@@ -17,7 +17,7 @@ services:
       - -c
       - maintenance_work_mem=32MB
       - -c
-      - max_connections=50
+      - max_connections=100
       - -c
       - wal_buffers=2MB
       - -c
@@ -55,12 +55,18 @@ services:
       postgres:
         condition: service_healthy
     # Core listener and database.url_file settings live in waygated.docker.json.
-    # Public URLs below are forwarded only when defined in .env or the host environment.
+    # Optional public URL, reverse-proxy, and WebAuthn settings below are forwarded
+    # only when defined in .env or the host environment (unset variables leave
+    # waygated.docker.json defaults intact without triggering empty boolean errors).
     environment:
       - GOMEMLIMIT=512MiB
       - WAYGATE_CONFIG=/etc/waygate/waygated.json
       - WAYGATE_AGENT_TUNNEL_PUBLIC_URL
       - WAYGATE_SUB_BASE_URL
+      - WAYGATE_TRUST_PROXY_CLIENT
+      - WAYGATE_TRUSTED_PROXIES
+      - WAYGATE_WEBAUTHN_RP_ID
+      - WAYGATE_WEBAUTHN_RP_ORIGINS
     secrets:
       # Standalone docker compose mounts host files as-is; scripts/quickstart.sh
       # sets chmod 600 and chown 65532:65532 on ./secrets/database.url on Linux.
