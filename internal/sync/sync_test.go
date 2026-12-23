@@ -2396,6 +2396,8 @@ func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
 	adminTx, err := st.Pool().Begin(ctx)
 	require.NoError(t, err)
 	defer func() { _ = adminTx.Rollback(ctx) }()
+	var adminPID int32
+	require.NoError(t, adminTx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&adminPID))
 	_, err = adminTx.Exec(ctx, `UPDATE subscriptions SET status = $1 WHERE id = ANY($2::bigint[])`,
 		topology.UserStatusDisabled, []int64{alice.ID, bob.ID})
 	require.NoError(t, err)
@@ -2418,7 +2420,7 @@ func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
 		var blocked int
 		qErr := st.Pool().QueryRow(ctx, `
 			SELECT count(*) FROM pg_stat_activity
-			WHERE datname = current_database() AND wait_event_type = 'Lock'`).Scan(&blocked)
+			WHERE $1 = ANY(pg_blocking_pids(pid))`, adminPID).Scan(&blocked)
 		return qErr == nil && blocked > 0
 	}, 2*time.Second, 10*time.Millisecond)
 

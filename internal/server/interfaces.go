@@ -149,7 +149,7 @@ func (p DefaultSubPreviewer) BuildSubMirrors(subToken string) []SubMirrorLink {
 
 // RenderQRSVG renders an inline SVG QR code for subURL.
 func (p DefaultSubPreviewer) RenderQRSVG(subURL string) (string, error) {
-	return p.previewer().RenderQRSVG(subURL)
+	return sub.RenderQRSVG(subURL)
 }
 
 // SettingsService abstracts live runtime general, Telegram, core/client-template, and
