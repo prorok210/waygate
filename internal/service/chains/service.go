@@ -87,6 +87,9 @@ func (c *Service) prevalidateSnapshotDNS(ctx context.Context, snap *store.Cluste
 	if valErr := c.Syncer.PrevalidateClusterSnapshotDNS(valCtx, snap); valErr != nil {
 		return fmt.Errorf("%w: %w", ErrChainReconcileFailed, valErr)
 	}
+	if valErr := c.Syncer.ValidateClusterSnapshot(valCtx, snap); valErr != nil {
+		return fmt.Errorf("%w: %w", ErrChainReconcileFailed, valErr)
+	}
 	return nil
 }
 
@@ -161,7 +164,11 @@ func (c *Service) prevalidateUpdateChainDNS(ctx context.Context, chain *store.Ch
 	if !canPrevalidateChainCandidate(c.effectiveRegistry(), preSnap, &cand, &prevPre) {
 		return nil
 	}
-	return c.prevalidateSnapshotDNS(ctx, cloneSnapshotWithUpdatedChain(preSnap, cand, nil))
+	uuidPlan, err := planChainUUIDReallocationsFromSnapshot(preSnap, &cand)
+	if err != nil {
+		return err
+	}
+	return c.prevalidateSnapshotDNS(ctx, cloneSnapshotWithUpdatedChain(preSnap, cand, uuidPlan))
 }
 
 func (c *Service) prevalidateDeleteChainDNS(ctx context.Context, id int64) error {

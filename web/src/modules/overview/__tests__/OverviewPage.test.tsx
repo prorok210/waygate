@@ -318,6 +318,7 @@ const SAMPLE_TIMESERIES: Schemas['MetricsTimeseriesResponse'] = {
 const GIB = 1024 ** 3;
 
 const SAMPLE_SUBSCRIPTIONS: Schemas['SubscriptionListResponse'] = {
+  total: 2,
   items: [
     {
       id: 1,
@@ -445,7 +446,7 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/alerts/mutes')
         return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+        return jsonResponse({ items: [], total: 0 } satisfies Schemas['SubscriptionListResponse']);
       if (url.startsWith('/api/v1/audit'))
         return jsonResponse({ items: [] } satisfies Schemas['AuditListResponse']);
       if (url.startsWith('/api/v1/ip/checks')) return jsonResponse({ items: [] });
@@ -491,7 +492,7 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/alerts/mutes')
         return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+        return jsonResponse({ items: [], total: 0 } satisfies Schemas['SubscriptionListResponse']);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
       if (url.startsWith('/api/v1/ip/checks')) {
         return jsonResponse({
@@ -688,7 +689,7 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/alerts/mutes')
         return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+        return jsonResponse({ items: [], total: 0 } satisfies Schemas['SubscriptionListResponse']);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
       if (url.startsWith('/api/v1/ip/checks')) {
         return jsonResponse({
@@ -764,7 +765,7 @@ describe('OverviewPage (S03)', () => {
       if (url.startsWith('/api/v1/alerts/events')) return jsonResponse(criticalOnlyFiring);
       if (url === '/api/v1/alerts/mutes') return jsonResponse(activeMuteResponse);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+        return jsonResponse({ items: [], total: 0 } satisfies Schemas['SubscriptionListResponse']);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
       if (url.startsWith('/api/v1/ip/checks')) {
         return jsonResponse({
@@ -833,7 +834,7 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/alerts/mutes')
         return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+        return jsonResponse({ items: [], total: 0 } satisfies Schemas['SubscriptionListResponse']);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
       if (url.startsWith('/api/v1/ip/checks')) {
         return jsonResponse({
@@ -950,7 +951,7 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/alerts/mutes')
         return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+        return jsonResponse({ items: [], total: 0 } satisfies Schemas['SubscriptionListResponse']);
       if (url.startsWith('/api/v1/audit')) return jsonResponse(SAMPLE_AUDIT);
       if (url.startsWith('/api/v1/ip/checks')) {
         return jsonResponse({
@@ -1177,7 +1178,7 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/alerts/mutes')
         return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+        return jsonResponse({ items: [], total: 0 } satisfies Schemas['SubscriptionListResponse']);
       if (url.startsWith('/api/v1/audit'))
         return jsonResponse({ items: [] } satisfies Schemas['AuditListResponse']);
       if (url.startsWith('/api/v1/ip/checks')) return jsonResponse({ items: [] });
@@ -1255,7 +1256,7 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/alerts/mutes')
         return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+        return jsonResponse({ items: [], total: 0 } satisfies Schemas['SubscriptionListResponse']);
       if (url.startsWith('/api/v1/audit'))
         return jsonResponse({ items: [] } satisfies Schemas['AuditListResponse']);
       if (url.startsWith('/api/v1/ip/checks')) return jsonResponse({ items: [] });
@@ -1322,7 +1323,7 @@ describe('OverviewPage (S03)', () => {
       if (url.startsWith('/api/v1/alerts/mutes'))
         return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url.startsWith('/api/v1/subscriptions'))
-        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+        return jsonResponse({ items: [], total: 0 } satisfies Schemas['SubscriptionListResponse']);
       if (url.startsWith('/api/v1/audit'))
         return jsonResponse({ items: [] } satisfies Schemas['AuditListResponse']);
       if (url.startsWith('/api/v1/ip/checks')) return jsonResponse({ items: [] });
@@ -1389,7 +1390,7 @@ describe('OverviewPage (S03)', () => {
       if (url.startsWith('/api/v1/alerts/mutes'))
         return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url.startsWith('/api/v1/subscriptions'))
-        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+        return jsonResponse({ items: [], total: 0 } satisfies Schemas['SubscriptionListResponse']);
       if (url.startsWith('/api/v1/audit'))
         return jsonResponse({ items: [] } satisfies Schemas['AuditListResponse']);
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);
@@ -1481,7 +1482,7 @@ describe('OverviewPage (S03)', () => {
       if (url === '/api/v1/alerts/mutes')
         return jsonResponse({ items: [] } satisfies Schemas['AlertMuteListResponse']);
       if (url === '/api/v1/subscriptions')
-        return jsonResponse({ items: [] } satisfies Schemas['SubscriptionListResponse']);
+        return jsonResponse({ items: [], total: 0 } satisfies Schemas['SubscriptionListResponse']);
       if (url.startsWith('/api/v1/audit'))
         return jsonResponse({ items: [] } satisfies Schemas['AuditListResponse']);
       if (url.startsWith('/api/v1/metrics/timeseries')) return jsonResponse(SAMPLE_TIMESERIES);

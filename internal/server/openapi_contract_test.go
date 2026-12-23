@@ -1029,8 +1029,16 @@ func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 	uidStr := strconv.FormatInt(user.ID, 10)
 	require.Len(t, user.Subscriptions, 1)
 
-	// GET /api/v1/users
+	// GET /api/v1/users (legacy search alias + q/limit/offset pagination)
 	h.do(env, http.MethodGet, "/api/v1/users?status=active&search=contract", nil, sess, http.StatusOK)
+	usersPageRec := h.do(env, http.MethodGet, "/api/v1/users?status=active&q=contract&limit=10&offset=0", nil, sess, http.StatusOK)
+	var usersPage struct {
+		Items []UserDTO `json:"items"`
+		Total int       `json:"total"`
+	}
+	require.NoError(t, json.Unmarshal(usersPageRec.Body.Bytes(), &usersPage))
+	assert.Equal(t, 1, usersPage.Total)
+	assert.Len(t, usersPage.Items, 1)
 
 	// GET /api/v1/users/{id}
 	h.do(env, http.MethodGet, "/api/v1/users/"+uidStr, nil, sess, http.StatusOK)
@@ -1056,7 +1064,14 @@ func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 	sidStr := strconv.FormatInt(subDTO.ID, 10)
 
 	// GET /api/v1/subscriptions
-	h.do(env, http.MethodGet, "/api/v1/subscriptions?user_id="+uidStr+"&status=active", nil, sess, http.StatusOK)
+	subsPageRec := h.do(env, http.MethodGet, "/api/v1/subscriptions?user_id="+uidStr+"&status=active&q=laptop&limit=10&offset=0", nil, sess, http.StatusOK)
+	var subsPage struct {
+		Items []SubscriptionDTO `json:"items"`
+		Total int               `json:"total"`
+	}
+	require.NoError(t, json.Unmarshal(subsPageRec.Body.Bytes(), &subsPage))
+	assert.Equal(t, 1, subsPage.Total)
+	assert.Len(t, subsPage.Items, 1)
 
 	// GET /api/v1/subscriptions/{id}
 	h.do(env, http.MethodGet, "/api/v1/subscriptions/"+sidStr, nil, sess, http.StatusOK)

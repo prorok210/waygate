@@ -24,7 +24,7 @@ export function DataTableFooter({
   const footer = resolvePaginationFooter(pagination, labels);
 
   return (
-    <div className="flex min-h-11 items-center justify-between border-t border-line-divider px-5 py-2">
+    <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-t border-line-divider px-5 py-2">
       <span className="type-meta tabular-nums text-fg-muted">{footer.summary}</span>
       <div className="flex items-center gap-2">
         <Button variant="secondary" size="sm" disabled={footer.disablePrev} onClick={footer.onPrev}>

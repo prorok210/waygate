@@ -13,6 +13,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/driver"
@@ -203,13 +205,20 @@ type ClusterSyncer struct {
 	transitCacheMu sync.RWMutex
 	transitCache   map[int64]transitEvalResult
 
-	beforeStatusReloadHook func(userID int64) // test-only hook for deterministic TOCTOU tests
-	coreDownload           coreDownloadHooks  // test-only hooks for proxy_via_cp download tests
+	beforeStatusReloadHook   func(userID int64) // test-only hook for deterministic TOCTOU tests
+	beforePendingComputeHook func()             // test-only hook for deterministic singleflight tests
+	coreDownload             coreDownloadHooks  // test-only hooks for proxy_via_cp download tests
 
-	nodeLocksMu  sync.Mutex
-	nodeLocks    map[int64]*nodeLockEntry
-	compileCount atomic.Int64
-	quotaMu      sync.Mutex
+	nodeLocksMu         sync.Mutex
+	nodeLocks           map[int64]*nodeLockEntry
+	compileCount        atomic.Int64
+	renderCount         atomic.Int64
+	pendingRev          atomic.Uint64
+	pendingComputeCount atomic.Int64
+	pendingCacheMu      sync.RWMutex
+	pendingCache        *pendingCacheEntry
+	pendingFlight       singleflight.Group
+	quotaMu             sync.Mutex
 
 	nodeStateMu          sync.Mutex
 	appliedNodes         map[int64]nodeAppliedConfig
@@ -325,6 +334,7 @@ func (s *ClusterSyncer) notifyTopologyChanged() {
 	if s == nil {
 		return
 	}
+	s.InvalidatePendingCache()
 	s.onTopologyChangedMu.RLock()
 	fn := s.onTopologyChanged
 	s.onTopologyChangedMu.RUnlock()
@@ -348,6 +358,7 @@ func (s *ClusterSyncer) notifyPendingChanged() {
 	if s == nil {
 		return
 	}
+	s.InvalidatePendingCache()
 	s.onPendingChangedMu.RLock()
 	fn := s.onPendingChanged
 	s.onPendingChangedMu.RUnlock()
@@ -414,6 +425,7 @@ func (s *ClusterSyncer) recordNodeTLSCertsDir(nodeID int64, dir string) {
 	}
 	s.agentTLSCertsDirs[nodeID] = clean
 	s.nodeStateMu.Unlock()
+	s.InvalidatePendingCache()
 }
 
 func (s *ClusterSyncer) nodeTLSCertsDir(nodeID int64) string {
@@ -500,6 +512,7 @@ func (s *ClusterSyncer) EvictNode(nodeID int64, addr string) {
 	if strings.TrimSpace(addr) != "" {
 		s.EvictNodeClient(addr)
 	}
+	s.InvalidatePendingCache()
 }
 
 func (s *ClusterSyncer) recordAppliedConfigWithChains(nodeID int64, agentAddr, fullHash, structuralHash, chainRoutingSig, nodeStructSig string) {
@@ -526,6 +539,7 @@ func (s *ClusterSyncer) recordAppliedConfig(nodeID int64, cfg nodeAppliedConfig)
 	s.appliedNodes[nodeID] = cfg
 	delete(s.pendingAppliedNodes, nodeID)
 	s.nodeStateMu.Unlock()
+	s.InvalidatePendingCache()
 }
 
 func (s *ClusterSyncer) stashPendingAppliedConfig(nodeID int64, cfg nodeAppliedConfig) {
@@ -538,6 +552,7 @@ func (s *ClusterSyncer) stashPendingAppliedConfig(nodeID int64, cfg nodeAppliedC
 	}
 	s.pendingAppliedNodes[nodeID] = cfg
 	s.nodeStateMu.Unlock()
+	s.InvalidatePendingCache()
 }
 
 func (s *ClusterSyncer) getPendingAppliedConfig(nodeID int64) (nodeAppliedConfig, bool) {
@@ -572,6 +587,7 @@ func (s *ClusterSyncer) clearAppliedConfig(nodeID int64) {
 	s.nodeStateMu.Lock()
 	delete(s.appliedNodes, nodeID)
 	s.nodeStateMu.Unlock()
+	s.InvalidatePendingCache()
 }
 
 func (s *ClusterSyncer) evictAppliedConfigByAddr(addr string) {
@@ -592,6 +608,7 @@ func (s *ClusterSyncer) evictAppliedConfigByAddr(addr string) {
 		}
 	}
 	s.nodeStateMu.Unlock()
+	s.InvalidatePendingCache()
 }
 
 const (
@@ -730,10 +747,6 @@ func (s *ClusterSyncer) getProber() *Prober {
 
 func (s *ClusterSyncer) scheduleSingboxQuotaReload(nodeID int64) {
 	s.getReconciler().scheduleSingboxQuotaReload(nodeID)
-}
-
-func (s *ClusterSyncer) reconcileTopoNodeLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) error {
-	return s.getReconciler().reconcileTopoNodeLocked(ctx, loaded, item)
 }
 
 func (s *ClusterSyncer) ReconcileCluster(ctx context.Context) error {

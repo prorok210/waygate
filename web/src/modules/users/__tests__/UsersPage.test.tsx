@@ -105,12 +105,29 @@ function renderUsersPage(initialEntry = '/users') {
 
 describe('UsersPage', () => {
   beforeEach(() => {
-    vi.spyOn(usersApi, 'list').mockResolvedValue({ items: sampleUsers });
+    vi.spyOn(usersApi, 'list').mockImplementation(async (params) => {
+      const status = params?.status;
+      const q = (params?.q ?? params?.search ?? '').trim().toLowerCase();
+      let filtered = status ? sampleUsers.filter((u) => u.status === status) : sampleUsers;
+      if (q) {
+        filtered = filtered.filter(
+          (u) =>
+            u.username.toLowerCase().includes(q) ||
+            u.display_name.toLowerCase().includes(q) ||
+            u.telegram_id.toLowerCase().includes(q),
+        );
+      }
+      const total = filtered.length;
+      const offset = params?.offset ?? 0;
+      const items = params?.limit ? filtered.slice(offset, offset + params.limit) : filtered.slice(offset);
+      return { items, total };
+    });
     vi.spyOn(subscriptionsApi, 'list').mockImplementation(async (params) => {
       if (params?.user_id !== undefined) {
-        return { items: aliceSubs.filter((s) => s.user_id === params.user_id) };
+        const items = aliceSubs.filter((s) => s.user_id === params.user_id);
+        return { items, total: items.length };
       }
-      return { items: aliceSubs };
+      return { items: aliceSubs, total: aliceSubs.length };
     });
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [] });
@@ -141,8 +158,8 @@ describe('UsersPage', () => {
       traffic_limit_bytes: 0,
       traffic_used_bytes: 1.5 * 1024 ** 3,
     };
-    vi.spyOn(usersApi, 'list').mockResolvedValue({ items: sparseUsers });
-    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: [unlimitedSub] });
+    vi.spyOn(usersApi, 'list').mockResolvedValue({ items: sparseUsers, total: sparseUsers.length });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: [unlimitedSub], total: 1 });
 
     renderUsersPage('/users');
 
@@ -176,7 +193,10 @@ describe('UsersPage', () => {
 
   it('displays compact IP Activity (1 IP + +N more) and opens HoverPopover listing all active IPs', async () => {
     const user = userEvent.setup({ delay: null });
-    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceMultiSubs });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({
+      items: aliceMultiSubs,
+      total: aliceMultiSubs.length,
+    });
 
     renderUsersPage('/users');
 
@@ -201,7 +221,7 @@ describe('UsersPage', () => {
     expect(within(daveRow).getByText('Offline')).toBeInTheDocument();
   });
 
-  it('filters users by status pills and search query without toolbar Reset button', async () => {
+  it('filters users by status pills and search query via server params without toolbar Reset button', async () => {
     const user = userEvent.setup({ delay: null });
     renderUsersPage('/users');
 
@@ -210,17 +230,23 @@ describe('UsersPage', () => {
     expect(within(table).getByText('dave.qa')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Disabled (1)' }));
-    expect(within(table).queryByText('alice.ops')).not.toBeInTheDocument();
-    expect(within(table).getByText('dave.qa')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Disabled' }));
+    await waitFor(() => {
+      expect(within(table).queryByText('alice.ops')).not.toBeInTheDocument();
+      expect(within(table).getByText('dave.qa')).toBeInTheDocument();
+    });
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'All (2)' }));
-    expect(within(table).getByText('alice.ops')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'All' }));
+    await waitFor(() => {
+      expect(within(table).getByText('alice.ops')).toBeInTheDocument();
+    });
 
     await user.type(screen.getByRole('textbox', { name: 'Search users' }), 'alice');
-    expect(within(table).getByText('alice.ops')).toBeInTheDocument();
-    expect(within(table).queryByText('dave.qa')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(table).getByText('alice.ops')).toBeInTheDocument();
+      expect(within(table).queryByText('dave.qa')).not.toBeInTheDocument();
+    });
   });
 
   it('does not resurrect status=disabled when All pill click and search input change fire back-to-back (S08.2)', async () => {
@@ -248,8 +274,8 @@ describe('UsersPage', () => {
     expect(within(table).queryByText('alice.ops')).not.toBeInTheDocument();
     expect(within(table).getByText('dave.qa')).toBeInTheDocument();
 
-    const allBtn = screen.getByRole('button', { name: 'All (2)' });
-    const disabledBtn = screen.getByRole('button', { name: 'Disabled (1)' });
+    const allBtn = screen.getByRole('button', { name: 'All' });
+    const disabledBtn = screen.getByRole('button', { name: 'Disabled' });
     const searchInput = screen.getByRole('textbox', { name: 'Search users' });
 
     expect(disabledBtn).toHaveAttribute('aria-pressed', 'true');
@@ -258,17 +284,59 @@ describe('UsersPage', () => {
     fireEvent.change(searchInput, { target: { value: 'alice' } });
 
     await waitFor(() => {
-      expect(screen.getByTestId('users-location-search')).toHaveTextContent('?search=alice');
+      expect(screen.getByTestId('users-location-search')).toHaveTextContent('?q=alice');
     });
     expect(allBtn).toHaveAttribute('aria-pressed', 'true');
     expect(disabledBtn).toHaveAttribute('aria-pressed', 'false');
-    expect(within(table).getByText('alice.ops')).toBeInTheDocument();
-    expect(within(table).queryByText('dave.qa')).not.toBeInTheDocument();
+    await waitFor(() => {
+      expect(within(table).getByText('alice.ops')).toBeInTheDocument();
+      expect(within(table).queryByText('dave.qa')).not.toBeInTheDocument();
+    });
+  });
+
+  it('paginates users via SQL limit/offset/q and resets offset on page size or search change', async () => {
+    const user = userEvent.setup({ delay: null });
+    const manyUsers: Schemas['UserDTO'][] = Array.from({ length: 30 }, (_, idx) => ({
+      ...sampleUsers[0]!,
+      id: idx + 1,
+      username: `user-${String(idx + 1).padStart(2, '0')}`,
+      display_name: `User ${idx + 1}`,
+      telegram_id: '',
+      connected_ip: null,
+    }));
+    const listSpy = vi.spyOn(usersApi, 'list').mockImplementation(async (params) => {
+      const q = (params?.q ?? '').trim().toLowerCase();
+      const filtered = q ? manyUsers.filter((u) => u.username.includes(q)) : manyUsers;
+      const offset = params?.offset ?? 0;
+      const limit = params?.limit ?? filtered.length;
+      return { items: filtered.slice(offset, offset + limit), total: filtered.length };
+    });
+
+    renderUsersPage('/users');
+
+    const table = await screen.findByRole('table');
+    expect(within(table).getByRole('link', { name: 'user-01' })).toBeInTheDocument();
+    expect(within(table).queryByRole('link', { name: 'user-26' })).not.toBeInTheDocument();
+    expect(screen.getByText('Showing 1–25 of 30')).toBeInTheDocument();
+    expect(listSpy).toHaveBeenCalledWith({ limit: 25, offset: 0 }, expect.anything());
+
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() => {
+      expect(within(table).getByRole('link', { name: 'user-26' })).toBeInTheDocument();
+      expect(screen.getByText('Showing 26–30 of 30')).toBeInTheDocument();
+    });
+    expect(listSpy).toHaveBeenLastCalledWith({ limit: 25, offset: 25 }, expect.anything());
+
+    await user.type(screen.getByRole('textbox', { name: 'Search users' }), 'user-01');
+    await waitFor(() => {
+      expect(listSpy).toHaveBeenLastCalledWith({ q: 'user-01', limit: 25, offset: 0 }, expect.anything());
+      expect(screen.getByText('Showing 1–1 of 1')).toBeInTheDocument();
+    });
   });
 
   it('opens Add Subscription drawer from row action button without navigating away', async () => {
     const user = userEvent.setup({ delay: null });
-    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceSubs });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceSubs, total: aliceSubs.length });
 
     renderUsersPage('/users');
 
@@ -336,7 +404,9 @@ describe('UsersPage', () => {
 
   it('navigates to /users/:id when clicking username Link without triggering per-user accordion expand', async () => {
     const user = userEvent.setup({ delay: null });
-    const subsSpy = vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceSubs });
+    const subsSpy = vi
+      .spyOn(subscriptionsApi, 'list')
+      .mockResolvedValue({ items: aliceSubs, total: aliceSubs.length });
 
     renderUsersPage('/users');
 
@@ -350,7 +420,10 @@ describe('UsersPage', () => {
 
   it('expands and collapses subscriptions on row click / chevron while username link opens /users/:id and inline Delivery/Edit open drawers', async () => {
     const user = userEvent.setup({ delay: null });
-    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({ items: aliceMultiSubs });
+    vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({
+      items: aliceMultiSubs,
+      total: aliceMultiSubs.length,
+    });
     vi.spyOn(subscriptionsApi, 'get').mockResolvedValue(aliceMultiSubs[0]!);
     vi.spyOn(subscriptionsApi, 'links').mockResolvedValue({
       sub_url: 'https://sub.example.com/sub/tok_example_101',

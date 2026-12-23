@@ -191,9 +191,13 @@ func (g *GatewayService) prevalidateGatewayUpdateDNS(
 		return nil
 	}
 	applyParsedGatewayUpdate(&gw, upd)
+	candSnap := cloneSnapshotWithGateway(preSnap, gw)
 	valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
 	defer cancelVal()
-	if valErr := g.Syncer.PrevalidateClusterSnapshotDNS(valCtx, cloneSnapshotWithGateway(preSnap, gw)); valErr != nil {
+	if valErr := g.Syncer.PrevalidateClusterSnapshotDNS(valCtx, candSnap); valErr != nil {
+		return fmt.Errorf("%w: %w", ErrChainReconcileFailed, valErr)
+	}
+	if valErr := g.Syncer.ValidateClusterSnapshot(valCtx, candSnap); valErr != nil {
 		return fmt.Errorf("%w: %w", ErrChainReconcileFailed, valErr)
 	}
 	return nil

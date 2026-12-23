@@ -1,8 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useBlocker } from '@tanstack/react-router';
 import { ApiError } from '@/api/client';
 import type { Schemas } from '@/api/types';
+import { DEFAULT_LIST_PAGE_SIZE, parseListOffset, parseListPageSize } from '@/common/listPaginationParams';
 import { useSyncedSearchParams } from '@/common/hooks/useSyncedSearchParams';
 import { useToast } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -10,7 +11,6 @@ import { useOptionalAuth } from '@/modules/auth';
 import { useDirtyGuard } from '@/modules/live';
 import type { MirrorsSectionView } from '@/modules/mirrors';
 import { subscriptionsApi, subscriptionsKeys } from '../api/subscriptions.queries';
-import { extractSubscriptionOnlineIps } from '../model/formatters';
 
 export type SubscriptionStatusFilter = '' | Schemas['SubscriptionStatus'];
 export type SubscriptionsTab = 'subscriptions' | 'mirrors';
@@ -74,13 +74,16 @@ export function useSubscriptionsPage() {
   const subParam = searchParams.get('sub') ?? '';
   const parsedSubId = /^\d+$/.test(subParam) ? Number.parseInt(subParam, 10) : null;
 
-  const urlSearch = searchParams.get('search') ?? '';
+  const urlSearch = searchParams.get('q') ?? searchParams.get('search') ?? '';
   const [prevUrlSearch, setPrevUrlSearch] = useState(urlSearch);
   const [searchText, setSearchText] = useState(urlSearch);
   if (urlSearch !== prevUrlSearch) {
     setPrevUrlSearch(urlSearch);
     setSearchText(urlSearch);
   }
+  const pageSize = parseListPageSize(searchParams.get('limit'));
+  const offset = parseListOffset(searchParams.get('offset'));
+  const page = Math.floor(offset / pageSize);
 
   const [formState, setFormState] = useState<{
     open: boolean;
@@ -95,13 +98,17 @@ export function useSubscriptionsPage() {
     () => ({
       user_id: parsedUserId,
       status: validStatus || undefined,
+      q: urlSearch.trim() || undefined,
+      limit: pageSize,
+      offset,
     }),
-    [parsedUserId, validStatus],
+    [parsedUserId, validStatus, urlSearch, pageSize, offset],
   );
 
   const subscriptionsQuery = useQuery({
     queryKey: subscriptionsKeys.list(listParams),
-    queryFn: () => subscriptionsApi.list(listParams),
+    queryFn: ({ signal }) => subscriptionsApi.list(listParams, { signal }),
+    placeholderData: keepPreviousData,
   });
 
   const resetTrafficMutation = useMutation({
@@ -153,26 +160,15 @@ export function useSubscriptionsPage() {
     },
   });
 
-  const allSubs = useMemo(() => subscriptionsQuery.data?.items ?? [], [subscriptionsQuery.data?.items]);
-  const filteredSubs = useMemo(() => {
-    const q = searchText.trim().toLowerCase();
-    if (!q) return allSubs;
-    return allSubs.filter(
-      (s) =>
-        s.name.toLowerCase().includes(q) ||
-        s.username.toLowerCase().includes(q) ||
-        s.user_display_name.toLowerCase().includes(q) ||
-        s.xray_email.toLowerCase().includes(q) ||
-        extractSubscriptionOnlineIps(s).some((ip) => ip.toLowerCase().includes(q)),
-    );
-  }, [allSubs, searchText]);
+  const subscriptions = useMemo(() => subscriptionsQuery.data?.items ?? [], [subscriptionsQuery.data?.items]);
+  const totalSubs = subscriptionsQuery.data?.total ?? subscriptions.length;
 
   const activeDeliverySub = useMemo(
-    () => (parsedSubId !== null ? (allSubs.find((s) => s.id === parsedSubId) ?? null) : null),
-    [allSubs, parsedSubId],
+    () => (parsedSubId !== null ? (subscriptions.find((s) => s.id === parsedSubId) ?? null) : null),
+    [subscriptions, parsedSubId],
   );
 
-  const activeFilterCount = (validStatus ? 1 : 0) + (parsedUserId ? 1 : 0) + (searchText.trim() ? 1 : 0);
+  const activeFilterCount = (validStatus ? 1 : 0) + (parsedUserId ? 1 : 0) + (urlSearch.trim() ? 1 : 0);
   const isFiltered = activeFilterCount > 0;
 
   const errorMessage = subscriptionsQuery.isError
@@ -247,6 +243,10 @@ export function useSubscriptionsPage() {
     parsedUserId,
     parsedSubId,
     searchText,
+    page,
+    pageSize,
+    offset,
+    totalSubs,
     mirrorCreateOpen: localMirrorCreateOpen || actionNewMirror,
     setMirrorCreateOpen: (open: boolean) => {
       setLocalMirrorCreateOpen(open);
@@ -280,7 +280,7 @@ export function useSubscriptionsPage() {
     deleteTarget,
     setDeleteTarget,
     resettingId,
-    filteredSubs,
+    subscriptions,
     activeDeliverySub,
     activeFilterCount,
     isFiltered,
@@ -297,15 +297,25 @@ export function useSubscriptionsPage() {
     },
     setSearch: (val: string) => {
       setSearchText(val);
-      updateSearchParams({ search: val.trim() || null });
+      updateSearchParams({ q: val.trim() || null, search: null, offset: null });
     },
-    setUserFilter: (val: string) => updateSearchParams({ user_id: val || null }),
-    setStatusFilter: (val: SubscriptionStatusFilter) => updateSearchParams({ status: val || null }),
+    setUserFilter: (val: string) => updateSearchParams({ user_id: val || null, offset: null }),
+    setStatusFilter: (val: SubscriptionStatusFilter) =>
+      updateSearchParams({ status: val || null, offset: null }),
+    setPageSize: (nextSize: number) =>
+      updateSearchParams({
+        limit: nextSize === DEFAULT_LIST_PAGE_SIZE ? null : String(nextSize),
+        offset: null,
+      }),
+    setPage: (nextPage: number) => {
+      const safePage = Math.max(0, nextPage);
+      updateSearchParams({ offset: safePage === 0 ? null : String(safePage * pageSize) });
+    },
     openDelivery: (subId: number) => updateSearchParams({ sub: String(subId) }),
     closeDelivery: () => updateSearchParams({ sub: null }),
     resetAllFilters: () => {
       setSearchText('');
-      updateSearchParams({ status: null, user_id: null, search: null });
+      updateSearchParams({ status: null, user_id: null, q: null, search: null, offset: null });
     },
   };
 }

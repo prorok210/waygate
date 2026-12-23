@@ -1177,14 +1177,71 @@ func scanUserSummary(scanner pgx.Row) (*UserSummary, error) {
 	return &us, nil
 }
 
-// ListUsers returns users enriched with subscription aggregates via SQL LEFT JOIN,
-// ordered by username ASC, id ASC.
-func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]UserSummary, error) {
+// escapeILIKEPattern escapes SQL LIKE/ILIKE metacharacters using backslash as the escape char.
+func escapeILIKEPattern(raw string) string {
+	replacer := strings.NewReplacer(
+		`\`, `\\`,
+		`%`, `\%`,
+		`_`, `\_`,
+	)
+	return "%" + replacer.Replace(raw) + "%"
+}
+
+func buildUserFilterWhere(filter UserFilter) (string, []any) {
 	var where []string
 	var args []any
 	if filter.Status != "" {
 		args = append(args, filter.Status)
 		where = append(where, fmt.Sprintf("u.status = $%d", len(args)))
+	}
+	if q := strings.TrimSpace(filter.Query); q != "" {
+		args = append(args, escapeILIKEPattern(q))
+		placeholder := len(args)
+		where = append(where, fmt.Sprintf(
+			`(u.username ILIKE $%d ESCAPE '\' OR u.display_name ILIKE $%d ESCAPE '\' OR u.telegram_id ILIKE $%d ESCAPE '\')`,
+			placeholder, placeholder, placeholder,
+		))
+	}
+	if len(where) == 0 {
+		return "", args
+	}
+	return ` WHERE ` + strings.Join(where, " AND "), args
+}
+
+// ListUsers returns users enriched with subscription aggregates via SQL LEFT JOIN,
+// ordered deterministically by username ASC, id ASC.
+func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]UserSummary, error) {
+	items, _, err := s.listUsers(ctx, filter, false)
+	return items, err
+}
+
+// ListUsersPage returns a paginated page of users matching filter together with the total
+// unpaginated count of matching users, ordered deterministically by username ASC, id ASC.
+func (s *Store) ListUsersPage(ctx context.Context, filter UserFilter) ([]UserSummary, int, error) {
+	return s.listUsers(ctx, filter, true)
+}
+
+func appendLimitOffset(query string, args []any, limit, offset int) (string, []any) {
+	queryArgs := append([]any(nil), args...)
+	if limit > 0 {
+		queryArgs = append(queryArgs, limit)
+		query += fmt.Sprintf(" LIMIT $%d", len(queryArgs))
+	}
+	if offset > 0 {
+		queryArgs = append(queryArgs, offset)
+		query += fmt.Sprintf(" OFFSET $%d", len(queryArgs))
+	}
+	return query, queryArgs
+}
+
+func (s *Store) listUsers(ctx context.Context, filter UserFilter, withTotal bool) ([]UserSummary, int, error) {
+	whereClause, args := buildUserFilterWhere(filter)
+	total := 0
+	if withTotal {
+		countQuery := `SELECT COUNT(*) FROM users u` + whereClause
+		if err := s.pool.QueryRow(ctx, countQuery, args...).Scan(&total); err != nil {
+			return nil, 0, mapDBError("store: count users", err)
+		}
 	}
 
 	query := `
@@ -1195,15 +1252,13 @@ func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]UserSummary
 			COALESCE(SUM(s.traffic_used_bytes), 0)::bigint AS total_traffic_used_bytes,
 			COALESCE(SUM(s.traffic_limit_bytes), 0)::bigint AS total_traffic_limit_bytes
 		FROM users u
-		LEFT JOIN subscriptions s ON s.user_id = u.id`
-	if len(where) > 0 {
-		query += ` WHERE ` + strings.Join(where, " AND ")
-	}
-	query += ` GROUP BY u.id ORDER BY u.username ASC, u.id ASC`
+		LEFT JOIN subscriptions s ON s.user_id = u.id` + whereClause + ` GROUP BY u.id ORDER BY u.username ASC, u.id ASC`
 
-	rows, err := s.pool.Query(ctx, query, args...)
+	query, queryArgs := appendLimitOffset(query, args, filter.Limit, filter.Offset)
+
+	rows, err := s.pool.Query(ctx, query, queryArgs...)
 	if err != nil {
-		return nil, mapDBError("store: list users", err)
+		return nil, 0, mapDBError("store: list users", err)
 	}
 	defer rows.Close()
 
@@ -1211,14 +1266,17 @@ func (s *Store) ListUsers(ctx context.Context, filter UserFilter) ([]UserSummary
 	for rows.Next() {
 		us, err := scanUserSummary(rows)
 		if err != nil {
-			return nil, fmt.Errorf("store: scan user summary: %w", err)
+			return nil, 0, fmt.Errorf("store: scan user summary: %w", err)
 		}
 		out = append(out, *us)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("store: iterate users: %w", err)
+		return nil, 0, fmt.Errorf("store: iterate users: %w", err)
 	}
-	return out, nil
+	if !withTotal {
+		total = len(out)
+	}
+	return out, total, nil
 }
 
 // UpdateUser updates an existing user's mutable fields.

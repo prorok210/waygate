@@ -16,6 +16,9 @@ export const subscriptionsApi = {
               query: params as {
                 user_id?: number;
                 status?: 'active' | 'disabled' | 'limited' | 'expired';
+                q?: string;
+                limit?: number;
+                offset?: number;
               },
             }
           : undefined,

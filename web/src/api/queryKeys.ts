@@ -30,11 +30,17 @@ export interface IPListParams {
 export interface SubscriptionsListParams {
   user_id?: number;
   status?: string;
+  q?: string;
+  limit?: number;
+  offset?: number;
 }
 
 export interface UsersListParams {
   status?: string;
+  q?: string;
   search?: string;
+  limit?: number;
+  offset?: number;
 }
 
 export type InstallableCoreKeyType = 'xray' | 'singbox';

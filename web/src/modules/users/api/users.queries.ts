@@ -11,7 +11,17 @@ export const usersApi = {
     unwrapOpenApi(
       openapiClient.GET('/api/v1/users', {
         ...options,
-        params: params ? { query: params as { status?: 'active' | 'disabled'; search?: string } } : undefined,
+        params: params
+          ? {
+              query: params as {
+                status?: 'active' | 'disabled';
+                q?: string;
+                search?: string;
+                limit?: number;
+                offset?: number;
+              },
+            }
+          : undefined,
       }),
     ),
   get: (id: number, options?: RequestOptions) =>

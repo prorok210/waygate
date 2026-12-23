@@ -22,3 +22,5 @@ export { UserOverviewCard } from './ui/UserOverviewCard';
 export type { UserOverviewCardProps } from './ui/UserOverviewCard';
 export { UserRowActions } from './ui/UserRowActions';
 export type { UserRowActionsProps } from './ui/UserRowActions';
+export { UsersToolbar } from './ui/UsersToolbar';
+export type { UsersToolbarProps } from './ui/UsersToolbar';

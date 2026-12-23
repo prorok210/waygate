@@ -2146,14 +2146,51 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/users`);
-      await page.getByRole('button', { name: 'Disabled (1)' }).click();
+      await page.getByRole('button', { name: 'Disabled', exact: true }).click();
       await expect(page.getByRole('link', { name: 'paused-bob' })).toBeVisible();
       await expect(page.getByRole('link', { name: 'active-alice' })).toHaveCount(0);
 
-      await page.getByRole('button', { name: 'All (2)' }).click();
+      await page.getByRole('button', { name: 'All', exact: true }).click();
       await page.getByLabel('Search users').fill('alice');
       await expect(page.getByRole('link', { name: 'active-alice' })).toBeVisible();
       await expect(page.getByRole('link', { name: 'paused-bob' })).toHaveCount(0);
+      assertNoErrors();
+    });
+
+    test('S08.2b paginates users across pages, updates page size, and escapes LIKE wildcards', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      for (let i = 1; i <= 26; i += 1) {
+        const suffix = String(i).padStart(2, '0');
+        await apiSeed.createUser(api, { username: `paged-user-${suffix}`, status: 'active' });
+      }
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/users`);
+      await expect(page.getByText('26 users')).toBeVisible();
+      await expect(page.getByText('Showing 1–25 of 26')).toBeVisible();
+      await expect(page.locator('tbody tr')).toHaveCount(25);
+
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await expect(page).toHaveURL(/offset=25/);
+      await expect(page.getByText('Showing 26–26 of 26')).toBeVisible();
+      await expect(page.locator('tbody tr')).toHaveCount(1);
+
+      await page.getByRole('button', { name: 'Previous', exact: true }).click();
+      await expect(page.getByText('Showing 1–25 of 26')).toBeVisible();
+
+      await page.getByRole('combobox', { name: 'Users per page' }).click();
+      await page.getByRole('option', { name: '50 / page' }).click();
+      await expect(page).toHaveURL(/limit=50/);
+      await expect(page.getByText('Showing 1–26 of 26')).toBeVisible();
+      await expect(page.locator('tbody tr')).toHaveCount(26);
+
+      await page.getByLabel('Search users').fill('%');
+      await expect(page.getByText('0 users')).toBeVisible();
+      await expect(page.locator('tbody tr')).toHaveCount(0);
       assertNoErrors();
     });
 
@@ -2498,6 +2535,44 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('button', { name: 'All', exact: true }).click();
       await page.getByLabel('Search subscriptions').fill('sub-active');
       await expect(page.locator('table').getByText('sub-active', { exact: true })).toBeVisible();
+      assertNoErrors();
+    });
+
+    test('S10.1b paginates subscriptions across pages, updates page size, and escapes LIKE wildcards', async ({
+      page,
+      api,
+      harness,
+    }) => {
+      const assertNoErrors = attachPageErrorGuards(page);
+      const user = await apiSeed.createUser(api, { username: 'paged-sub-owner' });
+      for (let i = 1; i <= 26; i += 1) {
+        const suffix = String(i).padStart(2, '0');
+        await apiSeed.createSubscription(api, user.id, { name: `paged-sub-${suffix}`, status: 'active' });
+      }
+      await attachAuthenticatedSession(page, api);
+
+      await page.goto(`${harness.baseURL}/subscriptions`);
+      await expect(page.getByText('26 subscriptions total')).toBeVisible();
+      await expect(page.getByText('Showing 1–25 of 26')).toBeVisible();
+      await expect(page.locator('tbody tr')).toHaveCount(25);
+
+      await page.getByRole('button', { name: 'Next', exact: true }).click();
+      await expect(page).toHaveURL(/offset=25/);
+      await expect(page.getByText('Showing 26–26 of 26')).toBeVisible();
+      await expect(page.locator('tbody tr')).toHaveCount(1);
+
+      await page.getByRole('button', { name: 'Previous', exact: true }).click();
+      await expect(page.getByText('Showing 1–25 of 26')).toBeVisible();
+
+      await page.getByRole('combobox', { name: 'Subscriptions per page' }).click();
+      await page.getByRole('option', { name: '50 / page' }).click();
+      await expect(page).toHaveURL(/limit=50/);
+      await expect(page.getByText('Showing 1–26 of 26')).toBeVisible();
+      await expect(page.locator('tbody tr')).toHaveCount(26);
+
+      await page.getByLabel('Search subscriptions').fill('%');
+      await expect(page.getByText('0 subscriptions total')).toBeVisible();
+      await expect(page.locator('tbody tr')).toHaveCount(0);
       assertNoErrors();
     });
 

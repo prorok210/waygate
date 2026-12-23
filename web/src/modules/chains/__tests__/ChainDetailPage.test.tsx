@@ -149,6 +149,7 @@ describe('ChainDetailPage & Interactive Live Canvas', () => {
     vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: SAMPLE_GATEWAYS });
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
     vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({
+      total: 1,
       items: [
         {
           id: 1,

@@ -69,35 +69,48 @@ func (r *Reconciler) scheduleSingboxQuotaReload(nodeID int64) {
 	s.singboxReloadMu.Unlock()
 }
 
-func (r *Reconciler) reconcileTopoNodeLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) error {
+func (r *Reconciler) reconcileTopoNodeWithSnapshotLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) (*nodeDeploySnapshot, error) {
 	s := r.syncer
 	matchKind, prevFullHash := s.getNodeConfig().classifyTopoNodeMatch(item)
 	if matchKind == topoMatchChanged {
 		updatedNode, primed, err := s.getTelemetry().primeNodeRuntimeInfo(ctx, item.node)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if primed {
 			localLoaded := r.cloneLoadedClusterWithUpdatedNode(loaded, updatedNode)
 			updatedItem, rerr := s.getNodeConfig().renderClusterNodeConfig(localLoaded, updatedNode)
 			if rerr != nil {
-				return rerr
+				return nil, rerr
 			}
 			item = updatedItem
 		}
-		_, _, err = r.pushItemWithOptions(ctx, item, false)
-		return err
+		client, err := s.clientFactory.ClientForNode(item.node)
+		if err != nil {
+			_ = s.recordNodeTransportError(ctx, item.node, err)
+			return nil, newNodeApplyError(item.node, ConciseTransportReason(err), err)
+		}
+		if client == nil {
+			nerr := fmt.Errorf("sync: client factory returned nil client for node %q", item.node.Name)
+			_ = s.recordNodeTransportError(ctx, item.node, nerr)
+			return nil, newNodeApplyError(item.node, SanitizeReconcileText(nerr.Error()), nerr)
+		}
+		snap := s.snapshotNodeDeployConfig(ctx, client, item)
+		_, _, err = r.pushItemWithClient(ctx, client, item, false)
+		return snap, err
 	}
 
 	client, health, err := s.getTelemetry().fetchNodeHealth(ctx, item.node, "reconcile")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if !healthCoreRunning(health, item.coreType) {
+		snap := s.snapshotNodeDeployConfig(ctx, client, item)
 		_, _, err := r.pushItemWithClient(ctx, client, item, false)
-		return err
+		return snap, err
 	}
-	return r.reconcileHealthyTopoNodeLocked(ctx, loaded, client, item, health, matchKind, prevFullHash)
+	snap := s.snapshotNodeDeployConfig(ctx, client, item)
+	return snap, r.reconcileHealthyTopoNodeLocked(ctx, loaded, client, item, health, matchKind, prevFullHash)
 }
 
 func (r *Reconciler) cloneLoadedClusterWithUpdatedNode(loaded *loadedCluster, updatedNode store.Node) *loadedCluster {

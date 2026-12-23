@@ -36,6 +36,7 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: SAMPLE_NODES });
     vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: SAMPLE_GATEWAYS });
     vi.spyOn(subscriptionsApi, 'list').mockResolvedValue({
+      total: 1,
       items: [
         {
           id: 1,

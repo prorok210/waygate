@@ -48,6 +48,12 @@ type ListEnvelope[T any] struct {
 	Items []T `json:"items"`
 }
 
+// PagedListEnvelope wraps paginated list responses with the total unpaginated count.
+type PagedListEnvelope[T any] struct {
+	Items []T `json:"items"`
+	Total int `json:"total"`
+}
+
 // OKResponse is returned by logout and DELETE endpoints.
 type OKResponse struct {
 	OK bool `json:"ok"`
@@ -183,6 +189,16 @@ func writeList[T any](w http.ResponseWriter, items []T) {
 	writeJSON(w, http.StatusOK, ListEnvelope[T]{Items: items})
 }
 
+func writePagedList[T any](w http.ResponseWriter, items []T, total int) {
+	if items == nil {
+		items = []T{}
+	}
+	if total < 0 {
+		total = 0
+	}
+	writeJSON(w, http.StatusOK, PagedListEnvelope[T]{Items: items, Total: total})
+}
+
 func writeMethodNotAllowed(w http.ResponseWriter, allowed ...string) {
 	if len(allowed) > 0 {
 		w.Header().Set("Allow", strings.Join(allowed, ", "))
@@ -300,6 +316,18 @@ func parseClampedLimit(raw string, def, maxLimit int) (int, error) {
 	}
 	if n > maxLimit {
 		return maxLimit, nil
+	}
+	return n, nil
+}
+
+func parseOptionalBoundedLimit(raw string, maxLimit int) (int, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(trimmed)
+	if err != nil || n < 1 || n > maxLimit {
+		return 0, fmt.Errorf("limit must be an integer between 1 and %d", maxLimit)
 	}
 	return n, nil
 }
