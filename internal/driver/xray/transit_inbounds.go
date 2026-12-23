@@ -9,7 +9,7 @@ import (
 	"github.com/prorok210/waygate/internal/topology"
 )
 
-func validateXrayCoreTransitInbounds(cfg *core.XrayCoreConfig) error {
+func validateXrayCoreTransitInbounds(cfg *XrayCoreConfig) error {
 	if len(cfg.TransitInbounds) == 0 {
 		cfg.TransitInbounds = nil
 		return nil
@@ -37,7 +37,7 @@ func validateXrayCoreTransitInbounds(cfg *core.XrayCoreConfig) error {
 	return validateXrayTransitInboundPortConflicts(cfg, seenPorts)
 }
 
-func normalizeAndValidateSingleXrayTransitInbound(parent *core.XrayCoreConfig, tin *core.XrayTransitInboundConfig, idx int) error {
+func normalizeAndValidateSingleXrayTransitInbound(parent *XrayCoreConfig, tin *XrayTransitInboundConfig, idx int) error {
 	if err := validateXrayTransitIdentityAndPort(tin, idx); err != nil {
 		return err
 	}
@@ -51,7 +51,7 @@ func normalizeAndValidateSingleXrayTransitInbound(parent *core.XrayCoreConfig, t
 	return validateSingleXrayTransitTransport(tin)
 }
 
-func validateXrayTransitIdentityAndPort(tin *core.XrayTransitInboundConfig, idx int) error {
+func validateXrayTransitIdentityAndPort(tin *XrayTransitInboundConfig, idx int) error {
 	tag, err := topology.ValidateTransitInboundTag(tin.Tag)
 	if err != nil {
 		return fmt.Errorf("core: transit_inbounds[%d]: %w", idx, err)
@@ -75,7 +75,7 @@ func validateXrayTransitIdentityAndPort(tin *core.XrayTransitInboundConfig, idx 
 	return nil
 }
 
-func normalizeXrayTransitModeAndCompat(tin *core.XrayTransitInboundConfig) (string, error) {
+func normalizeXrayTransitModeAndCompat(tin *XrayTransitInboundConfig) (string, error) {
 	tr, err := topology.NormalizeCoreTransitTransport(tin.Transport)
 	if err != nil {
 		return "", fmt.Errorf("core: transit_inbound %q: %w", tin.Tag, err)
@@ -94,7 +94,7 @@ func normalizeXrayTransitModeAndCompat(tin *core.XrayTransitInboundConfig) (stri
 	return secMode, nil
 }
 
-func validateSingleXrayTransitSecurity(parent *core.XrayCoreConfig, tin *core.XrayTransitInboundConfig, secMode string) error {
+func validateSingleXrayTransitSecurity(parent *XrayCoreConfig, tin *XrayTransitInboundConfig, secMode string) error {
 	if err := validateSingleXrayTransitReality(parent, tin, secMode); err != nil {
 		return err
 	}
@@ -124,7 +124,7 @@ func validateSingleXrayTransitSecurity(parent *core.XrayCoreConfig, tin *core.Xr
 	return nil
 }
 
-func validateSingleXrayTransitReality(parent *core.XrayCoreConfig, tin *core.XrayTransitInboundConfig, secMode string) error {
+func validateSingleXrayTransitReality(parent *XrayCoreConfig, tin *XrayTransitInboundConfig, secMode string) error {
 	if tin.RealityMode != "" && tin.RealityMode != topology.RealityModeSelfSteal && tin.RealityMode != topology.RealityModeExternal {
 		return fmt.Errorf("core: transit_inbound %q: invalid reality_mode %q", tin.Tag, tin.RealityMode)
 	}
@@ -152,7 +152,7 @@ func validateSingleXrayTransitReality(parent *core.XrayCoreConfig, tin *core.Xra
 	if tin.CoverTLSPort < 0 || tin.CoverTLSPort > 65535 {
 		return fmt.Errorf("core: transit_inbound %q: invalid cover_tls_port %d", tin.Tag, tin.CoverTLSPort)
 	}
-	tmp := core.XrayClientInboundConfig{
+	tmp := XrayClientInboundConfig{
 		Tag:               tin.Tag,
 		ShortIDs:          tin.ShortIDs,
 		ClientFingerprint: tin.ClientFingerprint,
@@ -166,8 +166,8 @@ func validateSingleXrayTransitReality(parent *core.XrayCoreConfig, tin *core.Xra
 	return nil
 }
 
-func validateSingleXrayTransitTLS(parent *core.XrayCoreConfig, tin *core.XrayTransitInboundConfig, secMode string) error {
-	tmp := core.XrayClientInboundConfig{
+func validateSingleXrayTransitTLS(parent *XrayCoreConfig, tin *XrayTransitInboundConfig, secMode string) error {
+	tmp := XrayClientInboundConfig{
 		Tag:              tin.Tag,
 		TLSCertSource:    tin.TLSCertSource,
 		TLSACMEChallenge: tin.TLSACMEChallenge,
@@ -207,8 +207,8 @@ func validateSingleXrayTransitTLS(parent *core.XrayCoreConfig, tin *core.XrayTra
 	return nil
 }
 
-func validateSingleXrayTransitTransport(tin *core.XrayTransitInboundConfig) error {
-	tmp := core.XrayClientInboundConfig{
+func validateSingleXrayTransitTransport(tin *XrayTransitInboundConfig) error {
+	tmp := XrayClientInboundConfig{
 		Tag:             tin.Tag,
 		Transport:       tin.Transport,
 		XHTTPPath:       tin.XHTTPPath,
@@ -232,7 +232,7 @@ func validateSingleXrayTransitTransport(tin *core.XrayTransitInboundConfig) erro
 	return nil
 }
 
-func validateXrayTransitInboundPortConflictsPostMerge(cfg *core.XrayCoreConfig) error {
+func validateXrayTransitInboundPortConflictsPostMerge(cfg *XrayCoreConfig) error {
 	if len(cfg.TransitInbounds) == 0 {
 		return nil
 	}
@@ -243,7 +243,7 @@ func validateXrayTransitInboundPortConflictsPostMerge(cfg *core.XrayCoreConfig) 
 	return validateXrayTransitInboundPortConflicts(cfg, seenPorts)
 }
 
-func validateXrayTransitInboundPortConflicts(cfg *core.XrayCoreConfig, transitPorts map[int]string) error {
+func validateXrayTransitInboundPortConflicts(cfg *XrayCoreConfig, transitPorts map[int]string) error {
 	primaryListenPort, transitPort, primaryCoverPort, _ := effectivePrimaryPorts(cfg)
 	primaryEnabled := cfg.EffectivePrimaryInboundEnabled()
 	allClientPorts := make(map[int]string, len(cfg.ClientInbounds)+1)
@@ -277,7 +277,7 @@ func validateXrayTransitInboundPortConflicts(cfg *core.XrayCoreConfig, transitPo
 	return nil
 }
 
-func collectXrayActiveCoverPorts(cfg *core.XrayCoreConfig, primaryCoverPort int, primaryRealityMode string, primaryEnabled bool) map[int]string {
+func collectXrayActiveCoverPorts(cfg *XrayCoreConfig, primaryCoverPort int, primaryRealityMode string, primaryEnabled bool) map[int]string {
 	out := make(map[int]string)
 	primaryClientReality := primaryEnabled && core.FirstNonEmpty(cfg.SecurityMode, topology.SecurityModeReality) == topology.SecurityModeReality
 	primaryTransitReality := core.FirstNonEmpty(cfg.TransitSecurityMode, topology.SecurityModeReality) == topology.SecurityModeReality
@@ -305,7 +305,7 @@ func collectXrayActiveCoverPorts(cfg *core.XrayCoreConfig, primaryCoverPort int,
 }
 
 func validateNamedTransitCoverPort(
-	tin core.XrayTransitInboundConfig,
+	tin XrayTransitInboundConfig,
 	primaryCoverPort int,
 	primaryRealityMode string,
 	allClientPorts, allTransitPorts map[int]string,
@@ -351,7 +351,7 @@ func (d *Driver) TransitInbounds(nc core.NodeContext) ([]core.TransitInboundDesc
 	return out, nil
 }
 
-func buildPrimaryXrayTransitInboundDescriptor(cfg *core.XrayCoreConfig, n topology.NodeConfig) core.TransitInboundDescriptor {
+func buildPrimaryXrayTransitInboundDescriptor(cfg *XrayCoreConfig, n topology.NodeConfig) core.TransitInboundDescriptor {
 	_, transitPort, _, _ := effectivePrimaryPorts(cfg)
 	sec := core.FirstNonEmpty(cfg.TransitSecurityMode, topology.SecurityModeReality)
 	pubPort := transitPort
@@ -385,7 +385,7 @@ func buildPrimaryXrayTransitInboundDescriptor(cfg *core.XrayCoreConfig, n topolo
 	}
 }
 
-func buildNamedXrayTransitInboundDescriptor(cfg *core.XrayCoreConfig, n topology.NodeConfig, tin core.XrayTransitInboundConfig) core.TransitInboundDescriptor {
+func buildNamedXrayTransitInboundDescriptor(cfg *XrayCoreConfig, n topology.NodeConfig, tin XrayTransitInboundConfig) core.TransitInboundDescriptor {
 	sec := core.FirstNonEmpty(tin.SecurityMode, topology.SecurityModeReality)
 	pubPort := tin.Port
 	if tin.CDNPort > 0 {

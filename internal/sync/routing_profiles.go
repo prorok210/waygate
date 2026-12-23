@@ -61,7 +61,7 @@ func collectBoundRoutingProfileGatewayIDs(state topology.ClusterState) map[int64
 	}
 	needed := make(map[int64]struct{})
 	for _, p := range state.RoutingProfiles {
-		if !p.Enabled || p.CoreType != topology.RoutingCoreTypeXray {
+		if !p.Enabled || (p.CoreType != topology.RoutingCoreTypeXray && p.CoreType != topology.RoutingCoreTypeSingbox) {
 			continue
 		}
 		if _, isBound := boundProfileIDs[p.ID]; !isBound {

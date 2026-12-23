@@ -17,7 +17,7 @@ export function NodeRoutingProfilesCard({ nodeId, coreType }: NodeRoutingProfile
   const { t } = useI18n();
   const { toast } = useToast();
   const { canMutate } = useOptionalAuth();
-  const supported = coreType === 'xray' || coreType === 'haproxy';
+  const supported = coreType === 'xray' || coreType === 'haproxy' || coreType === 'singbox';
 
   const profilesQuery = useRoutingProfilesQuery(supported);
   const bindingsQuery = useNodeRoutingProfilesQuery(nodeId, supported);

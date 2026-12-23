@@ -663,16 +663,16 @@ func mapXrayXMuxToSub(src *topology.XHTTPXMuxSettings) *sub.XHTTPXMux {
 func mapHintsSockoptToSub(hints topology.NodeHints) *sub.ClientSockopt {
 	var out sub.ClientSockopt
 	hasField := false
-	if hints.TCPKeepAlive != nil && *hints.TCPKeepAlive > 0 {
-		out.TCPKeepAliveInterval = *hints.TCPKeepAlive
+	if hints.Sockopt.TCPKeepAlive != nil && *hints.Sockopt.TCPKeepAlive > 0 {
+		out.TCPKeepAliveInterval = *hints.Sockopt.TCPKeepAlive
 		hasField = true
 	}
-	if hints.TCPKeepAliveIdle != nil && *hints.TCPKeepAliveIdle > 0 {
-		out.TCPKeepAliveIdle = *hints.TCPKeepAliveIdle
+	if hints.Sockopt.TCPKeepAliveIdle != nil && *hints.Sockopt.TCPKeepAliveIdle > 0 {
+		out.TCPKeepAliveIdle = *hints.Sockopt.TCPKeepAliveIdle
 		hasField = true
 	}
-	if hints.TCPFastOpen != nil {
-		v := *hints.TCPFastOpen
+	if hints.Sockopt.TCPFastOpen != nil {
+		v := *hints.Sockopt.TCPFastOpen
 		out.TCPFastOpen = &v
 		hasField = true
 	}

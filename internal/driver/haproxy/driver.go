@@ -15,11 +15,11 @@ import (
 	"github.com/prorok210/waygate/internal/topology"
 )
 
-// CoreConfig aliases core.HAProxyCoreConfig.
-type CoreConfig = core.HAProxyCoreConfig
+// CoreConfig aliases HAProxyCoreConfig.
+type CoreConfig = HAProxyCoreConfig
 
-// TemplateOverrides aliases core.HAProxyTemplateOverrides.
-type TemplateOverrides = core.HAProxyTemplateOverrides
+// TemplateOverrides aliases HAProxyTemplateOverrides.
+type TemplateOverrides = HAProxyTemplateOverrides
 
 var (
 	_ core.CoreDriver                  = (*Driver)(nil)
@@ -39,7 +39,7 @@ func New() *Driver {
 
 // ValidateL4Edges validates port/SNI uniqueness and proxy protocol consistency across HAProxy edges.
 func (d *Driver) ValidateL4Edges(nc core.NodeContext, edges []core.HAProxyEdge) error {
-	haCfg, err := core.ParseHAProxyCoreConfig(nc.EffectiveCoreConfigJSON())
+	haCfg, err := ParseHAProxyCoreConfig(nc.EffectiveCoreConfigJSON())
 	if err != nil {
 		return err
 	}
@@ -52,15 +52,15 @@ func (d *Driver) ValidateL4Edges(nc core.NodeContext, edges []core.HAProxyEdge) 
 	return nil
 }
 
-func validateHAProxyNodePortEdges(nodeName string, port int, haCfg core.HAProxyCoreConfig, edgesOnPort []core.HAProxyEdge) error {
+func validateHAProxyNodePortEdges(nodeName string, port int, haCfg HAProxyCoreConfig, edgesOnPort []core.HAProxyEdge) error {
 	if _, err := checkConsistentUpstreamProxy(nodeName, port, edgesOnPort); err != nil {
 		return err
 	}
 	sniMode := haCfg.EffectiveSNIRoutingMode()
-	if len(edgesOnPort) > 1 && sniMode == core.SNIRoutingOff {
+	if len(edgesOnPort) > 1 && sniMode == SNIRoutingOff {
 		return fmt.Errorf("core: haproxy node %q port %d has %d chains with sni_routing_mode=off", nodeName, port, len(edgesOnPort))
 	}
-	if sniMode == core.SNIRoutingAlways || (sniMode == core.SNIRoutingAuto && len(edgesOnPort) > 1) {
+	if sniMode == SNIRoutingAlways || (sniMode == SNIRoutingAuto && len(edgesOnPort) > 1) {
 		if err := checkUniqueEdgeSNIs(nodeName, port, edgesOnPort); err != nil {
 			return err
 		}
@@ -116,9 +116,9 @@ func (d *Driver) Spec() core.CoreSpec {
 	}
 }
 
-// NormalizeCoreConfig parses, validates, and canonically serializes core.HAProxyCoreConfig JSON.
+// NormalizeCoreConfig parses, validates, and canonically serializes HAProxyCoreConfig JSON.
 func (d *Driver) NormalizeCoreConfig(rawJSON string) (string, error) {
-	cfg, err := core.ParseHAProxyCoreConfig(rawJSON)
+	cfg, err := ParseHAProxyCoreConfig(rawJSON)
 	if err != nil {
 		return "", err
 	}
@@ -141,7 +141,7 @@ func (d *Driver) ValidateNode(nc core.NodeContext) error {
 	if err := validateHAProxyToken("node name", nc.Node.Name); err != nil {
 		return err
 	}
-	if _, err := core.ParseHAProxyCoreConfig(nc.EffectiveCoreConfigJSON()); err != nil {
+	if _, err := ParseHAProxyCoreConfig(nc.EffectiveCoreConfigJSON()); err != nil {
 		return err
 	}
 	if mode == core.ConfigModeTemplate {
@@ -181,18 +181,18 @@ func (d *Driver) Render(ctx core.RenderContext) (core.RenderedConfig, error) {
 		return d.renderRawMode(nc.EffectiveConfigTemplate())
 	}
 
-	haCfg, err := core.ParseHAProxyCoreConfig(nc.EffectiveCoreConfigJSON())
+	haCfg, err := ParseHAProxyCoreConfig(nc.EffectiveCoreConfigJSON())
 	if err != nil {
 		return core.RenderedConfig{}, err
 	}
-	var tmpl core.HAProxyTemplateOverrides
+	var tmpl HAProxyTemplateOverrides
 	if mode == core.ConfigModeTemplate {
 		tmpl, err = parseHAProxyTemplateOverrides(nc.EffectiveConfigTemplate())
 		if err != nil {
 			return core.RenderedConfig{}, err
 		}
 		applyHAProxyTemplateOverrides(&haCfg, tmpl)
-		if err := core.ValidateHAProxyCoreConfig(&haCfg); err != nil {
+		if err := ValidateHAProxyCoreConfig(&haCfg); err != nil {
 			return core.RenderedConfig{}, err
 		}
 	}
@@ -245,8 +245,8 @@ func (d *Driver) renderRawMode(rawText string) (core.RenderedConfig, error) {
 
 func renderHAProxyConfigText(
 	nc core.NodeContext,
-	haCfg core.HAProxyCoreConfig,
-	tmpl core.HAProxyTemplateOverrides,
+	haCfg HAProxyCoreConfig,
+	tmpl HAProxyTemplateOverrides,
 	edges []core.HAProxyEdge,
 	mirrorCfg core.HAProxyMirrorConfig,
 	routingProfiles []topology.RoutingProfileConfig,
@@ -340,7 +340,7 @@ func normalizeHAProxyMirrorConfig(raw core.HAProxyMirrorConfig) core.HAProxyMirr
 	}
 }
 
-func writeHAProxyGlobal(b *strings.Builder, cfg core.HAProxyCoreConfig, tmpl core.HAProxyTemplateOverrides) {
+func writeHAProxyGlobal(b *strings.Builder, cfg HAProxyCoreConfig, tmpl HAProxyTemplateOverrides) {
 	b.WriteString("global\n")
 	fmt.Fprintf(b, "    maxconn %d\n", cfg.EffectiveMaxConn())
 	if tmpl.NbThread > 0 {
@@ -349,7 +349,7 @@ func writeHAProxyGlobal(b *strings.Builder, cfg core.HAProxyCoreConfig, tmpl cor
 	b.WriteByte('\n')
 }
 
-func writeHAProxyDefaults(b *strings.Builder, cfg core.HAProxyCoreConfig, tmpl core.HAProxyTemplateOverrides) {
+func writeHAProxyDefaults(b *strings.Builder, cfg HAProxyCoreConfig, tmpl HAProxyTemplateOverrides) {
 	b.WriteString("defaults\n")
 	b.WriteString("    mode tcp\n")
 	if cfg.EffectiveTCPKA() {
@@ -396,25 +396,25 @@ func groupHAProxyEdgesByPort(edges []core.HAProxyEdge) (map[int][]core.HAProxyEd
 func resolveHAProxyFrontendSNI(
 	nodeName string,
 	port int,
-	cfg core.HAProxyCoreConfig,
+	cfg HAProxyCoreConfig,
 	edgesOnPort []core.HAProxyEdge,
 	mirrorDomains []string,
 ) (bool, error) {
 	sniMode := cfg.EffectiveSNIRoutingMode()
-	if len(mirrorDomains) > 0 && sniMode == core.SNIRoutingOff {
+	if len(mirrorDomains) > 0 && sniMode == SNIRoutingOff {
 		return false, fmt.Errorf("core: haproxy node %q port %d has haproxy_sni mirrors with sni_routing_mode=off", nodeName, port)
 	}
-	if len(edgesOnPort) > 1 && sniMode == core.SNIRoutingOff {
+	if len(edgesOnPort) > 1 && sniMode == SNIRoutingOff {
 		return false, fmt.Errorf("core: haproxy node %q port %d has %d chains with sni_routing_mode=off", nodeName, port, len(edgesOnPort))
 	}
-	return len(mirrorDomains) > 0 || sniMode == core.SNIRoutingAlways || (sniMode == core.SNIRoutingAuto && len(edgesOnPort) > 1), nil
+	return len(mirrorDomains) > 0 || sniMode == SNIRoutingAlways || (sniMode == SNIRoutingAuto && len(edgesOnPort) > 1), nil
 }
 
 func writeHAProxyFrontend(
 	b *strings.Builder,
 	nodeName string,
 	port int,
-	cfg core.HAProxyCoreConfig,
+	cfg HAProxyCoreConfig,
 	edgesOnPort []core.HAProxyEdge,
 	mirrorDomains []string,
 	rateLimits []topology.RoutingRuleConfig,
@@ -552,8 +552,8 @@ func writeHAProxyMirrorBackend(b *strings.Builder, nodeName string, mirrorCfg co
 func writeHAProxyBackend(
 	b *strings.Builder,
 	nodeName string,
-	cfg core.HAProxyCoreConfig,
-	tmpl core.HAProxyTemplateOverrides,
+	cfg HAProxyCoreConfig,
+	tmpl HAProxyTemplateOverrides,
 	edge core.HAProxyEdge,
 ) error {
 	if err := validateHAProxyToken("next_hop name", edge.NextHopName); err != nil {
@@ -595,7 +595,7 @@ func writeHAProxyBackend(
 func writeHAProxyPreferBackend(
 	b *strings.Builder,
 	nodeName string,
-	tmpl core.HAProxyTemplateOverrides,
+	tmpl HAProxyTemplateOverrides,
 	edge core.HAProxyEdge,
 	proxyFlag string,
 ) error {
@@ -637,7 +637,7 @@ func writeHAProxyPreferBackend(
 	return nil
 }
 
-func validateProxyV2Consistency(nodeName string, cfg core.HAProxyCoreConfig, edge core.HAProxyEdge) error {
+func validateProxyV2Consistency(nodeName string, cfg HAProxyCoreConfig, edge core.HAProxyEdge) error {
 	if cfg.EffectiveSendProxyV2() && !edge.DownstreamAcceptProxy {
 		return fmt.Errorf("core: haproxy node %q chain %d sets send_proxy_v2=true but downstream %q has accept_proxy_protocol=false", nodeName, edge.ChainID, edge.NextHopName)
 	}
@@ -699,39 +699,39 @@ func validateHAProxyToken(kind, val string) error {
 	return nil
 }
 
-func parseHAProxyTemplateOverrides(rawTemplate string) (core.HAProxyTemplateOverrides, error) {
+func parseHAProxyTemplateOverrides(rawTemplate string) (HAProxyTemplateOverrides, error) {
 	if len(rawTemplate) > core.MaxTemplateBytes {
-		return core.HAProxyTemplateOverrides{}, fmt.Errorf("%w: %d bytes > limit %d", core.ErrConfigTooLarge, len(rawTemplate), core.MaxTemplateBytes)
+		return HAProxyTemplateOverrides{}, fmt.Errorf("%w: %d bytes > limit %d", core.ErrConfigTooLarge, len(rawTemplate), core.MaxTemplateBytes)
 	}
 	trimmed := strings.TrimSpace(rawTemplate)
 	if trimmed == "" {
-		return core.HAProxyTemplateOverrides{}, fmt.Errorf("%w: haproxy template JSON is empty", core.ErrInvalidTemplate)
+		return HAProxyTemplateOverrides{}, fmt.Errorf("%w: haproxy template JSON is empty", core.ErrInvalidTemplate)
 	}
-	var tmpl core.HAProxyTemplateOverrides
+	var tmpl HAProxyTemplateOverrides
 	dec := json.NewDecoder(strings.NewReader(trimmed))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&tmpl); err != nil {
-		return core.HAProxyTemplateOverrides{}, fmt.Errorf("%w: %w", core.ErrInvalidTemplate, err)
+		return HAProxyTemplateOverrides{}, fmt.Errorf("%w: %w", core.ErrInvalidTemplate, err)
 	}
 	var trailing any
 	if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return core.HAProxyTemplateOverrides{}, fmt.Errorf("%w: trailing tokens after JSON object", core.ErrInvalidTemplate)
+		return HAProxyTemplateOverrides{}, fmt.Errorf("%w: trailing tokens after JSON object", core.ErrInvalidTemplate)
 	}
 	if tmpl.NbThread < 0 || tmpl.NbThread > 64 {
-		return core.HAProxyTemplateOverrides{}, fmt.Errorf("%w: invalid nbthread %d", core.ErrInvalidTemplate, tmpl.NbThread)
+		return HAProxyTemplateOverrides{}, fmt.Errorf("%w: invalid nbthread %d", core.ErrInvalidTemplate, tmpl.NbThread)
 	}
 	if tmpl.Retries != nil && (*tmpl.Retries < 0 || *tmpl.Retries > 10) {
-		return core.HAProxyTemplateOverrides{}, fmt.Errorf("%w: invalid retries %d", core.ErrInvalidTemplate, *tmpl.Retries)
+		return HAProxyTemplateOverrides{}, fmt.Errorf("%w: invalid retries %d", core.ErrInvalidTemplate, *tmpl.Retries)
 	}
 	switch tmpl.Balance {
 	case "", "roundrobin", "leastconn", "source", "first":
 	default:
-		return core.HAProxyTemplateOverrides{}, fmt.Errorf("%w: unsupported balance %q", core.ErrInvalidTemplate, tmpl.Balance)
+		return HAProxyTemplateOverrides{}, fmt.Errorf("%w: unsupported balance %q", core.ErrInvalidTemplate, tmpl.Balance)
 	}
 	return tmpl, nil
 }
 
-func applyHAProxyTemplateOverrides(dst *core.HAProxyCoreConfig, tmpl core.HAProxyTemplateOverrides) {
+func applyHAProxyTemplateOverrides(dst *HAProxyCoreConfig, tmpl HAProxyTemplateOverrides) {
 	if tmpl.BindIPv4 != nil {
 		dst.BindIPv4 = tmpl.BindIPv4
 	}

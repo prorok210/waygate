@@ -17,7 +17,6 @@ import (
 	"github.com/prorok210/waygate/internal/service/cluster"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 // HealthResponse is returned by GET /api/v1/health.
@@ -177,7 +176,7 @@ type NotifyTestResponse struct {
 }
 
 // RealityKeypairDTO is returned by POST /api/v1/nodes/reality-keygen.
-type RealityKeypairDTO = xray.RealityKeypair
+type RealityKeypairDTO = driverxray.RealityKeypair
 
 // NodeTunnelStatusDTO summarizes the live reverse-tunnel connection state for a reverse-mode node.
 type NodeTunnelStatusDTO struct {

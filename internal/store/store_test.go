@@ -93,7 +93,7 @@ func TestOpenValidationPoolAndDatabaseInfo(t *testing.T) {
 	assert.Equal(t, "postgresql", info.Engine)
 	assert.Equal(t, "ok", info.Status)
 	assert.NotEmpty(t, info.ServerVersion)
-	assert.Equal(t, 20, info.SchemaVersion)
+	assert.Equal(t, 21, info.SchemaVersion)
 	assert.Equal(t, int32(4), info.Pool.MaxConns)
 
 	// Verify session TimeZone is normalized to UTC.
@@ -143,7 +143,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 
 	ver, err := s1.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 20, ver)
+	require.Equal(t, 21, ver)
 
 	expectedTables := []string{
 		"schema_migrations",
@@ -259,7 +259,7 @@ func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) 
 	require.NoError(t, err)
 	gotVer, err := s2.SchemaVersion(ctx)
 	require.NoError(t, err)
-	require.Equal(t, 20, gotVer)
+	require.Equal(t, 21, gotVer)
 	gotAdmin, err := s2.GetAdminByUsername(ctx, "operator")
 	require.NoError(t, err)
 	require.Equal(t, admin.ID, gotAdmin.ID)
@@ -1764,6 +1764,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{18, "0018_topology_nextgen.sql"},
 		{19, "0019_node_certs_and_index_hygiene.sql"},
 		{20, "0020_api_tokens_role.sql"},
+		{21, "0021_singbox_routing_profiles.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1778,7 +1779,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 20, ver)
+	require.Equal(t, 21, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{
@@ -2359,7 +2360,7 @@ func TestMigration0009UpgradeFromLegacyVMProviders(t *testing.T) {
 
 	ver, err := upgraded.SchemaVersion(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 20, ver)
+	assert.Equal(t, 21, ver)
 
 	// Legacy VM provider deleted, DNS provider preserved.
 	provs, err := upgraded.ListProviders(ctx)

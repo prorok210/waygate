@@ -17,21 +17,23 @@ import (
 // CompiledNodePlan holds the validated topology, client groups, users, transit listeners,
 // and egress targets required to render a sing-box node wire configuration.
 type CompiledNodePlan struct {
-	Node              topology.NodeConfig
-	Config            CoreConfig
-	Fingerprint       string
-	BlockPrivateIPs   bool
-	TransitPort       int
-	TransitTransport  string
-	TransitWSPath     string
-	TransitGRPC       string
-	ClientGroups      []ClientGroupPlan
-	TransitInbounds   []TransitInboundPlan
-	TransitRoutes     []TransitRoutePlan
-	NextHopOutbounds  []NextHopOutboundPlan
-	GatewayOutbounds  []GatewayOutboundPlan
-	PreferBalancers   []BalancerPlan
-	RequiresDirectOut bool
+	Node               topology.NodeConfig
+	Config             CoreConfig
+	Fingerprint        string
+	BlockPrivateIPs    bool
+	TransitPort        int
+	TransitTransport   string
+	TransitWSPath      string
+	TransitGRPC        string
+	ClientGroups       []ClientGroupPlan
+	TransitInbounds    []TransitInboundPlan
+	TransitRoutes      []TransitRoutePlan
+	NextHopOutbounds   []NextHopOutboundPlan
+	GatewayOutbounds   []GatewayOutboundPlan
+	RoutingRules       []map[string]any
+	ReferencedRuleSets []string
+	PreferBalancers    []BalancerPlan
+	RequiresDirectOut  bool
 }
 
 // ClientGroupPlan represents one client-facing listener and its chain routing rules.
@@ -194,8 +196,8 @@ func BuildSingboxNodePlanFromCompiled(state topology.ClusterState, compiled *top
 		BlockPrivateIPs:  resolveSingboxBlockPrivateIPs(vn, compiled.NodeHasFreedomEgress(vn.Cfg.ID)),
 		TransitPort:      cfg.EffectiveTransitPort(),
 		TransitTransport: cfg.EffectiveTransitTransport(),
-		TransitWSPath:    vn.Hints.TransitWSPath,
-		TransitGRPC:      vn.Hints.TransitGRPCServiceName,
+		TransitWSPath:    vn.Hints.Transit.WSPath,
+		TransitGRPC:      vn.Hints.Transit.GRPCServiceName,
 	}
 
 	groups, err := compiled.NodeClientGroups(vn.Cfg.ID)
@@ -215,6 +217,9 @@ func BuildSingboxNodePlanFromCompiled(state topology.ClusterState, compiled *top
 		return nil, err
 	}
 	if err := acc.buildTransit(transitEdges); err != nil {
+		return nil, err
+	}
+	if err := acc.appendRoutingProfiles(compiled.NodeHasFreedomEgress(vn.Cfg.ID)); err != nil {
 		return nil, err
 	}
 	sort.Slice(plan.PreferBalancers, func(i, j int) bool {

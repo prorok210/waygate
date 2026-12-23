@@ -6,9 +6,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 func testKeypair(t *testing.T) (string, string) {

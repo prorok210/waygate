@@ -20,6 +20,7 @@ import (
 	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/driver"
+	"github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
@@ -27,7 +28,6 @@ import (
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 func int64Ptr(v int64) *int64 {

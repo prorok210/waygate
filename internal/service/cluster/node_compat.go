@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/prorok210/waygate/internal/core"
+	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
 )
@@ -123,7 +124,7 @@ func findTransitInboundPortOwner(inbounds []core.TransitInboundDescriptor, port 
 }
 
 func resolveCandidateTransitPort(candidate *store.Node) int {
-	var xc core.XrayCoreConfig
+	var xc driverxray.XrayCoreConfig
 	if raw := strings.TrimSpace(candidate.CoreConfigJSON); raw != "" && raw != "{}" {
 		_ = json.Unmarshal([]byte(raw), &xc)
 	}
@@ -378,7 +379,7 @@ func nodeAllowsLoopbackOnlyHop0(reg *core.Registry, node *store.Node, clientInbo
 	if strings.TrimSpace(clientInboundTag) != "" {
 		return false
 	}
-	var cfg core.XrayCoreConfig
+	var cfg driverxray.XrayCoreConfig
 	if strings.TrimSpace(node.CoreConfigJSON) != "" {
 		_ = json.Unmarshal([]byte(node.CoreConfigJSON), &cfg)
 	}

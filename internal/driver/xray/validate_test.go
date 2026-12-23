@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/driver/xray"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

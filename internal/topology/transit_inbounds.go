@@ -577,25 +577,25 @@ func ResolvePrimaryTransitInbound(vn CompiledNode, td TransportDefaults) (Resolv
 		ShortIDs:         shortIDs,
 		Fingerprint:      vn.Fingerprint,
 		SpiderX:          vn.SpiderX,
-		TLSCertSource:    vn.Hints.TransitTLSCertSource,
-		TLSACMEChallenge: vn.Hints.TransitTLSACMEChallenge,
-		TLSCertFile:      vn.Hints.TransitTLSCertFile,
-		TLSKeyFile:       vn.Hints.TransitTLSKeyFile,
-		TLSSNI:           FirstNonEmpty(vn.Hints.TransitSNI, strings.ToLower(strings.TrimSpace(vn.Cfg.PublicDomain))),
-		TLSALPN:          append([]string(nil), vn.Hints.TransitALPN...),
-		NoneListenAddr:   FirstNonEmpty(vn.Hints.TransitNoneListenAddr, DefaultNoneListenAddr),
-		CDNHost:          vn.Hints.TransitCDNHost,
-		CDNHostIsIP:      vn.Hints.TransitCDNHostIsIP,
-		CDNPort:          vn.Hints.TransitCDNPort,
-		XHTTPPath:        FirstNonEmpty(vn.Hints.TransitXHTTPPath, td.XHTTPPath),
-		XHTTPMode:        FirstNonEmpty(vn.Hints.TransitXHTTPMode, td.XHTTPMode),
-		XHTTPHost:        vn.Hints.TransitXHTTPHost,
+		TLSCertSource:    vn.Hints.Transit.TLS.CertSource,
+		TLSACMEChallenge: vn.Hints.Transit.TLS.ACMEChallenge,
+		TLSCertFile:      vn.Hints.Transit.TLS.CertFile,
+		TLSKeyFile:       vn.Hints.Transit.TLS.KeyFile,
+		TLSSNI:           FirstNonEmpty(vn.Hints.Transit.TLS.SNI, strings.ToLower(strings.TrimSpace(vn.Cfg.PublicDomain))),
+		TLSALPN:          append([]string(nil), vn.Hints.Transit.TLS.ALPN...),
+		NoneListenAddr:   FirstNonEmpty(vn.Hints.Transit.TLS.NoneListenAddr, DefaultNoneListenAddr),
+		CDNHost:          vn.Hints.Transit.TLS.CDNHost,
+		CDNHostIsIP:      vn.Hints.Transit.TLS.CDNHostIsIP,
+		CDNPort:          vn.Hints.Transit.TLS.CDNPort,
+		XHTTPPath:        FirstNonEmpty(vn.Hints.Transit.XHTTPPath, td.XHTTPPath),
+		XHTTPMode:        FirstNonEmpty(vn.Hints.Transit.XHTTPMode, td.XHTTPMode),
+		XHTTPHost:        vn.Hints.Transit.XHTTPHost,
 		TransitXMux:      CloneXHTTPXMux(vn.TransitXMux),
-		WSPath:           vn.Hints.TransitWSPath,
-		WSHost:           vn.Hints.TransitWSHost,
-		GRPCServiceName:  vn.Hints.TransitGRPCServiceName,
-		HTTPUpgradePath:  vn.Hints.TransitHTTPUpgradePath,
-		HTTPUpgradeHost:  vn.Hints.TransitHTTPUpgradeHost,
+		WSPath:           vn.Hints.Transit.WSPath,
+		WSHost:           vn.Hints.Transit.WSHost,
+		GRPCServiceName:  vn.Hints.Transit.GRPCServiceName,
+		HTTPUpgradePath:  vn.Hints.Transit.HTTPUpgradePath,
+		HTTPUpgradeHost:  vn.Hints.Transit.HTTPUpgradeHost,
 	}, nil
 }
 
@@ -676,10 +676,10 @@ func resolveTransitInboundShortIDs(vn CompiledNode, item ParsedTransitInbound) [
 }
 
 func resolveNamedTransitInboundTLS(vn CompiledNode, item ParsedTransitInbound) (tlsCert, tlsKey, effSNI string, err error) {
-	effCertSrc := EffectiveInboundTLSCertSource(item.TLSCertSource, item.TLSCertFile, item.TLSKeyFile, vn.Hints.TransitTLSCertSource)
+	effCertSrc := EffectiveInboundTLSCertSource(item.TLSCertSource, item.TLSCertFile, item.TLSKeyFile, vn.Hints.Transit.TLS.CertSource)
 	effSNI = FirstNonEmpty(item.TLSSNI, strings.ToLower(strings.TrimSpace(vn.Cfg.PublicDomain)))
 	if item.SecurityMode != SecurityModeTLS {
-		return FirstNonEmpty(item.TLSCertFile, vn.Hints.TransitTLSCertFile), FirstNonEmpty(item.TLSKeyFile, vn.Hints.TransitTLSKeyFile), effSNI, nil
+		return FirstNonEmpty(item.TLSCertFile, vn.Hints.Transit.TLS.CertFile), FirstNonEmpty(item.TLSKeyFile, vn.Hints.Transit.TLS.KeyFile), effSNI, nil
 	}
 	if effCertSrc == TLSCertSourceManagedACME {
 		tlsCert, tlsKey, effSNI, err = ResolveManagedTLSCertPaths(vn.Cfg.TLSCertsDir, item.TLSSNI, vn.Cfg.PublicDomain)
@@ -690,9 +690,9 @@ func resolveNamedTransitInboundTLS(vn CompiledNode, item ParsedTransitInbound) (
 	}
 	tlsCert = item.TLSCertFile
 	tlsKey = item.TLSKeyFile
-	if vn.Hints.TransitTLSCertSource != TLSCertSourceManagedACME {
-		tlsCert = FirstNonEmpty(tlsCert, vn.Hints.TransitTLSCertFile)
-		tlsKey = FirstNonEmpty(tlsKey, vn.Hints.TransitTLSKeyFile)
+	if vn.Hints.Transit.TLS.CertSource != TLSCertSourceManagedACME {
+		tlsCert = FirstNonEmpty(tlsCert, vn.Hints.Transit.TLS.CertFile)
+		tlsKey = FirstNonEmpty(tlsKey, vn.Hints.Transit.TLS.KeyFile)
 	}
 	if err := ValidateLocalFilePath(tlsCert, "tls_cert_file"); err != nil {
 		return "", "", "", fmt.Errorf("xray: node %q transit_inbound %q (security_mode=tls): %w", vn.Cfg.Name, item.Tag, err)

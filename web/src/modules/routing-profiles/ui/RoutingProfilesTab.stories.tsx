@@ -60,3 +60,37 @@ export const DrawerComboboxAndDirtyGuard = meta.story({
     await expect(await within(dialog).findByRole('alert')).toHaveTextContent(/unsaved changes/i);
   },
 });
+
+export const SingboxProfileDrawer = meta.story({
+  beforeEach({ msw }) {
+    msw.use(
+      http.get('*/api/v1/routing-profiles', () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: 3,
+              name: 'sb-rule-sets',
+              core_type: 'singbox',
+              description: 'sing-box 1.12+ SRS split routing',
+              rules: [{ name: 'block-ads', action: 'block', rule_sets: ['geosite-category-ads'] }],
+              enabled: true,
+              bound_nodes: 1,
+              created_at: '2026-12-23T10:00:00Z',
+              updated_at: '2026-12-23T10:00:00Z',
+            },
+          ],
+        }),
+      ),
+      ...handlers,
+    );
+  },
+  play: async ({ canvasElement, userEvent }) => {
+    const canvas = within(canvasElement);
+    await expect(await canvas.findByTestId('routing-profile-row-sb-rule-sets')).toBeVisible();
+    await userEvent.click(await canvas.findByRole('button', { name: /New Profile/i }));
+    const dialog = await screen.findByRole('dialog', { name: /Create Routing Profile/i });
+    await userEvent.click(within(dialog).getByLabelText('Core Type'));
+    await userEvent.click(await screen.findByRole('option', { name: /sing-box/i }));
+    await expect(within(dialog).getByLabelText(/Rule Sets/i)).toBeVisible();
+  },
+});

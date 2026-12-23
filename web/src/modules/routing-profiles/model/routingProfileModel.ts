@@ -1,9 +1,13 @@
 import type { Schemas } from '@/api/types';
 
-export type RoutingCoreType = 'xray' | 'haproxy';
+export type RoutingCoreType = 'xray' | 'haproxy' | 'singbox';
 export type RoutingProfileDTO = Schemas['RoutingProfileDTO'];
 export type RoutingRuleConfig = Schemas['RoutingRuleConfig'];
 export type NodeRoutingProfileBindingDTO = Schemas['NodeRoutingProfileBindingDTO'];
+
+export function isL7RoutingCoreType(coreType: RoutingCoreType): boolean {
+  return coreType === 'xray' || coreType === 'singbox';
+}
 
 export interface RoutingRuleDraft {
   clientKey: string;
@@ -11,6 +15,7 @@ export interface RoutingRuleDraft {
   action: RoutingRuleConfig['action'];
   domainsText: string;
   ipsText: string;
+  ruleSetsText: string;
   ports: string;
   protocolsText: string;
   network: string;
@@ -49,9 +54,10 @@ export function createEmptyRuleDraft(coreType: RoutingCoreType): RoutingRuleDraf
   return {
     clientKey: nextClientKey(),
     name: '',
-    action: coreType === 'xray' ? 'block' : 'reject',
+    action: isL7RoutingCoreType(coreType) ? 'block' : 'reject',
     domainsText: '',
     ipsText: '',
+    ruleSetsText: '',
     ports: '',
     protocolsText: '',
     network: '',
@@ -77,6 +83,7 @@ export function draftFromRoutingProfile(profile: RoutingProfileDTO): RoutingProf
       action: r.action,
       domainsText: (r.domains ?? []).join(', '),
       ipsText: (r.ips ?? []).join(', '),
+      ruleSetsText: (r.rule_sets ?? []).join(', '),
       ports: r.ports ?? '',
       protocolsText: (r.protocols ?? []).join(', '),
       network: r.network ?? '',
@@ -101,12 +108,16 @@ function parsePositiveInt(raw: string): number | undefined {
 export function toRoutingRuleConfig(coreType: RoutingCoreType, r: RoutingRuleDraft): RoutingRuleConfig {
   const out: RoutingRuleConfig = { action: r.action };
   if (r.name.trim()) out.name = r.name.trim();
-  if (coreType === 'xray') {
+  if (isL7RoutingCoreType(coreType)) {
     const domains = splitCommaList(r.domainsText);
     const ips = splitCommaList(r.ipsText);
     const protocols = splitCommaList(r.protocolsText);
     if (domains.length > 0) out.domains = domains;
     if (ips.length > 0) out.ips = ips;
+    if (coreType === 'singbox') {
+      const ruleSets = splitCommaList(r.ruleSetsText);
+      if (ruleSets.length > 0) out.rule_sets = ruleSets;
+    }
     if (r.ports.trim()) out.ports = r.ports.trim();
     if (protocols.length > 0) out.protocols = protocols;
     if (r.network.trim()) out.network = r.network.trim();
@@ -135,7 +146,7 @@ export function validateRoutingProfileDraft(
   if (!NAME_RE.test(draft.name.trim())) return 'name';
   if (draft.rules.length === 0) return 'rules';
   for (const r of draft.rules) {
-    if (draft.coreType === 'xray' && r.action === 'gateway' && !parsePositiveInt(r.gatewayId)) {
+    if (isL7RoutingCoreType(draft.coreType) && r.action === 'gateway' && !parsePositiveInt(r.gatewayId)) {
       return 'gateway';
     }
     if (
@@ -150,5 +161,5 @@ export function validateRoutingProfileDraft(
 }
 
 export function getAllowedActions(coreType: RoutingCoreType): RoutingRuleConfig['action'][] {
-  return coreType === 'xray' ? ['block', 'gateway', 'direct'] : ['reject', 'rate_limit', 'backend'];
+  return isL7RoutingCoreType(coreType) ? ['block', 'gateway', 'direct'] : ['reject', 'rate_limit', 'backend'];
 }

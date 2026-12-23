@@ -291,8 +291,10 @@ func validateNodeRecordWithOptions(n NodeConfig, opts CompileOptions) (CompiledN
 				Hints: NodeHints{
 					CoreType:              coreType,
 					SecurityMode:          SecurityModeReality,
-					TransitSecurityMode:   SecurityModeReality,
 					PrimaryInboundEnabled: true,
+					Transit: NodeTransitHints{
+						SecurityMode: SecurityModeReality,
+					},
 				},
 				HasV4:        hasV4,
 				HasV6:        hasV6,
@@ -898,11 +900,11 @@ func validateL4ToXrayProxyProtocol(chainID int64, upstreamHA, termXray CompiledN
 	if inb.AcceptProxyProtocol == nil {
 		return nil
 	}
-	if upstreamHA.Hints.HASendProxyV2 && !*inb.AcceptProxyProtocol {
+	if upstreamHA.Hints.HAProxy.SendProxyV2 && !*inb.AcceptProxyProtocol {
 		return fmt.Errorf("xray: chain %d upstream haproxy %q has send_proxy_v2 enabled but terminating node %q inbound %q disables accept_proxy_protocol", chainID, upstreamHA.Cfg.Name, termXray.Cfg.Name, FormatInboundScope(inb.Tag))
 	}
 	ignoreLegacyMux := inb.Tag == "" && EffectiveNodeSNIMux(termXray)
-	if !upstreamHA.Hints.HASendProxyV2 && *inb.AcceptProxyProtocol && !ignoreLegacyMux {
+	if !upstreamHA.Hints.HAProxy.SendProxyV2 && *inb.AcceptProxyProtocol && !ignoreLegacyMux {
 		return fmt.Errorf("xray: chain %d terminating node %q inbound %q requires accept_proxy_protocol but upstream haproxy %q has send_proxy_v2 disabled", chainID, termXray.Cfg.Name, FormatInboundScope(inb.Tag), upstreamHA.Cfg.Name)
 	}
 	return nil
@@ -1560,8 +1562,8 @@ func ChainHopTarget(c CompiledChain, curHopOrder int) ChainRouteTarget {
 }
 
 func EffectiveNodeTransitPort(vn CompiledNode) (int, error) {
-	if vn.Hints.TransitPort > 0 {
-		return vn.Hints.TransitPort, nil
+	if vn.Hints.Transit.Port > 0 {
+		return vn.Hints.Transit.Port, nil
 	}
 	return EffectiveTransitPort(vn.Cfg)
 }

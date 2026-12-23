@@ -113,6 +113,61 @@ func TestValidateRoutingProfileXrayAndHAProxyStrictSeparation(t *testing.T) {
 		}},
 	}
 	require.Error(t, ValidateRoutingProfile(&badBackendCIDR))
+
+	// Valid sing-box 1.12+ L7 profile with domain/keyword/regexp/CIDR/geoip:private/rule_sets.
+	sb := RoutingProfileConfig{
+		Name:     "sb-split",
+		CoreType: RoutingCoreTypeSingbox,
+		Enabled:  true,
+		Rules: []RoutingRuleConfig{
+			{
+				Name:      "gw-rs",
+				Action:    RoutingActionGateway,
+				GatewayID: 9,
+				Domains:   []string{"full:api.example.com", "domain:example.com", "keyword:stream", "regexp:^edge-[0-9]+\\.example\\.com$"},
+				IPs:       []string{"geoip:private", "198.51.100.1/24", "2001:db8::1/32"},
+				RuleSets:  []string{"geosite-category-ru", "geosite-category-ru", "geoip-ru"},
+				Ports:     "80,443,8000-8080",
+				Protocols: []string{"http", "tls", "quic"},
+				Network:   "tcp,udp",
+			},
+		},
+	}
+	require.NoError(t, ValidateRoutingProfile(&sb))
+	assert.Equal(t, []string{"geosite-category-ru", "geoip-ru"}, sb.Rules[0].RuleSets)
+	assert.Equal(t, []string{"geoip:private", "198.51.100.0/24", "2001:db8::/32"}, sb.Rules[0].IPs)
+
+	// Reject rule_sets on Xray and HAProxy profiles.
+	xrayWithRS := RoutingProfileConfig{
+		Name: "xr-rs", CoreType: RoutingCoreTypeXray,
+		Rules: []RoutingRuleConfig{{Action: RoutingActionBlock, RuleSets: []string{"custom-ads"}}},
+	}
+	require.Error(t, ValidateRoutingProfile(&xrayWithRS))
+	haWithRS := RoutingProfileConfig{
+		Name: "ha-rs", CoreType: RoutingCoreTypeHAProxy,
+		Rules: []RoutingRuleConfig{{Action: HAProxyActionReject, RuleSets: []string{"custom-ads"}}},
+	}
+	require.Error(t, ValidateRoutingProfile(&haWithRS))
+
+	// Reject legacy geosite:/geoip:, unsafe rule_set tags, HAProxy fields, and invalid actions on sing-box.
+	for _, tc := range []struct {
+		name string
+		rule RoutingRuleConfig
+	}{
+		{"legacy geosite", RoutingRuleConfig{Action: RoutingActionBlock, Domains: []string{"geosite:category-ads"}}},
+		{"legacy geoip", RoutingRuleConfig{Action: RoutingActionBlock, IPs: []string{"geoip:ru"}}},
+		{"rule_set traversal", RoutingRuleConfig{Action: RoutingActionBlock, RuleSets: []string{"a..b"}}},
+		{"rule_set slash", RoutingRuleConfig{Action: RoutingActionBlock, RuleSets: []string{"dir/ads"}}},
+		{"rule_set colon", RoutingRuleConfig{Action: RoutingActionBlock, RuleSets: []string{"geosite:ads"}}},
+		{"haproxy sni", RoutingRuleConfig{Action: RoutingActionBlock, SNI: []string{"bad.example.com"}}},
+		{"invalid action proxy", RoutingRuleConfig{Action: "proxy", Domains: []string{"example.com"}}},
+		{"empty matchers", RoutingRuleConfig{Action: RoutingActionBlock}},
+	} {
+		t.Run("reject_singbox_"+tc.name, func(t *testing.T) {
+			p := RoutingProfileConfig{Name: "bad-sb", CoreType: RoutingCoreTypeSingbox, Rules: []RoutingRuleConfig{tc.rule}}
+			require.Error(t, ValidateRoutingProfile(&p))
+		})
+	}
 }
 
 func TestValidateChainPoolsAndProtocolsFailClosed(t *testing.T) {

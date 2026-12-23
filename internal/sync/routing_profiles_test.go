@@ -45,4 +45,21 @@ func TestResolveRoutingProfileGatewaysSkipsUnboundProfiles(t *testing.T) {
 	})
 	_, err = syncer.resolveRoutingProfileGateways(context.Background(), state, []store.ExternalGateway{}, nil, true, dnsValidationBlocking)
 	require.Error(t, err)
+
+	// Bound sing-box profile referencing a missing gateway must also fail closed.
+	sbState := topology.ClusterState{
+		RoutingProfiles: []topology.RoutingProfileConfig{
+			{
+				ID: 3, Name: "sb-gw", CoreType: topology.RoutingCoreTypeSingbox, Enabled: true,
+				Rules: []topology.RoutingRuleConfig{
+					{Action: topology.RoutingActionGateway, GatewayID: 888, Domains: []string{"sb.example.com"}},
+				},
+			},
+		},
+		NodeRoutingProfiles: map[int64][]topology.NodeRoutingProfileBinding{
+			20: {{NodeID: 20, ProfileID: 3, Priority: 1}},
+		},
+	}
+	_, err = syncer.resolveRoutingProfileGateways(context.Background(), sbState, []store.ExternalGateway{}, nil, true, dnsValidationBlocking)
+	require.Error(t, err)
 }

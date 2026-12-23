@@ -333,7 +333,7 @@ export function NodeCoreEditPage() {
           onSaveSuccess={goBackToCoreTab}
         />
       )}
-      {node && (node.core_type === 'xray' || node.core_type === 'haproxy') ? (
+      {node && (node.core_type === 'xray' || node.core_type === 'haproxy' || node.core_type === 'singbox') ? (
         <div className="mt-4">
           <NodeRoutingProfilesCard nodeId={node.id} coreType={node.core_type} />
         </div>

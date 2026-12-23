@@ -8,8 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/xray"
-
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/driver"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
@@ -21,7 +19,7 @@ func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
 	t.Parallel()
 
 	reg := driver.DefaultRegistry()
-	kp, err := xray.GenerateRealityKeypair()
+	kp, err := driverxray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	xrayExit := topology.NodeConfig{
@@ -136,7 +134,7 @@ func TestCompileClusterAutoTransitInboundPriorityAndFailClosed(t *testing.T) {
 	t.Parallel()
 
 	reg := driver.DefaultRegistry()
-	kp, err := xray.GenerateRealityKeypair()
+	kp, err := driverxray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	sbEntry := topology.NodeConfig{
@@ -294,7 +292,7 @@ func TestCompileClusterAutoTransitInboundPriorityAndFailClosed(t *testing.T) {
 func TestSingboxNamedTransitManagedACMERender(t *testing.T) {
 	t.Parallel()
 
-	kp, err := xray.GenerateRealityKeypair()
+	kp, err := driverxray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	sbExit := topology.NodeConfig{
@@ -496,7 +494,7 @@ func TestXrayCoreConfigFromNodePostMergeTransitPortConflicts(t *testing.T) {
 	assert.Contains(t, err.Error(), "primary client")
 
 	// Chain entry_port colliding with a configured enabled named transit_inbound fails graph validation.
-	kp, err := xray.GenerateRealityKeypair()
+	kp, err := driverxray.GenerateRealityKeypair()
 	require.NoError(t, err)
 	entryNode := topology.NodeConfig{
 		ID:                71,

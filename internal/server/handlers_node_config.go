@@ -11,6 +11,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
+	driverhaproxy "github.com/prorok210/waygate/internal/driver/haproxy"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/service/cluster"
@@ -879,7 +880,7 @@ func xrayCoreAdvancedFields() []CoreFieldMetadataDTO {
 }
 
 func populateHAProxyCoreSpec(dto *CoreSpecDTO) {
-	defCfg := core.HAProxyCoreConfig{}
+	defCfg := driverhaproxy.HAProxyCoreConfig{}
 	dto.DefaultConfig = map[string]any{
 		"bind_ipv4":           defCfg.EffectiveBindIPv4(),
 		"bind_ipv6":           defCfg.EffectiveBindIPv6(),
@@ -903,9 +904,9 @@ func populateHAProxyCoreSpec(dto *CoreSpecDTO) {
 		{
 			Name: "sni_routing_mode", Label: "SNI Routing Mode", Type: "string", Default: defCfg.EffectiveSNIRoutingMode(),
 			Options: []CoreFieldOptionDTO{
-				{Value: core.SNIRoutingAuto, Label: "Auto"},
-				{Value: core.SNIRoutingAlways, Label: "Always"},
-				{Value: core.SNIRoutingOff, Label: "Off"},
+				{Value: driverhaproxy.SNIRoutingAuto, Label: "Auto"},
+				{Value: driverhaproxy.SNIRoutingAlways, Label: "Always"},
+				{Value: driverhaproxy.SNIRoutingOff, Label: "Off"},
 			},
 		},
 		{Name: "send_proxy_v2", Label: "Send PROXY Protocol v2", Type: "boolean", Default: defCfg.EffectiveSendProxyV2()},

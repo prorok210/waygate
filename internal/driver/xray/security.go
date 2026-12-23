@@ -11,10 +11,9 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
-	xraywire "github.com/prorok210/waygate/internal/xray"
 )
 
-func syncCoreSecurityDefaults(cfg *core.XrayCoreConfig) error {
+func syncCoreSecurityDefaults(cfg *XrayCoreConfig) error {
 	cfg.SecurityMode = core.FirstNonEmpty(cfg.SecurityMode, topology.SecurityModeReality)
 	if cfg.SecurityMode == topology.SecurityModeNone && cfg.NoneListenAddr == "" {
 		cfg.NoneListenAddr = topology.DefaultNoneListenAddr
@@ -37,7 +36,7 @@ func syncCoreSecurityDefaults(cfg *core.XrayCoreConfig) error {
 	return nil
 }
 
-func validateXrayCoreSecurityAndDownload(cfg *core.XrayCoreConfig) error {
+func validateXrayCoreSecurityAndDownload(cfg *XrayCoreConfig) error {
 	secMode, err := topology.NormalizeSecurityMode(cfg.SecurityMode)
 	if err != nil {
 		return err
@@ -58,7 +57,7 @@ func validateXrayCoreSecurityAndDownload(cfg *core.XrayCoreConfig) error {
 	return validateXrayCoreXHTTPDownload(cfg)
 }
 
-func validateXrayCoreTLSFields(cfg *core.XrayCoreConfig, secMode string) error {
+func validateXrayCoreTLSFields(cfg *XrayCoreConfig, secMode string) error {
 	certSrc, err := normalizeCoreTLSSourceAndChallenge(cfg)
 	if err != nil {
 		return err
@@ -79,7 +78,7 @@ func validateXrayCoreTLSFields(cfg *core.XrayCoreConfig, secMode string) error {
 	return validateCoreTLSFilePaths(cfg, secMode, certSrc)
 }
 
-func normalizeCoreTLSSourceAndChallenge(cfg *core.XrayCoreConfig) (string, error) {
+func normalizeCoreTLSSourceAndChallenge(cfg *XrayCoreConfig) (string, error) {
 	if cfg.TLSCertSource != "" {
 		certSrc, err := topology.NormalizeTLSCertSource(cfg.TLSCertSource)
 		if err != nil {
@@ -97,7 +96,7 @@ func normalizeCoreTLSSourceAndChallenge(cfg *core.XrayCoreConfig) (string, error
 	return topology.NormalizeTLSCertSource(cfg.TLSCertSource)
 }
 
-func validateCoreTLSFilePaths(cfg *core.XrayCoreConfig, secMode, certSrc string) error {
+func validateCoreTLSFilePaths(cfg *XrayCoreConfig, secMode, certSrc string) error {
 	if cfg.TLSCertFile != "" {
 		if err := topology.ValidateLocalFilePath(cfg.TLSCertFile, "tls_cert_file"); err != nil {
 			return err
@@ -119,7 +118,7 @@ func validateCoreTLSFilePaths(cfg *core.XrayCoreConfig, secMode, certSrc string)
 	return nil
 }
 
-func validateXrayCoreNoneAndCDN(cfg *core.XrayCoreConfig, secMode string) error {
+func validateXrayCoreNoneAndCDN(cfg *XrayCoreConfig, secMode string) error {
 	if cfg.NoneListenAddr != "" || secMode == topology.SecurityModeNone {
 		listen, err := topology.NormalizeNoneListenAddr(cfg.NoneListenAddr)
 		if err != nil {
@@ -151,7 +150,7 @@ func validateXrayCoreNoneAndCDN(cfg *core.XrayCoreConfig, secMode string) error 
 	return nil
 }
 
-func validateXrayCoreTransitSecurityAndTransport(cfg *core.XrayCoreConfig) error {
+func validateXrayCoreTransitSecurityAndTransport(cfg *XrayCoreConfig) error {
 	tSecMode, err := topology.NormalizeSecurityMode(cfg.TransitSecurityMode)
 	if err != nil {
 		return fmt.Errorf("core: transit_security_mode: %w", err)
@@ -171,7 +170,7 @@ func validateXrayCoreTransitSecurityAndTransport(cfg *core.XrayCoreConfig) error
 	return validateXrayCoreTransitPortConflicts(cfg, tSecMode)
 }
 
-func validateXrayCoreTransitTLSFields(cfg *core.XrayCoreConfig, tSecMode string) error {
+func validateXrayCoreTransitTLSFields(cfg *XrayCoreConfig, tSecMode string) error {
 	if cfg.TransitTLSCertSource != "" {
 		certSrc, err := topology.NormalizeTLSCertSource(cfg.TransitTLSCertSource)
 		if err != nil {
@@ -202,7 +201,7 @@ func validateXrayCoreTransitTLSFields(cfg *core.XrayCoreConfig, tSecMode string)
 	return validateCoreTransitTLSFilePaths(cfg, tSecMode)
 }
 
-func validateCoreTransitTLSFilePaths(cfg *core.XrayCoreConfig, tSecMode string) error {
+func validateCoreTransitTLSFilePaths(cfg *XrayCoreConfig, tSecMode string) error {
 	certSrc, err := topology.NormalizeTLSCertSource(cfg.TransitTLSCertSource)
 	if err != nil {
 		return fmt.Errorf("core: transit_tls_cert_source: %w", err)
@@ -228,7 +227,7 @@ func validateCoreTransitTLSFilePaths(cfg *core.XrayCoreConfig, tSecMode string) 
 	return nil
 }
 
-func validateXrayCoreTransitNoneAndCDN(cfg *core.XrayCoreConfig, tSecMode string) error {
+func validateXrayCoreTransitNoneAndCDN(cfg *XrayCoreConfig, tSecMode string) error {
 	if cfg.TransitNoneListenAddr != "" && tSecMode != topology.SecurityModeNone {
 		return fmt.Errorf("core: transit_none_listen_addr is only allowed with transit_security_mode %q", topology.SecurityModeNone)
 	}
@@ -253,7 +252,7 @@ func validateXrayCoreTransitNoneAndCDN(cfg *core.XrayCoreConfig, tSecMode string
 	return topology.ValidateExplicitPort(cfg.TransitCDNPort, "transit_cdn_port")
 }
 
-func validateXrayCoreTransitTransportFields(cfg *core.XrayCoreConfig) error {
+func validateXrayCoreTransitTransportFields(cfg *XrayCoreConfig) error {
 	if err := validateXrayCoreTransitXHTTPAndWS(cfg); err != nil {
 		return err
 	}
@@ -278,7 +277,7 @@ func validateXrayCoreTransitTransportFields(cfg *core.XrayCoreConfig) error {
 	return nil
 }
 
-func validateXrayCoreTransitXHTTPAndWS(cfg *core.XrayCoreConfig) error {
+func validateXrayCoreTransitXHTTPAndWS(cfg *XrayCoreConfig) error {
 	if cfg.TransitXHTTPPath != "" {
 		if err := topology.ValidateXHTTPPath(cfg.TransitXHTTPPath, "transit_xhttp_path"); err != nil {
 			return err
@@ -311,7 +310,7 @@ func validateXrayCoreTransitXHTTPAndWS(cfg *core.XrayCoreConfig) error {
 	return nil
 }
 
-func validateXrayCoreTransitPortConflicts(cfg *core.XrayCoreConfig, tSecMode string) error {
+func validateXrayCoreTransitPortConflicts(cfg *XrayCoreConfig, tSecMode string) error {
 	if !cfg.EffectivePrimaryInboundEnabled() {
 		return nil
 	}
@@ -327,7 +326,7 @@ func validateXrayCoreTransitPortConflicts(cfg *core.XrayCoreConfig, tSecMode str
 	return nil
 }
 
-func validateXrayCoreXHTTPDownload(cfg *core.XrayCoreConfig) error {
+func validateXrayCoreXHTTPDownload(cfg *XrayCoreConfig) error {
 	dl := cfg.XHTTPDownload
 	if dl == nil || !dl.Enabled || !cfg.EffectivePrimaryInboundEnabled() {
 		return nil
@@ -352,14 +351,14 @@ func validateXrayCoreXHTTPDownload(cfg *core.XrayCoreConfig) error {
 	return validateXHTTPDownloadTargetFields(dl)
 }
 
-func validateXHTTPDownloadCommonFields(dl *core.XrayXHTTPDownloadConfig) error {
+func validateXHTTPDownloadCommonFields(dl *XrayXHTTPDownloadConfig) error {
 	if err := validateXHTTPDownloadTLSAndTransportFields(dl); err != nil {
 		return err
 	}
 	return validateXHTTPDownloadRealityFields(dl)
 }
 
-func validateXHTTPDownloadTLSAndTransportFields(dl *core.XrayXHTTPDownloadConfig) error {
+func validateXHTTPDownloadTLSAndTransportFields(dl *XrayXHTTPDownloadConfig) error {
 	if err := topology.ValidateExplicitPort(dl.Port, "xhttp_download.port"); err != nil {
 		return err
 	}
@@ -386,7 +385,7 @@ func validateXHTTPDownloadTLSAndTransportFields(dl *core.XrayXHTTPDownloadConfig
 	return validateXHTTPDownloadPathAndHost(dl)
 }
 
-func validateXHTTPDownloadPathAndHost(dl *core.XrayXHTTPDownloadConfig) error {
+func validateXHTTPDownloadPathAndHost(dl *XrayXHTTPDownloadConfig) error {
 	if dl.XHTTPHost != "" {
 		if err := topology.ValidateHTTPHostHeader(dl.XHTTPHost, "xhttp_download.xhttp_host"); err != nil {
 			return err
@@ -406,7 +405,7 @@ func validateXHTTPDownloadPathAndHost(dl *core.XrayXHTTPDownloadConfig) error {
 	return nil
 }
 
-func validateXHTTPDownloadRealityFields(dl *core.XrayXHTTPDownloadConfig) error {
+func validateXHTTPDownloadRealityFields(dl *XrayXHTTPDownloadConfig) error {
 	if err := topology.ValidateRealityPublicKey(dl.RealityPublicKey, "xhttp_download.reality_public_key"); err != nil {
 		return err
 	}
@@ -423,7 +422,7 @@ func validateXHTTPDownloadRealityFields(dl *core.XrayXHTTPDownloadConfig) error 
 	return nil
 }
 
-func validateXHTTPDownloadTargetFields(dl *core.XrayXHTTPDownloadConfig) error {
+func validateXHTTPDownloadTargetFields(dl *XrayXHTTPDownloadConfig) error {
 	if dl.Security != "" || dl.TargetMode == topology.XHTTPDownloadTargetExplicit {
 		sec, err := topology.NormalizeXHTTPDownloadSecurity(dl.Security)
 		if err != nil {
@@ -454,7 +453,7 @@ func validateXHTTPDownloadTargetFields(dl *core.XrayXHTTPDownloadConfig) error {
 	return nil
 }
 
-func collectManagedWGTransitListens(managed *xraywire.Config) map[string]string {
+func collectManagedWGTransitListens(managed *Config) map[string]string {
 	if managed == nil {
 		return nil
 	}
@@ -908,7 +907,7 @@ func validateTemplateDNSHostTarget(host string, target any) error {
 	return nil
 }
 
-func validateTemplateInboundProtocol(m map[string]any, managedInb xraywire.InboundConfig, isManaged bool) error {
+func validateTemplateInboundProtocol(m map[string]any, managedInb InboundConfig, isManaged bool) error {
 	proto := strings.ToLower(strings.TrimSpace(core.StrVal(m["protocol"])))
 	if isManaged {
 		expected := strings.ToLower(strings.TrimSpace(managedInb.Protocol))

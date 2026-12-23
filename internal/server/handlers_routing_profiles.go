@@ -13,7 +13,7 @@ import (
 	"github.com/prorok210/waygate/internal/topology"
 )
 
-// RoutingProfileDTO represents a reusable Xray L7 or HAProxy L4 routing profile.
+// RoutingProfileDTO represents a reusable Xray L7, sing-box L7, or HAProxy L4 routing profile.
 type RoutingProfileDTO struct {
 	ID          int64                        `json:"id"`
 	Name        string                       `json:"name"`
@@ -80,7 +80,7 @@ func (s *Server) notifyRoutingTopologyChanged() {
 }
 
 func routingProfileGatewayIDs(cfg *topology.RoutingProfileConfig) []int64 {
-	if cfg.CoreType != topology.RoutingCoreTypeXray {
+	if cfg.CoreType != topology.RoutingCoreTypeXray && cfg.CoreType != topology.RoutingCoreTypeSingbox {
 		return nil
 	}
 	var ids []int64

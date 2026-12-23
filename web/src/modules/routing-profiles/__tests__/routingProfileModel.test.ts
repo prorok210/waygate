@@ -69,5 +69,47 @@ describe('routingProfileModel', () => {
       rate_limit_per_sec: 20,
       rate_limit_window_sec: 10,
     });
+
+    const validSingbox = {
+      name: 'sb-split',
+      coreType: 'singbox' as const,
+      description: 'sing-box 1.12+ rules',
+      enabled: true,
+      rules: [
+        {
+          ...createEmptyRuleDraft('singbox'),
+          action: 'gateway' as const,
+          domainsText: 'domain:example.com, keyword:stream',
+          ipsText: 'geoip:private, 198.51.100.0/24',
+          ruleSetsText: 'geosite-category-ads, geoip-private',
+          gatewayId: '5',
+        },
+      ],
+    };
+    expect(validateRoutingProfileDraft(validSingbox)).toBeNull();
+    expect(toRoutingRuleConfig('singbox', validSingbox.rules[0]!)).toEqual({
+      action: 'gateway',
+      domains: ['domain:example.com', 'keyword:stream'],
+      ips: ['geoip:private', '198.51.100.0/24'],
+      rule_sets: ['geosite-category-ads', 'geoip-private'],
+      gateway_id: 5,
+    });
+    expect(
+      validateRoutingProfileDraft({
+        ...validSingbox,
+        rules: [{ ...validSingbox.rules[0]!, gatewayId: '' }],
+      }),
+    ).toBe('gateway');
+    // rule_sets are omitted when serializing Xray profiles.
+    expect(
+      toRoutingRuleConfig('xray', {
+        ...createEmptyRuleDraft('xray'),
+        domainsText: 'domain:example.com',
+        ruleSetsText: 'custom-ads',
+      }),
+    ).toEqual({
+      action: 'block',
+      domains: ['domain:example.com'],
+    });
   });
 });

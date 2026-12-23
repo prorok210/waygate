@@ -3714,7 +3714,7 @@ export type components = {
         };
         CreateRoutingProfileRequest: {
             /** @enum {string} */
-            core_type: "xray" | "haproxy";
+            core_type: "xray" | "haproxy" | "singbox";
             description?: string;
             enabled?: boolean;
             name: string;
@@ -5300,7 +5300,7 @@ export type components = {
         };
         PatchRoutingProfileRequest: {
             /** @enum {string} */
-            core_type?: "xray" | "haproxy";
+            core_type?: "xray" | "haproxy" | "singbox";
             description?: string;
             enabled?: boolean;
             name?: string;
@@ -5628,7 +5628,7 @@ export type components = {
         RoutingProfileDTO: {
             bound_nodes: number;
             /** @enum {string} */
-            core_type: "xray" | "haproxy";
+            core_type: "xray" | "haproxy" | "singbox";
             /** Format: date-time */
             created_at: string;
             description: string;
@@ -5659,6 +5659,8 @@ export type components = {
             protocols?: string[];
             rate_limit_per_sec?: number;
             rate_limit_window_sec?: number;
+            /** @description sing-box 1.12+ route.rule_set tags (supported for core_type=singbox only). */
+            rule_sets?: string[];
             sni?: string[];
             source_cidrs?: string[];
         };

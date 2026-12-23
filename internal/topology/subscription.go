@@ -187,7 +187,7 @@ func indexActiveChainsForSub(chains []ChainConfig, nodesByID map[int64]CompiledN
 		entryVN := nodesByID[vc.Hops[0].NodeID]
 		entry := entryVN.Cfg
 		if entry.PublicIPv4 == "" && entry.PublicIPv6 == "" && strings.TrimSpace(entry.PublicDomain) == "" &&
-			entryVN.Hints.CDNHost == "" && vc.Inbound.CDNHost == "" {
+			entryVN.Hints.TLS.CDNHost == "" && vc.Inbound.CDNHost == "" {
 			continue
 		}
 		activeChainsByID[c.ID] = vc
@@ -212,7 +212,7 @@ func buildChainNodeEndpoints(
 
 	cdnHost := inb.CDNHost
 	if cdnHost == "" && inb.Tag == "" {
-		cdnHost = entryVN.Hints.CDNHost
+		cdnHost = entryVN.Hints.TLS.CDNHost
 	}
 	if inb.SecurityMode == SecurityModeNone {
 		dialHost := FirstNonEmpty(cdnHost, strings.TrimSpace(entry.PublicDomain))
@@ -305,7 +305,7 @@ func buildBaseSubscriptionEndpoint(
 
 	cdnHost := inb.CDNHost
 	if cdnHost == "" && inb.Tag == "" {
-		cdnHost = entryVN.Hints.CDNHost
+		cdnHost = entryVN.Hints.TLS.CDNHost
 	}
 	if applySingboxNonVLESSFields(&base, entryVN, inb, clientUUID) {
 		return base, label, true
@@ -331,8 +331,8 @@ func resolvePublishedSubscriptionPort(entryVN, termVN CompiledNode, vc CompiledC
 	if inb.CDNPort > 0 {
 		return inb.CDNPort
 	}
-	if inb.Tag == "" && entryVN.Hints.CDNPort > 0 {
-		return entryVN.Hints.CDNPort
+	if inb.Tag == "" && entryVN.Hints.TLS.CDNPort > 0 {
+		return entryVN.Hints.TLS.CDNPort
 	}
 	if inb.SecurityMode == SecurityModeNone {
 		return DefaultPublicPort
@@ -346,8 +346,8 @@ func resolvePublishedSubscriptionPort(entryVN, termVN CompiledNode, vc CompiledC
 	if chain.EntryPort > 0 {
 		return chain.EntryPort
 	}
-	if entryVN.CoreType == CoreTypeHAProxy && entryVN.Hints.HADefaultPort > 0 {
-		return entryVN.Hints.HADefaultPort
+	if entryVN.CoreType == CoreTypeHAProxy && entryVN.Hints.HAProxy.DefaultPort > 0 {
+		return entryVN.Hints.HAProxy.DefaultPort
 	}
 	if vc.TerminatingIdx == 0 && termVN.CoreType == CoreTypeSingbox && inb.Port > 0 {
 		return inb.Port

@@ -10550,6 +10550,11 @@ components:
           type: array
           items:
             type: string
+        rule_sets:
+          type: array
+          description: sing-box 1.12+ route.rule_set tags (supported for core_type=singbox only).
+          items:
+            type: string
         ports:
           type: string
         protocols:
@@ -10599,7 +10604,7 @@ components:
           type: string
         core_type:
           type: string
-          enum: [xray, haproxy]
+          enum: [xray, haproxy, singbox]
         description:
           type: string
         rules:
@@ -10638,7 +10643,7 @@ components:
           type: string
         core_type:
           type: string
-          enum: [xray, haproxy]
+          enum: [xray, haproxy, singbox]
         description:
           type: string
         rules:
@@ -10656,7 +10661,7 @@ components:
           type: string
         core_type:
           type: string
-          enum: [xray, haproxy]
+          enum: [xray, haproxy, singbox]
         description:
           type: string
         rules:

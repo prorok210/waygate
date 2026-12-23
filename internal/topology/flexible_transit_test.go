@@ -322,8 +322,8 @@ func TestFlexibleTransitManagedACMESpecs(t *testing.T) {
 
 	hints, err := parseNodeCoreHints(n)
 	require.NoError(t, err)
-	assert.Equal(t, "/var/lib/waygate/certs/tr-acme.example.com.crt", hints.TransitTLSCertFile)
-	assert.Equal(t, "/var/lib/waygate/certs/tr-acme.example.com.key", hints.TransitTLSKeyFile)
+	assert.Equal(t, "/var/lib/waygate/certs/tr-acme.example.com.crt", hints.Transit.TLS.CertFile)
+	assert.Equal(t, "/var/lib/waygate/certs/tr-acme.example.com.key", hints.Transit.TLS.KeyFile)
 }
 
 func TestFlexibleTransitFailClosedValidation(t *testing.T) {

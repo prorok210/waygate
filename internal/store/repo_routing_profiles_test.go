@@ -28,6 +28,11 @@ func TestRoutingProfilesCRUDNodeBindingAndDeleteConflict(t *testing.T) {
 		CoreType: "haproxy", ConfigMode: "managed", Enabled: true,
 	}
 	require.NoError(t, st.CreateNode(ctx, haNode))
+	sbNode := &Node{
+		Name: "rp-sb-1", AgentAddr: "203.0.113.10:9223", PublicIPv4: "203.0.113.10",
+		CoreType: "singbox", ConfigMode: "managed", Enabled: true,
+	}
+	require.NoError(t, st.CreateNode(ctx, sbNode))
 
 	xp := &RoutingProfile{
 		Name:        "block-ads",
@@ -47,11 +52,29 @@ func TestRoutingProfilesCRUDNodeBindingAndDeleteConflict(t *testing.T) {
 	}
 	require.NoError(t, st.CreateRoutingProfile(ctx, hp))
 
+	sp := &RoutingProfile{
+		Name:      "sb-block",
+		CoreType:  "singbox",
+		RulesJSON: `[{"action":"block","rule_sets":["custom-ads"]}]`,
+		Enabled:   true,
+	}
+	require.NoError(t, st.CreateRoutingProfile(ctx, sp))
+
 	// Cross-core binding fails closed.
 	err := st.ReplaceNodeRoutingProfiles(ctx, xrayNode.ID, []NodeRoutingProfile{{ProfileID: hp.ID, Priority: 10}})
 	require.ErrorIs(t, err, ErrInvalidInput)
+	err = st.ReplaceNodeRoutingProfiles(ctx, xrayNode.ID, []NodeRoutingProfile{{ProfileID: sp.ID, Priority: 10}})
+	require.ErrorIs(t, err, ErrInvalidInput)
 	err = st.ReplaceNodeRoutingProfiles(ctx, haNode.ID, []NodeRoutingProfile{{ProfileID: xp.ID, Priority: 10}})
 	require.ErrorIs(t, err, ErrInvalidInput)
+	err = st.ReplaceNodeRoutingProfiles(ctx, sbNode.ID, []NodeRoutingProfile{{ProfileID: xp.ID, Priority: 10}})
+	require.ErrorIs(t, err, ErrInvalidInput)
+
+	// Valid sing-box binding succeeds and protects delete.
+	require.NoError(t, st.ReplaceNodeRoutingProfiles(ctx, sbNode.ID, []NodeRoutingProfile{{ProfileID: sp.ID, Priority: 5}}))
+	require.ErrorIs(t, st.DeleteRoutingProfile(ctx, sp.ID), ErrConflict)
+	require.NoError(t, st.ReplaceNodeRoutingProfiles(ctx, sbNode.ID, nil))
+	require.NoError(t, st.DeleteRoutingProfile(ctx, sp.ID))
 
 	// Valid binding succeeds and blocks deletion with ErrConflict.
 	require.NoError(t, st.ReplaceNodeRoutingProfiles(ctx, xrayNode.ID, []NodeRoutingProfile{{ProfileID: xp.ID, Priority: 5}}))

@@ -41,7 +41,6 @@ import (
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 func testUUID(t *testing.T) string {
@@ -868,14 +867,14 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 	// Verify persisted PostgreSQL node status fields.
 	gotExit, err := st.GetNodeByID(ctx, exitNode.ID)
 	require.NoError(t, err)
-	assert.Equal(t, xray.ConfigHash(exitCfgRaw), gotExit.LastConfigHash)
+	assert.Equal(t, driverxray.ConfigHash(exitCfgRaw), gotExit.LastConfigHash)
 	assert.Equal(t, "25.1.1", gotExit.LastXrayVersion)
 	assert.NotNil(t, gotExit.LastSeenAt)
 	assert.Empty(t, gotExit.LastError)
 
 	gotRelay, err := st.GetNodeByID(ctx, relayNode.ID)
 	require.NoError(t, err)
-	assert.Equal(t, xray.ConfigHash(relayCfgRaw), gotRelay.LastConfigHash)
+	assert.Equal(t, driverxray.ConfigHash(relayCfgRaw), gotRelay.LastConfigHash)
 	assert.Equal(t, "25.1.1", gotRelay.LastXrayVersion)
 	assert.NotNil(t, gotRelay.LastSeenAt)
 	assert.Empty(t, gotRelay.LastError)
@@ -3932,7 +3931,7 @@ func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
 		t.Helper()
 		var cfg struct {
 			Routing struct {
-				Rules []xray.RoutingRule `json:"rules"`
+				Rules []driverxray.RoutingRule `json:"rules"`
 			} `json:"routing"`
 		}
 		require.NoError(t, json.Unmarshal(relayAgent.runner.lastConfig(), &cfg))
@@ -4363,7 +4362,7 @@ func TestClusterSyncerMock_ReconcileClusterOrderingAndFailClosed(t *testing.T) {
 				callOrder = append(callOrder, "exit-mock")
 				exitReqHash = req.ExpectedHash
 				assert.False(t, req.NoRestart)
-				assert.Equal(t, xray.ConfigHash(req.ConfigJSON), req.ExpectedHash)
+				assert.Equal(t, driverxray.ConfigHash(req.ConfigJSON), req.ExpectedHash)
 				return &proto.ApplyConfigResponse{
 					Applied:     true,
 					ConfigHash:  req.ExpectedHash,
@@ -4375,7 +4374,7 @@ func TestClusterSyncerMock_ReconcileClusterOrderingAndFailClosed(t *testing.T) {
 				callOrder = append(callOrder, "relay-mock")
 				relayHash = req.ExpectedHash
 				assert.False(t, req.NoRestart)
-				assert.Equal(t, xray.ConfigHash(req.ConfigJSON), req.ExpectedHash)
+				assert.Equal(t, driverxray.ConfigHash(req.ConfigJSON), req.ExpectedHash)
 				return &proto.ApplyConfigResponse{
 					Applied:     true,
 					ConfigHash:  req.ExpectedHash,

@@ -20,6 +20,7 @@ import {
   createEmptyRuleDraft,
   draftFromRoutingProfile,
   getAllowedActions,
+  isL7RoutingCoreType,
   toRoutingRuleConfig,
   validateRoutingProfileDraft,
 } from '../model/routingProfileModel';
@@ -195,11 +196,13 @@ export function RoutingProfileDrawer({
               disabled={Boolean(editing && editing.bound_nodes > 0)}
               value={draft.coreType}
               onValueChange={(next) => {
-                const ct: RoutingCoreType = next === 'haproxy' ? 'haproxy' : 'xray';
+                const ct: RoutingCoreType =
+                  next === 'haproxy' ? 'haproxy' : next === 'singbox' ? 'singbox' : 'xray';
                 setDraft((p) => ({ ...p, coreType: ct, rules: [createEmptyRuleDraft(ct)] }));
               }}
               options={[
                 { value: 'xray', label: t('routingProfiles.coreXray') },
+                { value: 'singbox', label: t('routingProfiles.coreSingbox') },
                 { value: 'haproxy', label: t('routingProfiles.coreHaproxy') },
               ]}
             />
@@ -282,13 +285,17 @@ export function RoutingProfileDrawer({
                 ) : null}
               </div>
 
-              {draft.coreType === 'xray' ? (
+              {isL7RoutingCoreType(draft.coreType) ? (
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   <FormField id={`rp-r-${idx}-domains`} label={t('routingProfiles.domainsLabel')}>
                     <TextInput
                       id={`rp-r-${idx}-domains`}
                       monospace
-                      placeholder={t('routingProfiles.domainsPlaceholder')}
+                      placeholder={
+                        draft.coreType === 'singbox'
+                          ? t('routingProfiles.singboxDomainsPlaceholder')
+                          : t('routingProfiles.domainsPlaceholder')
+                      }
                       value={rule.domainsText}
                       onChange={(e) => updateRule(idx, { domainsText: e.target.value })}
                     />
@@ -297,11 +304,26 @@ export function RoutingProfileDrawer({
                     <TextInput
                       id={`rp-r-${idx}-ips`}
                       monospace
-                      placeholder={t('routingProfiles.ipsPlaceholder')}
+                      placeholder={
+                        draft.coreType === 'singbox'
+                          ? t('routingProfiles.singboxIpsPlaceholder')
+                          : t('routingProfiles.ipsPlaceholder')
+                      }
                       value={rule.ipsText}
                       onChange={(e) => updateRule(idx, { ipsText: e.target.value })}
                     />
                   </FormField>
+                  {draft.coreType === 'singbox' ? (
+                    <FormField id={`rp-r-${idx}-rulesets`} label={t('routingProfiles.ruleSetsLabel')}>
+                      <TextInput
+                        id={`rp-r-${idx}-rulesets`}
+                        monospace
+                        placeholder={t('routingProfiles.ruleSetsPlaceholder')}
+                        value={rule.ruleSetsText}
+                        onChange={(e) => updateRule(idx, { ruleSetsText: e.target.value })}
+                      />
+                    </FormField>
+                  ) : null}
                   <FormField id={`rp-r-${idx}-ports`} label={t('routingProfiles.portsLabel')}>
                     <TextInput
                       id={`rp-r-${idx}-ports`}

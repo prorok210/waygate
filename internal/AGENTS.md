@@ -15,9 +15,9 @@ Go 1.27 (`CGO_ENABLED=0`), PostgreSQL 16+ (`github.com/jackc/pgx/v5`), Go stdlib
 - `internal/certs/` — unified ACME account management, authoritative NS DNS-01 TXT propagation verification, TLS-ALPN-01 challenges, shared X.509/key-sealing helpers, managed node TLS cert orchestration, and leak-free ref-counted locks/backoff.
 - `internal/cluster/` — PostgreSQL session-level advisory-lock `LeaderElector` for Active-Standby `waygated` replicas (requires direct/session-mode PostgreSQL and `max_conns >= 2`; transaction-mode poolers such as PgBouncer transaction pooling are unsupported).
 - `internal/config/` — configuration loading and validation (JSON + `WAYGATE_*` env vars; CLI flag precedence is applied in `cmd/`).
-- `internal/core/` — core-agnostic `CoreDriver` contracts, registry, and schema definitions for `waygated` (zero imports of `internal/xray` or `internal/driver/*`).
+- `internal/core/` — core-agnostic `CoreDriver` contracts, registry, and shared driver helpers for `waygated` (zero imports of `internal/driver/*`).
 - `internal/crypto/` — `v2:<kid>` AES-256-GCM envelope encryption with mandatory `(table, column, row_id)` AAD (plus legacy `v1:` read compatibility, optional `strict_v2`, and dual-key keyring rollover) using `master.key`.
-- `internal/driver/` — default driver registration (`registry.go`) and isolated core drivers (`internal/driver/xray`, `internal/driver/singbox`, `internal/driver/haproxy`) implementing `internal/core` interfaces.
+- `internal/driver/` — default driver registration (`registry.go`) and isolated core drivers (`internal/driver/xray`, including Xray wire JSON generation and REALITY keygen, `internal/driver/singbox`, and `internal/driver/haproxy`) implementing `internal/core` interfaces.
 - `internal/ipmgmt/` — IP reachability health monitoring (`ip_checks`), DNS provider registry, and Cloudflare DNS A/AAAA + ACME DNS-01 TXT sync.
 - `internal/metrics/` — metrics polling scheduler, retention cleanup, and alert rule engine with bounded async notification dispatch.
 - `internal/notify/` — Telegram alert notifications, read-only bot commands (`/start`, `/help`, `/status`, `/nodes`, `/alerts`), and `From.ID`-verified alert mute callbacks with SSRF protection.
@@ -31,11 +31,10 @@ Go 1.27 (`CGO_ENABLED=0`), PostgreSQL 16+ (`github.com/jackc/pgx/v5`), Go stdlib
 - `internal/sub/` — isolated read-only Subscription HTTP listener, optional `X-HWID` device-limit enforcement, format renderers (VLESS, sing-box, Clash, Xray JSON, HTML portal, JSON), and per-IP rate limiting.
 - `internal/subutil/` — shared subscription format, language, and path parsing helpers used across control-plane and mirror delivery.
 - `internal/sync/` — control-plane mTLS agent client (direct + reverse tunnel), per-node lock + wave-parallel DAG cluster reconciler, single-pass `topology.CompileCluster`, staged apply with per-node reports, TTL/revision-cached `SubProvider`, managed mirror orchestration (decoupled health and renewal loops), and thin node TLS cert adapters over `internal/certs`.
-- `internal/topology/` — core-agnostic multi-hop graph IR, reusable routing profiles (Xray L7 / HAProxy L4), hop failover/`urltest` pools, multi-protocol transit (`vless`, `anytls`, `hysteria2`), HAProxy/L4 edge resolution, transit probe target resolution, validation, subscription endpoint extraction, and single-pass `O(N+C+B)` cluster compiler (imports only stdlib, `internal/proto`, and `internal/upstream`).
+- `internal/topology/` — core-agnostic multi-hop graph IR, reusable routing profiles (Xray L7 / sing-box L7 / HAProxy L4), hop failover/`urltest` pools, multi-protocol transit (`vless`, `anytls`, `hysteria2`), HAProxy/L4 edge resolution, transit probe target resolution, validation, subscription endpoint extraction, and single-pass `O(N+C+B)` cluster compiler (imports only stdlib, `internal/proto`, and `internal/upstream`).
 - `internal/tunnel/` — reverse-tunnel TLS 1.3 / `wss://` + inner mTLS + `yamux` registry with live certificate revocation checks, isolated control-plane RPC vs per-node/global `SubProxy` stream budgets, and E2E-encrypted one-time node enrollment (`GET`/`POST /agent/enroll`).
 - `internal/upstream/` — URI/WireGuard parser, core-agnostic `NormalizedConfig` IR, and Xray outbound builder for `external_gateways`.
 - `internal/version/` — build metadata (`Version`, `Commit`, `BuildDate`).
-- `internal/xray/` — Xray wire JSON configuration generator and REALITY keygen (pure Xray serialization; sing-box lives in `internal/driver/singbox`).
 
 ## Code Conventions
 

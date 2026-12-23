@@ -18,10 +18,14 @@ func parseHAProxyCoreHints(n topology.NodeConfig) (topology.NodeHints, error) {
 	hints := topology.NodeHints{
 		CoreType:              topology.CoreTypeHAProxy,
 		SecurityMode:          topology.SecurityModeReality,
-		TransitSecurityMode:   topology.SecurityModeReality,
-		HADefaultPort:         topology.DefaultPublicPort,
-		HASNIRoutingMode:      topology.SNIRoutingAuto,
 		PrimaryInboundEnabled: true,
+		Transit: topology.NodeTransitHints{
+			SecurityMode: topology.SecurityModeReality,
+		},
+		HAProxy: topology.HAProxyNodeHints{
+			DefaultPort:    topology.DefaultPublicPort,
+			SNIRoutingMode: topology.SNIRoutingAuto,
+		},
 	}
 	raw := strings.TrimSpace(n.CoreConfigJSON)
 	if raw == "" || raw == "{}" {
@@ -35,18 +39,18 @@ func parseHAProxyCoreHints(n topology.NodeConfig) (topology.NodeHints, error) {
 		return topology.NodeHints{}, fmt.Errorf("haproxy: node %q invalid default_listen_port %d", n.Name, ha.DefaultListenPort)
 	}
 	if ha.DefaultListenPort > 0 {
-		hints.HADefaultPort = ha.DefaultListenPort
+		hints.HAProxy.DefaultPort = ha.DefaultListenPort
 	}
 	if ha.SendProxyV2 != nil {
-		hints.HASendProxyV2 = *ha.SendProxyV2
+		hints.HAProxy.SendProxyV2 = *ha.SendProxyV2
 	}
 	switch strings.ToLower(strings.TrimSpace(ha.SNIRoutingMode)) {
 	case "", topology.SNIRoutingAuto:
-		hints.HASNIRoutingMode = topology.SNIRoutingAuto
+		hints.HAProxy.SNIRoutingMode = topology.SNIRoutingAuto
 	case topology.SNIRoutingAlways:
-		hints.HASNIRoutingMode = topology.SNIRoutingAlways
+		hints.HAProxy.SNIRoutingMode = topology.SNIRoutingAlways
 	case topology.SNIRoutingOff:
-		hints.HASNIRoutingMode = topology.SNIRoutingOff
+		hints.HAProxy.SNIRoutingMode = topology.SNIRoutingOff
 	default:
 		return topology.NodeHints{}, fmt.Errorf("haproxy: node %q unsupported sni_routing_mode %q", n.Name, ha.SNIRoutingMode)
 	}

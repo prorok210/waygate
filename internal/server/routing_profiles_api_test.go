@@ -117,6 +117,39 @@ func TestRoutingProfilesAPI_RBAC_PAT_Conflict_AndCacheInvalidation(t *testing.T)
 	}, ownerSess).Code)
 	assert.Equal(t, http.StatusNoContent, env.doReq(http.MethodDelete, fmt.Sprintf("/api/v1/routing-profiles/%d", created.ID), nil, ownerSess).Code)
 
+	// sing-box routing profile CRUD, gateway validation, cross-core rejection, and node binding.
+	sbNode := &store.Node{
+		Name: "api-rp-sb", AgentAddr: "203.0.113.11:9223", PublicIPv4: "203.0.113.11",
+		CoreType: "singbox", ConfigMode: "managed", Enabled: true,
+	}
+	require.NoError(t, env.st.CreateNode(ctx, sbNode))
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/routing-profiles", map[string]any{
+		"name": "sb-bad-gw", "core_type": "singbox",
+		"rules": []map[string]any{{"action": "gateway", "gateway_id": 999999, "domains": []string{"gw.example.com"}}},
+	}, ownerSess).Code)
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/routing-profiles", map[string]any{
+		"name": "sb-legacy-geosite", "core_type": "singbox",
+		"rules": []map[string]any{{"action": "block", "domains": []string{"geosite:category-ads"}}},
+	}, ownerSess).Code)
+	sbRec := env.doReq(http.MethodPost, "/api/v1/routing-profiles", map[string]any{
+		"name": "sb-rule-sets", "core_type": "singbox", "description": "sing-box L7",
+		"rules": []map[string]any{{"action": "block", "rule_sets": []string{"custom-ads"}}},
+	}, ownerSess)
+	require.Equal(t, http.StatusCreated, sbRec.Code, sbRec.Body.String())
+	var sbCreated RoutingProfileDTO
+	require.NoError(t, json.Unmarshal(sbRec.Body.Bytes(), &sbCreated))
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPut, fmt.Sprintf("/api/v1/nodes/%d/routing-profiles", xrayNode.ID), map[string]any{
+		"bindings": []map[string]any{{"profile_id": sbCreated.ID, "priority": 10}},
+	}, ownerSess).Code)
+	assert.Equal(t, http.StatusOK, env.doReq(http.MethodPut, fmt.Sprintf("/api/v1/nodes/%d/routing-profiles", sbNode.ID), map[string]any{
+		"bindings": []map[string]any{{"profile_id": sbCreated.ID, "priority": 10}},
+	}, ownerSess).Code)
+	assert.Equal(t, http.StatusConflict, env.doReq(http.MethodDelete, fmt.Sprintf("/api/v1/routing-profiles/%d", sbCreated.ID), nil, ownerSess).Code)
+	assert.Equal(t, http.StatusOK, env.doReq(http.MethodPut, fmt.Sprintf("/api/v1/nodes/%d/routing-profiles", sbNode.ID), map[string]any{
+		"bindings": []any{},
+	}, ownerSess).Code)
+	assert.Equal(t, http.StatusNoContent, env.doReq(http.MethodDelete, fmt.Sprintf("/api/v1/routing-profiles/%d", sbCreated.ID), nil, ownerSess).Code)
+
 	// Audit log captures create, binding update, and delete actions.
 	for _, action := range []string{"routing_profile.created", "node.routing_profiles.updated", "routing_profile.deleted"} {
 		rows, aErr := env.st.ListAuditLogs(ctx, store.AuditLogFilter{Action: action, Limit: 10})

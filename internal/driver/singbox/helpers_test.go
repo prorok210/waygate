@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/core"
-	"github.com/prorok210/waygate/internal/xray"
+	"github.com/prorok210/waygate/internal/driver/xray"
 )
 
 func testSingboxKeys(t *testing.T) (priv, pub string) {

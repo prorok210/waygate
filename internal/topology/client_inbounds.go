@@ -595,7 +595,7 @@ func ResolvePrimaryClientInbound(vn CompiledNode, td TransportDefaults) (Resolve
 		Transport:           vn.ClientTransport,
 		SecurityMode:        vn.SecurityMode,
 		BehindSNIMux:        EffectiveNodeSNIMux(vn),
-		AcceptProxyProtocol: vn.Hints.AcceptProxyProtocol,
+		AcceptProxyProtocol: vn.Hints.Sockopt.AcceptProxyProtocol,
 		RealityMode:         vn.Cfg.RealityMode,
 		RealitySNI:          FirstNonEmpty(vn.Hints.RealitySNI, vn.Cfg.RealitySNI),
 		RealityDest:         vn.Cfg.RealityDest,
@@ -603,26 +603,26 @@ func ResolvePrimaryClientInbound(vn CompiledNode, td TransportDefaults) (Resolve
 		ShortIDs:            shortIDs,
 		Fingerprint:         FirstNonEmpty(vn.Fingerprint, td.FP, DefaultFingerprint),
 		SpiderX:             FirstNonEmpty(vn.SpiderX, td.SpiderX, DefaultSpiderX),
-		TLSCertFile:         vn.Hints.TLSCertFile,
-		TLSKeyFile:          vn.Hints.TLSKeyFile,
-		TLSSNI:              FirstNonEmpty(vn.Hints.TLSSNI, strings.ToLower(strings.TrimSpace(vn.Cfg.PublicDomain))),
-		TLSALPN:             append([]string(nil), vn.Hints.TLSALPN...),
-		TLSRejectUnknownSNI: vn.Hints.TLSRejectUnknownSNI,
-		NoneListenAddr:      FirstNonEmpty(vn.Hints.NoneListenAddr, DefaultNoneListenAddr),
-		CDNHost:             vn.Hints.CDNHost,
-		CDNHostIsIP:         vn.Hints.CDNHostIsIP,
-		CDNPort:             vn.Hints.CDNPort,
-		XHTTPPath:           FirstNonEmpty(vn.Hints.XHTTPPath, td.XHTTPPath, DefaultXHTTPPath),
-		XHTTPMode:           FirstNonEmpty(vn.Hints.XHTTPMode, td.XHTTPMode, DefaultXHTTPMode),
-		XHTTPHost:           vn.Hints.XHTTPHost,
-		XPaddingBytes:       FirstNonEmpty(vn.Hints.XPaddingBytes, td.XPadding, DefaultXPaddingBytes),
-		ClientXMux:          CloneXHTTPXMux(vn.Hints.ClientXMux),
-		XHTTPDownload:       vn.Hints.XHTTPDownload,
-		WSPath:              FirstNonEmpty(vn.Hints.WSPath, DefaultWSPath),
-		WSHost:              vn.Hints.WSHost,
-		GRPCServiceName:     FirstNonEmpty(vn.Hints.GRPCServiceName, DefaultGRPCServiceName),
-		HTTPUpgradePath:     FirstNonEmpty(vn.Hints.HTTPUpgradePath, DefaultHTTPUpgradePath),
-		HTTPUpgradeHost:     vn.Hints.HTTPUpgradeHost,
+		TLSCertFile:         vn.Hints.TLS.CertFile,
+		TLSKeyFile:          vn.Hints.TLS.KeyFile,
+		TLSSNI:              FirstNonEmpty(vn.Hints.TLS.SNI, strings.ToLower(strings.TrimSpace(vn.Cfg.PublicDomain))),
+		TLSALPN:             append([]string(nil), vn.Hints.TLS.ALPN...),
+		TLSRejectUnknownSNI: vn.Hints.TLS.RejectUnknownSNI,
+		NoneListenAddr:      FirstNonEmpty(vn.Hints.TLS.NoneListenAddr, DefaultNoneListenAddr),
+		CDNHost:             vn.Hints.TLS.CDNHost,
+		CDNHostIsIP:         vn.Hints.TLS.CDNHostIsIP,
+		CDNPort:             vn.Hints.TLS.CDNPort,
+		XHTTPPath:           FirstNonEmpty(vn.Hints.Transport.XHTTPPath, td.XHTTPPath, DefaultXHTTPPath),
+		XHTTPMode:           FirstNonEmpty(vn.Hints.Transport.XHTTPMode, td.XHTTPMode, DefaultXHTTPMode),
+		XHTTPHost:           vn.Hints.Transport.XHTTPHost,
+		XPaddingBytes:       FirstNonEmpty(vn.Hints.Transport.XPaddingBytes, td.XPadding, DefaultXPaddingBytes),
+		ClientXMux:          CloneXHTTPXMux(vn.Hints.Transport.ClientXMux),
+		XHTTPDownload:       vn.Hints.Transport.XHTTPDownload,
+		WSPath:              FirstNonEmpty(vn.Hints.Transport.WSPath, DefaultWSPath),
+		WSHost:              vn.Hints.Transport.WSHost,
+		GRPCServiceName:     FirstNonEmpty(vn.Hints.Transport.GRPCServiceName, DefaultGRPCServiceName),
+		HTTPUpgradePath:     FirstNonEmpty(vn.Hints.Transport.HTTPUpgradePath, DefaultHTTPUpgradePath),
+		HTTPUpgradeHost:     vn.Hints.Transport.HTTPUpgradeHost,
 	}, nil
 }
 
@@ -867,10 +867,10 @@ func EffectiveChainL4TargetPortWithResolver(termNode NodeConfig, chain ChainConf
 }
 
 func resolveNamedInboundTLS(vn CompiledNode, item ParsedClientInbound) (tlsCert, tlsKey, effSNI string, err error) {
-	effCertSrc := EffectiveInboundTLSCertSource(item.TLSCertSource, item.TLSCertFile, item.TLSKeyFile, vn.Hints.TLSCertSource)
+	effCertSrc := EffectiveInboundTLSCertSource(item.TLSCertSource, item.TLSCertFile, item.TLSKeyFile, vn.Hints.TLS.CertSource)
 	effSNI = FirstNonEmpty(item.TLSSNI, strings.ToLower(strings.TrimSpace(vn.Cfg.PublicDomain)))
 	if item.SecurityMode != SecurityModeTLS {
-		return FirstNonEmpty(item.TLSCertFile, vn.Hints.TLSCertFile), FirstNonEmpty(item.TLSKeyFile, vn.Hints.TLSKeyFile), effSNI, nil
+		return FirstNonEmpty(item.TLSCertFile, vn.Hints.TLS.CertFile), FirstNonEmpty(item.TLSKeyFile, vn.Hints.TLS.KeyFile), effSNI, nil
 	}
 	if effCertSrc == TLSCertSourceManagedACME {
 		tlsCert, tlsKey, effSNI, err = ResolveManagedTLSCertPaths(vn.Cfg.TLSCertsDir, item.TLSSNI, vn.Cfg.PublicDomain)
@@ -881,9 +881,9 @@ func resolveNamedInboundTLS(vn CompiledNode, item ParsedClientInbound) (tlsCert,
 	}
 	tlsCert = item.TLSCertFile
 	tlsKey = item.TLSKeyFile
-	if vn.Hints.TLSCertSource != TLSCertSourceManagedACME {
-		tlsCert = FirstNonEmpty(tlsCert, vn.Hints.TLSCertFile)
-		tlsKey = FirstNonEmpty(tlsKey, vn.Hints.TLSKeyFile)
+	if vn.Hints.TLS.CertSource != TLSCertSourceManagedACME {
+		tlsCert = FirstNonEmpty(tlsCert, vn.Hints.TLS.CertFile)
+		tlsKey = FirstNonEmpty(tlsKey, vn.Hints.TLS.KeyFile)
 	}
 	if err := ValidateLocalFilePath(tlsCert, "tls_cert_file"); err != nil {
 		return "", "", "", fmt.Errorf("xray: node %q client_inbound %q (security_mode=tls): %w", vn.Cfg.Name, item.Tag, err)

@@ -15,7 +15,6 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
-	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/redact"
@@ -1256,7 +1255,7 @@ func validateAndNormalizeCoreSettings(in CoreSettingsDTO) (CoreSettingsDTO, erro
 		out.XPaddingBytes = topology.DefaultXPaddingBytes
 	}
 
-	probeCfg := core.XrayCoreConfig{
+	probeCfg := driverxray.XrayCoreConfig{
 		ClientFingerprint: out.DefaultFingerprint,
 		XHTTPPath:         out.XHTTPPath,
 		XHTTPMode:         out.XHTTPMode,
