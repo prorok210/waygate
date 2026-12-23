@@ -98,4 +98,11 @@ export const coresSingboxRu = {
   validationCoverTlsPortApiCollision: 'Порт Cover TLS {{port}} конфликтует с зарезервированным API-портом.',
   validationCoverTlsPortCollision:
     'Порт Cover TLS {{port}} конфликтует с транзитным портом или включённым входом.',
+  anytlsFallbackServerLabel: 'Сервер fallback AnyTLS',
+  anytlsFallbackPortLabel: 'Порт fallback AnyTLS',
+  anytlsFallbackWarning:
+    'Необязательный loopback fallback на cover-site. Официальный SagerNet/sing-box v1.14.10 (issue #4652) отклоняет неизвестное поле «fallback» при проверке sing-box check; оставьте пустым на стандартной сборке.',
+  validationAnytlsFallbackLoopback: 'Сервер fallback должен быть loopback IP (127.0.0.1 или ::1).',
+  validationAnytlsFallbackPort:
+    'Порт fallback должен быть от 1 до 65535 и отличаться от API-портов (9090, 10085) и порта входа.',
 } as const satisfies DeepStringify<typeof coresSingboxEn>;

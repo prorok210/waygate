@@ -11,13 +11,17 @@ import (
 	"github.com/prorok210/waygate/internal/topology"
 )
 
-func resolveNodeSniffing(vn topology.CompiledNode, hasFreedomEgress bool) *SniffingConfig {
+func resolveNodeSniffing(vn topology.CompiledNode, hasFreedomEgress bool, forceDomainSniff bool) *SniffingConfig {
 	dest := vn.SniffingDestOverride
 	if len(dest) == 0 {
 		dest = defaultSniffingDestOverride
 	}
+	enabled := topology.ResolveNodeToggle(vn.SniffingMode, hasFreedomEgress)
+	if forceDomainSniff && (vn.SniffingMode == "" || vn.SniffingMode == topology.SniffingModeAuto) {
+		enabled = true
+	}
 	return &SniffingConfig{
-		Enabled:      topology.ResolveNodeToggle(vn.SniffingMode, hasFreedomEgress),
+		Enabled:      enabled,
 		DestOverride: append([]string(nil), dest...),
 		RouteOnly:    vn.Cfg.SniffingRouteOnly,
 	}
@@ -69,7 +73,7 @@ func BuildNodeConfigFromCompiled(state topology.ClusterState, compiled *topology
 		seenOutTags:      make(map[string]struct{}),
 		seenBalTags:      make(map[string]struct{}),
 		domainStrategy:   domainStrategy,
-		sniffing:         resolveNodeSniffing(vn, hasFreedomEgress),
+		sniffing:         resolveNodeSniffing(vn, hasFreedomEgress, topology.NodeHasDomainRoutingRules(state, vn.Cfg.ID)),
 		transitXMux:      topology.ResolveTransitXMux(vn, compiled.Defaults),
 		transitKeepAlive: topology.ResolveTransitKeepAlive(vn, compiled.Defaults),
 	}
@@ -173,6 +177,9 @@ func (b *graphNodeBuilder) build() (*Config, error) {
 		return nil, err
 	}
 
+	if err := b.appendRoutingProfileRules(b.compiled.NodeHasFreedomEgress(b.vn.Cfg.ID)); err != nil {
+		return nil, err
+	}
 	if err := b.appendClientSections(realityDest, transitPort, needPrimaryReality); err != nil {
 		return nil, err
 	}
@@ -535,12 +542,22 @@ func (b *graphNodeBuilder) appendChainEgressOutbound(c topology.CompiledChain, d
 }
 
 func (b *graphNodeBuilder) appendChainTargetOutbound(c topology.CompiledChain, curHopOrder int) error {
-	nextIdx, lastGWTag, err := b.appendGatewaySegment(c, curHopOrder+1)
+	startIdx := curHopOrder + 1
+	if curHopOrder >= 0 && curHopOrder < len(c.Hops) && c.Hops[curHopOrder].PoolGroup != "" {
+		startIdx = topology.HopPoolEndIdx(c.Hops, curHopOrder) + 1
+	}
+	nextIdx, lastGWTag, err := b.appendGatewaySegment(c, startIdx)
 	if err != nil {
 		return err
 	}
 	if nextIdx < len(c.Hops) {
 		nextHop := c.Hops[nextIdx]
+		if nextHop.PoolGroup != "" {
+			endIdx := topology.HopPoolEndIdx(c.Hops, nextIdx)
+			if endIdx > nextIdx {
+				return b.appendPoolNextHopOutbounds(c.Cfg.ID, c.Hops, nextIdx, endIdx, lastGWTag)
+			}
+		}
 		nextVN := b.compiled.NodesByID[nextHop.NodeID]
 		if topology.HopUsesBalancer(nextHop) {
 			return b.appendBalancedNextHopOutbounds(c.Cfg.ID, nextHop, nextVN, lastGWTag)

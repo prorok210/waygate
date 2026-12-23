@@ -131,17 +131,18 @@ const (
 // required to compile multi-hop chains, render core wire configs, and build subscriptions.
 // RealityPrivateKey is expected to be decrypted in memory by the caller and is never logged.
 type NodeConfig struct {
-	ID                          int64
-	Name                        string
-	PublicIPv4                  string
-	PublicIPv6                  string
-	PublicDomain                string
-	PublishIPv6                 bool
-	WGIP                        string
-	RealityMode                 string
-	RealitySNI                  string
-	RealityDest                 string
-	CoverTLSPort                int
+	ID           int64
+	Name         string
+	PublicIPv4   string
+	PublicIPv6   string
+	PublicDomain string
+	PublishIPv6  bool
+	WGIP         string
+	RealityMode  string
+	RealitySNI   string
+	RealityDest  string
+	CoverTLSPort int
+	// ExitSNIMux is legacy/deprecated in favor of the managed SNI-mux sidecar supervised by DualProcessSupervisor.
 	ExitSNIMux                  bool
 	DirectPort                  int
 	TransitPort                 int
@@ -179,6 +180,9 @@ type ChainHopConfig struct {
 	TransitInboundTag         string
 	FallbackTransitInboundTag string
 	TransitUUID               string
+	PoolGroup                 string
+	PoolStrategy              string
+	TransitProtocol           string
 }
 
 // ChainConfig describes an ordered 1..16-hop proxy chain and its egress mode.
@@ -219,6 +223,9 @@ type ClusterState struct {
 	SpiderX                     string
 	TransitXHTTPXMux            *XHTTPXMuxSettings
 	TransitTCPKeepAliveInterval *int
+	RoutingProfiles             []RoutingProfileConfig
+	NodeRoutingProfiles         map[int64][]NodeRoutingProfileBinding
+	RoutingGatewayConfigs       map[int64]*upstream.NormalizedConfig
 }
 
 // XHTTPXMuxSettings configures XHTTP connection/stream multiplexing and keepalive.

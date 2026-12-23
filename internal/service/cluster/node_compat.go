@@ -301,6 +301,9 @@ func ValidateCandidateClusterGraph(ctx context.Context, st *store.Store, reg *co
 				TransitInboundTag:         h.TransitInboundTag,
 				FallbackTransitInboundTag: h.FallbackTransitInboundTag,
 				TransitUUID:               h.TransitUUID,
+				PoolGroup:                 h.PoolGroup,
+				PoolStrategy:              h.PoolStrategy,
+				TransitProtocol:           h.TransitProtocol,
 			}
 		}
 		chainConfigs = append(chainConfigs, cc)

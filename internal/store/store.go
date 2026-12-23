@@ -309,3 +309,11 @@ func mapDeleteDBError(op string, err error) error {
 	}
 	return mapDBError(op, err)
 }
+
+// Pool exposes the underlying pgx connection pool for cluster coordination such as leader election.
+func (s *Store) Pool() *pgxpool.Pool {
+	if s == nil {
+		return nil
+	}
+	return s.pool
+}

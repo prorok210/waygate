@@ -7,6 +7,7 @@ import { AdminsSettingsTab } from '@/modules/admins';
 import { ApiTokensSettingsTab } from '@/modules/apiTokens';
 import { useOptionalAuth } from '@/modules/auth';
 import { useDirtyGuard } from '@/modules/live';
+import { RoutingProfilesTab } from '@/modules/routing-profiles';
 import {
   CoreSettingsTab,
   DnsSettingsTab,
@@ -36,7 +37,11 @@ export function SettingsPage() {
   }, []);
 
   const tabTracksDirty =
-    activeTab !== 'system' && activeTab !== 'dns' && activeTab !== 'admins' && activeTab !== 'api-tokens';
+    activeTab !== 'system' &&
+    activeTab !== 'dns' &&
+    activeTab !== 'routing' &&
+    activeTab !== 'admins' &&
+    activeTab !== 'api-tokens';
   const isDirty = !isLegacyMirrorsTab && tabTracksDirty && tabDirty;
 
   useDirtyGuard({
@@ -94,6 +99,12 @@ export function SettingsPage() {
       value: 'dns' as const,
       label: t('settings.tabs.dns'),
       content: <DnsSettingsTab />,
+    },
+    {
+      id: 'settings-tab-routing',
+      value: 'routing' as const,
+      label: t('settings.tabs.routing'),
+      content: <RoutingProfilesTab />,
     },
     {
       id: 'settings-tab-telegram',

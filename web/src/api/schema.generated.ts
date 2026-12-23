@@ -1371,6 +1371,26 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/nodes/{id}/routing-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        /** List routing profile bindings for a node */
+        get: operations["listNodeRoutingProfiles"];
+        /** Replace routing profile bindings for a node */
+        put: operations["replaceNodeRoutingProfiles"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/nodes/{id}/sync": {
         parameters: {
             query?: never;
@@ -1638,6 +1658,45 @@ export type paths = {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing-profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List reusable routing profiles */
+        get: operations["listRoutingProfiles"];
+        put?: never;
+        /** Create a reusable routing profile */
+        post: operations["createRoutingProfile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/routing-profiles/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        /** Get a routing profile by ID */
+        get: operations["getRoutingProfile"];
+        put?: never;
+        post?: never;
+        /** Delete an unbound routing profile */
+        delete: operations["deleteRoutingProfile"];
+        options?: never;
+        head?: never;
+        /** Update a routing profile */
+        patch: operations["updateRoutingProfile"];
         trace?: never;
     };
     "/api/v1/settings": {
@@ -2215,6 +2274,18 @@ export type components = {
         };
         /** @enum {string} */
         AlertSeverity: "info" | "warning" | "critical";
+        AnyTLSFallbackConfig: {
+            /**
+             * @description Loopback-only plain-HTTP cover-site host (e.g. `127.0.0.1` or `::1`).
+             * @example 127.0.0.1
+             */
+            server: string;
+            /**
+             * @description Plain-HTTP cover-site port (must not collide with API or listen ports).
+             * @example 9480
+             */
+            server_port: number;
+        };
         APITokenDTO: {
             /**
              * Format: int64
@@ -2372,12 +2443,27 @@ export type components = {
             node_id: number | null;
             /** @example relay-1 */
             node_name: string;
+            /**
+             * @description Optional contiguous hop pool identifier for failover or latency-based load balancing.
+             * @example
+             */
+            pool_group?: string;
+            /**
+             * @example
+             * @enum {string}
+             */
+            pool_strategy?: "" | "failover" | "urltest";
             transit_family: components["schemas"]["ChainHopTransitFamily"];
             /**
              * @description Target node named transit inbound slug (`""` uses auto mode: primary transit inbound when compatible, or for non-`wg0` `sing-box -> xray` edges the best enabled compatible transit inbound in priority order `grpc -> ws -> vision`). Always empty on hop 0, gateway hops, and `wg0` hops.
              * @example
              */
             transit_inbound_tag: string;
+            /**
+             * @example
+             * @enum {string}
+             */
+            transit_protocol?: "" | "vless" | "anytls" | "hysteria2";
             /** @example  */
             transit_uuid: string;
         };
@@ -2390,10 +2476,15 @@ export type components = {
             kind?: components["schemas"]["ChainHopKind"];
             /** Format: int64 */
             node_id?: number | null;
+            pool_group?: string;
+            /** @enum {string} */
+            pool_strategy?: "" | "failover" | "urltest";
             /** @description Applies to the incoming transit edge from `hop_order - 1` to this hop; must be empty on `hop_order: 0`. */
             transit_family?: components["schemas"]["ChainHopTransitFamily"];
             /** @description Optional named transit inbound slug on the target node (`""` or omitted uses auto mode: primary transit inbound when compatible, or for non-`wg0` `sing-box -> xray` edges the best enabled compatible transit inbound in priority order `grpc -> ws -> vision`). Must be empty on `hop_order: 0`, gateway hops, and `wg0` hops. */
             transit_inbound_tag?: string;
+            /** @enum {string} */
+            transit_protocol?: "" | "vless" | "anytls" | "hysteria2";
             transit_uuid?: string;
         };
         /** @enum {string} */
@@ -3073,6 +3164,14 @@ export type components = {
              * @example cloudflare-1
              */
             name?: string;
+        };
+        CreateRoutingProfileRequest: {
+            /** @enum {string} */
+            core_type: "xray" | "haproxy";
+            description?: string;
+            enabled?: boolean;
+            name: string;
+            rules?: components["schemas"]["RoutingRuleConfig"][];
         };
         CreateSubscriptionRequest: {
             /** @description Optional explicit routing chain IDs. */
@@ -4362,6 +4461,14 @@ export type components = {
             /** @example 25.1.1 */
             xray_version: string;
         };
+        NodeRoutingProfileBindingDTO: {
+            priority: number;
+            /** Format: int64 */
+            profile_id: number;
+        };
+        NodeRoutingProfileBindingListResponse: {
+            items: components["schemas"]["NodeRoutingProfileBindingDTO"][];
+        };
         NodeSubscriptionPreviewsDTO: {
             /** @description Sample Clash/Mihomo YAML client configuration. */
             clash: string;
@@ -4577,6 +4684,14 @@ export type components = {
             };
             /** @example cloudflare-main */
             name?: string;
+        };
+        PatchRoutingProfileRequest: {
+            /** @enum {string} */
+            core_type?: "xray" | "haproxy";
+            description?: string;
+            enabled?: boolean;
+            name?: string;
+            rules?: components["schemas"]["RoutingRuleConfig"][];
         };
         PatchSubscriptionRequest: {
             /** @description Replaces explicit routing chain bindings when provided (`[]` unbinds all chains). */
@@ -4847,6 +4962,9 @@ export type components = {
          * @enum {string}
          */
         ReconcileStage: "validate" | "apply" | "restart" | "rollback";
+        ReplaceNodeRoutingProfilesRequest: {
+            bindings: components["schemas"]["NodeRoutingProfileBindingDTO"][];
+        };
         ResetAdminPasswordRequest: {
             /** Format: password */
             current_password?: string;
@@ -4886,6 +5004,43 @@ export type components = {
              * @default true
              */
             rotate_credentials: boolean;
+        };
+        RoutingProfileDTO: {
+            bound_nodes: number;
+            /** @enum {string} */
+            core_type: "xray" | "haproxy";
+            /** Format: date-time */
+            created_at: string;
+            description: string;
+            enabled: boolean;
+            /** Format: int64 */
+            id: number;
+            name: string;
+            rules: components["schemas"]["RoutingRuleConfig"][];
+            /** Format: date-time */
+            updated_at: string;
+        };
+        RoutingProfileListResponse: {
+            items: components["schemas"]["RoutingProfileDTO"][];
+        };
+        RoutingRuleConfig: {
+            /** @enum {string} */
+            action: "gateway" | "block" | "direct" | "reject" | "rate_limit" | "backend";
+            /** Format: int64 */
+            backend_node_id?: number;
+            domains?: string[];
+            /** Format: int64 */
+            gateway_id?: number;
+            ips?: string[];
+            max_conn?: number;
+            name?: string;
+            network?: string;
+            ports?: string;
+            protocols?: string[];
+            rate_limit_per_sec?: number;
+            rate_limit_window_sec?: number;
+            sni?: string[];
+            source_cidrs?: string[];
         };
         RunIPChecksRequest: {
             /**
@@ -5021,6 +5176,7 @@ export type components = {
             down_mbps?: number;
             /** @default true */
             enabled: boolean;
+            fallback?: components["schemas"]["AnyTLSFallbackConfig"];
             grpc_service_name?: string;
             heartbeat?: string;
             idle_session_check_interval?: string;
@@ -5101,6 +5257,7 @@ export type components = {
             cover_tls_port?: number;
             /** @default true */
             enabled: boolean;
+            fallback?: components["schemas"]["AnyTLSFallbackConfig"];
             grpc_service_name?: string;
             /**
              * @description Optional Go duration for outbound AnyTLS idle session checks (valid only when `protocol` is `anytls`).
@@ -5125,11 +5282,11 @@ export type components = {
             /** @example 8445 */
             port: number;
             /**
-             * @description Transit listener protocol (`vless` default; `anytls` supported on `singbox` to `singbox` edges with TLS security and no VLESS transport fields).
+             * @description Transit listener protocol (`vless` default; `anytls` and `hysteria2` supported on `singbox` to `singbox` edges with TLS security and no VLESS transport fields).
              * @default vless
              * @enum {string}
              */
-            protocol: "vless" | "anytls";
+            protocol: "vless" | "anytls" | "hysteria2";
             reality_dest?: string;
             /** @enum {string} */
             reality_mode?: "self_steal" | "external";
@@ -8759,6 +8916,60 @@ export interface operations {
             503: components["responses"]["ServiceUnavailable"];
         };
     };
+    listNodeRoutingProfiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Node routing profile bindings ordered by priority. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeRoutingProfileBindingListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    replaceNodeRoutingProfiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceNodeRoutingProfilesRequest"];
+            };
+        };
+        responses: {
+            /** @description Replaced node routing profile bindings. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NodeRoutingProfileBindingListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
     syncNode: {
         parameters: {
             query?: never;
@@ -9211,6 +9422,135 @@ export interface operations {
                     "application/json": components["schemas"]["ReadyResponse"];
                 };
             };
+        };
+    };
+    listRoutingProfiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description List of routing profiles. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingProfileListResponse"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createRoutingProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRoutingProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Routing profile created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingProfileDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    getRoutingProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Routing profile. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingProfileDTO"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteRoutingProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Routing profile deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
+    updateRoutingProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PatchRoutingProfileRequest"];
+            };
+        };
+        responses: {
+            /** @description Updated routing profile. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RoutingProfileDTO"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
         };
     };
     getCoreSettings: {

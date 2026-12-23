@@ -68,6 +68,12 @@ func singboxTransitInboundToParsed(tin TransitInboundConfig) topology.ParsedTran
 		wsPath = topology.FirstNonEmpty(tin.WSPath, SingboxDefaultTransitWSPath)
 		grpcSvc = topology.FirstNonEmpty(tin.GRPCServiceName, SingboxDefaultTransitGRPC)
 	}
+	var fbServer string
+	var fbPort int
+	if tin.Fallback != nil {
+		fbServer = tin.Fallback.Server
+		fbPort = tin.Fallback.ServerPort
+	}
 	return topology.ParsedTransitInbound{
 		Tag:                      tin.Tag,
 		Label:                    tin.Label,
@@ -99,10 +105,22 @@ func singboxTransitInboundToParsed(tin TransitInboundConfig) topology.ParsedTran
 		IdleSessionCheckInterval: tin.IdleSessionCheckInterval,
 		IdleSessionTimeout:       tin.IdleSessionTimeout,
 		MinIdleSession:           tin.MinIdleSession,
+		FallbackServer:           fbServer,
+		FallbackServerPort:       fbPort,
+		Obfs:                     tin.Obfs,
+		ObfsPassword:             tin.ObfsPassword,
+		UpMbps:                   tin.UpMbps,
+		DownMbps:                 tin.DownMbps,
 	}
 }
 
 func singboxInboundToParsed(inb InboundConfig) topology.ParsedClientInbound {
+	var fbServer string
+	var fbPort int
+	if inb.Fallback != nil {
+		fbServer = inb.Fallback.Server
+		fbPort = inb.Fallback.ServerPort
+	}
 	return topology.ParsedClientInbound{
 		Tag:                      inb.Tag,
 		Label:                    inb.Label,
@@ -147,6 +165,8 @@ func singboxInboundToParsed(inb InboundConfig) topology.ParsedClientInbound {
 		IdleSessionCheckInterval: inb.IdleSessionCheckInterval,
 		IdleSessionTimeout:       inb.IdleSessionTimeout,
 		MinIdleSession:           inb.MinIdleSession,
+		FallbackServer:           fbServer,
+		FallbackServerPort:       fbPort,
 	}
 }
 

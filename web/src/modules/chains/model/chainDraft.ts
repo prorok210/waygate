@@ -1,5 +1,6 @@
 import type { Schemas } from '@/api/types';
 import type { TranslateFn } from '@/i18n';
+import { buildHopInputs } from './chainHopInputs';
 import type { GraphValidationIssueCode } from './graphSummary';
 
 export const MAX_CHAIN_HOPS = 16;
@@ -19,6 +20,9 @@ export interface ChainHopDraft {
   transitInboundTag: string;
   fallbackTransitInboundTag: string;
   transitUuid: string;
+  poolGroup?: string;
+  poolStrategy?: '' | 'failover' | 'urltest';
+  transitProtocol?: '' | 'vless' | 'anytls' | 'hysteria2';
 }
 
 export interface ChainDraft {
@@ -155,6 +159,9 @@ export function draftFromChain(chain: Schemas['ChainDTO']): ChainDraft {
       transitInboundTag: hop.kind === 'node' ? (hop.transit_inbound_tag ?? '') : '',
       fallbackTransitInboundTag: hop.kind === 'node' ? (hop.fallback_transit_inbound_tag ?? '') : '',
       transitUuid: hop.kind === 'node' ? hop.transit_uuid : '',
+      poolGroup: hop.kind === 'node' ? (hop.pool_group ?? '') : '',
+      poolStrategy: hop.kind === 'node' ? (hop.pool_strategy ?? '') : '',
+      transitProtocol: hop.kind === 'node' ? (hop.transit_protocol ?? '') : '',
     })),
   };
 }
@@ -184,47 +191,15 @@ export function isDraftDirty(draft: ChainDraft, initial: ChainDraft): boolean {
       a.transitFamily !== b.transitFamily ||
       a.transitInboundTag !== b.transitInboundTag ||
       a.fallbackTransitInboundTag !== b.fallbackTransitInboundTag ||
-      a.transitUuid !== b.transitUuid
+      a.transitUuid !== b.transitUuid ||
+      (a.poolGroup ?? '') !== (b.poolGroup ?? '') ||
+      (a.poolStrategy ?? '') !== (b.poolStrategy ?? '') ||
+      (a.transitProtocol ?? '') !== (b.transitProtocol ?? '')
     ) {
       return true;
     }
   }
   return false;
-}
-
-function buildHopInputs(hops: ChainHopDraft[]): Schemas['ChainHopInput'][] {
-  return hops.map((hop, idx) => {
-    if (hop.kind === 'gateway') {
-      const input: Schemas['ChainHopInput'] = {
-        hop_order: idx,
-        kind: 'gateway',
-        gateway_id: hop.gatewayId,
-      };
-      if (idx > 0) {
-        input.transit_family = 'auto';
-      }
-      return input;
-    }
-
-    const input: Schemas['ChainHopInput'] = {
-      hop_order: idx,
-      kind: 'node',
-      node_id: hop.nodeId,
-    };
-    if (idx > 0) {
-      input.transit_family = hop.transitFamily === 'auto' ? 'ipv4' : hop.transitFamily;
-      if (hop.transitFamily !== 'wg0' && hop.transitInboundTag.trim() !== '') {
-        input.transit_inbound_tag = hop.transitInboundTag.trim();
-      }
-      if (hop.transitFamily !== 'wg0' && hop.fallbackTransitInboundTag.trim() !== '') {
-        input.fallback_transit_inbound_tag = hop.fallbackTransitInboundTag.trim();
-      }
-      if (hop.transitUuid.trim() !== '') {
-        input.transit_uuid = hop.transitUuid.trim();
-      }
-    }
-    return input;
-  });
 }
 
 export function buildCreateChainPayload(draft: ChainDraft): Schemas['CreateChainRequest'] {

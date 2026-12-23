@@ -16,12 +16,14 @@ const topologyAdvisoryUnlockTimeout = 5 * time.Second
 // ClusterSnapshot holds a consistent point-in-time snapshot of all topology-relevant
 // tables loaded within a single PostgreSQL REPEATABLE READ transaction.
 type ClusterSnapshot struct {
-	Nodes              []Node
-	Subscriptions      []Subscription
-	Chains             []Chain
-	Gateways           []ExternalGateway
-	SubscriptionChains []SubscriptionChain
-	Mirrors            []SubscriptionMirror
+	Nodes               []Node
+	Subscriptions       []Subscription
+	Chains              []Chain
+	Gateways            []ExternalGateway
+	SubscriptionChains  []SubscriptionChain
+	Mirrors             []SubscriptionMirror
+	RoutingProfiles     []RoutingProfile
+	NodeRoutingProfiles []NodeRoutingProfile
 }
 
 // SubscriptionBindingsUpdate describes an atomic replacement of subscription_chains rows
@@ -281,13 +283,23 @@ func loadClusterSnapshotQuery(ctx context.Context, q pgQuerier) (*ClusterSnapsho
 	if err != nil {
 		return nil, err
 	}
+	routingProfiles, err := listRoutingProfilesQuery(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	nodeRoutingProfiles, err := listAllNodeRoutingProfilesQuery(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 	return &ClusterSnapshot{
-		Nodes:              nodes,
-		Subscriptions:      subs,
-		Chains:             chains,
-		Gateways:           gateways,
-		SubscriptionChains: subChains,
-		Mirrors:            mirrors,
+		Nodes:               nodes,
+		Subscriptions:       subs,
+		Chains:              chains,
+		Gateways:            gateways,
+		SubscriptionChains:  subChains,
+		Mirrors:             mirrors,
+		RoutingProfiles:     routingProfiles,
+		NodeRoutingProfiles: nodeRoutingProfiles,
 	}, nil
 }
 

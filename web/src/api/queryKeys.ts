@@ -60,6 +60,7 @@ const metricsScope = createQueryKeys('metrics');
 const mirrorsScope = createQueryKeys('mirrors');
 const nodesScope = createQueryKeys('nodes');
 const providersScope = createQueryKeys('providers');
+const routingProfilesScope = createQueryKeys('routing-profiles');
 const settingsScope = createQueryKeys('settings');
 const subscriptionsScope = createQueryKeys('subscriptions');
 const usersScope = createQueryKeys('users');
@@ -113,6 +114,11 @@ export const coresKeys = {
 export const gatewaysKeys = {
   all: () => gatewaysScope.all,
   detail: (id: number) => gatewaysScope.of(id),
+};
+
+export const routingProfilesKeys = {
+  all: () => routingProfilesScope.all,
+  nodeBindings: (nodeId: number) => routingProfilesScope.of('node', nodeId),
 };
 
 export const ipKeys = {

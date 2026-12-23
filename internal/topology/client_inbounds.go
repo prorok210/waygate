@@ -165,6 +165,8 @@ type ParsedClientInbound struct {
 	IdleSessionCheckInterval string
 	IdleSessionTimeout       string
 	MinIdleSession           int
+	FallbackServer           string
+	FallbackServerPort       int
 }
 
 type ResolvedClientInbound struct {
@@ -224,6 +226,8 @@ type ResolvedClientInbound struct {
 	IdleSessionCheckInterval string
 	IdleSessionTimeout       string
 	MinIdleSession           int
+	FallbackServer           string
+	FallbackServerPort       int
 }
 
 // ParseRawClientInbounds parses and validates raw client inbound hint objects for nodeName.
@@ -708,6 +712,8 @@ func resolveNamedClientInbound(vn CompiledNode, item ParsedClientInbound, td Tra
 		IdleSessionCheckInterval: item.IdleSessionCheckInterval,
 		IdleSessionTimeout:       item.IdleSessionTimeout,
 		MinIdleSession:           item.MinIdleSession,
+		FallbackServer:           item.FallbackServer,
+		FallbackServerPort:       item.FallbackServerPort,
 	}, nil
 }
 

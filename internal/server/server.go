@@ -539,6 +539,7 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	s.handleRoute(m, "/api/v1/nodes/{id}/pki/revoke", routePolicy{http.MethodPost: auth.RoleOwner}, s.routeNodePKIRevoke)
 	s.handleRoute(m, "/api/v1/nodes/{id}/tls-certs", readOnly, s.routeNodeTLSCerts)
 	s.handleRoute(m, "/api/v1/nodes/{id}/tls-certs/{certId}/renew", opPost, s.routeNodeTLSCertRenew)
+	s.handleRoute(m, "/api/v1/nodes/{id}/routing-profiles", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPut: auth.RoleOperator}, s.routeNodeRoutingProfiles)
 
 	s.handleRoute(m, "/api/v1/users", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeUsers)
 	s.handleRoute(m, "/api/v1/users/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeUserByID)
@@ -571,6 +572,8 @@ func (s *Server) registerOpsAndSettingsRoutes(m *http.ServeMux) {
 	s.handleRoute(m, "/api/v1/chains", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeChains)
 	s.handleRoute(m, "/api/v1/chains/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeChainByID)
 	s.handleRoute(m, "/api/v1/chains/{id}/probe", opPost, s.routeChainProbe)
+	s.handleRoute(m, "/api/v1/routing-profiles", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeRoutingProfiles)
+	s.handleRoute(m, "/api/v1/routing-profiles/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeRoutingProfileByID)
 
 	s.handleRoute(m, "/api/v1/mirrors", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeMirrors)
 	s.handleRoute(m, "/api/v1/mirrors/preflight", opPost, s.routeMirrorPreflight)

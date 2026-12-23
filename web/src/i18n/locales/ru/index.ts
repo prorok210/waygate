@@ -17,6 +17,7 @@ import { navRu } from './nav';
 import { nodesRu } from './nodes';
 import { overviewRu } from './overview';
 import { providersRu } from './providers';
+import { routingProfilesRu } from './routingProfiles';
 import { settingsRu } from './settings';
 import { subscriptionsRu } from './subscriptions';
 import { transitInboundsRu } from './transitInbounds';
@@ -33,6 +34,7 @@ export const ru = {
   cores: coresRu,
   gateways: gatewaysRu,
   providers: providersRu,
+  routingProfiles: routingProfilesRu,
   chains: chainsRu,
   users: usersRu,
   subscriptions: subscriptionsRu,

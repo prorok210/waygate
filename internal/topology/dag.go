@@ -38,9 +38,39 @@ func FallbackTransitFamily(family string) string {
 }
 
 // HopUsesBalancer reports whether a chain hop synthesizes a native balancer
-// (either dual-stack prefer families or an explicit backup transit inbound).
+// (dual-stack prefer families, an explicit backup transit inbound, or a multi-node hop pool).
 func HopUsesBalancer(h ChainHopConfig) bool {
-	return IsPreferTransitFamily(h.TransitFamily) || h.FallbackTransitInboundTag != ""
+	return IsPreferTransitFamily(h.TransitFamily) || h.FallbackTransitInboundTag != "" || h.PoolGroup != ""
+}
+
+// HopPoolEndIdx returns the inclusive index of the last contiguous hop belonging to
+// the same PoolGroup as hops[startIdx]. If hops[startIdx].PoolGroup is empty, it returns startIdx.
+func HopPoolEndIdx(hops []ChainHopConfig, startIdx int) int {
+	if startIdx < 0 || startIdx >= len(hops) || hops[startIdx].PoolGroup == "" {
+		return startIdx
+	}
+	g := hops[startIdx].PoolGroup
+	end := startIdx
+	for end+1 < len(hops) && hops[end+1].PoolGroup == g {
+		end++
+	}
+	return end
+}
+
+// NextHopPoolRange locates the next node hop after curHopOrder, skipping sibling hops
+// that belong to the same PoolGroup as hops[curHopOrder]. When found, [firstIdx, lastIdx]
+// is the inclusive index range of the target hop (or its full contiguous PoolGroup).
+func NextHopPoolRange(hops []ChainHopConfig, curHopOrder int) (firstIdx, lastIdx int, found bool) {
+	start := curHopOrder + 1
+	if curHopOrder >= 0 && curHopOrder < len(hops) && hops[curHopOrder].PoolGroup != "" {
+		start = HopPoolEndIdx(hops, curHopOrder) + 1
+	}
+	for i := start; i < len(hops); i++ {
+		if hops[i].Kind == ChainHopKindNode {
+			return i, HopPoolEndIdx(hops, i), true
+		}
+	}
+	return 0, 0, false
 }
 
 // FormatChainUserEmail formats a subscription's user email for a specific chain entry hop

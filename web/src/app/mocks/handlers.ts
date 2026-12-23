@@ -23,6 +23,7 @@ import { mockNotFound as notFound, parseMockId as parseId } from './handlerUtils
 import { clusterHandlers } from './handlersCluster';
 import { mirrorHandlers } from './handlersMirrors';
 import { nodeHandlers } from './handlersNodes';
+import { routingProfileHandlers } from './handlersRoutingProfiles';
 import {
   getMockGeneralSettings,
   opsHandlers,
@@ -414,30 +415,28 @@ const coreHandlers = [
       return {
         base_url: origin,
         sub_url: mSubUrl,
-        formats: {
-          html: `${mSubUrl}?format=html`,
-          vless: `${mSubUrl}?format=vless`,
-          clash: `${mSubUrl}?format=clash`,
-          singbox: `${mSubUrl}?format=singbox`,
-          json: `${mSubUrl}?format=json`,
-        },
+        formats: mockSubFormats(mSubUrl),
         qr_svg: MOCK_QR_SVG,
       };
     });
     return HttpResponse.json({
       sub_url: sub.sub_url,
       qr_svg: MOCK_QR_SVG,
-      formats: {
-        html: `${sub.sub_url}?format=html`,
-        vless: `${sub.sub_url}?format=vless`,
-        clash: `${sub.sub_url}?format=clash`,
-        singbox: `${sub.sub_url}?format=singbox`,
-        json: `${sub.sub_url}?format=json`,
-      },
+      formats: mockSubFormats(sub.sub_url),
       mirrors,
     });
   }),
 ];
+
+function mockSubFormats(url: string) {
+  return {
+    html: `${url}?format=html`,
+    vless: `${url}?format=vless`,
+    clash: `${url}?format=clash`,
+    singbox: `${url}?format=singbox`,
+    json: `${url}?format=json`,
+  };
+}
 
 export const handlers = [
   ...coreHandlers,
@@ -445,4 +444,5 @@ export const handlers = [
   ...nodeHandlers,
   ...mirrorHandlers,
   ...opsHandlers,
+  ...routingProfileHandlers,
 ];

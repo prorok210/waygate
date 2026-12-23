@@ -42,8 +42,10 @@ func normalizeSingboxTransitProtocol(raw string) (string, error) {
 		return topology.ClientProtocolVLESS, nil
 	case topology.ClientProtocolAnyTLS:
 		return topology.ClientProtocolAnyTLS, nil
+	case topology.ClientProtocolHysteria2:
+		return topology.ClientProtocolHysteria2, nil
 	default:
-		return "", fmt.Errorf("unsupported transit protocol %q (allowed: vless, anytls)", raw)
+		return "", fmt.Errorf("unsupported transit protocol %q (allowed: vless, anytls, hysteria2)", raw)
 	}
 }
 
@@ -75,9 +77,9 @@ func normalizeAndValidateSingboxTransitInbound(tin *TransitInboundConfig, idx, p
 }
 
 func normalizeAndValidateSingboxTransitMode(tin *TransitInboundConfig, proto string) error {
-	if proto == topology.ClientProtocolAnyTLS {
+	if proto == topology.ClientProtocolAnyTLS || proto == topology.ClientProtocolHysteria2 {
 		if strings.TrimSpace(tin.Transport) != "" {
-			return fmt.Errorf("xray: singbox transit_inbound %q transport must be empty for protocol %q", tin.Tag, topology.ClientProtocolAnyTLS)
+			return fmt.Errorf("xray: singbox transit_inbound %q transport must be empty for protocol %q", tin.Tag, proto)
 		}
 		sec, err := normalizeSingboxInboundSecurityMode(proto, tin.SecurityMode)
 		if err != nil {
@@ -171,9 +173,13 @@ func validateSingboxTransitInboundSecurity(tin *TransitInboundConfig, sec string
 }
 
 func validateSingboxTransitInboundProtocolFields(tin *TransitInboundConfig) error {
-	if tin.EffectiveProtocol() == topology.ClientProtocolAnyTLS {
+	proto := tin.EffectiveProtocol()
+	if proto == topology.ClientProtocolAnyTLS {
 		if tin.WSPath != "" || tin.WSHost != "" || tin.GRPCServiceName != "" {
 			return fmt.Errorf("xray: singbox transit_inbound %q vless transport fields (ws_path, ws_host, grpc_service_name) are not valid for protocol %q", tin.Tag, topology.ClientProtocolAnyTLS)
+		}
+		if err := validateSingboxAnyTLSFallback("transit_inbound", tin.Tag, tin.Port, tin.Fallback); err != nil {
+			return err
 		}
 		return validateSingboxAnyTLSParams(
 			"transit_inbound",
@@ -184,10 +190,38 @@ func validateSingboxTransitInboundProtocolFields(tin *TransitInboundConfig) erro
 			tin.MinIdleSession,
 		)
 	}
-	if hasSingboxAnyTLSParams(tin.PaddingScheme, tin.IdleSessionCheckInterval, tin.IdleSessionTimeout, tin.MinIdleSession) {
+	if hasSingboxAnyTLSParams(tin.PaddingScheme, tin.IdleSessionCheckInterval, tin.IdleSessionTimeout, tin.MinIdleSession) || tin.Fallback != nil {
 		return fmt.Errorf("xray: singbox transit_inbound %q anytls fields are only valid for protocol %q", tin.Tag, topology.ClientProtocolAnyTLS)
 	}
+	if proto == topology.ClientProtocolHysteria2 {
+		return validateSingboxTransitHysteria2Fields(tin)
+	}
 	return validateSingboxTransitInboundTransportFields(tin)
+}
+
+func validateSingboxTransitHysteria2Fields(tin *TransitInboundConfig) error {
+	if tin.WSPath != "" || tin.WSHost != "" || tin.GRPCServiceName != "" {
+		return fmt.Errorf("xray: singbox transit_inbound %q vless transport fields are not valid for protocol %q", tin.Tag, topology.ClientProtocolHysteria2)
+	}
+	tmp := &InboundConfig{
+		Tag:          tin.Tag,
+		Protocol:     topology.ClientProtocolHysteria2,
+		Obfs:         tin.Obfs,
+		ObfsPassword: tin.ObfsPassword,
+		UpMbps:       tin.UpMbps,
+		DownMbps:     tin.DownMbps,
+	}
+	if err := validateSingboxHysteria2Obfs(tmp); err != nil {
+		return err
+	}
+	tin.Obfs = tmp.Obfs
+	if tin.UpMbps < 0 || tin.UpMbps > maxSingboxBandwidthMbps {
+		return fmt.Errorf("xray: singbox transit_inbound %q invalid up_mbps %d", tin.Tag, tin.UpMbps)
+	}
+	if tin.DownMbps < 0 || tin.DownMbps > maxSingboxBandwidthMbps {
+		return fmt.Errorf("xray: singbox transit_inbound %q invalid down_mbps %d", tin.Tag, tin.DownMbps)
+	}
+	return nil
 }
 
 func validateSingboxTransitInboundTransportFields(tin *TransitInboundConfig) error {
@@ -213,11 +247,16 @@ func validateSingboxTransitInboundTransportFields(tin *TransitInboundConfig) err
 }
 
 func validateSingboxTransitInboundCrossCollisions(cfg *CoreConfig, transitPort int, transitPorts map[int]string) error {
-	enabledTCPClientPorts, activeClientCoverPorts := collectSingboxClientCollisionPorts(cfg)
+	enabledTCPClientPorts, enabledUDPClientPorts, activeClientCoverPorts := collectSingboxClientCollisionPorts(cfg)
 	for _, tin := range cfg.TransitInbounds {
 		if tin.EffectiveEnabled() {
-			if ciTag, hit := enabledTCPClientPorts[tin.Port]; hit {
-				return fmt.Errorf("xray: singbox transit_inbound %q tcp port %d collides with client_inbound %q", tin.Tag, tin.Port, ciTag)
+			netProto := InboundNetwork(tin.EffectiveProtocol())
+			clientPorts := enabledTCPClientPorts
+			if netProto == "udp" {
+				clientPorts = enabledUDPClientPorts
+			}
+			if ciTag, hit := clientPorts[tin.Port]; hit {
+				return fmt.Errorf("singbox: transit_inbound %q %s port %d collides with client_inbound %q", tin.Tag, netProto, tin.Port, ciTag)
 			}
 			if ciTag, hit := activeClientCoverPorts[tin.Port]; hit {
 				return fmt.Errorf("xray: singbox transit_inbound %q port %d collides with client_inbound %q cover_tls_port", tin.Tag, tin.Port, ciTag)
@@ -230,25 +269,28 @@ func validateSingboxTransitInboundCrossCollisions(cfg *CoreConfig, transitPort i
 	return nil
 }
 
-func collectSingboxClientCollisionPorts(cfg *CoreConfig) (map[int]string, map[int]string) {
+func collectSingboxClientCollisionPorts(cfg *CoreConfig) (map[int]string, map[int]string, map[int]string) {
 	enabledTCPClientPorts := make(map[int]string, max(1, len(cfg.ClientInbounds)))
+	enabledUDPClientPorts := make(map[int]string)
 	activeClientCoverPorts := make(map[int]string)
 	if len(cfg.ClientInbounds) == 0 {
 		enabledTCPClientPorts[topology.DefaultPublicPort] = "default"
-		return enabledTCPClientPorts, activeClientCoverPorts
+		return enabledTCPClientPorts, enabledUDPClientPorts, activeClientCoverPorts
 	}
 	for _, ci := range cfg.ClientInbounds {
 		if !ci.EffectiveEnabled() {
 			continue
 		}
-		if InboundNetwork(ci.Protocol) == "tcp" {
+		if InboundNetwork(ci.Protocol) == "udp" {
+			enabledUDPClientPorts[ci.Port] = ci.Tag
+		} else {
 			enabledTCPClientPorts[ci.Port] = ci.Tag
 		}
 		if ci.SecurityMode == topology.SecurityModeReality && ci.CoverTLSPort > 0 && (ci.RealityMode == "" || ci.RealityMode == topology.RealityModeSelfSteal) {
 			activeClientCoverPorts[ci.CoverTLSPort] = ci.Tag
 		}
 	}
-	return enabledTCPClientPorts, activeClientCoverPorts
+	return enabledTCPClientPorts, enabledUDPClientPorts, activeClientCoverPorts
 }
 
 func validateSingboxTransitCoverPort(

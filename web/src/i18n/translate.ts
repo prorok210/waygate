@@ -26,6 +26,7 @@ const ALL_LOCALE_NAMESPACES: readonly LocaleNamespace[] = [
   'admins',
   'apiTokens',
   'account',
+  'routingProfiles',
 ];
 
 type NamespaceLoaderMap = {
@@ -52,6 +53,7 @@ const EN_NAMESPACE_LOADERS: NamespaceLoaderMap = {
   admins: () => import('./locales/en/admins').then((m) => m.adminsEn),
   apiTokens: () => import('./locales/en/apiTokens').then((m) => m.apiTokensEn),
   account: () => import('./locales/en/account').then((m) => m.accountEn),
+  routingProfiles: () => import('./locales/en/routingProfiles').then((m) => m.routingProfilesEn),
 };
 
 const RU_NAMESPACE_LOADERS: NamespaceLoaderMap = {
@@ -74,6 +76,7 @@ const RU_NAMESPACE_LOADERS: NamespaceLoaderMap = {
   admins: () => import('./locales/ru/admins').then((m) => m.adminsRu),
   apiTokens: () => import('./locales/ru/apiTokens').then((m) => m.apiTokensRu),
   account: () => import('./locales/ru/account').then((m) => m.accountRu),
+  routingProfiles: () => import('./locales/ru/routingProfiles').then((m) => m.routingProfilesRu),
 };
 
 type PartialLocaleDict = Partial<I18nMessages>;

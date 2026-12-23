@@ -27,6 +27,7 @@ import {
   useNodeCoreReleases,
 } from '@/modules/node-config';
 import { isNodeCoreConfigured, nodesQueries, resolveInstalledCoreInfo } from '@/modules/nodes';
+import { NodeRoutingProfilesCard } from '@/modules/routing-profiles';
 
 export function NodeCoreEditPage() {
   const { id } = useParams({ strict: false });
@@ -329,6 +330,11 @@ export function NodeCoreEditPage() {
           onSaveSuccess={goBackToCoreTab}
         />
       )}
+      {node && (effectiveDriver === 'xray' || effectiveDriver === 'haproxy') ? (
+        <div className="mt-4">
+          <NodeRoutingProfilesCard nodeId={node.id} coreType={effectiveDriver} />
+        </div>
+      ) : null}
 
       <ConfirmDialog
         open={discardOpen || blocker.status === 'blocked'}

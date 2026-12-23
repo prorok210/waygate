@@ -250,6 +250,12 @@ func populateSingboxAnyTLSInbound(m map[string]any, grp ClientGroupPlan, certsDi
 	if len(inb.PaddingScheme) > 0 {
 		m["padding_scheme"] = append([]string(nil), inb.PaddingScheme...)
 	}
+	if inb.Fallback != nil {
+		m["fallback"] = map[string]any{
+			"server":      inb.Fallback.Server,
+			"server_port": inb.Fallback.ServerPort,
+		}
+	}
 	tlsCfg, err := buildSingboxServerTLS(inb, nil, certsDir, publicDomain)
 	if err != nil {
 		return err
@@ -386,8 +392,13 @@ func renderSingboxClientRules(grp ClientGroupPlan) []any {
 }
 
 func renderSingboxTransitInbound(tin TransitInboundPlan, certsDir, publicDomain string) (map[string]any, error) {
-	if !tin.IsWG0 && core.FirstNonEmpty(tin.Protocol, topology.ClientProtocolVLESS) == topology.ClientProtocolAnyTLS {
-		return renderSingboxAnyTLSTransitInbound(tin, certsDir, publicDomain)
+	if !tin.IsWG0 {
+		switch core.FirstNonEmpty(tin.Protocol, topology.ClientProtocolVLESS) {
+		case topology.ClientProtocolAnyTLS:
+			return renderSingboxAnyTLSTransitInbound(tin, certsDir, publicDomain)
+		case topology.ClientProtocolHysteria2:
+			return renderSingboxHysteria2TransitInbound(tin, certsDir, publicDomain)
+		}
 	}
 	users := make([]any, 0, len(tin.Users))
 	for _, u := range tin.Users {
@@ -478,6 +489,54 @@ func renderSingboxAnyTLSTransitInbound(tin TransitInboundPlan, certsDir, publicD
 	if len(tin.PaddingScheme) > 0 {
 		m["padding_scheme"] = append([]string(nil), tin.PaddingScheme...)
 	}
+	if tin.Fallback != nil {
+		m["fallback"] = map[string]any{
+			"server":      tin.Fallback.Server,
+			"server_port": tin.Fallback.ServerPort,
+		}
+	}
+	return m, nil
+}
+
+func renderSingboxHysteria2TransitInbound(tin TransitInboundPlan, certsDir, publicDomain string) (map[string]any, error) {
+	users := make([]any, 0, len(tin.Users))
+	for _, u := range tin.Users {
+		users = append(users, map[string]any{
+			"name":     u.Email,
+			"password": u.ID,
+		})
+	}
+	tlsCfg, err := buildSingboxServerTLS(InboundConfig{
+		Tag:           tin.Tag,
+		TLSCertSource: tin.TLSCertSource,
+		TLSCertFile:   tin.TLSCertFile,
+		TLSKeyFile:    tin.TLSKeyFile,
+		TLSSNI:        tin.TLSSNI,
+		TLSALPN:       tin.TLSALPN,
+	}, []string{"h3"}, certsDir, publicDomain)
+	if err != nil {
+		return nil, err
+	}
+	m := map[string]any{
+		"type":        topology.ClientProtocolHysteria2,
+		"tag":         tin.Tag,
+		"listen":      tin.Listen,
+		"listen_port": tin.Port,
+		"users":       users,
+		"tls":         tlsCfg,
+	}
+	if tin.UpMbps > 0 {
+		m["up_mbps"] = tin.UpMbps
+	}
+	if tin.DownMbps > 0 {
+		m["down_mbps"] = tin.DownMbps
+	}
+	if tin.Obfs == "salamander" && tin.ObfsPassword != "" {
+		m["obfs"] = map[string]any{
+			"type":     "salamander",
+			"password": tin.ObfsPassword,
+		}
+	}
 	return m, nil
 }
 
@@ -538,8 +597,13 @@ func buildSingboxOutboundsAndEndpoints(plan *CompiledNodePlan) ([]any, []any, er
 }
 
 func renderSingboxNextHopOutbound(nh NextHopOutboundPlan) map[string]any {
-	if !nh.IsWG0 && core.FirstNonEmpty(nh.Protocol, topology.ClientProtocolVLESS) == topology.ClientProtocolAnyTLS {
-		return renderSingboxAnyTLSNextHopOutbound(nh)
+	if !nh.IsWG0 {
+		switch core.FirstNonEmpty(nh.Protocol, topology.ClientProtocolVLESS) {
+		case topology.ClientProtocolAnyTLS:
+			return renderSingboxAnyTLSNextHopOutbound(nh)
+		case topology.ClientProtocolHysteria2:
+			return renderSingboxHysteria2NextHopOutbound(nh)
+		}
 	}
 	ob := map[string]any{
 		"type":            "vless",
@@ -581,6 +645,36 @@ func renderSingboxAnyTLSNextHopOutbound(nh NextHopOutboundPlan) map[string]any {
 	}
 	if nh.MinIdleSession > 0 {
 		ob["min_idle_session"] = nh.MinIdleSession
+	}
+	return ob
+}
+
+func renderSingboxHysteria2NextHopOutbound(nh NextHopOutboundPlan) map[string]any {
+	tlsCfg := map[string]any{
+		"enabled":     true,
+		"server_name": core.FirstNonEmpty(nh.TLSSNI, nh.Address),
+		"alpn":        []string{"h3"},
+	}
+	ob := map[string]any{
+		"type":        topology.ClientProtocolHysteria2,
+		"tag":         nh.Tag,
+		"server":      nh.Address,
+		"server_port": nh.Port,
+		"password":    nh.UUID,
+		"tls":         tlsCfg,
+	}
+	applySingboxNextHopDomainResolver(ob, nh.DomainStrategy)
+	if nh.UpMbps > 0 {
+		ob["up_mbps"] = nh.UpMbps
+	}
+	if nh.DownMbps > 0 {
+		ob["down_mbps"] = nh.DownMbps
+	}
+	if nh.Obfs == "salamander" && nh.ObfsPassword != "" {
+		ob["obfs"] = map[string]any{
+			"type":     "salamander",
+			"password": nh.ObfsPassword,
+		}
 	}
 	return ob
 }

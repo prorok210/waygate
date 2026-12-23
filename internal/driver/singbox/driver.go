@@ -168,13 +168,17 @@ func (d *Driver) TransitInbounds(nc core.NodeContext) ([]core.TransitInboundDesc
 			scope = core.ListenScopeLoopback
 		}
 		proto := tin.EffectiveProtocol()
+		netName := core.InboundNetworkTCP
+		if proto == topology.ClientProtocolHysteria2 {
+			netName = core.InboundNetworkUDP
+		}
 		out = append(out, core.TransitInboundDescriptor{
 			Tag:              tin.Tag,
 			Label:            tin.Label,
 			IsDefault:        false,
 			Enabled:          tin.EffectiveEnabled(),
 			Protocol:         proto,
-			Network:          core.InboundNetworkTCP,
+			Network:          netName,
 			Transport:        core.FirstNonEmpty(tin.EffectiveTransport(), proto),
 			SecurityMode:     sec,
 			ListenPort:       tin.Port,

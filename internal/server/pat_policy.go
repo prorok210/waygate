@@ -55,6 +55,19 @@ var patRouteScopes = map[string]map[string]string{
 	"/api/v1/nodes/{id}/dns/sync": {
 		http.MethodPost: auth.ScopeWriteNodes,
 	},
+	"/api/v1/nodes/{id}/routing-profiles": {
+		http.MethodGet: auth.ScopeReadNodes,
+		http.MethodPut: auth.ScopeWriteNodes,
+	},
+	"/api/v1/routing-profiles": {
+		http.MethodGet:  auth.ScopeReadChains,
+		http.MethodPost: auth.ScopeWriteChains,
+	},
+	"/api/v1/routing-profiles/{id}": {
+		http.MethodGet:    auth.ScopeReadChains,
+		http.MethodPatch:  auth.ScopeWriteChains,
+		http.MethodDelete: auth.ScopeWriteChains,
+	},
 	"/api/v1/chains": {
 		http.MethodGet:  auth.ScopeReadChains,
 		http.MethodPost: auth.ScopeWriteChains,

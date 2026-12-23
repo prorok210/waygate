@@ -225,8 +225,12 @@ export function SingboxInboundProtocolFields({
       draft.idle_session_check_interval.trim() ||
       draft.idle_session_timeout.trim() ||
       draft.min_idle_session.trim() ||
+      draft.fallback_server.trim() ||
+      draft.fallback_server_port.trim() ||
       errors.idle_session_check_interval ||
-      errors.idle_session_timeout,
+      errors.idle_session_timeout ||
+      errors.fallback_server ||
+      errors.fallback_server_port,
     );
     return (
       <div className="flex flex-col gap-3">
@@ -294,6 +298,42 @@ export function SingboxInboundProtocolFields({
                 onValueChange={(min_idle_session) => onChange((p) => ({ ...p, min_idle_session }))}
               />
             </FormField>
+          </div>
+          <div className="mt-3 flex flex-col gap-3 border-t border-line-divider pt-3">
+            <InlineAlertBanner severity="warning" message={t('cores.singboxForm.anytlsFallbackWarning')} />
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <FormField
+                id={`${idPrefix}-anytls-fallback-server`}
+                label={t('cores.singboxForm.anytlsFallbackServerLabel')}
+                optional
+                optionalLabel={t('common.optional')}
+                error={errors.fallback_server}
+              >
+                <TextInput
+                  id={`${idPrefix}-anytls-fallback-server`}
+                  monospace
+                  hasError={Boolean(errors.fallback_server)}
+                  placeholder="127.0.0.1"
+                  value={draft.fallback_server}
+                  onChange={(e) => onChange((p) => ({ ...p, fallback_server: e.target.value }))}
+                />
+              </FormField>
+              <FormField
+                id={`${idPrefix}-anytls-fallback-port`}
+                label={t('cores.singboxForm.anytlsFallbackPortLabel')}
+                optional
+                optionalLabel={t('common.optional')}
+                error={errors.fallback_server_port}
+              >
+                <UnsignedIntInput
+                  id={`${idPrefix}-anytls-fallback-port`}
+                  maxLength={5}
+                  placeholder="9480"
+                  value={draft.fallback_server_port}
+                  onValueChange={(fallback_server_port) => onChange((p) => ({ ...p, fallback_server_port }))}
+                />
+              </FormField>
+            </div>
           </div>
         </details>
       </div>

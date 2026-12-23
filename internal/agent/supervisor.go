@@ -66,6 +66,7 @@ type ProcessSupervisorConfig struct {
 	ExternalPollInterval time.Duration
 	LogRotateInterval    time.Duration
 	MaxLogBytes          int64
+	AllowSidecarCoreType bool
 	ErrorLog             *log.Logger
 	Clock                func() time.Time
 }
@@ -103,24 +104,25 @@ type managedProcState struct {
 // the agent's private data directory with crash recovery, zero-downtime re-attach,
 // graceful signal reloads, and size-rotated logging.
 type ProcessSupervisor struct {
-	runtimeDir     string
-	logsDir        string
-	procPath       string
-	logPath        string
-	logBackupPath  string
-	procRoot       string
-	keepCoreOnExit bool
-	stopTimeout    time.Duration
-	startupGrace   time.Duration
-	reloadGrace    time.Duration
-	initialBackoff time.Duration
-	maxBackoff     time.Duration
-	stableRunReset time.Duration
-	externalPoll   time.Duration
-	logRotateInt   time.Duration
-	maxLogBytes    int64
-	errorLog       *log.Logger
-	clock          func() time.Time
+	runtimeDir           string
+	logsDir              string
+	procPath             string
+	logPath              string
+	logBackupPath        string
+	procRoot             string
+	keepCoreOnExit       bool
+	stopTimeout          time.Duration
+	startupGrace         time.Duration
+	reloadGrace          time.Duration
+	initialBackoff       time.Duration
+	maxBackoff           time.Duration
+	stableRunReset       time.Duration
+	externalPoll         time.Duration
+	logRotateInt         time.Duration
+	maxLogBytes          int64
+	allowSidecarCoreType bool
+	errorLog             *log.Logger
+	clock                func() time.Time
 
 	supCtx    context.Context
 	supCancel context.CancelFunc
@@ -175,26 +177,27 @@ func buildProcessSupervisor(cfg ProcessSupervisorConfig, rtDir, logsDir string) 
 	}
 	supCtx, supCancel := context.WithCancel(context.Background())
 	return &ProcessSupervisor{
-		runtimeDir:     rtDir,
-		logsDir:        logsDir,
-		procPath:       filepath.Join(rtDir, procFileName),
-		logPath:        filepath.Join(logsDir, coreLogFileName),
-		logBackupPath:  filepath.Join(logsDir, coreLogBackupFileName),
-		procRoot:       procRoot,
-		keepCoreOnExit: cfg.KeepCoreOnExit,
-		stopTimeout:    positiveOr(cfg.StopTimeout, defaultStopTimeout),
-		startupGrace:   positiveOr(cfg.StartupGrace, defaultStartupGrace),
-		reloadGrace:    positiveOr(cfg.ReloadGrace, defaultReloadGrace),
-		initialBackoff: positiveOr(cfg.InitialBackoff, defaultInitialBackoff),
-		maxBackoff:     positiveOr(cfg.MaxBackoff, defaultMaxBackoff),
-		stableRunReset: positiveOr(cfg.StableRunReset, defaultStableRunReset),
-		externalPoll:   positiveOr(cfg.ExternalPollInterval, defaultExternalPoll),
-		logRotateInt:   positiveOr(cfg.LogRotateInterval, defaultLogRotateInterval),
-		maxLogBytes:    positiveInt64Or(cfg.MaxLogBytes, defaultMaxCoreLogBytes),
-		errorLog:       errLog,
-		clock:          clock,
-		supCtx:         supCtx,
-		supCancel:      supCancel,
+		runtimeDir:           rtDir,
+		logsDir:              logsDir,
+		procPath:             filepath.Join(rtDir, procFileName),
+		logPath:              filepath.Join(logsDir, coreLogFileName),
+		logBackupPath:        filepath.Join(logsDir, coreLogBackupFileName),
+		procRoot:             procRoot,
+		keepCoreOnExit:       cfg.KeepCoreOnExit,
+		stopTimeout:          positiveOr(cfg.StopTimeout, defaultStopTimeout),
+		startupGrace:         positiveOr(cfg.StartupGrace, defaultStartupGrace),
+		reloadGrace:          positiveOr(cfg.ReloadGrace, defaultReloadGrace),
+		initialBackoff:       positiveOr(cfg.InitialBackoff, defaultInitialBackoff),
+		maxBackoff:           positiveOr(cfg.MaxBackoff, defaultMaxBackoff),
+		stableRunReset:       positiveOr(cfg.StableRunReset, defaultStableRunReset),
+		externalPoll:         positiveOr(cfg.ExternalPollInterval, defaultExternalPoll),
+		logRotateInt:         positiveOr(cfg.LogRotateInterval, defaultLogRotateInterval),
+		maxLogBytes:          positiveInt64Or(cfg.MaxLogBytes, defaultMaxCoreLogBytes),
+		allowSidecarCoreType: cfg.AllowSidecarCoreType,
+		errorLog:             errLog,
+		clock:                clock,
+		supCtx:               supCtx,
+		supCancel:            supCancel,
 	}
 }
 
@@ -274,10 +277,21 @@ func (s *ProcessSupervisor) startLocked(ctx context.Context, spec CoreProcessSpe
 	return nil
 }
 
-func (s *ProcessSupervisor) validateAndPrepareSpec(spec CoreProcessSpec) (CoreProcessSpec, error) {
-	coreType, err := NormalizeCoreType(spec.CoreType)
+func (s *ProcessSupervisor) normalizeSupervisedCoreType(raw string) (string, error) {
+	if s.allowSidecarCoreType && strings.EqualFold(strings.TrimSpace(raw), "sni-mux") {
+		return "sni-mux", nil
+	}
+	coreType, err := NormalizeCoreType(raw)
 	if err != nil || coreType == CoreTypeNone {
-		return CoreProcessSpec{}, fmt.Errorf("%w: invalid supervised core type %q", ErrInvalidCoreType, spec.CoreType)
+		return "", fmt.Errorf("%w: invalid supervised core type %q", ErrInvalidCoreType, raw)
+	}
+	return coreType, nil
+}
+
+func (s *ProcessSupervisor) validateAndPrepareSpec(spec CoreProcessSpec) (CoreProcessSpec, error) {
+	coreType, err := s.normalizeSupervisedCoreType(spec.CoreType)
+	if err != nil {
+		return CoreProcessSpec{}, err
 	}
 	if err := validateExecutableToken(spec.BinaryPath); err != nil {
 		return CoreProcessSpec{}, fmt.Errorf("supervisor: binary path: %w", err)
@@ -608,8 +622,8 @@ func waitChanWithTimeout(ctx context.Context, ch <-chan struct{}, timeout time.D
 
 // IsRunning reports whether coreType is the tracked core and its process is alive.
 func (s *ProcessSupervisor) IsRunning(coreType string) bool {
-	target, err := NormalizeCoreType(coreType)
-	if err != nil || target == CoreTypeNone {
+	target, err := s.normalizeSupervisedCoreType(coreType)
+	if err != nil {
 		return false
 	}
 	st := s.snapshot()

@@ -29,6 +29,9 @@ type chainHopInput struct {
 	TransitInboundTag         string `json:"transit_inbound_tag"`
 	FallbackTransitInboundTag string `json:"fallback_transit_inbound_tag"`
 	TransitUUID               string `json:"transit_uuid"`
+	PoolGroup                 string `json:"pool_group"`
+	PoolStrategy              string `json:"pool_strategy"`
+	TransitProtocol           string `json:"transit_protocol"`
 }
 
 type createChainRequest struct {
@@ -617,6 +620,9 @@ func parseGatewayHopInput(
 	if strings.TrimSpace(in.FallbackTransitInboundTag) != "" {
 		return store.ChainHop{}, errors.New("gateway hop must not set fallback_transit_inbound_tag")
 	}
+	if err := rejectGatewayHopPoolOrProtocol(in); err != nil {
+		return store.ChainHop{}, err
+	}
 	return store.ChainHop{
 		HopOrder:                  idx,
 		Kind:                      store.ChainHopKindGateway,
@@ -670,6 +676,10 @@ func parseNodeHopInput(
 	if err != nil {
 		return store.ChainHop{}, err
 	}
+	poolGroup, poolStrategy, transitProto, err := parseNodeHopPoolAndProtocol(in)
+	if err != nil {
+		return store.ChainHop{}, err
+	}
 	return store.ChainHop{
 		HopOrder:                  idx,
 		Kind:                      store.ChainHopKindNode,
@@ -678,7 +688,36 @@ func parseNodeHopInput(
 		TransitInboundTag:         transitTag,
 		FallbackTransitInboundTag: fallbackTransitTag,
 		TransitUUID:               tuuid,
+		PoolGroup:                 poolGroup,
+		PoolStrategy:              poolStrategy,
+		TransitProtocol:           transitProto,
 	}, nil
+}
+
+func rejectGatewayHopPoolOrProtocol(in chainHopInput) error {
+	if strings.TrimSpace(in.PoolGroup) != "" || strings.TrimSpace(in.PoolStrategy) != "" {
+		return errors.New("gateway hop must not set pool_group or pool_strategy")
+	}
+	if strings.TrimSpace(in.TransitProtocol) != "" {
+		return errors.New("gateway hop must not set transit_protocol")
+	}
+	return nil
+}
+
+func parseNodeHopPoolAndProtocol(in chainHopInput) (poolGroup, poolStrategy, transitProto string, err error) {
+	poolGroup, err = topology.NormalizePoolGroup(in.PoolGroup)
+	if err != nil {
+		return "", "", "", err
+	}
+	poolStrategy, err = topology.NormalizePoolStrategy(in.PoolStrategy)
+	if err != nil {
+		return "", "", "", err
+	}
+	transitProto, err = topology.NormalizeHopTransitProtocol(in.TransitProtocol)
+	if err != nil {
+		return "", "", "", err
+	}
+	return poolGroup, poolStrategy, transitProto, nil
 }
 
 func parseChainHopTransitInboundTag(idx int, tf, raw, field string) (string, error) {

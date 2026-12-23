@@ -207,7 +207,8 @@ func (d *Driver) Render(ctx core.RenderContext) (core.RenderedConfig, error) {
 
 	edges := compiled.HAProxyEdgesByNodeID[nc.Node.ID]
 	mirrorCfg := normalizeHAProxyMirrorConfig(ctx.HAProxyMirrorsByNodeID[nc.Node.ID])
-	cfgText, err := renderHAProxyConfigText(nc, haCfg, tmpl, edges, mirrorCfg)
+	routingProfiles := topology.ResolveNodeRoutingProfiles(ctx.State, nc.Node.ID, topology.RoutingCoreTypeHAProxy)
+	cfgText, err := renderHAProxyConfigText(nc, haCfg, tmpl, edges, mirrorCfg, routingProfiles)
 	if err != nil {
 		return core.RenderedConfig{}, err
 	}
@@ -248,8 +249,13 @@ func renderHAProxyConfigText(
 	tmpl core.HAProxyTemplateOverrides,
 	edges []core.HAProxyEdge,
 	mirrorCfg core.HAProxyMirrorConfig,
+	routingProfiles []topology.RoutingProfileConfig,
 ) (string, error) {
 	if err := validateHAProxyToken("node name", nc.Node.Name); err != nil {
+		return "", err
+	}
+	rateLimits, cidrRejects, sniRejects, sniBackends, err := collectHAProxyRoutingRules(routingProfiles)
+	if err != nil {
 		return "", err
 	}
 	var b strings.Builder
@@ -258,6 +264,9 @@ func renderHAProxyConfigText(
 
 	if len(edges) == 0 && len(mirrorCfg.Domains) == 0 {
 		return b.String(), nil
+	}
+	if err := validateHAProxyBackendTargets(nc.Node.Name, edges, sniBackends); err != nil {
+		return "", err
 	}
 
 	edgesByPort, ports := groupHAProxyEdgesByPort(edges)
@@ -272,7 +281,7 @@ func renderHAProxyConfigText(
 		if port == topology.DefaultPublicPort {
 			portMirrors = mirrorCfg.Domains
 		}
-		if err := writeHAProxyFrontend(&b, nc.Node.Name, port, haCfg, edgesByPort[port], portMirrors); err != nil {
+		if err := writeHAProxyFrontend(&b, nc.Node.Name, port, haCfg, edgesByPort[port], portMirrors, rateLimits, cidrRejects, sniRejects, sniBackends); err != nil {
 			return "", err
 		}
 	}
@@ -408,6 +417,10 @@ func writeHAProxyFrontend(
 	cfg core.HAProxyCoreConfig,
 	edgesOnPort []core.HAProxyEdge,
 	mirrorDomains []string,
+	rateLimits []topology.RoutingRuleConfig,
+	cidrRejects []topology.RoutingRuleConfig,
+	sniRejects []topology.RoutingRuleConfig,
+	sniBackends []topology.RoutingRuleConfig,
 ) error {
 	if port < 1 || port > 65535 {
 		return fmt.Errorf("core: haproxy node %q has invalid entry_port %d", nodeName, port)
@@ -419,6 +432,9 @@ func writeHAProxyFrontend(
 	useSNI, err := resolveHAProxyFrontendSNI(nodeName, port, cfg, edgesOnPort, mirrorDomains)
 	if err != nil {
 		return err
+	}
+	if len(sniRejects) > 0 || len(sniBackends) > 0 {
+		useSNI = true
 	}
 
 	fmt.Fprintf(b, "frontend ft_port_%d\n", port)
@@ -433,9 +449,10 @@ func writeHAProxyFrontend(
 		fmt.Fprintf(b, "    bind :::%d v6only%s\n", port, proxySuffix)
 	}
 	b.WriteString("    mode tcp\n")
+	writeHAProxyPreSNIRules(b, rateLimits, cidrRejects)
 
 	if useSNI {
-		if err := writeFrontendSNIRouting(b, nodeName, port, edgesOnPort, mirrorDomains); err != nil {
+		if err := writeFrontendSNIRouting(b, nodeName, port, edgesOnPort, mirrorDomains, sniRejects, sniBackends); err != nil {
 			return err
 		}
 	} else if len(edgesOnPort) > 0 {
@@ -464,6 +481,8 @@ func writeFrontendSNIRouting(
 	port int,
 	edgesOnPort []core.HAProxyEdge,
 	mirrorDomains []string,
+	sniRejects []topology.RoutingRuleConfig,
+	sniBackends []topology.RoutingRuleConfig,
 ) error {
 	seenSNI := make(map[string]int64, len(edgesOnPort))
 	for _, e := range edgesOnPort {
@@ -486,7 +505,14 @@ func writeFrontendSNIRouting(
 	}
 
 	b.WriteString("    tcp-request inspect-delay 5s\n")
+	// Evaluate SNI reject rules before `content accept`, which stops tcp-request content evaluation on match.
+	if err := writeHAProxySNIRejectRules(b, nodeName, port, sniRejects); err != nil {
+		return err
+	}
 	b.WriteString("    tcp-request content accept if { req_ssl_hello_type 1 }\n")
+	if err := writeHAProxySNIBackendRules(b, nodeName, port, edgesOnPort, sniBackends); err != nil {
+		return err
+	}
 	if len(mirrorDomains) > 0 {
 		for _, dom := range mirrorDomains {
 			fmt.Fprintf(b, "    acl waygate_sub_mirror_sni req.ssl_sni -i %s\n", dom)

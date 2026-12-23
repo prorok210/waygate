@@ -369,4 +369,9 @@ export const chainsRu = {
   rollbackFailed:
     'Критично: обновление узлов и автоматический откат завершились с ошибкой. Немедленно проверьте синхронизацию узлов; черновик сохранён.',
   deleteRollbackSuffix: '{{error}} — Выполнен автоматический откат для сохранения целостности кластера.',
+  hopAdvancedPoolSummary: 'Транзитный протокол и failover-пул',
+  transitProtocolLabel: 'Транзитный протокол',
+  transitProtocolAuto: 'Авто (по входу)',
+  poolGroupLabel: 'Группа пула',
+  poolStrategyLabel: 'Стратегия пула',
 } as const satisfies DeepStringify<typeof chainsEn>;

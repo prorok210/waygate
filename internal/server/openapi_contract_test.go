@@ -336,6 +336,9 @@ func TestOpenAPIContractAllAdminResources(t *testing.T) {
 	t.Run("GatewaysAndChains", func(t *testing.T) {
 		testOpenAPIGatewaysAndChains(t, h)
 	})
+	t.Run("RoutingProfiles", func(t *testing.T) {
+		testOpenAPIRoutingProfiles(t, h)
+	})
 	t.Run("Mirrors", func(t *testing.T) {
 		testOpenAPIMirrors(t, h)
 	})
@@ -1729,6 +1732,66 @@ func testOpenAPIOpsAuditAndErrors(t *testing.T, h *contractHarness) {
 	// 409 Conflict (duplicate username)
 	h.do(env, http.MethodPost, "/api/v1/users", map[string]any{"username": "dup-user"}, sess, http.StatusCreated)
 	h.do(env, http.MethodPost, "/api/v1/users", map[string]any{"username": "dup-user"}, sess, http.StatusConflict)
+}
+
+func testOpenAPIRoutingProfiles(t *testing.T, h *contractHarness) {
+	t.Helper()
+	env := newTestEnv(t)
+	sess := env.fastLogin(t)
+
+	// Create an Xray node so node routing-profile bindings can be exercised.
+	nodeRec := h.do(env, http.MethodPost, "/api/v1/nodes", map[string]any{
+		"name":        "contract-rp-xray",
+		"agent_addr":  "10.250.0.61:9223",
+		"public_ipv4": "198.51.100.61",
+		"core_type":   "xray",
+		"enabled":     true,
+	}, sess, http.StatusCreated)
+	var node NodeDTO
+	require.NoError(t, json.Unmarshal(nodeRec.Body.Bytes(), &node))
+
+	// POST /api/v1/routing-profiles
+	createRec := h.do(env, http.MethodPost, "/api/v1/routing-profiles", map[string]any{
+		"name":        "contract-rp-ads",
+		"core_type":   "xray",
+		"description": "contract profile",
+		"enabled":     true,
+		"rules": []map[string]any{
+			{"name": "block-ads", "action": "block", "domains": []string{"geosite:category-ads"}},
+		},
+	}, sess, http.StatusCreated)
+	var created RoutingProfileDTO
+	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created))
+	require.Positive(t, created.ID)
+
+	// GET /api/v1/routing-profiles
+	h.do(env, http.MethodGet, "/api/v1/routing-profiles", nil, sess, http.StatusOK)
+
+	// GET /api/v1/routing-profiles/{id}
+	profilePath := "/api/v1/routing-profiles/" + strconv.FormatInt(created.ID, 10)
+	h.do(env, http.MethodGet, profilePath, nil, sess, http.StatusOK)
+
+	// PATCH /api/v1/routing-profiles/{id}
+	h.do(env, http.MethodPatch, profilePath, map[string]any{
+		"description": "updated contract profile",
+	}, sess, http.StatusOK)
+
+	// PUT /api/v1/nodes/{id}/routing-profiles
+	nodeBindingsPath := "/api/v1/nodes/" + strconv.FormatInt(node.ID, 10) + "/routing-profiles"
+	h.do(env, http.MethodPut, nodeBindingsPath, map[string]any{
+		"bindings": []map[string]any{{"profile_id": created.ID, "priority": 10}},
+	}, sess, http.StatusOK)
+
+	// GET /api/v1/nodes/{id}/routing-profiles
+	h.do(env, http.MethodGet, nodeBindingsPath, nil, sess, http.StatusOK)
+
+	// Unbind before deleting.
+	h.do(env, http.MethodPut, nodeBindingsPath, map[string]any{
+		"bindings": []map[string]any{},
+	}, sess, http.StatusOK)
+
+	// DELETE /api/v1/routing-profiles/{id}
+	h.do(env, http.MethodDelete, profilePath, nil, sess, http.StatusNoContent)
 }
 
 func testOpenAPIGatewaysAndChains(t *testing.T, h *contractHarness) {

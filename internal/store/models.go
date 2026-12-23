@@ -434,6 +434,29 @@ type ChainHop struct {
 	TransitInboundTag         string // "" = target node primary/default transit inbound; else named transit inbound tag
 	FallbackTransitInboundTag string // optional backup named transit inbound tag on the same target node
 	TransitUUID               string
+	PoolGroup                 string // optional contiguous hop pool identifier
+	PoolStrategy              string // "" | "failover" | "urltest"
+	TransitProtocol           string // "" | "vless" | "anytls" | "hysteria2"
+}
+
+// RoutingProfile represents a row in the routing_profiles table.
+type RoutingProfile struct {
+	ID          int64
+	Name        string
+	CoreType    string // "xray" | "haproxy"
+	Description string
+	RulesJSON   string
+	Enabled     bool
+	BoundNodes  int
+	CreatedAt   time.Time
+	UpdatedAt   time.Time
+}
+
+// NodeRoutingProfile represents a row in the node_routing_profiles table.
+type NodeRoutingProfile struct {
+	NodeID    int64
+	ProfileID int64
+	Priority  int
 }
 
 // IsNode reports whether the hop targets a managed node.
