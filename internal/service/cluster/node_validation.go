@@ -14,10 +14,10 @@ import (
 	"unicode/utf8"
 
 	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 // IsValidOptionalPort reports whether p is 0 or a valid TCP/UDP port.

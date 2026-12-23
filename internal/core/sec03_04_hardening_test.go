@@ -5,8 +5,6 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/xray"
-
 	"github.com/prorok210/waygate/internal/core"
 	driverhaproxy "github.com/prorok210/waygate/internal/driver/haproxy"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
@@ -93,7 +91,7 @@ backend bk_main
 func TestXrayHardeningBlocksDangerousInboundsObservatoryAndPKIPaths(t *testing.T) {
 	t.Parallel()
 	drv := driverxray.NewXrayDriver()
-	kp, err := xray.GenerateRealityKeypair()
+	kp, err := driverxray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	rawBad := []struct {

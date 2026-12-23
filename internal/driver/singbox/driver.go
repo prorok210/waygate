@@ -244,6 +244,9 @@ func (d *Driver) ValidateNode(nc core.NodeContext) error {
 		if err != nil {
 			return err
 		}
+		if err := validateSingboxRoute(tmplObj, core.ErrInvalidTemplate); err != nil {
+			return err
+		}
 		if err := validateSingboxTemplateExperimental(tmplObj, &cfg, nc.BuildTags); err != nil {
 			return err
 		}
@@ -387,7 +390,7 @@ func (d *Driver) ValidateWireConfig(raw []byte) error {
 	if err := validateRawSingboxEndpoints(obj); err != nil {
 		return err
 	}
-	if err := validateRawSingboxRoute(obj); err != nil {
+	if err := validateSingboxRoute(obj, core.ErrInvalidRawConfig); err != nil {
 		return err
 	}
 	return validateRawSingboxExperimental(obj, inbList)
@@ -422,24 +425,32 @@ func validateRawSingboxInbounds(obj map[string]any) ([]any, error) {
 }
 
 func lookupRawMap(m map[string]any, key, fieldDesc string) (map[string]any, error) {
+	return lookupMapWithSentinel(m, key, fieldDesc, core.ErrInvalidRawConfig)
+}
+
+func lookupMapWithSentinel(m map[string]any, key, fieldDesc string, sentinel error) (map[string]any, error) {
 	val, exists, err := topology.LookupCaseInsensitiveField(m, key)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", core.ErrInvalidRawConfig, fieldDesc, err)
+		return nil, fmt.Errorf("%w: %s: %w", sentinel, fieldDesc, err)
 	}
 	if !exists || val == nil {
 		return nil, nil
 	}
 	obj, ok := val.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("%w: %s must be a JSON object", core.ErrInvalidRawConfig, fieldDesc)
+		return nil, fmt.Errorf("%w: %s must be a JSON object", sentinel, fieldDesc)
 	}
 	return obj, nil
 }
 
 func lookupRawSlice(m map[string]any, key, fieldDesc string, allowNull bool) ([]any, bool, error) {
+	return lookupSliceWithSentinel(m, key, fieldDesc, allowNull, core.ErrInvalidRawConfig)
+}
+
+func lookupSliceWithSentinel(m map[string]any, key, fieldDesc string, allowNull bool, sentinel error) ([]any, bool, error) {
 	val, exists, err := topology.LookupCaseInsensitiveField(m, key)
 	if err != nil {
-		return nil, false, fmt.Errorf("%w: %s: %w", core.ErrInvalidRawConfig, fieldDesc, err)
+		return nil, false, fmt.Errorf("%w: %s: %w", sentinel, fieldDesc, err)
 	}
 	if !exists {
 		return nil, false, nil
@@ -448,26 +459,30 @@ func lookupRawSlice(m map[string]any, key, fieldDesc string, allowNull bool) ([]
 		if allowNull {
 			return nil, false, nil
 		}
-		return nil, false, fmt.Errorf("%w: %s must be an array", core.ErrInvalidRawConfig, fieldDesc)
+		return nil, false, fmt.Errorf("%w: %s must be an array", sentinel, fieldDesc)
 	}
 	list, ok := val.([]any)
 	if !ok {
-		return nil, false, fmt.Errorf("%w: %s must be an array", core.ErrInvalidRawConfig, fieldDesc)
+		return nil, false, fmt.Errorf("%w: %s must be an array", sentinel, fieldDesc)
 	}
 	return list, true, nil
 }
 
 func lookupRawString(m map[string]any, key, fieldDesc string) (string, bool, error) {
+	return lookupStringWithSentinel(m, key, fieldDesc, core.ErrInvalidRawConfig)
+}
+
+func lookupStringWithSentinel(m map[string]any, key, fieldDesc string, sentinel error) (string, bool, error) {
 	val, exists, err := topology.LookupCaseInsensitiveField(m, key)
 	if err != nil {
-		return "", false, fmt.Errorf("%w: %s: %w", core.ErrInvalidRawConfig, fieldDesc, err)
+		return "", false, fmt.Errorf("%w: %s: %w", sentinel, fieldDesc, err)
 	}
 	if !exists || val == nil {
 		return "", false, nil
 	}
 	s, ok := val.(string)
 	if !ok {
-		return "", false, fmt.Errorf("%w: %s must be a string", core.ErrInvalidRawConfig, fieldDesc)
+		return "", false, fmt.Errorf("%w: %s must be a string", sentinel, fieldDesc)
 	}
 	return s, true, nil
 }
@@ -730,61 +745,68 @@ func validateRawSingboxEndpointStateDir(m map[string]any) error {
 	return core.ValidateCoreLogFilePath(stateDir, "endpoint.state_directory", core.ErrInvalidRawConfig)
 }
 
-func validateRawSingboxRoute(obj map[string]any) error {
-	routeMap, err := lookupRawMap(obj, "route", "route")
+func validateSingboxRoute(obj map[string]any, sentinel error) error {
+	routeMap, err := lookupMapWithSentinel(obj, "route", "route", sentinel)
 	if err != nil || routeMap == nil {
 		return err
 	}
-	rsList, hasRS, err := lookupRawSlice(routeMap, "rule_set", "route.rule_set", true)
+	for _, legacyKey := range []string{"geoip", "geosite"} {
+		if _, exists, dupErr := topology.LookupCaseInsensitiveField(routeMap, legacyKey); dupErr != nil {
+			return fmt.Errorf("%w: route.%s: %w", sentinel, legacyKey, dupErr)
+		} else if exists {
+			return fmt.Errorf("%w: legacy route.%s is unsupported on sing-box 1.12+; use route.rule_set", sentinel, legacyKey)
+		}
+	}
+	rsList, hasRS, err := lookupSliceWithSentinel(routeMap, "rule_set", "route.rule_set", true, sentinel)
 	if err != nil || !hasRS {
 		return err
 	}
 	for _, item := range rsList {
-		if err := validateRawSingboxRuleSet(item); err != nil {
+		if err := validateSingboxRuleSet(item, sentinel); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func validateRawSingboxRuleSet(item any) error {
+func validateSingboxRuleSet(item any, sentinel error) error {
 	m, ok := item.(map[string]any)
 	if !ok || m == nil {
-		return fmt.Errorf("%w: route.rule_set entries must be JSON objects", core.ErrInvalidRawConfig)
+		return fmt.Errorf("%w: route.rule_set entries must be JSON objects", sentinel)
 	}
-	rawType, _, err := lookupRawString(m, "type", "route.rule_set.type")
+	rawType, _, err := lookupStringWithSentinel(m, "type", "route.rule_set.type", sentinel)
 	if err != nil {
 		return err
 	}
 	typ := strings.ToLower(strings.TrimSpace(rawType))
 	switch typ {
 	case "local":
-		rawPath, exists, err := lookupRawString(m, "path", "route.rule_set.path")
+		rawPath, exists, err := lookupStringWithSentinel(m, "path", "route.rule_set.path", sentinel)
 		if err != nil {
 			return err
 		}
 		if !exists || strings.TrimSpace(rawPath) == "" {
-			return fmt.Errorf("%w: local route.rule_set requires a non-empty path", core.ErrInvalidRawConfig)
+			return fmt.Errorf("%w: local route.rule_set requires a non-empty path", sentinel)
 		}
-		return core.ValidateCoreLogFilePath(rawPath, "route.rule_set.path", core.ErrInvalidRawConfig)
+		return core.ValidateCoreLogFilePath(rawPath, "route.rule_set.path", sentinel)
 	case "remote":
-		rawURL, exists, err := lookupRawString(m, "url", "route.rule_set.url")
+		rawURL, exists, err := lookupStringWithSentinel(m, "url", "route.rule_set.url", sentinel)
 		if err != nil {
 			return err
 		}
 		if !exists || strings.TrimSpace(rawURL) == "" {
-			return fmt.Errorf("%w: remote route.rule_set requires a non-empty url", core.ErrInvalidRawConfig)
+			return fmt.Errorf("%w: remote route.rule_set requires a non-empty url", sentinel)
 		}
 		// ResolveIPs is intentionally nil so static config validation stays offline-safe and
 		// deterministic; runtime DNS rebinding remains a residual risk when sing-box fetches the URL.
 		if _, err := upstream.ValidateProbeURL(rawURL, upstream.ValidateOptions{}); err != nil {
-			return fmt.Errorf("%w: invalid route.rule_set.url: %w", core.ErrInvalidRawConfig, err)
+			return fmt.Errorf("%w: invalid route.rule_set.url: %w", sentinel, err)
 		}
 		return nil
 	case "inline":
 		return nil
 	default:
-		return fmt.Errorf("%w: unsupported route.rule_set type %q", core.ErrInvalidRawConfig, typ)
+		return fmt.Errorf("%w: unsupported route.rule_set type %q", sentinel, typ)
 	}
 }
 
@@ -845,6 +867,9 @@ func (d *Driver) renderResolved(state topology.ClusterState, compiled *topology.
 		if err != nil {
 			return core.RenderedConfig{}, err
 		}
+	}
+	if err := validateReferencedSingboxRuleSets(doc, plan.ReferencedRuleSets); err != nil {
+		return core.RenderedConfig{}, err
 	}
 
 	wire, err := core.MarshalJSONDeterministic(doc)
@@ -961,14 +986,18 @@ func mergeSingboxTemplateDoc(managed map[string]any, rawTemplate string, buildTa
 	if err := validateSingboxTemplateDocExperimental(tmplObj, core.SliceOfMaps(managed["inbounds"]), buildTags); err != nil {
 		return nil, err
 	}
+	if err := validateSingboxRoute(tmplObj, core.ErrInvalidTemplate); err != nil {
+		return nil, err
+	}
 	merged := core.CloneJSONMap(tmplObj)
 	for _, key := range []string{"log", "dns", "endpoints", "inbounds", "outbounds", "route"} {
-		val, ok := managed[key]
-		if ok {
+		deleteKeyCaseInsensitive(merged, key)
+		if val, ok := managed[key]; ok {
 			merged[key] = val
-		} else {
-			delete(merged, key)
 		}
+	}
+	if err := preserveSingboxTemplateRuleSets(tmplObj, merged); err != nil {
+		return nil, err
 	}
 	if tmplLog := core.MapVal(tmplObj["log"]); tmplLog != nil && core.MapVal(managed["log"]) != nil {
 		mergedLog := core.CloneJSONMap(tmplLog)
@@ -983,6 +1012,31 @@ func mergeSingboxTemplateDoc(managed map[string]any, rawTemplate string, buildTa
 		delete(merged, "experimental")
 	}
 	return merged, nil
+}
+
+func deleteKeyCaseInsensitive(m map[string]any, canonical string) {
+	for existingKey := range m {
+		if strings.EqualFold(existingKey, canonical) {
+			delete(m, existingKey)
+		}
+	}
+}
+
+func preserveSingboxTemplateRuleSets(tmplObj, merged map[string]any) error {
+	tmplRoute, err := lookupMapWithSentinel(tmplObj, "route", "route", core.ErrInvalidTemplate)
+	if err != nil || tmplRoute == nil {
+		return err
+	}
+	rsVal, hasRS, rsErr := topology.LookupCaseInsensitiveField(tmplRoute, "rule_set")
+	if rsErr != nil {
+		return fmt.Errorf("%w: route.rule_set: %w", core.ErrInvalidTemplate, rsErr)
+	}
+	if hasRS && rsVal != nil {
+		if mergedRoute := core.MapVal(merged["route"]); mergedRoute != nil {
+			mergedRoute["rule_set"] = rsVal
+		}
+	}
+	return nil
 }
 
 // RedactSingboxConfig masks sensitive credential material in rendered sing-box JSON.

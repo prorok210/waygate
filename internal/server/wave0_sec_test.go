@@ -16,10 +16,10 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	clustersync "github.com/prorok210/waygate/internal/sync"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 func TestStepUpGraceWindowExpiryRecoveryCodeAndSingleAuditRecord(t *testing.T) {

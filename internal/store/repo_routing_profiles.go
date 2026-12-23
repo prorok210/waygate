@@ -36,8 +36,8 @@ func validateRoutingProfileFields(p *RoutingProfile) error {
 	if p == nil || strings.TrimSpace(p.Name) == "" {
 		return fmt.Errorf("%w: routing profile name is required", ErrInvalidInput)
 	}
-	if p.CoreType != "xray" && p.CoreType != "haproxy" {
-		return fmt.Errorf("%w: routing profile core_type must be 'xray' or 'haproxy'", ErrInvalidInput)
+	if p.CoreType != "xray" && p.CoreType != "haproxy" && p.CoreType != "singbox" {
+		return fmt.Errorf("%w: routing profile core_type must be 'xray', 'haproxy', or 'singbox'", ErrInvalidInput)
 	}
 	if strings.TrimSpace(p.RulesJSON) == "" {
 		p.RulesJSON = "[]"

@@ -29,6 +29,7 @@ import (
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/config"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/store"
@@ -36,7 +37,6 @@ import (
 	"github.com/prorok210/waygate/internal/sub"
 	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
-	"github.com/prorok210/waygate/internal/xray"
 	"github.com/prorok210/waygate/web"
 )
 

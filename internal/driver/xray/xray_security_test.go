@@ -7,8 +7,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/xray"
-
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/driver"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
@@ -40,7 +38,7 @@ func TestXrayDriverSecurityModesAndDownloadValidation(t *testing.T) {
 	}`
 	norm, err := drv.NormalizeCoreConfig(rawTLS)
 	require.NoError(t, err)
-	var parsed core.XrayCoreConfig
+	var parsed driverxray.XrayCoreConfig
 	require.NoError(t, json.Unmarshal([]byte(norm), &parsed))
 	assert.Equal(t, topology.SecurityModeTLS, parsed.SecurityMode)
 	assert.Equal(t, "origin.example.com", parsed.TLSSNI)
@@ -53,7 +51,7 @@ func TestXrayDriverSecurityModesAndDownloadValidation(t *testing.T) {
 	// 2. Valid security_mode: "none" defaults none_listen_addr to 127.0.0.1.
 	normNone, err := drv.NormalizeCoreConfig(`{"security_mode":"none","cdn_host":"edge.example.com"}`)
 	require.NoError(t, err)
-	var parsedNone core.XrayCoreConfig
+	var parsedNone driverxray.XrayCoreConfig
 	require.NoError(t, json.Unmarshal([]byte(normNone), &parsedNone))
 	assert.Equal(t, topology.DefaultNoneListenAddr, parsedNone.NoneListenAddr)
 
@@ -107,7 +105,7 @@ func TestXrayDriverPlaintextLoopbackAndInlineKeyRedaction(t *testing.T) {
 	require.ErrorIs(t, drv.ValidateWireConfig([]byte(badRawEmptyTLSSettings)), core.ErrInvalidRawConfig)
 
 	// Template mode adding an unencrypted VLESS inbound on 0.0.0.0 without explicit security fails closed after merge.
-	kp, err := xray.GenerateRealityKeypair()
+	kp, err := driverxray.GenerateRealityKeypair()
 	require.NoError(t, err)
 	tmplNode := topology.NodeConfig{
 		ID:                1,

@@ -194,7 +194,7 @@ func buildClientGroupKey(vn CompiledNode, c CompiledChain, nodesByID map[int64]C
 	if targetPort < 1 || targetPort > 65535 {
 		return ClientGroupKey{}, fmt.Errorf("xray: node %q has invalid target port %d", vn.Cfg.Name, targetPort)
 	}
-	acceptProxy := upstreamVN.Hints.HASendProxyV2
+	acceptProxy := upstreamVN.Hints.HAProxy.SendProxyV2
 	if inb.AcceptProxyProtocol != nil {
 		acceptProxy = *inb.AcceptProxyProtocol
 	}
@@ -259,7 +259,7 @@ func resolveDirectGroupSpecs(vn CompiledNode, grp ClientListenerGroup, wg0Ports 
 	}
 	if vn.SecurityMode == SecurityModeNone || !usesSNIMuxPort {
 		for i := range specs {
-			specs[i].Sockopt = MergeClientSockopt(specs[i].Sockopt, vn.Hints, vn.Hints.AcceptProxyProtocol)
+			specs[i].Sockopt = MergeClientSockopt(specs[i].Sockopt, vn.Hints, vn.Hints.Sockopt.AcceptProxyProtocol)
 		}
 	}
 	return specs, listenPort, nil
@@ -342,7 +342,7 @@ func resolveLoopbackNoneClientListeners(vn CompiledNode, portKey int) ([]Inbound
 		port = p
 		baseTag = "client"
 	}
-	listen := vn.Hints.NoneListenAddr
+	listen := vn.Hints.TLS.NoneListenAddr
 	if listen == "" {
 		listen = DefaultNoneListenAddr
 	}
@@ -537,14 +537,14 @@ func MergeClientSockopt(base *SockoptSettings, hints NodeHints, acceptProxy *boo
 	if base != nil {
 		cp = *base
 	}
-	if hints.TCPKeepAlive != nil && *hints.TCPKeepAlive > 0 {
-		cp.TCPKeepAliveInterval = *hints.TCPKeepAlive
+	if hints.Sockopt.TCPKeepAlive != nil && *hints.Sockopt.TCPKeepAlive > 0 {
+		cp.TCPKeepAliveInterval = *hints.Sockopt.TCPKeepAlive
 	}
-	if hints.TCPKeepAliveIdle != nil && *hints.TCPKeepAliveIdle > 0 {
-		cp.TCPKeepAliveIdle = *hints.TCPKeepAliveIdle
+	if hints.Sockopt.TCPKeepAliveIdle != nil && *hints.Sockopt.TCPKeepAliveIdle > 0 {
+		cp.TCPKeepAliveIdle = *hints.Sockopt.TCPKeepAliveIdle
 	}
-	if hints.TCPFastOpen != nil {
-		v := *hints.TCPFastOpen
+	if hints.Sockopt.TCPFastOpen != nil {
+		v := *hints.Sockopt.TCPFastOpen
 		cp.TCPFastOpen = &v
 	}
 	if acceptProxy != nil && !cp.AcceptProxyProtocol {

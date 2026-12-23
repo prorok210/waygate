@@ -20,7 +20,7 @@ import {
   useRoutingProfilesQuery,
   useUpdateRoutingProfileMutation,
 } from '../hooks/useRoutingProfiles';
-import type { RoutingProfileDTO } from '../model/routingProfileModel';
+import type { RoutingCoreType, RoutingProfileDTO } from '../model/routingProfileModel';
 import { RoutingProfileDrawer } from './RoutingProfileDrawer';
 
 export function RoutingProfilesTab() {
@@ -57,7 +57,7 @@ export function RoutingProfilesTab() {
 
   const handleSubmit = async (payload: {
     name: string;
-    core_type: 'xray' | 'haproxy';
+    core_type: RoutingCoreType;
     description: string;
     enabled: boolean;
     rules: RoutingProfileDTO['rules'];
@@ -137,7 +137,9 @@ export function RoutingProfilesTab() {
                     label={
                       p.core_type === 'xray'
                         ? t('routingProfiles.coreXray')
-                        : t('routingProfiles.coreHaproxy')
+                        : p.core_type === 'singbox'
+                          ? t('routingProfiles.coreSingbox')
+                          : t('routingProfiles.coreHaproxy')
                     }
                   />
                   <StatusBadge

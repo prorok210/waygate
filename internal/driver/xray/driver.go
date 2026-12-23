@@ -12,7 +12,6 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
-	xraywire "github.com/prorok210/waygate/internal/xray"
 )
 
 // Driver implements CoreDriver for Xray-core VLESS/REALITY nodes.
@@ -159,11 +158,11 @@ func (d *Driver) renderResolved(state topology.ClusterState, compiled *topology.
 		return d.renderRawMode(nc.EffectiveConfigTemplate())
 	}
 
-	var managedCfg *xraywire.Config
+	var managedCfg *Config
 	if compiled != nil {
-		managedCfg, err = xraywire.BuildNodeConfigFromCompiled(state, compiled, nc.Node.Name)
+		managedCfg, err = BuildNodeConfigFromCompiled(state, compiled, nc.Node.Name)
 	} else {
-		managedCfg, err = xraywire.BuildNodeConfigWithOptions(state, nc.Node.Name, topology.CompileOptions{
+		managedCfg, err = BuildNodeConfigWithOptions(state, nc.Node.Name, topology.CompileOptions{
 			RequireGatewayConfig: true,
 			ResolveNodeParser:    NewParserResolver(),
 		})
@@ -282,27 +281,27 @@ func prepareXrayRenderState(ctx core.RenderContext) (topology.ClusterState, core
 
 // CoreConfigFromNode builds a normalized XrayCoreConfig by merging legacy xray.NodeConfig
 // fields with any explicit settings in n.CoreConfigJSON.
-func CoreConfigFromNode(n topology.NodeConfig) (core.XrayCoreConfig, error) {
+func CoreConfigFromNode(n topology.NodeConfig) (XrayCoreConfig, error) {
 	cfg, err := parseAndValidateXrayCoreConfig(n.CoreConfigJSON)
 	if err != nil {
-		return core.XrayCoreConfig{}, err
+		return XrayCoreConfig{}, err
 	}
 	if err := syncCoreTransportsAndReality(&cfg, n); err != nil {
-		return core.XrayCoreConfig{}, err
+		return XrayCoreConfig{}, err
 	}
 	if err := syncCorePolicyAndTuning(&cfg, n); err != nil {
-		return core.XrayCoreConfig{}, err
+		return XrayCoreConfig{}, err
 	}
 	if err := validateXrayInboundPortConflicts(&cfg); err != nil {
-		return core.XrayCoreConfig{}, err
+		return XrayCoreConfig{}, err
 	}
 	if err := validateXrayTransitInboundPortConflictsPostMerge(&cfg); err != nil {
-		return core.XrayCoreConfig{}, err
+		return XrayCoreConfig{}, err
 	}
 	return cfg, nil
 }
 
-func syncCoreTransportsAndReality(cfg *core.XrayCoreConfig, n topology.NodeConfig) error {
+func syncCoreTransportsAndReality(cfg *XrayCoreConfig, n topology.NodeConfig) error {
 	if cfg.ClientTransport == "" {
 		if n.ClientTransport != "" {
 			ct, err := topology.NormalizeCoreClientTransport(n.ClientTransport)
@@ -355,7 +354,7 @@ func syncCoreTransportsAndReality(cfg *core.XrayCoreConfig, n topology.NodeConfi
 	return nil
 }
 
-func syncCorePolicyAndTuning(cfg *core.XrayCoreConfig, n topology.NodeConfig) error {
+func syncCorePolicyAndTuning(cfg *XrayCoreConfig, n topology.NodeConfig) error {
 	if cfg.DomainStrategy == "" {
 		ds, err := topology.NormalizeDomainStrategy(n.DomainStrategy)
 		if err != nil {
@@ -376,7 +375,7 @@ func syncCorePolicyAndTuning(cfg *core.XrayCoreConfig, n topology.NodeConfig) er
 	}
 	if n.TransitTCPKeepAliveInterval != nil {
 		if cfg.Sockopt == nil {
-			cfg.Sockopt = &core.XraySockoptConfig{}
+			cfg.Sockopt = &XraySockoptConfig{}
 		}
 		if cfg.Sockopt.TCPKeepAliveInterval == nil {
 			v := *n.TransitTCPKeepAliveInterval
@@ -386,9 +385,9 @@ func syncCorePolicyAndTuning(cfg *core.XrayCoreConfig, n topology.NodeConfig) er
 	return nil
 }
 
-func syncSniffingFromLegacy(cfg *core.XrayCoreConfig, n topology.NodeConfig) {
+func syncSniffingFromLegacy(cfg *XrayCoreConfig, n topology.NodeConfig) {
 	if cfg.Sniffing == nil {
-		cfg.Sniffing = &core.XraySniffingConfig{}
+		cfg.Sniffing = &XraySniffingConfig{}
 	}
 	if cfg.Sniffing.Enabled == "" {
 		sm, err := normalizeCoreToggle(n.SniffingMode, "sniffing.enabled")
@@ -409,7 +408,7 @@ func syncSniffingFromLegacy(cfg *core.XrayCoreConfig, n topology.NodeConfig) {
 
 // ApplyXrayCoreConfigToNode writes XrayCoreConfig values back onto legacy xray.NodeConfig
 // fields and updates n.CoreConfigJSON canonically.
-func ApplyXrayCoreConfigToNode(cfg core.XrayCoreConfig, n *topology.NodeConfig) error {
+func ApplyXrayCoreConfigToNode(cfg XrayCoreConfig, n *topology.NodeConfig) error {
 	if n == nil {
 		return errors.New("core: target node is nil")
 	}
@@ -427,7 +426,7 @@ func ApplyXrayCoreConfigToNode(cfg core.XrayCoreConfig, n *topology.NodeConfig) 
 	return nil
 }
 
-func applyBasicXrayFields(cfg core.XrayCoreConfig, n *topology.NodeConfig) {
+func applyBasicXrayFields(cfg XrayCoreConfig, n *topology.NodeConfig) {
 	n.CoreType = core.CoreTypeXray
 	switch cfg.ClientTransport {
 	case "", topology.ClientTransportXHTTP:
@@ -467,7 +466,7 @@ func applyBasicXrayFields(cfg core.XrayCoreConfig, n *topology.NodeConfig) {
 	}
 }
 
-func applyAdvancedXrayFields(cfg core.XrayCoreConfig, n *topology.NodeConfig) {
+func applyAdvancedXrayFields(cfg XrayCoreConfig, n *topology.NodeConfig) {
 	n.Fingerprint = core.FirstNonEmpty(cfg.ClientFingerprint, n.Fingerprint)
 	n.SpiderX = core.FirstNonEmpty(cfg.SpiderX, n.SpiderX)
 	n.DomainStrategy = core.FirstNonEmpty(cfg.DomainStrategy, n.DomainStrategy)
@@ -491,41 +490,41 @@ func applyAdvancedXrayFields(cfg core.XrayCoreConfig, n *topology.NodeConfig) {
 }
 
 // SyncXrayNodeConfig performs a bidirectional sync between n's legacy fields and n.CoreConfigJSON.
-func SyncXrayNodeConfig(n *topology.NodeConfig) (core.XrayCoreConfig, error) {
+func SyncXrayNodeConfig(n *topology.NodeConfig) (XrayCoreConfig, error) {
 	if n == nil {
-		return core.XrayCoreConfig{}, errors.New("core: target node is nil")
+		return XrayCoreConfig{}, errors.New("core: target node is nil")
 	}
 	cfg, err := CoreConfigFromNode(*n)
 	if err != nil {
-		return core.XrayCoreConfig{}, err
+		return XrayCoreConfig{}, err
 	}
 	if err := ApplyXrayCoreConfigToNode(cfg, n); err != nil {
-		return core.XrayCoreConfig{}, err
+		return XrayCoreConfig{}, err
 	}
 	return cfg, nil
 }
 
-func parseAndValidateXrayCoreConfig(rawJSON string) (core.XrayCoreConfig, error) {
-	var cfg core.XrayCoreConfig
+func parseAndValidateXrayCoreConfig(rawJSON string) (XrayCoreConfig, error) {
+	var cfg XrayCoreConfig
 	trimmed := strings.TrimSpace(rawJSON)
 	if trimmed != "" && trimmed != "{}" {
 		dec := json.NewDecoder(strings.NewReader(trimmed))
 		dec.DisallowUnknownFields()
 		if err := dec.Decode(&cfg); err != nil {
-			return core.XrayCoreConfig{}, fmt.Errorf("core: invalid xray core_config_json: %w", err)
+			return XrayCoreConfig{}, fmt.Errorf("core: invalid xray core_config_json: %w", err)
 		}
 		var trailing any
 		if err := dec.Decode(&trailing); !errors.Is(err, io.EOF) {
-			return core.XrayCoreConfig{}, errors.New("core: xray core_config_json must be a single JSON object")
+			return XrayCoreConfig{}, errors.New("core: xray core_config_json must be a single JSON object")
 		}
 	}
 	if err := validateXrayCoreConfig(&cfg); err != nil {
-		return core.XrayCoreConfig{}, err
+		return XrayCoreConfig{}, err
 	}
 	return cfg, nil
 }
 
-func validateXrayCoreConfig(cfg *core.XrayCoreConfig) error {
+func validateXrayCoreConfig(cfg *XrayCoreConfig) error {
 	if err := validateXrayCoreTransportAndReality(cfg); err != nil {
 		return err
 	}
@@ -541,7 +540,7 @@ func validateXrayCoreConfig(cfg *core.XrayCoreConfig) error {
 	return validateXrayCoreTuning(cfg)
 }
 
-func validateXrayCoreTransportAndReality(cfg *core.XrayCoreConfig) error {
+func validateXrayCoreTransportAndReality(cfg *XrayCoreConfig) error {
 	if cfg.ClientTransport != "" {
 		ct, err := topology.NormalizeCoreClientTransport(cfg.ClientTransport)
 		if err != nil {
@@ -572,7 +571,7 @@ func validateXrayCoreTransportAndReality(cfg *core.XrayCoreConfig) error {
 	return validateXrayCorePortsAndShortIDs(cfg)
 }
 
-func validateXrayCorePortsAndShortIDs(cfg *core.XrayCoreConfig) error {
+func validateXrayCorePortsAndShortIDs(cfg *XrayCoreConfig) error {
 	for _, port := range []struct {
 		name string
 		val  int
@@ -593,7 +592,7 @@ func validateXrayCorePortsAndShortIDs(cfg *core.XrayCoreConfig) error {
 	return nil
 }
 
-func validateXrayCoreTuning(cfg *core.XrayCoreConfig) error {
+func validateXrayCoreTuning(cfg *XrayCoreConfig) error {
 	if cfg.ClientFingerprint != "" {
 		fp, err := topology.NormalizeFingerprint(cfg.ClientFingerprint)
 		if err != nil {
@@ -629,7 +628,7 @@ func validateXrayCoreTuning(cfg *core.XrayCoreConfig) error {
 	return validateXrayCorePolicy(cfg)
 }
 
-func validateXrayCorePolicy(cfg *core.XrayCoreConfig) error {
+func validateXrayCorePolicy(cfg *XrayCoreConfig) error {
 	if cfg.DomainStrategy != "" {
 		ds, err := topology.NormalizeDomainStrategy(cfg.DomainStrategy)
 		if err != nil {
@@ -676,11 +675,11 @@ func normalizeCoreToggle(val, fieldName string) (string, error) {
 	}
 }
 
-func toCoreXMux(s *topology.XHTTPXMuxSettings) *core.XrayXMuxConfig {
+func toCoreXMux(s *topology.XHTTPXMuxSettings) *XrayXMuxConfig {
 	if s == nil {
 		return nil
 	}
-	return &core.XrayXMuxConfig{
+	return &XrayXMuxConfig{
 		MaxConcurrency:   s.MaxConcurrency,
 		MaxConnections:   s.MaxConnections,
 		CMaxReuseTimes:   s.CMaxReuseTimes,
@@ -690,7 +689,7 @@ func toCoreXMux(s *topology.XHTTPXMuxSettings) *core.XrayXMuxConfig {
 	}
 }
 
-func fromCoreXMux(c *core.XrayXMuxConfig) *topology.XHTTPXMuxSettings {
+func fromCoreXMux(c *XrayXMuxConfig) *topology.XHTTPXMuxSettings {
 	if c == nil {
 		return nil
 	}
@@ -704,29 +703,29 @@ func fromCoreXMux(c *core.XrayXMuxConfig) *topology.XHTTPXMuxSettings {
 	}
 }
 
-func renderXrayManagedMode(cfg *xraywire.Config) ([]byte, string, error) {
-	wire, err := xraywire.MarshalDeterministic(cfg)
+func renderXrayManagedMode(cfg *Config) ([]byte, string, error) {
+	wire, err := MarshalDeterministic(cfg)
 	if err != nil {
 		return nil, "", err
 	}
 	structCfg := *cfg
 	structCfg.Inbounds = stripLiveClientsFromInbounds(cfg.Inbounds)
-	structRaw, err := xraywire.MarshalDeterministic(&structCfg)
+	structRaw, err := MarshalDeterministic(&structCfg)
 	if err != nil {
 		return nil, "", err
 	}
 	return wire, core.SHA256Hex(structRaw), nil
 }
 
-func stripLiveClientsFromInbounds(inbounds []xraywire.InboundConfig) []xraywire.InboundConfig {
-	out := make([]xraywire.InboundConfig, len(inbounds))
+func stripLiveClientsFromInbounds(inbounds []InboundConfig) []InboundConfig {
+	out := make([]InboundConfig, len(inbounds))
 	for i, inb := range inbounds {
 		if isLiveClientInboundTag(inb.Tag) {
 			switch st := inb.Settings.(type) {
-			case xraywire.VLESSInboundSettings:
+			case VLESSInboundSettings:
 				st.Clients = []topology.VLESSClient{}
 				inb.Settings = st
-			case *xraywire.VLESSInboundSettings:
+			case *VLESSInboundSettings:
 				if st != nil {
 					copied := *st
 					copied.Clients = []topology.VLESSClient{}
@@ -747,12 +746,12 @@ func isLiveClientInboundTag(tag string) bool {
 	return lower == "client" || strings.HasPrefix(lower, "client-")
 }
 
-func renderXrayTemplateMode(managed *xraywire.Config, templateText string) ([]byte, string, error) {
+func renderXrayTemplateMode(managed *Config, templateText string) ([]byte, string, error) {
 	tmplObj, err := core.ParseJSONObjectStrict(templateText, core.MaxTemplateBytes, core.ErrInvalidTemplate)
 	if err != nil {
 		return nil, "", err
 	}
-	managedBytes, err := xraywire.MarshalDeterministic(managed)
+	managedBytes, err := MarshalDeterministic(managed)
 	if err != nil {
 		return nil, "", err
 	}
@@ -814,7 +813,7 @@ var allowedXrayTemplateTopLevelKeys = map[string]struct{}{
 	"burstObservatory": {},
 }
 
-func validateXrayTemplateSafety(tmplObj map[string]any, managed *xraywire.Config, enforcePrivateCIDRStrategy bool) error {
+func validateXrayTemplateSafety(tmplObj map[string]any, managed *Config, enforcePrivateCIDRStrategy bool) error {
 	if err := validateXrayTemplateTopLevelKeys(tmplObj); err != nil {
 		return err
 	}
@@ -848,7 +847,7 @@ func validateXrayTemplateSafety(tmplObj map[string]any, managed *xraywire.Config
 	return validateTemplateRoutingSection(tmplObj, enforcePrivateCIDRStrategy)
 }
 
-func validateTemplateObservatorySection(tmplObj map[string]any, managed *xraywire.Config) error {
+func validateTemplateObservatorySection(tmplObj map[string]any, managed *Config) error {
 	if burstVal, hasBurst := tmplObj["burstObservatory"]; hasBurst {
 		burstMap, ok := burstVal.(map[string]any)
 		if !ok || burstMap == nil {
@@ -953,7 +952,7 @@ func isExplicitlyEnabledBlockPrivateIPs(mode string) bool {
 	}
 }
 
-func managedHasFreedomOutbound(managed *xraywire.Config) bool {
+func managedHasFreedomOutbound(managed *Config) bool {
 	if managed == nil {
 		return false
 	}
@@ -982,7 +981,7 @@ func templateHasFreedomOutbound(tmplObj map[string]any) bool {
 	return false
 }
 
-func managedBlocksPrivateCIDRs(managed *xraywire.Config) bool {
+func managedBlocksPrivateCIDRs(managed *Config) bool {
 	if managed == nil {
 		return false
 	}
@@ -1068,11 +1067,11 @@ func validateTemplateBalancers(val any) error {
 	return nil
 }
 
-func validateTemplateInbounds(inbList []any, managed *xraywire.Config) error {
-	var managedByTag map[string]xraywire.InboundConfig
+func validateTemplateInbounds(inbList []any, managed *Config) error {
+	var managedByTag map[string]InboundConfig
 	var allowedWGListen map[string]string
 	if managed != nil {
-		managedByTag = make(map[string]xraywire.InboundConfig, len(managed.Inbounds))
+		managedByTag = make(map[string]InboundConfig, len(managed.Inbounds))
 		for _, inb := range managed.Inbounds {
 			managedByTag[inb.Tag] = inb
 		}
@@ -1095,7 +1094,7 @@ func validateTemplateInbounds(inbList []any, managed *xraywire.Config) error {
 	return nil
 }
 
-func validateSingleTemplateInbound(raw any, managedByTag map[string]xraywire.InboundConfig, allowedWGListen map[string]string) (bool, error) {
+func validateSingleTemplateInbound(raw any, managedByTag map[string]InboundConfig, allowedWGListen map[string]string) (bool, error) {
 	m, ok := raw.(map[string]any)
 	if !ok || m == nil {
 		return false, fmt.Errorf("%w: inbound entry must be a JSON object", core.ErrInvalidTemplate)
@@ -1134,8 +1133,8 @@ func validateSingleTemplateInbound(raw any, managedByTag map[string]xraywire.Inb
 	return false, nil
 }
 
-func validateManagedInboundAccountsPreserved(tmplInb map[string]any, managedInb xraywire.InboundConfig) error {
-	vless, ok := managedInb.Settings.(xraywire.VLESSInboundSettings)
+func validateManagedInboundAccountsPreserved(tmplInb map[string]any, managedInb InboundConfig) error {
+	vless, ok := managedInb.Settings.(VLESSInboundSettings)
 	if !ok {
 		return nil
 	}
@@ -1176,7 +1175,7 @@ func validateManagedInboundAccountsPreserved(tmplInb map[string]any, managedInb 
 	return nil
 }
 
-func mergeXrayTemplateObjects(tmplObj, managedObj map[string]any, _ *xraywire.Config) map[string]any {
+func mergeXrayTemplateObjects(tmplObj, managedObj map[string]any, _ *Config) map[string]any {
 	out := make(map[string]any, len(allowedXrayTemplateTopLevelKeys))
 	for key, val := range tmplObj {
 		if _, allowed := allowedXrayTemplateTopLevelKeys[key]; allowed {
@@ -1654,8 +1653,8 @@ func stripLiveClientsInMap(obj map[string]any) {
 // New constructs an Driver.
 func New() *Driver { return NewXrayDriver() }
 
-// CoreConfig aliases core.XrayCoreConfig.
-type CoreConfig = core.XrayCoreConfig
+// CoreConfig aliases XrayCoreConfig.
+type CoreConfig = XrayCoreConfig
 
 var (
 	_ core.CoreDriver                  = (*Driver)(nil)

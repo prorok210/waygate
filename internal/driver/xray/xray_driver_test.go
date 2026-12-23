@@ -8,8 +8,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/xray"
-
 	"github.com/prorok210/waygate/internal/core"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/topology"
@@ -37,7 +35,7 @@ func mustStr(t *testing.T, v any) string {
 }
 
 func TestXrayDriverSyncAndExtendedTransports(t *testing.T) {
-	kp, err := xray.GenerateRealityKeypair()
+	kp, err := driverxray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	node := topology.NodeConfig{
@@ -75,7 +73,7 @@ func TestXrayDriverSyncAndExtendedTransports(t *testing.T) {
 	cfg.WSPath = "/edge-ws"
 	cfg.WSHost = "ws.example.com"
 	cfg.ShortIDs = []string{kp.ShortID, "deadbeef"}
-	cfg.Sockopt = &core.XraySockoptConfig{
+	cfg.Sockopt = &driverxray.XraySockoptConfig{
 		TCPKeepAliveInterval: &ka,
 		TCPKeepAliveIdle:     &idle,
 		TCPFastOpen:          &tfo,

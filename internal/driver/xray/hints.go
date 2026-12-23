@@ -81,10 +81,14 @@ func parseXrayCoreHints(n topology.NodeConfig) (topology.NodeHints, error) {
 	hints := topology.NodeHints{
 		CoreType:              topology.CoreTypeXray,
 		SecurityMode:          topology.SecurityModeReality,
-		TransitSecurityMode:   topology.SecurityModeReality,
-		HADefaultPort:         topology.DefaultPublicPort,
-		HASNIRoutingMode:      topology.SNIRoutingAuto,
 		PrimaryInboundEnabled: true,
+		Transit: topology.NodeTransitHints{
+			SecurityMode: topology.SecurityModeReality,
+		},
+		HAProxy: topology.HAProxyNodeHints{
+			DefaultPort:    topology.DefaultPublicPort,
+			SNIRoutingMode: topology.SNIRoutingAuto,
+		},
 	}
 	raw := strings.TrimSpace(n.CoreConfigJSON)
 	if raw == "" || raw == "{}" {
@@ -172,14 +176,14 @@ func applyXrayCoreTransitHints(hints *topology.NodeHints, xh rawXrayCoreHints, n
 		if err := topology.ValidateExplicitPort(xh.TransitPort, "transit_port"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TransitPort = xh.TransitPort
+		hints.Transit.Port = xh.TransitPort
 	}
 	if xh.TransitTransport != "" {
 		tt, err := topology.NormalizeCoreTransitTransport(xh.TransitTransport)
 		if err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TransitTransport = tt
+		hints.Transit.Transport = tt
 	}
 	if err := applyXrayCoreTransitSecurityHints(hints, xh, nodeName); err != nil {
 		return err
@@ -192,19 +196,19 @@ func applyXrayCoreTransitSecurityHints(hints *topology.NodeHints, xh rawXrayCore
 	if err != nil {
 		return fmt.Errorf("xray: node %q transit_security_mode: %w", nodeName, err)
 	}
-	hints.TransitSecurityMode = secMode
+	hints.Transit.SecurityMode = secMode
 
 	if xh.TransitSNI != "" {
 		if err := topology.ValidateTLSSNI(xh.TransitSNI, "transit_sni"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TransitSNI = strings.ToLower(xh.TransitSNI)
+		hints.Transit.TLS.SNI = strings.ToLower(xh.TransitSNI)
 	}
 	alpn, err := topology.NormalizeTLSALPN(xh.TransitALPN)
 	if err != nil {
 		return fmt.Errorf("xray: node %q transit_alpn: %w", nodeName, err)
 	}
-	hints.TransitALPN = alpn
+	hints.Transit.TLS.ALPN = alpn
 
 	if err := applyXrayCoreTransitTLSSourceAndPaths(hints, xh, secMode, nodeName); err != nil {
 		return err
@@ -217,25 +221,25 @@ func applyXrayCoreTransitTLSSourceAndPaths(hints *topology.NodeHints, xh rawXray
 	if err != nil {
 		return fmt.Errorf("xray: node %q transit_tls_cert_source: %w", nodeName, err)
 	}
-	hints.TransitTLSCertSource = certSource
+	hints.Transit.TLS.CertSource = certSource
 
 	acmeChallenge, err := topology.NormalizeTLSACMEChallenge(xh.TransitTLSACMEChallenge)
 	if err != nil {
 		return fmt.Errorf("xray: node %q transit_tls_acme_challenge: %w", nodeName, err)
 	}
-	hints.TransitTLSACMEChallenge = acmeChallenge
+	hints.Transit.TLS.ACMEChallenge = acmeChallenge
 
 	if xh.TransitTLSCertFile != "" {
 		if err := topology.ValidateLocalFilePath(xh.TransitTLSCertFile, "transit_tls_cert_file"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TransitTLSCertFile = xh.TransitTLSCertFile
+		hints.Transit.TLS.CertFile = xh.TransitTLSCertFile
 	}
 	if xh.TransitTLSKeyFile != "" {
 		if err := topology.ValidateLocalFilePath(xh.TransitTLSKeyFile, "transit_tls_key_file"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TransitTLSKeyFile = xh.TransitTLSKeyFile
+		hints.Transit.TLS.KeyFile = xh.TransitTLSKeyFile
 	}
 	if secMode == topology.SecurityModeTLS && certSource == topology.TLSCertSourceCustom {
 		if err := topology.ValidateLocalFilePath(xh.TransitTLSCertFile, "transit_tls_cert_file"); err != nil {
@@ -257,20 +261,20 @@ func applyXrayCoreTransitNoneAndCDN(hints *topology.NodeHints, xh rawXrayCoreHin
 		if err != nil {
 			return fmt.Errorf("xray: node %q transit_none_listen_addr: %w", nodeName, err)
 		}
-		hints.TransitNoneListenAddr = listen
+		hints.Transit.TLS.NoneListenAddr = listen
 	}
 	if xh.TransitCDNHost != "" {
 		addr, isIP, err := topology.ValidatePublicEndpointAddress(xh.TransitCDNHost, "transit_cdn_host")
 		if err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TransitCDNHost = addr
-		hints.TransitCDNHostIsIP = isIP
+		hints.Transit.TLS.CDNHost = addr
+		hints.Transit.TLS.CDNHostIsIP = isIP
 	}
 	if err := topology.ValidateExplicitPort(xh.TransitCDNPort, "transit_cdn_port"); err != nil {
 		return fmt.Errorf("xray: node %q: %w", nodeName, err)
 	}
-	hints.TransitCDNPort = xh.TransitCDNPort
+	hints.Transit.TLS.CDNPort = xh.TransitCDNPort
 	return nil
 }
 
@@ -283,19 +287,19 @@ func applyXrayCoreTransitTransportParams(hints *topology.NodeHints, xh rawXrayCo
 		if svc == "" || topology.ContainsAnyControl(svc) || strings.ContainsAny(svc, " \t") || len(svc) > 256 {
 			return fmt.Errorf("xray: node %q: invalid transit_grpc_service_name %q", nodeName, xh.TransitGRPCServiceName)
 		}
-		hints.TransitGRPCServiceName = svc
+		hints.Transit.GRPCServiceName = svc
 	}
 	if xh.TransitHTTPUpgradePath != "" {
 		if err := topology.ValidateXHTTPPath(xh.TransitHTTPUpgradePath, "transit_httpupgrade_path"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TransitHTTPUpgradePath = xh.TransitHTTPUpgradePath
+		hints.Transit.HTTPUpgradePath = xh.TransitHTTPUpgradePath
 	}
 	if xh.TransitHTTPUpgradeHost != "" {
 		if err := topology.ValidateHTTPHostHeader(xh.TransitHTTPUpgradeHost, "transit_httpupgrade_host"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TransitHTTPUpgradeHost = strings.ToLower(xh.TransitHTTPUpgradeHost)
+		hints.Transit.HTTPUpgradeHost = strings.ToLower(xh.TransitHTTPUpgradeHost)
 	}
 	return nil
 }
@@ -305,32 +309,32 @@ func applyXrayCoreTransitXHTTPAndWS(hints *topology.NodeHints, xh rawXrayCoreHin
 		if err := topology.ValidateXHTTPPath(xh.TransitXHTTPPath, "transit_xhttp_path"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TransitXHTTPPath = xh.TransitXHTTPPath
+		hints.Transit.XHTTPPath = xh.TransitXHTTPPath
 	}
 	if xh.TransitXHTTPMode != "" {
 		mode, err := topology.NormalizeXHTTPMode(xh.TransitXHTTPMode)
 		if err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TransitXHTTPMode = mode
+		hints.Transit.XHTTPMode = mode
 	}
 	if xh.TransitXHTTPHost != "" {
 		if err := topology.ValidateHTTPHostHeader(xh.TransitXHTTPHost, "transit_xhttp_host"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TransitXHTTPHost = strings.ToLower(xh.TransitXHTTPHost)
+		hints.Transit.XHTTPHost = strings.ToLower(xh.TransitXHTTPHost)
 	}
 	if xh.TransitWSPath != "" {
 		if err := topology.ValidateXHTTPPath(xh.TransitWSPath, "transit_ws_path"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TransitWSPath = xh.TransitWSPath
+		hints.Transit.WSPath = xh.TransitWSPath
 	}
 	if xh.TransitWSHost != "" {
 		if err := topology.ValidateHTTPHostHeader(xh.TransitWSHost, "transit_ws_host"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TransitWSHost = strings.ToLower(xh.TransitWSHost)
+		hints.Transit.WSHost = strings.ToLower(xh.TransitWSHost)
 	}
 	return nil
 }
@@ -346,15 +350,15 @@ func applyXrayCoreSecurityHints(hints *topology.NodeHints, xh rawXrayCoreHints, 
 		if err := topology.ValidateTLSSNI(xh.TLSSNI, "tls_sni"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TLSSNI = strings.ToLower(xh.TLSSNI)
+		hints.TLS.SNI = strings.ToLower(xh.TLSSNI)
 	}
 	alpn, err := topology.NormalizeTLSALPN(xh.TLSALPN)
 	if err != nil {
 		return fmt.Errorf("xray: node %q: %w", nodeName, err)
 	}
-	hints.TLSALPN = alpn
+	hints.TLS.ALPN = alpn
 	if xh.TLSRejectUnknownSNI != nil {
-		hints.TLSRejectUnknownSNI = *xh.TLSRejectUnknownSNI
+		hints.TLS.RejectUnknownSNI = *xh.TLSRejectUnknownSNI
 	}
 	if err := applyXrayCoreTLSSourceAndPaths(hints, xh, secMode, nodeName); err != nil {
 		return err
@@ -367,24 +371,24 @@ func applyXrayCoreTLSSourceAndPaths(hints *topology.NodeHints, xh rawXrayCoreHin
 	if err != nil {
 		return fmt.Errorf("xray: node %q: %w", nodeName, err)
 	}
-	hints.TLSCertSource = certSource
+	hints.TLS.CertSource = certSource
 	acmeChallenge, err := topology.NormalizeTLSACMEChallenge(xh.TLSACMEChallenge)
 	if err != nil {
 		return fmt.Errorf("xray: node %q: %w", nodeName, err)
 	}
-	hints.TLSACMEChallenge = acmeChallenge
+	hints.TLS.ACMEChallenge = acmeChallenge
 
 	if xh.TLSCertFile != "" {
 		if err := topology.ValidateLocalFilePath(xh.TLSCertFile, "tls_cert_file"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TLSCertFile = xh.TLSCertFile
+		hints.TLS.CertFile = xh.TLSCertFile
 	}
 	if xh.TLSKeyFile != "" {
 		if err := topology.ValidateLocalFilePath(xh.TLSKeyFile, "tls_key_file"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TLSKeyFile = xh.TLSKeyFile
+		hints.TLS.KeyFile = xh.TLSKeyFile
 	}
 	if hints.PrimaryInboundEnabled && secMode == topology.SecurityModeTLS && certSource == topology.TLSCertSourceCustom {
 		if err := topology.ValidateLocalFilePath(xh.TLSCertFile, "tls_cert_file"); err != nil {
@@ -403,20 +407,20 @@ func applyXrayCoreNoneAndCDNHints(hints *topology.NodeHints, xh rawXrayCoreHints
 		if err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.NoneListenAddr = listen
+		hints.TLS.NoneListenAddr = listen
 	}
 	if xh.CDNHost != "" {
 		addr, isIP, err := topology.ValidatePublicEndpointAddress(xh.CDNHost, "cdn_host")
 		if err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.CDNHost = addr
-		hints.CDNHostIsIP = isIP
+		hints.TLS.CDNHost = addr
+		hints.TLS.CDNHostIsIP = isIP
 	}
 	if err := topology.ValidateExplicitPort(xh.CDNPort, "cdn_port"); err != nil {
 		return fmt.Errorf("xray: node %q: %w", nodeName, err)
 	}
-	hints.CDNPort = xh.CDNPort
+	hints.TLS.CDNPort = xh.CDNPort
 	return nil
 }
 
@@ -428,7 +432,7 @@ func applyXrayCoreDownloadHints(hints *topology.NodeHints, raw *topology.RawXHTT
 	if err != nil {
 		return fmt.Errorf("xray: node %q: %w", nodeName, err)
 	}
-	hints.XHTTPDownload = parsed
+	hints.Transport.XHTTPDownload = parsed
 	return nil
 }
 
@@ -447,20 +451,20 @@ func applyXrayCoreStringHints(hints *topology.NodeHints, xh rawXrayCoreHints, no
 		}
 		hints.SpiderX = spx
 	}
-	hints.XHTTPPath = xh.XHTTPPath
-	hints.XHTTPMode = xh.XHTTPMode
+	hints.Transport.XHTTPPath = xh.XHTTPPath
+	hints.Transport.XHTTPMode = xh.XHTTPMode
 	if xh.XHTTPHost != "" {
 		if err := topology.ValidateHTTPHostHeader(xh.XHTTPHost, "xhttp_host"); err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.XHTTPHost = strings.ToLower(xh.XHTTPHost)
+		hints.Transport.XHTTPHost = strings.ToLower(xh.XHTTPHost)
 	}
-	hints.XPaddingBytes = xh.XPaddingBytes
-	hints.WSPath = xh.WSPath
-	hints.WSHost = xh.WSHost
-	hints.GRPCServiceName = xh.GRPCServiceName
-	hints.HTTPUpgradePath = xh.HTTPUpgradePath
-	hints.HTTPUpgradeHost = xh.HTTPUpgradeHost
+	hints.Transport.XPaddingBytes = xh.XPaddingBytes
+	hints.Transport.WSPath = xh.WSPath
+	hints.Transport.WSHost = xh.WSHost
+	hints.Transport.GRPCServiceName = xh.GRPCServiceName
+	hints.Transport.HTTPUpgradePath = xh.HTTPUpgradePath
+	hints.Transport.HTTPUpgradeHost = xh.HTTPUpgradeHost
 	return nil
 }
 
@@ -470,14 +474,14 @@ func applyXrayCoreTuningHints(hints *topology.NodeHints, xh rawXrayCoreHints, no
 		if err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.ClientXMux = xm
+		hints.Transport.ClientXMux = xm
 	}
 	if xh.TransitXMux != nil {
 		xm, err := topology.NormalizeXHTTPXMux(xh.TransitXMux.ToSettings())
 		if err != nil {
 			return fmt.Errorf("xray: node %q: %w", nodeName, err)
 		}
-		hints.TransitXMux = xm
+		hints.Transport.TransitXMux = xm
 	}
 	if xh.Sockopt != nil {
 		if err := topology.ValidateTransitTCPKeepAliveInterval(xh.Sockopt.TCPKeepAliveInterval); err != nil {
@@ -486,10 +490,10 @@ func applyXrayCoreTuningHints(hints *topology.NodeHints, xh rawXrayCoreHints, no
 		if xh.Sockopt.TCPKeepAliveIdle != nil && (*xh.Sockopt.TCPKeepAliveIdle < 0 || *xh.Sockopt.TCPKeepAliveIdle > topology.MaxTransitTCPKeepAliveSec) {
 			return fmt.Errorf("xray: node %q invalid tcp_keep_alive_idle %d", nodeName, *xh.Sockopt.TCPKeepAliveIdle)
 		}
-		hints.TCPKeepAlive = xh.Sockopt.TCPKeepAliveInterval
-		hints.TCPKeepAliveIdle = xh.Sockopt.TCPKeepAliveIdle
-		hints.TCPFastOpen = xh.Sockopt.TCPFastOpen
-		hints.AcceptProxyProtocol = xh.Sockopt.AcceptProxyProtocol
+		hints.Sockopt.TCPKeepAlive = xh.Sockopt.TCPKeepAliveInterval
+		hints.Sockopt.TCPKeepAliveIdle = xh.Sockopt.TCPKeepAliveIdle
+		hints.Sockopt.TCPFastOpen = xh.Sockopt.TCPFastOpen
+		hints.Sockopt.AcceptProxyProtocol = xh.Sockopt.AcceptProxyProtocol
 	}
 	return nil
 }
@@ -506,8 +510,8 @@ func validateXrayNodeFields(vn topology.CompiledNode) (topology.CompiledNode, er
 		return topology.CompiledNode{}, err
 	}
 	secMode := topology.FirstNonEmpty(hints.SecurityMode, topology.SecurityModeReality)
-	tSecMode := topology.FirstNonEmpty(hints.TransitSecurityMode, topology.SecurityModeReality)
-	if err := validateXrayNodeSecurityCombos(n.Name, ct, tt, secMode, tSecMode, hints.XHTTPDownload, hints.PrimaryInboundEnabled); err != nil {
+	tSecMode := topology.FirstNonEmpty(hints.Transit.SecurityMode, topology.SecurityModeReality)
+	if err := validateXrayNodeSecurityCombos(n.Name, ct, tt, secMode, tSecMode, hints.Transport.XHTTPDownload, hints.PrimaryInboundEnabled); err != nil {
 		return topology.CompiledNode{}, err
 	}
 	vn.SecurityMode = secMode
@@ -531,8 +535,8 @@ func resolveValidatedXrayTransports(n topology.NodeConfig, hints topology.NodeHi
 	if err != nil {
 		return "", "", fmt.Errorf("xray: node %q: %w", n.Name, err)
 	}
-	if hints.TransitTransport != "" {
-		tt = hints.TransitTransport
+	if hints.Transit.Transport != "" {
+		tt = hints.Transit.Transport
 	}
 	return ct, tt, nil
 }
@@ -595,8 +599,8 @@ func validateXrayNodePolicyFields(vn topology.CompiledNode) (topology.CompiledNo
 	if err != nil {
 		return topology.CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
 	}
-	if hints.TransitXMux != nil {
-		xmux = hints.TransitXMux
+	if hints.Transport.TransitXMux != nil {
+		xmux = hints.Transport.TransitXMux
 	}
 	if err := topology.ValidateTransitTCPKeepAliveInterval(n.TransitTCPKeepAliveInterval); err != nil {
 		return topology.CompiledNode{}, fmt.Errorf("xray: node %q: %w", n.Name, err)
@@ -605,8 +609,8 @@ func validateXrayNodePolicyFields(vn topology.CompiledNode) (topology.CompiledNo
 	if n.TransitTCPKeepAliveInterval != nil {
 		v := *n.TransitTCPKeepAliveInterval
 		kaPtr = &v
-	} else if hints.TCPKeepAlive != nil {
-		v := *hints.TCPKeepAlive
+	} else if hints.Sockopt.TCPKeepAlive != nil {
+		v := *hints.Sockopt.TCPKeepAlive
 		kaPtr = &v
 	}
 	vn.DomainStrategy = ds

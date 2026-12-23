@@ -8,9 +8,9 @@ import (
 
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/driver"
+	"github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 func TestNodeValidationHelpers(t *testing.T) {

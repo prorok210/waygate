@@ -413,32 +413,32 @@ func ExtractNodeManagedTLSSpecsWithResolver(n NodeConfig, resolve CoreNodeParser
 	specs := make([]ManagedTLSSpec, 0, 1+len(hints.ClientInbounds)+len(hints.TransitInbounds))
 	seen := make(map[string]int)
 
-	if hints.PrimaryInboundEnabled && hints.SecurityMode == SecurityModeTLS && hints.TLSCertSource == TLSCertSourceManagedACME {
-		specs = appendManagedTLSSpec(specs, seen, hints.TLSSNI, hints.TLSACMEChallenge, hints.CDNPort)
+	if hints.PrimaryInboundEnabled && hints.SecurityMode == SecurityModeTLS && hints.TLS.CertSource == TLSCertSourceManagedACME {
+		specs = appendManagedTLSSpec(specs, seen, hints.TLS.SNI, hints.TLS.ACMEChallenge, hints.TLS.CDNPort)
 	}
-	if hints.TransitSecurityMode == SecurityModeTLS && hints.TransitTLSCertSource == TLSCertSourceManagedACME {
-		specs = appendManagedTLSSpec(specs, seen, hints.TransitSNI, hints.TransitTLSACMEChallenge, hints.TransitCDNPort)
+	if hints.Transit.SecurityMode == SecurityModeTLS && hints.Transit.TLS.CertSource == TLSCertSourceManagedACME {
+		specs = appendManagedTLSSpec(specs, seen, hints.Transit.TLS.SNI, hints.Transit.TLS.ACMEChallenge, hints.Transit.TLS.CDNPort)
 	}
 	for _, inb := range hints.ClientInbounds {
 		if !inb.Enabled || inb.SecurityMode != SecurityModeTLS {
 			continue
 		}
-		effSrc := EffectiveInboundTLSCertSource(inb.TLSCertSource, inb.TLSCertFile, inb.TLSKeyFile, hints.TLSCertSource)
+		effSrc := EffectiveInboundTLSCertSource(inb.TLSCertSource, inb.TLSCertFile, inb.TLSKeyFile, hints.TLS.CertSource)
 		if effSrc != TLSCertSourceManagedACME {
 			continue
 		}
-		effChallenge := FirstNonEmpty(inb.TLSACMEChallenge, hints.TLSACMEChallenge)
+		effChallenge := FirstNonEmpty(inb.TLSACMEChallenge, hints.TLS.ACMEChallenge)
 		specs = appendManagedTLSSpec(specs, seen, inb.TLSSNI, effChallenge, inb.CDNPort)
 	}
 	for _, tin := range hints.TransitInbounds {
 		if !tin.Enabled || tin.SecurityMode != SecurityModeTLS {
 			continue
 		}
-		effSrc := EffectiveInboundTLSCertSource(tin.TLSCertSource, tin.TLSCertFile, tin.TLSKeyFile, hints.TransitTLSCertSource)
+		effSrc := EffectiveInboundTLSCertSource(tin.TLSCertSource, tin.TLSCertFile, tin.TLSKeyFile, hints.Transit.TLS.CertSource)
 		if effSrc != TLSCertSourceManagedACME {
 			continue
 		}
-		effChallenge := FirstNonEmpty(tin.TLSACMEChallenge, hints.TransitTLSACMEChallenge)
+		effChallenge := FirstNonEmpty(tin.TLSACMEChallenge, hints.Transit.TLS.ACMEChallenge)
 		specs = appendManagedTLSSpec(specs, seen, tin.TLSSNI, effChallenge, tin.CDNPort)
 	}
 	return specs, nil

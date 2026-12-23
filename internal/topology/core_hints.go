@@ -31,74 +31,91 @@ func (h *RawXMuxHints) ToSettings() *XHTTPXMuxSettings {
 	}
 }
 
+// NodeTLSHints groups TLS, plain-listener, and CDN edge parameters for a listener.
+type NodeTLSHints struct {
+	CertSource       string
+	ACMEChallenge    string
+	CertFile         string
+	KeyFile          string
+	SNI              string
+	ALPN             []string
+	RejectUnknownSNI bool
+	NoneListenAddr   string
+	CDNHost          string
+	CDNHostIsIP      bool
+	CDNPort          int
+}
+
+// NodeTransportHints groups client/transit transport-specific tuning parameters.
+type NodeTransportHints struct {
+	XHTTPPath       string
+	XHTTPMode       string
+	XHTTPHost       string
+	XPaddingBytes   string
+	XHTTPDownload   *ParsedXHTTPDownload
+	ClientXMux      *XHTTPXMuxSettings
+	TransitXMux     *XHTTPXMuxSettings
+	WSPath          string
+	WSHost          string
+	GRPCServiceName string
+	HTTPUpgradePath string
+	HTTPUpgradeHost string
+}
+
+// NodeSockoptHints groups low-level TCP socket option overrides.
+type NodeSockoptHints struct {
+	TCPKeepAlive        *int
+	TCPKeepAliveIdle    *int
+	TCPFastOpen         *bool
+	AcceptProxyProtocol *bool
+}
+
+// NodeTransitHints groups inter-node transit listener parameters.
+type NodeTransitHints struct {
+	Port            int
+	Transport       string
+	SecurityMode    string
+	TLS             NodeTLSHints
+	XHTTPPath       string
+	XHTTPMode       string
+	XHTTPHost       string
+	WSPath          string
+	WSHost          string
+	GRPCServiceName string
+	HTTPUpgradePath string
+	HTTPUpgradeHost string
+}
+
+// HAProxyNodeHints groups HAProxy L4 relay hints.
+type HAProxyNodeHints struct {
+	DefaultPort    int
+	SendProxyV2    bool
+	SNIRoutingMode string
+}
+
 type NodeHints struct {
-	CoreType                string
-	ClientTransport         string
-	SecurityMode            string
-	TLSCertSource           string
-	TLSACMEChallenge        string
-	TLSCertFile             string
-	TLSKeyFile              string
-	TLSSNI                  string
-	TLSALPN                 []string
-	TLSRejectUnknownSNI     bool
-	NoneListenAddr          string
-	CDNHost                 string
-	CDNHostIsIP             bool
-	CDNPort                 int
-	ShortIDs                []string
-	Fingerprint             string
-	SpiderX                 string
-	XHTTPPath               string
-	XHTTPMode               string
-	XHTTPHost               string
-	XPaddingBytes           string
-	XHTTPDownload           *ParsedXHTTPDownload
-	ClientXMux              *XHTTPXMuxSettings
-	TransitXMux             *XHTTPXMuxSettings
-	TCPKeepAlive            *int
-	TCPKeepAliveIdle        *int
-	TCPFastOpen             *bool
-	AcceptProxyProtocol     *bool
-	WSPath                  string
-	WSHost                  string
-	GRPCServiceName         string
-	HTTPUpgradePath         string
-	HTTPUpgradeHost         string
-	ClientInbounds          []ParsedClientInbound
-	TransitInbounds         []ParsedTransitInbound
-	HADefaultPort           int
-	HASendProxyV2           bool
-	HASNIRoutingMode        string
-	ExitSNIMux              *bool
-	DirectPort              int
-	RealitySNI              string
-	TransitPort             int
-	TransitTransport        string
-	TransitSecurityMode     string
-	TransitTLSCertSource    string
-	TransitTLSACMEChallenge string
-	TransitTLSCertFile      string
-	TransitTLSKeyFile       string
-	TransitSNI              string
-	TransitALPN             []string
-	TransitNoneListenAddr   string
-	TransitCDNHost          string
-	TransitCDNHostIsIP      bool
-	TransitCDNPort          int
-	TransitXHTTPPath        string
-	TransitXHTTPMode        string
-	TransitXHTTPHost        string
-	TransitWSPath           string
-	TransitWSHost           string
-	TransitGRPCServiceName  string
-	TransitHTTPUpgradePath  string
-	TransitHTTPUpgradeHost  string
-	DomainStrategy          string
-	BlockPrivateIPs         string
-	Sniff                   *bool
-	PrimaryInboundEnabled   bool
-	SingboxExplicitInb      bool
+	CoreType              string
+	ClientTransport       string
+	SecurityMode          string
+	ShortIDs              []string
+	Fingerprint           string
+	SpiderX               string
+	ExitSNIMux            *bool
+	DirectPort            int
+	RealitySNI            string
+	DomainStrategy        string
+	BlockPrivateIPs       string
+	Sniff                 *bool
+	PrimaryInboundEnabled bool
+	SingboxExplicitInb    bool
+
+	TLS             NodeTLSHints
+	Transport       NodeTransportHints
+	Sockopt         NodeSockoptHints
+	Transit         NodeTransitHints
+	HAProxy         HAProxyNodeHints
+	ClientInbounds  []ParsedClientInbound
+	TransitInbounds []ParsedTransitInbound
 }
 
 func ParseNodeCoreHints(n NodeConfig) (NodeHints, error) {
@@ -113,10 +130,14 @@ func ParseNodeCoreHintsWithResolver(n NodeConfig, resolve CoreNodeParserResolver
 	hints := NodeHints{
 		CoreType:              ct,
 		SecurityMode:          SecurityModeReality,
-		TransitSecurityMode:   SecurityModeReality,
-		HADefaultPort:         DefaultPublicPort,
-		HASNIRoutingMode:      SNIRoutingAuto,
 		PrimaryInboundEnabled: true,
+		Transit: NodeTransitHints{
+			SecurityMode: SecurityModeReality,
+		},
+		HAProxy: HAProxyNodeHints{
+			DefaultPort:    DefaultPublicPort,
+			SNIRoutingMode: SNIRoutingAuto,
+		},
 	}
 	if ct == CoreTypeNone {
 		return hints, nil
@@ -134,23 +155,23 @@ func ParseNodeCoreHintsWithResolver(n NodeConfig, resolve CoreNodeParserResolver
 // ApplyNodeManagedTLSHints resolves managed ACME certificate paths for a node's primary,
 // transit, client_inbounds, and transit_inbounds TLS configurations.
 func ApplyNodeManagedTLSHints(n NodeConfig, hints *NodeHints) error {
-	if hints.PrimaryInboundEnabled && hints.SecurityMode == SecurityModeTLS && hints.TLSCertSource == TLSCertSourceManagedACME {
-		certPath, keyPath, domain, err := ResolveManagedTLSCertPaths(n.TLSCertsDir, hints.TLSSNI, n.PublicDomain)
+	if hints.PrimaryInboundEnabled && hints.SecurityMode == SecurityModeTLS && hints.TLS.CertSource == TLSCertSourceManagedACME {
+		certPath, keyPath, domain, err := ResolveManagedTLSCertPaths(n.TLSCertsDir, hints.TLS.SNI, n.PublicDomain)
 		if err != nil {
 			return fmt.Errorf("topology: node %q: %w", n.Name, err)
 		}
-		hints.TLSCertFile = certPath
-		hints.TLSKeyFile = keyPath
-		hints.TLSSNI = domain
+		hints.TLS.CertFile = certPath
+		hints.TLS.KeyFile = keyPath
+		hints.TLS.SNI = domain
 	}
-	if hints.TransitSecurityMode == SecurityModeTLS && hints.TransitTLSCertSource == TLSCertSourceManagedACME {
-		certPath, keyPath, domain, err := ResolveManagedTLSCertPaths(n.TLSCertsDir, hints.TransitSNI, n.PublicDomain)
+	if hints.Transit.SecurityMode == SecurityModeTLS && hints.Transit.TLS.CertSource == TLSCertSourceManagedACME {
+		certPath, keyPath, domain, err := ResolveManagedTLSCertPaths(n.TLSCertsDir, hints.Transit.TLS.SNI, n.PublicDomain)
 		if err != nil {
 			return fmt.Errorf("topology: node %q transit: %w", n.Name, err)
 		}
-		hints.TransitTLSCertFile = certPath
-		hints.TransitTLSKeyFile = keyPath
-		hints.TransitSNI = domain
+		hints.Transit.TLS.CertFile = certPath
+		hints.Transit.TLS.KeyFile = keyPath
+		hints.Transit.TLS.SNI = domain
 	}
 	if err := applyClientInboundsManagedTLSHints(n, hints); err != nil {
 		return err
@@ -164,7 +185,7 @@ func applyClientInboundsManagedTLSHints(n NodeConfig, hints *NodeHints) error {
 		if inb.SecurityMode != SecurityModeTLS {
 			continue
 		}
-		effSrc := EffectiveInboundTLSCertSource(inb.TLSCertSource, inb.TLSCertFile, inb.TLSKeyFile, hints.TLSCertSource)
+		effSrc := EffectiveInboundTLSCertSource(inb.TLSCertSource, inb.TLSCertFile, inb.TLSKeyFile, hints.TLS.CertSource)
 		if effSrc != TLSCertSourceManagedACME {
 			continue
 		}
@@ -186,7 +207,7 @@ func applyTransitInboundsManagedTLSHints(n NodeConfig, hints *NodeHints) error {
 		if tin.SecurityMode != SecurityModeTLS {
 			continue
 		}
-		effSrc := EffectiveInboundTLSCertSource(tin.TLSCertSource, tin.TLSCertFile, tin.TLSKeyFile, hints.TransitTLSCertSource)
+		effSrc := EffectiveInboundTLSCertSource(tin.TLSCertSource, tin.TLSCertFile, tin.TLSKeyFile, hints.Transit.TLS.CertSource)
 		if effSrc != TLSCertSourceManagedACME {
 			continue
 		}

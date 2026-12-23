@@ -605,7 +605,7 @@ type ChainHop struct {
 type RoutingProfile struct {
 	ID          int64
 	Name        string
-	CoreType    string // "xray" | "haproxy"
+	CoreType    string // "xray" | "haproxy" | "singbox"
 	Description string
 	RulesJSON   string
 	Enabled     bool

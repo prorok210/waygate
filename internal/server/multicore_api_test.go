@@ -14,11 +14,11 @@ import (
 
 	"github.com/prorok210/waygate/internal/core"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
+	"github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/service/cluster"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/topology"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 func TestListCoresAndMultiCoreNodeCRUDAndChainConflict(t *testing.T) {

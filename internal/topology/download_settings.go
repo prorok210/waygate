@@ -72,10 +72,10 @@ func ResolveInboundXHTTPDownloadSettings(
 	effectiveVN.Fingerprint = inb.Fingerprint
 	effectiveVN.SpiderX = inb.SpiderX
 	effectiveVN.Cfg.RealitySNI = inb.RealitySNI
-	effectiveVN.Hints.XHTTPPath = inb.XHTTPPath
-	effectiveVN.Hints.XHTTPHost = inb.XHTTPHost
-	effectiveVN.Hints.TLSSNI = inb.TLSSNI
-	effectiveVN.Hints.TLSALPN = inb.TLSALPN
+	effectiveVN.Hints.Transport.XHTTPPath = inb.XHTTPPath
+	effectiveVN.Hints.Transport.XHTTPHost = inb.XHTTPHost
+	effectiveVN.Hints.TLS.SNI = inb.TLSSNI
+	effectiveVN.Hints.TLS.ALPN = inb.TLSALPN
 	effectiveVN.Hints.ShortIDs = inb.ShortIDs
 
 	var target resolvedDownloadTarget
@@ -102,7 +102,7 @@ func resolveExplicitDownloadTarget(
 		port = DefaultPublicPort
 	}
 	fp := FirstNonEmpty(dl.Fingerprint, termVN.Fingerprint, opts.Fingerprint, DefaultFingerprint)
-	xhttpPath := FirstNonEmpty(dl.XHTTPPath, termVN.Hints.XHTTPPath, opts.XHTTPPath, DefaultXHTTPPath)
+	xhttpPath := FirstNonEmpty(dl.XHTTPPath, termVN.Hints.Transport.XHTTPPath, opts.XHTTPPath, DefaultXHTTPPath)
 	xhttpMode := FirstNonEmpty(dl.XHTTPMode, "auto")
 	out := resolvedDownloadTarget{
 		Address:   dl.Address,
@@ -169,7 +169,7 @@ func resolveNodeDownloadTarget(
 	}
 
 	rawAddr := FirstNonEmpty(
-		targetVN.Hints.CDNHost,
+		targetVN.Hints.TLS.CDNHost,
 		strings.TrimSpace(targetVN.Cfg.PublicDomain),
 		strings.TrimSpace(targetVN.Cfg.PublicIPv4),
 		strings.TrimSpace(targetVN.Cfg.PublicIPv6),
@@ -187,8 +187,8 @@ func resolveNodeDownloadTarget(
 		Port:      port,
 		Security:  security,
 		FP:        FirstNonEmpty(dl.Fingerprint, targetVN.Fingerprint, termVN.Fingerprint, opts.Fingerprint, DefaultFingerprint),
-		XHTTPHost: FirstNonEmpty(dl.XHTTPHost, targetVN.Hints.XHTTPHost, termVN.Hints.XHTTPHost),
-		XHTTPPath: FirstNonEmpty(dl.XHTTPPath, targetVN.Hints.XHTTPPath, termVN.Hints.XHTTPPath, opts.XHTTPPath, DefaultXHTTPPath),
+		XHTTPHost: FirstNonEmpty(dl.XHTTPHost, targetVN.Hints.Transport.XHTTPHost, termVN.Hints.Transport.XHTTPHost),
+		XHTTPPath: FirstNonEmpty(dl.XHTTPPath, targetVN.Hints.Transport.XHTTPPath, termVN.Hints.Transport.XHTTPPath, opts.XHTTPPath, DefaultXHTTPPath),
 		XHTTPMode: FirstNonEmpty(dl.XHTTPMode, "auto"),
 	}
 
@@ -202,11 +202,11 @@ func resolveNodeDownloadPort(dl *ParsedXHTTPDownload, targetVN CompiledNode) int
 	if dl.Port > 0 {
 		return dl.Port
 	}
-	if targetVN.Hints.CDNPort > 0 {
-		return targetVN.Hints.CDNPort
+	if targetVN.Hints.TLS.CDNPort > 0 {
+		return targetVN.Hints.TLS.CDNPort
 	}
-	if targetVN.CoreType == CoreTypeHAProxy && targetVN.Hints.HADefaultPort > 0 {
-		return targetVN.Hints.HADefaultPort
+	if targetVN.CoreType == CoreTypeHAProxy && targetVN.Hints.HAProxy.DefaultPort > 0 {
+		return targetVN.Hints.HAProxy.DefaultPort
 	}
 	return DefaultPublicPort
 }
@@ -235,11 +235,11 @@ func populateNodeDownloadTLS(
 	isHAProxyTarget := targetVN.CoreType == CoreTypeHAProxy
 	sniCandidates := []string{
 		dl.SNI,
-		targetVN.Hints.TLSSNI,
+		targetVN.Hints.TLS.SNI,
 		strings.ToLower(strings.TrimSpace(targetVN.Cfg.PublicDomain)),
 	}
 	if isHAProxyTarget {
-		sniCandidates = append(sniCandidates, termVN.Hints.TLSSNI, strings.ToLower(strings.TrimSpace(termVN.Cfg.PublicDomain)))
+		sniCandidates = append(sniCandidates, termVN.Hints.TLS.SNI, strings.ToLower(strings.TrimSpace(termVN.Cfg.PublicDomain)))
 	}
 	sni := FirstNonEmpty(sniCandidates...)
 	if sni == "" && !out.isIP {
@@ -255,10 +255,10 @@ func populateNodeDownloadTLS(
 	switch {
 	case len(dl.ALPN) > 0:
 		out.ALPN = append([]string(nil), dl.ALPN...)
-	case len(targetVN.Hints.TLSALPN) > 0:
-		out.ALPN = append([]string(nil), targetVN.Hints.TLSALPN...)
-	case isHAProxyTarget && len(termVN.Hints.TLSALPN) > 0:
-		out.ALPN = append([]string(nil), termVN.Hints.TLSALPN...)
+	case len(targetVN.Hints.TLS.ALPN) > 0:
+		out.ALPN = append([]string(nil), targetVN.Hints.TLS.ALPN...)
+	case isHAProxyTarget && len(termVN.Hints.TLS.ALPN) > 0:
+		out.ALPN = append([]string(nil), termVN.Hints.TLS.ALPN...)
 	}
 	return out, nil
 }

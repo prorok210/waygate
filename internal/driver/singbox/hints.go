@@ -13,15 +13,17 @@ func parseSingboxCoreHints(n topology.NodeConfig) (topology.NodeHints, error) {
 		return topology.NodeHints{}, fmt.Errorf("singbox: node %q: %w", n.Name, err)
 	}
 	hints := topology.NodeHints{
-		CoreType:               topology.CoreTypeSingbox,
-		TransitPort:            cfg.TransitPort,
-		TransitTransport:       cfg.EffectiveTransitTransport(),
-		TransitWSPath:          topology.FirstNonEmpty(cfg.TransitWSPath, SingboxDefaultTransitWSPath),
-		TransitGRPCServiceName: topology.FirstNonEmpty(cfg.TransitGRPCServiceName, SingboxDefaultTransitGRPC),
-		DomainStrategy:         cfg.DomainStrategy,
-		BlockPrivateIPs:        cfg.BlockPrivateIPs,
-		Sniff:                  cfg.Sniff,
-		SingboxExplicitInb:     len(cfg.ClientInbounds) > 0,
+		CoreType:           topology.CoreTypeSingbox,
+		DomainStrategy:     cfg.DomainStrategy,
+		BlockPrivateIPs:    cfg.BlockPrivateIPs,
+		Sniff:              cfg.Sniff,
+		SingboxExplicitInb: len(cfg.ClientInbounds) > 0,
+		Transit: topology.NodeTransitHints{
+			Port:            cfg.TransitPort,
+			Transport:       cfg.EffectiveTransitTransport(),
+			WSPath:          topology.FirstNonEmpty(cfg.TransitWSPath, SingboxDefaultTransitWSPath),
+			GRPCServiceName: topology.FirstNonEmpty(cfg.TransitGRPCServiceName, SingboxDefaultTransitGRPC),
+		},
 	}
 
 	if len(cfg.TransitInbounds) > 0 {
@@ -197,7 +199,7 @@ func validateSingboxNodeFields(vn topology.CompiledNode) (topology.CompiledNode,
 	}
 	vn.Fingerprint = topology.FirstNonEmpty(fp, topology.DefaultFingerprint)
 	vn.SpiderX = topology.DefaultSpiderX
-	vn.TransitTransport = topology.FirstNonEmpty(hints.TransitTransport, topology.TransitTransportVision)
+	vn.TransitTransport = topology.FirstNonEmpty(hints.Transit.Transport, topology.TransitTransportVision)
 	vn.TransitSecurityMode = topology.SecurityModeReality
 	vn.ClientTransport = topology.FirstNonEmpty(hints.ClientTransport, topology.ClientTransportVision)
 	vn.SecurityMode = topology.FirstNonEmpty(hints.SecurityMode, topology.SecurityModeReality)

@@ -138,13 +138,13 @@ func buildSingleHAProxyEdge(
 
 	entryPort := c.Cfg.EntryPort
 	if entryPort == 0 {
-		entryPort = curVN.Hints.HADefaultPort
+		entryPort = curVN.Hints.HAProxy.DefaultPort
 		if entryPort <= 0 {
 			entryPort = DefaultPublicPort
 		}
 	}
 
-	downstreamAcceptProxy := curVN.Hints.HASendProxyV2
+	downstreamAcceptProxy := curVN.Hints.HAProxy.SendProxyV2
 	if nextVN.CoreType != CoreTypeHAProxy && c.Inbound.AcceptProxyProtocol != nil {
 		downstreamAcceptProxy = *c.Inbound.AcceptProxyProtocol
 	}
@@ -153,7 +153,7 @@ func buildSingleHAProxyEdge(
 	if hopIdx > 0 && c.Hops[hopIdx-1].Kind == ChainHopKindNode {
 		prevVN := nodesByID[c.Hops[hopIdx-1].NodeID]
 		if prevVN.CoreType == CoreTypeHAProxy {
-			upstreamProxyV2 = prevVN.Hints.HASendProxyV2
+			upstreamProxyV2 = prevVN.Hints.HAProxy.SendProxyV2
 		}
 	}
 
@@ -199,8 +199,8 @@ func haproxyEdgeTargetPort(c CompiledChain, nextVN CompiledNode) int {
 		if entryPort > 0 {
 			return entryPort
 		}
-		if nextVN.Hints.HADefaultPort > 0 {
-			return nextVN.Hints.HADefaultPort
+		if nextVN.Hints.HAProxy.DefaultPort > 0 {
+			return nextVN.Hints.HAProxy.DefaultPort
 		}
 		return DefaultPublicPort
 	}
@@ -243,7 +243,7 @@ func validateHAProxyNodeEdges(vn CompiledNode, edges []HAProxyEdge) error {
 	}
 	sort.Ints(ports)
 
-	sniMode := FirstNonEmpty(vn.Hints.HASNIRoutingMode, SNIRoutingAuto)
+	sniMode := FirstNonEmpty(vn.Hints.HAProxy.SNIRoutingMode, SNIRoutingAuto)
 	for _, port := range ports {
 		if err := validateHAProxyPortEdges(vn, port, sniMode, byPort[port]); err != nil {
 			return err
@@ -297,10 +297,10 @@ func validateUniqueHAProxyEdgeSNIs(nodeName string, port int, edgesOnPort []HAPr
 }
 
 func validateHAProxyEdgeProxyV2(vn CompiledNode, edge HAProxyEdge) error {
-	if vn.Hints.HASendProxyV2 && !edge.DownstreamAcceptProxy {
+	if vn.Hints.HAProxy.SendProxyV2 && !edge.DownstreamAcceptProxy {
 		return fmt.Errorf("core: haproxy node %q chain %d sets send_proxy_v2=true but downstream %q has accept_proxy_protocol=false", vn.Cfg.Name, edge.ChainID, edge.NextHopName)
 	}
-	if !vn.Hints.HASendProxyV2 && edge.DownstreamAcceptProxy && edge.NextHopCoreType == CoreTypeXray {
+	if !vn.Hints.HAProxy.SendProxyV2 && edge.DownstreamAcceptProxy && edge.NextHopCoreType == CoreTypeXray {
 		return fmt.Errorf("core: haproxy node %q chain %d sets send_proxy_v2=false but downstream %q requires accept_proxy_protocol=true", vn.Cfg.Name, edge.ChainID, edge.NextHopName)
 	}
 	return nil

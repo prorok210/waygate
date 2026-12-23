@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/prorok210/waygate/internal/core"
+	driverhaproxy "github.com/prorok210/waygate/internal/driver/haproxy"
+	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
@@ -77,12 +79,12 @@ func effectiveNodeMirrorPorts(node store.Node) nodeMirrorPorts {
 func applyCoreConfigMirrorPorts(cfg *nodeMirrorPorts, raw, realitySNI string) string {
 	switch cfg.coreType {
 	case core.CoreTypeXray:
-		var xc core.XrayCoreConfig
+		var xc driverxray.XrayCoreConfig
 		if err := json.Unmarshal([]byte(raw), &xc); err == nil {
 			return applyXrayMirrorPorts(cfg, xc, realitySNI)
 		}
 	case core.CoreTypeHAProxy:
-		var hc core.HAProxyCoreConfig
+		var hc driverhaproxy.HAProxyCoreConfig
 		if err := json.Unmarshal([]byte(raw), &hc); err == nil && hc.DefaultListenPort > 0 {
 			cfg.haproxyDefaultPort = hc.DefaultListenPort
 		}
@@ -90,7 +92,7 @@ func applyCoreConfigMirrorPorts(cfg *nodeMirrorPorts, raw, realitySNI string) st
 	return realitySNI
 }
 
-func applyXrayMirrorPorts(cfg *nodeMirrorPorts, xc core.XrayCoreConfig, realitySNI string) string {
+func applyXrayMirrorPorts(cfg *nodeMirrorPorts, xc driverxray.XrayCoreConfig, realitySNI string) string {
 	cfg.primaryInboundEnabled = xc.EffectivePrimaryInboundEnabled()
 	if xc.TransitPort > 0 {
 		cfg.transitPort = xc.TransitPort
@@ -125,7 +127,7 @@ func applyXrayMirrorPorts(cfg *nodeMirrorPorts, xc core.XrayCoreConfig, realityS
 	return realitySNI
 }
 
-func collectXrayNamedTransitMirrorPorts(cfg *nodeMirrorPorts, inbounds []core.XrayTransitInboundConfig, primaryRealityMode string) {
+func collectXrayNamedTransitMirrorPorts(cfg *nodeMirrorPorts, inbounds []driverxray.XrayTransitInboundConfig, primaryRealityMode string) {
 	for _, tin := range inbounds {
 		if !tin.EffectiveEnabled() {
 			continue
@@ -147,7 +149,7 @@ func collectXrayNamedTransitMirrorPorts(cfg *nodeMirrorPorts, inbounds []core.Xr
 	}
 }
 
-func collectXrayNamedMirrorPorts(cfg *nodeMirrorPorts, inbounds []core.XrayClientInboundConfig, primaryRealityMode string) {
+func collectXrayNamedMirrorPorts(cfg *nodeMirrorPorts, inbounds []driverxray.XrayClientInboundConfig, primaryRealityMode string) {
 	for _, inb := range inbounds {
 		if !inb.EffectiveEnabled() {
 			continue

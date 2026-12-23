@@ -192,8 +192,10 @@ func (stubTestParser) ParseHints(_ NodeConfig) (NodeHints, error) {
 	return NodeHints{
 		CoreType:              CoreTypeXray,
 		SecurityMode:          SecurityModeReality,
-		TransitSecurityMode:   SecurityModeReality,
 		PrimaryInboundEnabled: true,
+		Transit: NodeTransitHints{
+			SecurityMode: SecurityModeReality,
+		},
 	}, nil
 }
 

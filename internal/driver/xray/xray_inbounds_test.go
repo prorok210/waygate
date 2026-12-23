@@ -9,8 +9,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/prorok210/waygate/internal/xray"
-
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/driver"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
@@ -69,7 +67,7 @@ func TestXrayClientInboundsNormalizationAndValidation(t *testing.T) {
 	}`
 	norm, err := drv.NormalizeCoreConfig(validRaw)
 	require.NoError(t, err)
-	var cfg core.XrayCoreConfig
+	var cfg driverxray.XrayCoreConfig
 	require.NoError(t, json.Unmarshal([]byte(norm), &cfg))
 	require.Len(t, cfg.ClientInbounds, 3)
 	assert.Equal(t, "vision.example.com", cfg.ClientInbounds[0].RealitySNI)
@@ -206,7 +204,7 @@ func TestXrayClientInboundDescriptorsAndGraphResolution(t *testing.T) {
 
 func TestXrayTemplateMergeBlocksReservedTagAndPortCollision(t *testing.T) {
 	drv := driverxray.NewXrayDriver()
-	kp, err := xray.GenerateRealityKeypair()
+	kp, err := driverxray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	baseNode := topology.NodeConfig{
@@ -312,7 +310,7 @@ func TestNormalizeCoreConfigRejectsInvalidXPaddingAndUnboundExternalReality(t *t
 
 func TestCompileClusterRejectsHAProxyL4PrimaryPortCollisionWithNamedInbound(t *testing.T) {
 	reg := driver.DefaultRegistry()
-	kp, err := xray.GenerateRealityKeypair()
+	kp, err := driverxray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	haNode := topology.NodeConfig{
@@ -365,7 +363,7 @@ func TestCompileClusterRejectsHAProxyL4PrimaryPortCollisionWithNamedInbound(t *t
 
 func TestXrayDriverOptionalPrimaryInbound(t *testing.T) {
 	drv := driverxray.NewXrayDriver()
-	kp, err := xray.GenerateRealityKeypair()
+	kp, err := driverxray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	// 1. Transit/exit-only node with primary_inbound_enabled: false and 0 named inbounds.

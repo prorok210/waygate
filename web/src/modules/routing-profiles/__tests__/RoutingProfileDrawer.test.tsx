@@ -124,4 +124,36 @@ describe('RoutingProfileDrawer', () => {
       ),
     );
   });
+
+  it('supports sing-box rule_sets and gateway selection', async () => {
+    const user = createUser();
+    const { onSubmit } = renderDrawer();
+
+    await user.type(screen.getByLabelText(/Profile Name/i), 'sb-edge');
+    await user.click(screen.getByLabelText('Core Type'));
+    await user.click(await screen.findByRole('option', { name: /sing-box/i }));
+    await user.type(screen.getByLabelText(/Rule Sets/i), 'geosite-category-ads, custom-rs');
+    await user.click(screen.getByLabelText('Action'));
+    await user.click(await screen.findByRole('option', { name: 'Gateway' }));
+    const gwCombo = screen.getByRole('combobox', { name: /Gateway/i });
+    await user.click(gwCombo);
+    await user.click(await screen.findByRole('option', { name: /egress-socks-eu/i }));
+
+    await user.click(screen.getByRole('button', { name: 'Create Profile' }));
+    await waitFor(() =>
+      expect(onSubmit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          name: 'sb-edge',
+          core_type: 'singbox',
+          rules: [
+            expect.objectContaining({
+              action: 'gateway',
+              gateway_id: 7,
+              rule_sets: ['geosite-category-ads', 'custom-rs'],
+            }),
+          ],
+        }),
+      ),
+    );
+  });
 });

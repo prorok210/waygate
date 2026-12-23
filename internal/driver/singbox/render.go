@@ -29,6 +29,9 @@ func buildSingboxWireConfig(plan *CompiledNodePlan, buildTags *proto.CoreBuildTa
 	if plan.BlockPrivateIPs {
 		rules = append(rules, map[string]any{"ip_is_private": true, "action": "reject"})
 	}
+	for _, rr := range plan.RoutingRules {
+		rules = append(rules, rr)
+	}
 
 	for _, grp := range plan.ClientGroups {
 		renderedInb, err := renderSingboxClientInbound(grp, plan.Node.TLSCertsDir, plan.Node.PublicDomain)

@@ -16,7 +16,7 @@ type netPortKey struct {
 	port    int
 }
 
-func validateXrayCoreClientInbounds(cfg *core.XrayCoreConfig) error {
+func validateXrayCoreClientInbounds(cfg *XrayCoreConfig) error {
 	if len(cfg.ClientInbounds) == 0 {
 		cfg.ClientInbounds = nil
 		return nil
@@ -46,7 +46,7 @@ func validateXrayCoreClientInbounds(cfg *core.XrayCoreConfig) error {
 	return validateXrayInboundPortConflicts(cfg)
 }
 
-func normalizeAndValidateSingleXrayInbound(parent *core.XrayCoreConfig, inb *core.XrayClientInboundConfig, idx int) error {
+func normalizeAndValidateSingleXrayInbound(parent *XrayCoreConfig, inb *XrayClientInboundConfig, idx int) error {
 	if err := validateXrayInboundIdentityAndPort(inb, idx); err != nil {
 		return err
 	}
@@ -60,7 +60,7 @@ func normalizeAndValidateSingleXrayInbound(parent *core.XrayCoreConfig, inb *cor
 	return validateSingleXrayInboundTransport(inb, "client_inbound")
 }
 
-func validateXrayInboundIdentityAndPort(inb *core.XrayClientInboundConfig, idx int) error {
+func validateXrayInboundIdentityAndPort(inb *XrayClientInboundConfig, idx int) error {
 	tag, err := topology.ValidateClientInboundTag(inb.Tag)
 	if err != nil {
 		return fmt.Errorf("core: client_inbounds[%d]: %w", idx, err)
@@ -84,7 +84,7 @@ func validateXrayInboundIdentityAndPort(inb *core.XrayClientInboundConfig, idx i
 	return nil
 }
 
-func normalizeXrayInboundModeAndCompat(inb *core.XrayClientInboundConfig) (string, error) {
+func normalizeXrayInboundModeAndCompat(inb *XrayClientInboundConfig) (string, error) {
 	tr, err := topology.NormalizeCoreClientTransport(inb.Transport)
 	if err != nil {
 		return "", fmt.Errorf("core: client_inbound %q: %w", inb.Tag, err)
@@ -109,7 +109,7 @@ func normalizeXrayInboundModeAndCompat(inb *core.XrayClientInboundConfig) (strin
 	return secMode, nil
 }
 
-func validateSingleXrayInboundSecurity(parent *core.XrayCoreConfig, inb *core.XrayClientInboundConfig, secMode string) error {
+func validateSingleXrayInboundSecurity(parent *XrayCoreConfig, inb *XrayClientInboundConfig, secMode string) error {
 	if err := validateSingleXrayInboundReality(parent, inb, secMode); err != nil {
 		return err
 	}
@@ -139,7 +139,7 @@ func validateSingleXrayInboundSecurity(parent *core.XrayCoreConfig, inb *core.Xr
 	return nil
 }
 
-func validateSingleXrayInboundReality(parent *core.XrayCoreConfig, inb *core.XrayClientInboundConfig, secMode string) error {
+func validateSingleXrayInboundReality(parent *XrayCoreConfig, inb *XrayClientInboundConfig, secMode string) error {
 	if inb.RealityMode != "" && inb.RealityMode != topology.RealityModeSelfSteal && inb.RealityMode != topology.RealityModeExternal {
 		return fmt.Errorf("core: client_inbound %q: invalid reality_mode %q", inb.Tag, inb.RealityMode)
 	}
@@ -170,7 +170,7 @@ func validateSingleXrayInboundReality(parent *core.XrayCoreConfig, inb *core.Xra
 	return validateSingleXrayInboundRealityClientOpts(inb, "client_inbound")
 }
 
-func validateSingleXrayInboundRealityClientOpts(inb *core.XrayClientInboundConfig, kind string) error {
+func validateSingleXrayInboundRealityClientOpts(inb *XrayClientInboundConfig, kind string) error {
 	if inb.ShortIDs != nil {
 		if len(inb.ShortIDs) == 0 {
 			return fmt.Errorf("core: %s %q: short_ids must not be empty when specified", kind, inb.Tag)
@@ -198,7 +198,7 @@ func validateSingleXrayInboundRealityClientOpts(inb *core.XrayClientInboundConfi
 	return nil
 }
 
-func validateSingleXrayInboundTLS(parent *core.XrayCoreConfig, inb *core.XrayClientInboundConfig, secMode string) error {
+func validateSingleXrayInboundTLS(parent *XrayCoreConfig, inb *XrayClientInboundConfig, secMode string) error {
 	if err := normalizeSingleXrayInboundTLSFields(inb, "client_inbound"); err != nil {
 		return err
 	}
@@ -212,7 +212,7 @@ func validateSingleXrayInboundTLS(parent *core.XrayCoreConfig, inb *core.XrayCli
 	return validateSingleXrayInboundCustomPaths(parent, inb)
 }
 
-func normalizeSingleXrayInboundTLSFields(inb *core.XrayClientInboundConfig, kind string) error {
+func normalizeSingleXrayInboundTLSFields(inb *XrayClientInboundConfig, kind string) error {
 	if err := normalizeSingleXrayInboundTLSSource(inb, kind); err != nil {
 		return err
 	}
@@ -232,7 +232,7 @@ func normalizeSingleXrayInboundTLSFields(inb *core.XrayClientInboundConfig, kind
 	return normalizeSingleXrayInboundCertPathSyntax(inb, kind)
 }
 
-func normalizeSingleXrayInboundTLSSource(inb *core.XrayClientInboundConfig, kind string) error {
+func normalizeSingleXrayInboundTLSSource(inb *XrayClientInboundConfig, kind string) error {
 	if inb.TLSCertSource != "" {
 		certSrc, err := topology.NormalizeTLSCertSource(inb.TLSCertSource)
 		if err != nil {
@@ -250,7 +250,7 @@ func normalizeSingleXrayInboundTLSSource(inb *core.XrayClientInboundConfig, kind
 	return nil
 }
 
-func normalizeSingleXrayInboundCertPathSyntax(inb *core.XrayClientInboundConfig, kind string) error {
+func normalizeSingleXrayInboundCertPathSyntax(inb *XrayClientInboundConfig, kind string) error {
 	if inb.TLSCertFile != "" {
 		if err := topology.ValidateLocalFilePath(inb.TLSCertFile, "tls_cert_file"); err != nil {
 			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
@@ -266,7 +266,7 @@ func normalizeSingleXrayInboundCertPathSyntax(inb *core.XrayClientInboundConfig,
 	return nil
 }
 
-func validateSingleXrayInboundCustomPaths(parent *core.XrayCoreConfig, inb *core.XrayClientInboundConfig) error {
+func validateSingleXrayInboundCustomPaths(parent *XrayCoreConfig, inb *XrayClientInboundConfig) error {
 	effCert := inb.TLSCertFile
 	effKey := inb.TLSKeyFile
 	if parent.TLSCertSource != topology.TLSCertSourceManagedACME {
@@ -282,7 +282,7 @@ func validateSingleXrayInboundCustomPaths(parent *core.XrayCoreConfig, inb *core
 	return nil
 }
 
-func validateSingleXrayInboundTransport(inb *core.XrayClientInboundConfig, kind string) error {
+func validateSingleXrayInboundTransport(inb *XrayClientInboundConfig, kind string) error {
 	if err := validateSingleXrayInboundXHTTP(inb, kind); err != nil {
 		return err
 	}
@@ -312,7 +312,7 @@ func validateSingleXrayInboundTransport(inb *core.XrayClientInboundConfig, kind 
 	return nil
 }
 
-func validateSingleXrayInboundXHTTP(inb *core.XrayClientInboundConfig, kind string) error {
+func validateSingleXrayInboundXHTTP(inb *XrayClientInboundConfig, kind string) error {
 	if inb.XHTTPPath != "" {
 		if err := topology.ValidateXHTTPPath(inb.XHTTPPath, "xhttp_path"); err != nil {
 			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
@@ -345,7 +345,7 @@ func validateSingleXrayInboundXHTTP(inb *core.XrayClientInboundConfig, kind stri
 		if inb.Transport != topology.ClientTransportXHTTP {
 			return fmt.Errorf("core: %s %q: xhttp_download requires transport %q", kind, inb.Tag, topology.ClientTransportXHTTP)
 		}
-		tmp := &core.XrayCoreConfig{ClientTransport: inb.Transport, XHTTPDownload: inb.XHTTPDownload}
+		tmp := &XrayCoreConfig{ClientTransport: inb.Transport, XHTTPDownload: inb.XHTTPDownload}
 		if err := validateXrayCoreXHTTPDownload(tmp); err != nil {
 			return fmt.Errorf("core: %s %q: %w", kind, inb.Tag, err)
 		}
@@ -353,7 +353,7 @@ func validateSingleXrayInboundXHTTP(inb *core.XrayClientInboundConfig, kind stri
 	return nil
 }
 
-func effectivePrimaryPorts(cfg *core.XrayCoreConfig) (primaryListenPort, transitPort, coverPort int, primaryUsesMux bool) {
+func effectivePrimaryPorts(cfg *XrayCoreConfig) (primaryListenPort, transitPort, coverPort int, primaryUsesMux bool) {
 	transitPort = cfg.TransitPort
 	if transitPort == 0 {
 		transitPort = topology.DefaultTransitPort
@@ -376,7 +376,7 @@ func effectivePrimaryPorts(cfg *core.XrayCoreConfig) (primaryListenPort, transit
 	return primaryListenPort, transitPort, coverPort, primaryUsesMux
 }
 
-func validateXrayInboundPortConflicts(cfg *core.XrayCoreConfig) error {
+func validateXrayInboundPortConflicts(cfg *XrayCoreConfig) error {
 	primaryListenPort, transitPort, primaryCoverPort, primaryUsesMux := effectivePrimaryPorts(cfg)
 	primarySec := core.FirstNonEmpty(cfg.SecurityMode, topology.SecurityModeReality)
 	primaryRealityMode := core.FirstNonEmpty(cfg.RealityMode, topology.RealityModeSelfSteal)
@@ -394,7 +394,7 @@ func validateXrayInboundPortConflicts(cfg *core.XrayCoreConfig) error {
 }
 
 func collectAndCheckClientInboundPorts(
-	cfg *core.XrayCoreConfig,
+	cfg *XrayCoreConfig,
 	primaryListenPort, transitPort, primaryCoverPort int,
 	primaryUsesMux bool,
 	primarySec, primaryRealityMode string,
@@ -420,7 +420,7 @@ func collectAndCheckClientInboundPorts(
 }
 
 func checkNamedInboundAgainstPrimary(
-	inb core.XrayClientInboundConfig,
+	inb XrayClientInboundConfig,
 	primaryListenPort, primaryCoverPort int,
 	primaryUsesMux, checkPrimaryCover bool,
 ) error {
@@ -437,7 +437,7 @@ func checkNamedInboundAgainstPrimary(
 }
 
 func validateNamedInboundCoverPort(
-	inb core.XrayClientInboundConfig,
+	inb XrayClientInboundConfig,
 	primaryCoverPort int,
 	primaryRealityMode string,
 	transitPort int,
@@ -486,7 +486,7 @@ func (d *Driver) ClientInbounds(nc core.NodeContext) ([]core.ClientInboundDescri
 	return out, nil
 }
 
-func buildPrimaryXrayInboundDescriptor(cfg *core.XrayCoreConfig, n topology.NodeConfig) core.ClientInboundDescriptor {
+func buildPrimaryXrayInboundDescriptor(cfg *XrayCoreConfig, n topology.NodeConfig) core.ClientInboundDescriptor {
 	primaryListenPort, _, _, primaryMux := effectivePrimaryPorts(cfg)
 	primarySec := core.FirstNonEmpty(cfg.SecurityMode, topology.SecurityModeReality)
 	primaryPubPort := topology.DefaultPublicPort
@@ -527,7 +527,7 @@ func buildPrimaryXrayInboundDescriptor(cfg *core.XrayCoreConfig, n topology.Node
 	}
 }
 
-func buildNamedXrayInboundDescriptor(cfg *core.XrayCoreConfig, n topology.NodeConfig, inb core.XrayClientInboundConfig) core.ClientInboundDescriptor {
+func buildNamedXrayInboundDescriptor(cfg *XrayCoreConfig, n topology.NodeConfig, inb XrayClientInboundConfig) core.ClientInboundDescriptor {
 	sec := core.FirstNonEmpty(inb.SecurityMode, topology.SecurityModeReality)
 	behindMux := inb.EffectiveBehindSNIMux()
 	scope := core.ListenScopePublic
@@ -591,14 +591,14 @@ func effectivePrimaryTLSChallenge(secMode, certSource, challenge string) string 
 	return core.FirstNonEmpty(challenge, topology.TLSACMEChallengeDNS01)
 }
 
-func effectiveNamedTLSCertSource(secMode string, parent *core.XrayCoreConfig, inb core.XrayClientInboundConfig) string {
+func effectiveNamedTLSCertSource(secMode string, parent *XrayCoreConfig, inb XrayClientInboundConfig) string {
 	if secMode != topology.SecurityModeTLS {
 		return ""
 	}
 	return topology.EffectiveInboundTLSCertSource(inb.TLSCertSource, inb.TLSCertFile, inb.TLSKeyFile, parent.TLSCertSource)
 }
 
-func effectiveNamedTLSChallenge(secMode string, parent *core.XrayCoreConfig, inb core.XrayClientInboundConfig) string {
+func effectiveNamedTLSChallenge(secMode string, parent *XrayCoreConfig, inb XrayClientInboundConfig) string {
 	if effectiveNamedTLSCertSource(secMode, parent, inb) != topology.TLSCertSourceManagedACME {
 		return ""
 	}

@@ -521,6 +521,27 @@ func SyncNodeConfigWithSubmitted(reg *Registry, n *topology.NodeConfig, rawSubmi
 	return nil
 }
 
+// LegacyNodeFieldMask tracks which legacy node fields were explicitly supplied on create/patch.
+type LegacyNodeFieldMask struct {
+	ClientTransport  bool
+	TransitTransport bool
+	RealityMode      bool
+	RealitySNI       bool
+	RealityDest      bool
+	CoverTLSPort     bool
+	ExitSNIMux       bool
+	DirectPort       bool
+	TransitPort      bool
+	RealityShortID   bool
+}
+
+// LegacyNodeSynchronizer is an optional interface implemented by CoreDriver implementations
+// that synchronize structured core_config_json with legacy NodeConfig fields while respecting
+// explicit create/patch field masks.
+type LegacyNodeSynchronizer interface {
+	SyncNodeWithLegacyMask(n *topology.NodeConfig, rawSubmittedJSON string, coreConfigExplicit bool, mask LegacyNodeFieldMask) error
+}
+
 // StructuralSigField represents an additional deterministic key/value pair contributed by a
 // CoreDriver to a node's structural restart-detection signature.
 type StructuralSigField struct {

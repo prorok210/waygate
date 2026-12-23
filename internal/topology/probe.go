@@ -316,8 +316,8 @@ func ResolveEffectiveTransitTagWithResolver(prevCoreType string, nextNode NodeCo
 		Cfg:                 nextNode,
 		CoreType:            CoreTypeXray,
 		Hints:               hints,
-		TransitTransport:    FirstNonEmpty(hints.TransitTransport, nextNode.TransitTransport, TransitTransportXHTTP),
-		TransitSecurityMode: FirstNonEmpty(hints.TransitSecurityMode, SecurityModeReality),
+		TransitTransport:    FirstNonEmpty(hints.Transit.Transport, nextNode.TransitTransport, TransitTransportXHTTP),
+		TransitSecurityMode: FirstNonEmpty(hints.Transit.SecurityMode, SecurityModeReality),
 	}
 	tin, err := resolveEffectiveNodeTransitInbound(CoreTypeSingbox, vn, family, trimmed, TransportDefaults{})
 	if err != nil {
@@ -610,8 +610,8 @@ func ResolveHopProbeEndpointWithResolver(nextNode NodeConfig, transitInboundTag,
 		return TransitProbeEndpoint{}, false, false
 	}
 	transitPort := nextNode.TransitPort
-	if hints.TransitPort > 0 {
-		transitPort = hints.TransitPort
+	if hints.Transit.Port > 0 {
+		transitPort = hints.Transit.Port
 	}
 	if transitPort == 0 {
 		transitPort = DefaultTransitPort
@@ -626,7 +626,7 @@ func ResolveHopProbeEndpointWithResolver(nextNode NodeConfig, transitInboundTag,
 		}
 		return TransitProbeEndpoint{IP: ip, Port: transitPort, TCPOnly: true}, true, true
 	}
-	return buildPublicHopProbeEndpoint(nextNode, hints.TransitSecurityMode, hints.TransitCDNHost, hints.TransitCDNPort, hints.TransitSNI, hints.RealitySNI, hints.TransitALPN, transitPort, family)
+	return buildPublicHopProbeEndpoint(nextNode, hints.Transit.SecurityMode, hints.Transit.TLS.CDNHost, hints.Transit.TLS.CDNPort, hints.Transit.TLS.SNI, hints.RealitySNI, hints.Transit.TLS.ALPN, transitPort, family)
 }
 
 func resolveSingboxPrimaryHopProbeEndpoint(nextNode NodeConfig, family string, resolve CoreNodeParserResolver) (TransitProbeEndpoint, bool, bool) {
@@ -634,7 +634,7 @@ func resolveSingboxPrimaryHopProbeEndpoint(nextNode NodeConfig, family string, r
 	if err != nil {
 		return TransitProbeEndpoint{}, false, false
 	}
-	port := hints.TransitPort
+	port := hints.Transit.Port
 	if port == 0 {
 		port = DefaultTransitPort
 	}
@@ -671,7 +671,7 @@ func resolveNamedHopProbeEndpoint(nextNode NodeConfig, tag, family string, resol
 		Cfg:                 nextNode,
 		CoreType:            normalizeCoreTypeDefault(nextNode.CoreType),
 		Hints:               hints,
-		TransitSecurityMode: FirstNonEmpty(hints.TransitSecurityMode, SecurityModeReality),
+		TransitSecurityMode: FirstNonEmpty(hints.Transit.SecurityMode, SecurityModeReality),
 	}
 	tin, err := ResolveNodeTransitInbound(vn, tag, TransportDefaults{})
 	if err != nil || !tin.Enabled {

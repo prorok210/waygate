@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/prorok210/waygate/internal/core"
+	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
 )
@@ -128,13 +129,13 @@ func XrayCoreTransitFieldsChanged(prevJSON, curJSON string) bool {
 	if strings.TrimSpace(prevJSON) == strings.TrimSpace(curJSON) {
 		return false
 	}
-	var prevCfg, curCfg core.XrayCoreConfig
+	var prevCfg, curCfg driverxray.XrayCoreConfig
 	_ = json.Unmarshal([]byte(prevJSON), &prevCfg)
 	_ = json.Unmarshal([]byte(curJSON), &curCfg)
 	return string(projectXrayTransitConfigForDiff(prevCfg)) != string(projectXrayTransitConfigForDiff(curCfg))
 }
 
-func projectXrayTransitConfigForDiff(cfg core.XrayCoreConfig) []byte {
+func projectXrayTransitConfigForDiff(cfg driverxray.XrayCoreConfig) []byte {
 	normSec := func(s string) string {
 		s = strings.ToLower(strings.TrimSpace(s))
 		if s == "" {
@@ -150,32 +151,32 @@ func projectXrayTransitConfigForDiff(cfg core.XrayCoreConfig) []byte {
 		return s
 	}
 	b, _ := json.Marshal(struct {
-		SecurityMode           string                         `json:"security_mode"`
-		TLSSNI                 string                         `json:"tls_sni,omitempty"`
-		TransitTransport       string                         `json:"transit_transport"`
-		TransitPort            int                            `json:"transit_port,omitempty"`
-		TransitSecurityMode    string                         `json:"transit_security_mode"`
-		TransitTLSCertSource   string                         `json:"transit_tls_cert_source,omitempty"`
-		TransitTLSChallenge    string                         `json:"transit_tls_acme_challenge,omitempty"`
-		TransitTLSCertFile     string                         `json:"transit_tls_cert_file,omitempty"`
-		TransitTLSKeyFile      string                         `json:"transit_tls_key_file,omitempty"`
-		TransitSNI             string                         `json:"transit_sni,omitempty"`
-		TransitALPN            []string                       `json:"transit_alpn,omitempty"`
-		TransitNoneListenAddr  string                         `json:"transit_none_listen_addr,omitempty"`
-		TransitCDNHost         string                         `json:"transit_cdn_host,omitempty"`
-		TransitCDNPort         int                            `json:"transit_cdn_port,omitempty"`
-		TransitXHTTPPath       string                         `json:"transit_xhttp_path,omitempty"`
-		TransitXHTTPMode       string                         `json:"transit_xhttp_mode,omitempty"`
-		TransitXHTTPHost       string                         `json:"transit_xhttp_host,omitempty"`
-		TransitWSPath          string                         `json:"transit_ws_path,omitempty"`
-		TransitWSHost          string                         `json:"transit_ws_host,omitempty"`
-		TransitGRPCServiceName string                         `json:"transit_grpc_service_name,omitempty"`
-		TransitHTTPUpgradePath string                         `json:"transit_httpupgrade_path,omitempty"`
-		TransitHTTPUpgradeHost string                         `json:"transit_httpupgrade_host,omitempty"`
-		ShortIDs               []string                       `json:"short_ids,omitempty"`
-		TransitXMux            *core.XrayXMuxConfig           `json:"transit_xmux,omitempty"`
-		Sockopt                *core.XraySockoptConfig        `json:"sockopt,omitempty"`
-		ClientInbounds         []core.XrayClientInboundConfig `json:"client_inbounds,omitempty"`
+		SecurityMode           string                               `json:"security_mode"`
+		TLSSNI                 string                               `json:"tls_sni,omitempty"`
+		TransitTransport       string                               `json:"transit_transport"`
+		TransitPort            int                                  `json:"transit_port,omitempty"`
+		TransitSecurityMode    string                               `json:"transit_security_mode"`
+		TransitTLSCertSource   string                               `json:"transit_tls_cert_source,omitempty"`
+		TransitTLSChallenge    string                               `json:"transit_tls_acme_challenge,omitempty"`
+		TransitTLSCertFile     string                               `json:"transit_tls_cert_file,omitempty"`
+		TransitTLSKeyFile      string                               `json:"transit_tls_key_file,omitempty"`
+		TransitSNI             string                               `json:"transit_sni,omitempty"`
+		TransitALPN            []string                             `json:"transit_alpn,omitempty"`
+		TransitNoneListenAddr  string                               `json:"transit_none_listen_addr,omitempty"`
+		TransitCDNHost         string                               `json:"transit_cdn_host,omitempty"`
+		TransitCDNPort         int                                  `json:"transit_cdn_port,omitempty"`
+		TransitXHTTPPath       string                               `json:"transit_xhttp_path,omitempty"`
+		TransitXHTTPMode       string                               `json:"transit_xhttp_mode,omitempty"`
+		TransitXHTTPHost       string                               `json:"transit_xhttp_host,omitempty"`
+		TransitWSPath          string                               `json:"transit_ws_path,omitempty"`
+		TransitWSHost          string                               `json:"transit_ws_host,omitempty"`
+		TransitGRPCServiceName string                               `json:"transit_grpc_service_name,omitempty"`
+		TransitHTTPUpgradePath string                               `json:"transit_httpupgrade_path,omitempty"`
+		TransitHTTPUpgradeHost string                               `json:"transit_httpupgrade_host,omitempty"`
+		ShortIDs               []string                             `json:"short_ids,omitempty"`
+		TransitXMux            *driverxray.XrayXMuxConfig           `json:"transit_xmux,omitempty"`
+		Sockopt                *driverxray.XraySockoptConfig        `json:"sockopt,omitempty"`
+		ClientInbounds         []driverxray.XrayClientInboundConfig `json:"client_inbounds,omitempty"`
 	}{
 		SecurityMode:           normSec(cfg.SecurityMode),
 		TLSSNI:                 strings.ToLower(strings.TrimSpace(cfg.TLSSNI)),

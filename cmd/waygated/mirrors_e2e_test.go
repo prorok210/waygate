@@ -34,12 +34,12 @@ import (
 
 	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/config"
+	"github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/tunnel"
-	"github.com/prorok210/waygate/internal/xray"
 )
 
 func generateE2EMirrorCert(t *testing.T, dnsName string) (string, string, *x509.CertPool) {
