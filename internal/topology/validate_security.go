@@ -402,7 +402,11 @@ func appendManagedTLSSpec(
 }
 
 func ExtractNodeManagedTLSSpecs(n NodeConfig) ([]ManagedTLSSpec, error) {
-	hints, err := ParseNodeCoreHints(n)
+	return ExtractNodeManagedTLSSpecsWithResolver(n, nil)
+}
+
+func ExtractNodeManagedTLSSpecsWithResolver(n NodeConfig, resolve CoreNodeParserResolver) ([]ManagedTLSSpec, error) {
+	hints, err := ParseNodeCoreHintsWithResolver(n, resolve)
 	if err != nil {
 		return nil, err
 	}

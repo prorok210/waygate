@@ -79,10 +79,7 @@ func (s *Server) routeCores(w http.ResponseWriter, r *http.Request) {
 		writeMethodNotAllowed(w, http.MethodGet)
 		return
 	}
-	reg := s.coreRegistry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := s.effectiveCoreRegistry()
 	specs := reg.List()
 	items := make([]CoreSpecDTO, 0, len(specs))
 	for _, spec := range specs {
@@ -607,7 +604,7 @@ func (s *Server) routeNodeCoreSwitch(w http.ResponseWriter, r *http.Request) {
 	}
 
 	s.publishClusterPendingUpdated()
-	writeJSON(w, http.StatusOK, buildNodeCoreSwitchResponse(id, res))
+	writeJSON(w, http.StatusOK, buildNodeCoreSwitchResponse(s.effectiveCoreRegistry(), id, res))
 }
 
 func (s *Server) validateSwitchCoreType(raw string) (string, error) {
@@ -618,10 +615,7 @@ func (s *Server) validateSwitchCoreType(raw string) (string, error) {
 	if targetCore == core.CoreTypeNone {
 		return core.CoreTypeNone, nil
 	}
-	reg := s.coreRegistry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := s.effectiveCoreRegistry()
 	if _, ok := reg.Get(targetCore); !ok {
 		return "", fmt.Errorf("unsupported core_type %q", targetCore)
 	}
@@ -653,14 +647,14 @@ func (s *Server) writeCoreSwitchError(w http.ResponseWriter, err error) {
 	}
 }
 
-func buildNodeCoreSwitchResponse(nodeID int64, res *clustersync.CoreSwitchResult) NodeCoreSwitchResponse {
+func buildNodeCoreSwitchResponse(reg *core.Registry, nodeID int64, res *clustersync.CoreSwitchResult) NodeCoreSwitchResponse {
 	installed := []proto.InstalledCoreInfo{}
 	if res != nil && len(res.InstalledCores) > 0 {
 		installed = res.InstalledCores
 	}
 	var nodeDTO NodeDTO
 	if res != nil && res.Node != nil {
-		nodeDTO = nodeToDTO(*res.Node)
+		nodeDTO = nodeToDTO(reg, *res.Node)
 	}
 	return NodeCoreSwitchResponse{
 		OK:               true,

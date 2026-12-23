@@ -232,7 +232,7 @@ func (d *Driver) ValidateNode(nc core.NodeContext) error {
 	if err != nil {
 		return err
 	}
-	if _, err := topology.ExtractNodeManagedTLSSpecs(nc.NormalizedNode()); err != nil {
+	if _, err := topology.ExtractNodeManagedTLSSpecsWithResolver(nc.NormalizedNode(), NewParserResolver()); err != nil {
 		return err
 	}
 	if mode == core.ConfigModeTemplate {
@@ -349,7 +349,7 @@ func (d *Driver) ManagedTLSSpecs(nc core.NodeContext) ([]core.ManagedTLSCertSpec
 	if nc.EffectiveCoreType() != core.CoreTypeSingbox {
 		return nil, fmt.Errorf("core: singbox driver cannot inspect core_type %q", nc.EffectiveCoreType())
 	}
-	specs, err := topology.ExtractNodeManagedTLSSpecs(nc.NormalizedNode())
+	specs, err := topology.ExtractNodeManagedTLSSpecsWithResolver(nc.NormalizedNode(), NewParserResolver())
 	if err != nil {
 		return nil, err
 	}
@@ -804,7 +804,14 @@ func (d *Driver) Render(ctx core.RenderContext) (core.RenderedConfig, error) {
 	if err != nil {
 		return core.RenderedConfig{}, err
 	}
-	return d.renderResolved(state, nil, nc)
+	var compiled *topology.CompiledCluster
+	if ctx.Registry != nil {
+		compiled, err = core.CompileCluster(ctx.Registry, state, true)
+		if err != nil {
+			return core.RenderedConfig{}, err
+		}
+	}
+	return d.renderResolved(state, compiled, nc)
 }
 
 func (d *Driver) renderResolved(state topology.ClusterState, compiled *topology.CompiledCluster, nc core.NodeContext) (core.RenderedConfig, error) {
@@ -1023,6 +1030,7 @@ var (
 	_ core.NodeConfigSynchronizer          = (*Driver)(nil)
 	_ core.SubmittedNodeConfigSynchronizer = (*Driver)(nil)
 	_ core.StructuralSigExtrasProvider     = (*Driver)(nil)
+	_ core.TopologyNodeParserProvider      = (*Driver)(nil)
 )
 
 // SyncNodeConfig synchronizes structured sing-box core_config_json fields onto legacy NodeConfig fields.

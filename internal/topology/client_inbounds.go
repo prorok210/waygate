@@ -70,7 +70,7 @@ func isReservedClientInboundTag(tag string) bool {
 		strings.HasPrefix(tag, "chain-")
 }
 
-type rawClientInboundHints struct {
+type RawClientInboundHints struct {
 	Tag                 string                 `json:"tag"`
 	Label               string                 `json:"label"`
 	Enabled             *bool                  `json:"enabled"`
@@ -99,8 +99,8 @@ type rawClientInboundHints struct {
 	XHTTPMode           string                 `json:"xhttp_mode"`
 	XHTTPHost           string                 `json:"xhttp_host"`
 	XPaddingBytes       string                 `json:"x_padding_bytes"`
-	XMux                *rawXMuxHints          `json:"xmux"`
-	XHTTPDownload       *rawXHTTPDownloadHints `json:"xhttp_download"`
+	XMux                *RawXMuxHints          `json:"xmux"`
+	XHTTPDownload       *RawXHTTPDownloadHints `json:"xhttp_download"`
 	WSPath              string                 `json:"ws_path"`
 	WSHost              string                 `json:"ws_host"`
 	GRPCServiceName     string                 `json:"grpc_service_name"`
@@ -226,7 +226,12 @@ type ResolvedClientInbound struct {
 	MinIdleSession           int
 }
 
-func parseRawClientInbounds(raw []rawClientInboundHints, nodeName string) ([]ParsedClientInbound, error) {
+// ParseRawClientInbounds parses and validates raw client inbound hint objects for nodeName.
+func ParseRawClientInbounds(raw []RawClientInboundHints, nodeName string) ([]ParsedClientInbound, error) {
+	return parseRawClientInbounds(raw, nodeName)
+}
+
+func parseRawClientInbounds(raw []RawClientInboundHints, nodeName string) ([]ParsedClientInbound, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
@@ -254,7 +259,7 @@ func parseRawClientInbounds(raw []rawClientInboundHints, nodeName string) ([]Par
 	return out, nil
 }
 
-func parseSingleClientInbound(raw rawClientInboundHints, nodeName string, idx int) (ParsedClientInbound, error) {
+func parseSingleClientInbound(raw RawClientInboundHints, nodeName string, idx int) (ParsedClientInbound, error) {
 	tag, err := ValidateClientInboundTag(raw.Tag)
 	if err != nil {
 		return ParsedClientInbound{}, fmt.Errorf("xray: node %q client_inbounds[%d]: %w", nodeName, idx, err)
@@ -290,7 +295,7 @@ func parseSingleClientInbound(raw rawClientInboundHints, nodeName string, idx in
 	return p, nil
 }
 
-func validateParsedInboundProfile(raw rawClientInboundHints, nodeName, tag string) (transport, secMode string, behindSNIMux bool, err error) {
+func validateParsedInboundProfile(raw RawClientInboundHints, nodeName, tag string) (transport, secMode string, behindSNIMux bool, err error) {
 	transport, err = NormalizeCoreClientTransport(raw.Transport)
 	if err != nil {
 		return "", "", false, fmt.Errorf("xray: node %q client_inbound %q: %w", nodeName, tag, err)
@@ -312,7 +317,7 @@ func validateParsedInboundProfile(raw rawClientInboundHints, nodeName, tag strin
 	return transport, secMode, behindSNIMux, nil
 }
 
-func applyParsedInboundSecurity(p *ParsedClientInbound, raw rawClientInboundHints, nodeName string) error {
+func applyParsedInboundSecurity(p *ParsedClientInbound, raw RawClientInboundHints, nodeName string) error {
 	if err := applyParsedInboundReality(p, raw, nodeName); err != nil {
 		return err
 	}
@@ -334,7 +339,7 @@ func applyParsedInboundSecurity(p *ParsedClientInbound, raw rawClientInboundHint
 	return nil
 }
 
-func applyParsedInboundReality(p *ParsedClientInbound, raw rawClientInboundHints, nodeName string) error {
+func applyParsedInboundReality(p *ParsedClientInbound, raw RawClientInboundHints, nodeName string) error {
 	if raw.RealityMode != "" && raw.RealityMode != RealityModeSelfSteal && raw.RealityMode != RealityModeExternal {
 		return fmt.Errorf("xray: node %q client_inbound %q: invalid reality_mode %q", nodeName, p.Tag, raw.RealityMode)
 	}
@@ -353,7 +358,7 @@ func applyParsedInboundReality(p *ParsedClientInbound, raw rawClientInboundHints
 	return applyParsedInboundRealityClientOpts(p, raw, nodeName)
 }
 
-func applyParsedInboundRealityClientOpts(p *ParsedClientInbound, raw rawClientInboundHints, nodeName string) error {
+func applyParsedInboundRealityClientOpts(p *ParsedClientInbound, raw RawClientInboundHints, nodeName string) error {
 	if raw.ShortIDs != nil {
 		if len(raw.ShortIDs) == 0 {
 			return fmt.Errorf("xray: node %q client_inbound %q: short_ids must not be empty when specified", nodeName, p.Tag)
@@ -382,7 +387,7 @@ func applyParsedInboundRealityClientOpts(p *ParsedClientInbound, raw rawClientIn
 	return nil
 }
 
-func applyParsedInboundTLSAndNone(p *ParsedClientInbound, raw rawClientInboundHints, nodeName string) error {
+func applyParsedInboundTLSAndNone(p *ParsedClientInbound, raw RawClientInboundHints, nodeName string) error {
 	if err := applyParsedInboundTLSSource(p, raw, nodeName); err != nil {
 		return err
 	}
@@ -402,7 +407,7 @@ func applyParsedInboundTLSAndNone(p *ParsedClientInbound, raw rawClientInboundHi
 	return nil
 }
 
-func applyParsedInboundTLSSource(p *ParsedClientInbound, raw rawClientInboundHints, nodeName string) error {
+func applyParsedInboundTLSSource(p *ParsedClientInbound, raw RawClientInboundHints, nodeName string) error {
 	if raw.TLSSNI != "" {
 		if err := ValidateTLSSNI(raw.TLSSNI, "tls_sni"); err != nil {
 			return fmt.Errorf("xray: node %q client_inbound %q: %w", nodeName, p.Tag, err)
@@ -426,7 +431,7 @@ func applyParsedInboundTLSSource(p *ParsedClientInbound, raw rawClientInboundHin
 	return nil
 }
 
-func applyParsedInboundTLSCertPaths(p *ParsedClientInbound, raw rawClientInboundHints, nodeName string) error {
+func applyParsedInboundTLSCertPaths(p *ParsedClientInbound, raw RawClientInboundHints, nodeName string) error {
 	if raw.TLSCertFile != "" {
 		if err := ValidateLocalFilePath(raw.TLSCertFile, "tls_cert_file"); err != nil {
 			return fmt.Errorf("xray: node %q client_inbound %q: %w", nodeName, p.Tag, err)
@@ -452,7 +457,7 @@ func applyParsedInboundTLSCertPaths(p *ParsedClientInbound, raw rawClientInbound
 	return nil
 }
 
-func applyParsedInboundTransport(p *ParsedClientInbound, raw rawClientInboundHints, nodeName string) error {
+func applyParsedInboundTransport(p *ParsedClientInbound, raw RawClientInboundHints, nodeName string) error {
 	if err := applyParsedInboundXHTTP(p, raw, nodeName); err != nil {
 		return err
 	}
@@ -484,7 +489,7 @@ func applyParsedInboundTransport(p *ParsedClientInbound, raw rawClientInboundHin
 	return nil
 }
 
-func applyParsedInboundXHTTP(p *ParsedClientInbound, raw rawClientInboundHints, nodeName string) error {
+func applyParsedInboundXHTTP(p *ParsedClientInbound, raw RawClientInboundHints, nodeName string) error {
 	if raw.XHTTPPath != "" {
 		if err := ValidateXHTTPPath(raw.XHTTPPath, "xhttp_path"); err != nil {
 			return fmt.Errorf("xray: node %q client_inbound %q: %w", nodeName, p.Tag, err)
@@ -511,7 +516,7 @@ func applyParsedInboundXHTTP(p *ParsedClientInbound, raw rawClientInboundHints, 
 		p.XPaddingBytes = raw.XPaddingBytes
 	}
 	if raw.XMux != nil {
-		xmux, err := NormalizeXHTTPXMux(raw.XMux.toSettings())
+		xmux, err := NormalizeXHTTPXMux(raw.XMux.ToSettings())
 		if err != nil {
 			return fmt.Errorf("xray: node %q client_inbound %q: %w", nodeName, p.Tag, err)
 		}
@@ -742,7 +747,12 @@ func CheckInboundCoverPortConflict(nodeName string, inb ResolvedClientInbound, p
 // NodeHasEnabledRealityInbound reports whether n's primary profile, any enabled named client inbound,
 // or any enabled named transit inbound uses REALITY.
 func NodeHasEnabledRealityInbound(n NodeConfig) bool {
-	hints, err := ParseNodeCoreHints(n)
+	return NodeHasEnabledRealityInboundWithResolver(n, nil)
+}
+
+// NodeHasEnabledRealityInboundWithResolver is like NodeHasEnabledRealityInbound using an explicit CoreNodeParserResolver.
+func NodeHasEnabledRealityInboundWithResolver(n NodeConfig, resolve CoreNodeParserResolver) bool {
+	hints, err := ParseNodeCoreHintsWithResolver(n, resolve)
 	if err != nil {
 		return true
 	}
@@ -781,11 +791,16 @@ func hasEnabledRealityInboundList(inbounds []ParsedClientInbound, strict bool) b
 
 // CollectNodeExternalRealityDests returns all non-empty external reality_dest values across primary, client_inbounds, and transit_inbounds.
 func CollectNodeExternalRealityDests(n NodeConfig) []string {
+	return CollectNodeExternalRealityDestsWithResolver(n, nil)
+}
+
+// CollectNodeExternalRealityDestsWithResolver is like CollectNodeExternalRealityDests using an explicit CoreNodeParserResolver.
+func CollectNodeExternalRealityDestsWithResolver(n NodeConfig, resolve CoreNodeParserResolver) []string {
 	var out []string
 	if strings.TrimSpace(n.RealityMode) == RealityModeExternal && strings.TrimSpace(n.RealityDest) != "" {
 		out = append(out, strings.TrimSpace(n.RealityDest))
 	}
-	hints, err := ParseNodeCoreHints(n)
+	hints, err := ParseNodeCoreHintsWithResolver(n, resolve)
 	if err != nil {
 		return out
 	}
@@ -814,8 +829,13 @@ func CollectNodeExternalRealityDests(n NodeConfig) []string {
 
 // EffectiveChainL4TargetPort returns the terminating node listen port for an L4 (HAProxy -> terminating core) chain edge.
 func EffectiveChainL4TargetPort(termNode NodeConfig, chain ChainConfig) (int, error) {
+	return EffectiveChainL4TargetPortWithResolver(termNode, chain, nil)
+}
+
+// EffectiveChainL4TargetPortWithResolver is like EffectiveChainL4TargetPort using an explicit CoreNodeParserResolver.
+func EffectiveChainL4TargetPortWithResolver(termNode NodeConfig, chain ChainConfig, resolve CoreNodeParserResolver) (int, error) {
 	tag := strings.TrimSpace(chain.ClientInboundTag)
-	hints, err := ParseNodeCoreHints(termNode)
+	hints, err := ParseNodeCoreHintsWithResolver(termNode, resolve)
 	if err != nil {
 		return 0, err
 	}

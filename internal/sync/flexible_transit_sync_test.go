@@ -27,6 +27,7 @@ func TestBuildHopProbeTargetRespectsFlexibleTransitAndCDN(t *testing.T) {
 			"transit_transport":"grpc",
 			"transit_port":8455,
 			"transit_security_mode":"tls",
+			"transit_tls_cert_source":"managed_acme",
 			"transit_sni":"tr.tls-exit.example.com",
 			"transit_alpn":["h2"]
 		}`,

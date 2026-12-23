@@ -7,12 +7,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/core"
-	_ "github.com/prorok210/waygate/internal/driver"
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestCompileClusterTopologies(t *testing.T) {
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	ha1 := testHAProxyNode(1, "ha-edge-1", "192.0.2.10", "2001:db8::10", "10.250.0.1", `{"send_proxy_v2":true}`)
 	ha2 := testHAProxyNode(2, "ha-mid-2", "198.51.100.20", "2001:db8::20", "10.250.0.2", `{"send_proxy_v2":true}`)
 	xr1 := testXrayNode(t, 3, "xr-term-3", "203.0.113.30", "2001:db8::30", "10.250.0.3")
@@ -95,7 +95,7 @@ func TestCompileClusterTopologies(t *testing.T) {
 }
 
 func TestCompileClusterFailClosedValidation(t *testing.T) {
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	ha1 := testHAProxyNode(1, "ha-1", "192.0.2.10", "", "10.250.0.1", "")
 	ha2 := testHAProxyNode(2, "ha-2", "198.51.100.20", "", "10.250.0.2", "")
 	xr1 := testXrayNode(t, 3, "xr-1", "203.0.113.30", "", "10.250.0.3")
@@ -167,7 +167,7 @@ func TestCompileClusterFailClosedValidation(t *testing.T) {
 }
 
 func TestCompileClusterCustomTerminatingDriver(t *testing.T) {
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	require.NoError(t, reg.Register(&stubDriver{
 		spec: core.CoreSpec{
 			Type:           "custom-term",
@@ -212,7 +212,7 @@ func TestCompileClusterCustomTerminatingDriver(t *testing.T) {
 func TestCompileClusterCoreTypeNoneInventoryAndFailClosed(t *testing.T) {
 	t.Parallel()
 
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	xrayNode := testXrayNode(t, 1, "exit-1", "198.51.100.10", "", "")
 	noneNode := topology.NodeConfig{
 		ID:         2,
@@ -276,7 +276,7 @@ func TestCompileClusterCoreTypeNoneInventoryAndFailClosed(t *testing.T) {
 }
 
 func TestCompileClusterSNIMuxEntryPortValidation(t *testing.T) {
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 
 	muxNode := testXrayNode(t, 1, "xr-mux", "192.0.2.10", "2001:db8::10", "10.250.0.1")
 	muxNode.ExitSNIMux = true

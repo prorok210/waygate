@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/certs"
-	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
@@ -50,7 +49,7 @@ func (a *mirrorProviderResolverAdapter) ResolveDNSProvider(ctx context.Context, 
 	if a == nil || a.inner == nil {
 		return nil, errors.New("waygated: provider resolver is not configured")
 	}
-	prov, err := a.inner.ResolveProvider(ctx, providerID)
+	prov, err := a.inner.ResolveProviderByID(ctx, providerID)
 	if err != nil {
 		return nil, err
 	}
@@ -72,6 +71,7 @@ func (a *App) buildSubHandler(o *appOptions, subPrefix string, trustedProxies []
 
 	subProvider, err := clustersync.NewSubProvider(clustersync.SubProviderConfig{
 		Store:               a.store,
+		Registry:            a.coreRegistry,
 		SubBaseURL:          a.cfg.SubBaseURL,
 		SubMirrorURLs:       append([]string(nil), a.cfg.SubMirrorURLs...),
 		SubPrefix:           prefix,
@@ -196,6 +196,7 @@ func (a *App) initMirrors(ctx context.Context, o *appOptions, resolveIPs func(co
 		Store:     a.store,
 		Box:       a.box,
 		Clients:   a.agentClientFactory,
+		Registry:  a.coreRegistry,
 		Providers: providerResolver,
 		ACME:      acmeMgr,
 		HasTunnelSession: func(nodeID int64) bool {
@@ -255,7 +256,7 @@ func (a *App) initNodeTLSCerts(providerResolver clustersync.MirrorProviderResolv
 		Clients:   a.agentClientFactory,
 		Providers: providerResolver,
 		ACME:      acmeMgr,
-		Registry:  core.DefaultRegistry(),
+		Registry:  a.coreRegistry,
 		OnCertsUpdated: func(nodeID int64) {
 			if a.sseHub != nil {
 				a.sseHub.PublishNodeTLSCertsUpdated(nodeID, a.clock().Unix())

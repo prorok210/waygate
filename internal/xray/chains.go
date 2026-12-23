@@ -79,15 +79,20 @@ func BuildNodeConfigFromCompiled(state topology.ClusterState, compiled *topology
 	return b.build()
 }
 
-func buildGraphNodeConfig(state topology.ClusterState, nodeName string) (*Config, error) {
+// BuildNodeConfigWithOptions compiles state with explicit topology options and builds an Xray Config.
+func BuildNodeConfigWithOptions(state topology.ClusterState, nodeName string, opts topology.CompileOptions) (*Config, error) {
 	if _, err := topology.FindNode(state.Nodes, nodeName); err != nil {
 		return nil, err
 	}
-	compiled, err := topology.CompileCluster(state, true)
+	compiled, err := topology.CompileClusterWithOptions(state, opts)
 	if err != nil {
 		return nil, err
 	}
 	return BuildNodeConfigFromCompiled(state, &compiled, nodeName)
+}
+
+func buildGraphNodeConfig(state topology.ClusterState, nodeName string) (*Config, error) {
+	return BuildNodeConfigWithOptions(state, nodeName, topology.CompileOptions{RequireGatewayConfig: true})
 }
 
 func buildMinimalFailClosedConfig(apiPort int, domainStrategy string) (*Config, error) {

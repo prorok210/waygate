@@ -82,10 +82,7 @@ func NewNodeTLSCertManager(cfg NodeTLSCertManagerConfig) (*NodeTLSCertManager, e
 	if cfg.Store == nil || cfg.Box == nil {
 		return nil, fmt.Errorf("%w: store and crypto box are required", ErrInvalidConfig)
 	}
-	reg := cfg.Registry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := effectiveCoreRegistry(cfg.Registry)
 
 	var agentResolver certs.NodeAgentResolver
 	if cfg.Clients != nil {

@@ -11,7 +11,7 @@ import (
 	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/prorok210/waygate/internal/core"
-	_ "github.com/prorok210/waygate/internal/driver"
+	"github.com/prorok210/waygate/internal/driver"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/topology"
@@ -20,7 +20,7 @@ import (
 func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
 	t.Parallel()
 
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
@@ -135,7 +135,7 @@ func TestTransitInboundsDescriptorsAndGraphValidation(t *testing.T) {
 func TestCompileClusterAutoTransitInboundPriorityAndFailClosed(t *testing.T) {
 	t.Parallel()
 
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
@@ -332,6 +332,7 @@ func TestSingboxNamedTransitManagedACMERender(t *testing.T) {
 	drv := driversingbox.NewSingboxDriver()
 	rendered, err := drv.Render(core.RenderContext{
 		NodeName: sbExit.Name,
+		Registry: driver.DefaultRegistry(),
 		State: topology.ClusterState{
 			Nodes: []topology.NodeConfig{xrayEntry, sbExit},
 			Chains: []topology.ChainConfig{{
@@ -512,7 +513,7 @@ func TestXrayCoreConfigFromNodePostMergeTransitPortConflicts(t *testing.T) {
 		}`,
 		Enabled: true,
 	}
-	_, err = core.CompileCluster(core.DefaultRegistry(), topology.ClusterState{
+	_, err = core.CompileCluster(driver.DefaultRegistry(), topology.ClusterState{
 		Nodes: []topology.NodeConfig{entryNode},
 		Chains: []topology.ChainConfig{{
 			ID: 71, Name: "c-entry-col", EntryPort: 8445, EgressMode: topology.ChainModeDirect, Enabled: true,

@@ -31,6 +31,16 @@ func CompileSubscriptionTopology(
 	chains []ChainConfig,
 	opts SubscriptionOptions,
 ) (*CompiledSubscriptionTopology, bool) {
+	return CompileSubscriptionTopologyWithResolver(nodes, chains, opts, nil)
+}
+
+// CompileSubscriptionTopologyWithResolver is like CompileSubscriptionTopology using an explicit CoreNodeParserResolver.
+func CompileSubscriptionTopologyWithResolver(
+	nodes []NodeConfig,
+	chains []ChainConfig,
+	opts SubscriptionOptions,
+	resolve CoreNodeParserResolver,
+) (*CompiledSubscriptionTopology, bool) {
 	resolvedOpts, ok := resolveSubscriptionOptions(opts)
 	if !ok {
 		return nil, false
@@ -42,8 +52,8 @@ func CompileSubscriptionTopology(
 		FP:        resolvedOpts.Fingerprint,
 		SpiderX:   resolvedOpts.SpiderX,
 	}
-	nodesByID := indexValidNodesForSub(nodes)
-	activeChainsByID := indexActiveChainsForSub(chains, nodesByID, td)
+	nodesByID := indexValidNodesForSub(nodes, resolve)
+	activeChainsByID := indexActiveChainsForSub(chains, nodesByID, td, resolve)
 	return &CompiledSubscriptionTopology{
 		opts:             resolvedOpts,
 		nodesByID:        nodesByID,
@@ -124,14 +134,26 @@ func BuildSubscriptionEndpointsFromChains(
 	bindings []SubscriptionBinding,
 	opts SubscriptionOptions,
 ) []SubscriptionEndpoint {
-	compiled, ok := CompileSubscriptionTopology(nodes, chains, opts)
+	return BuildSubscriptionEndpointsFromChainsWithResolver(nodes, chains, bindings, opts, nil)
+}
+
+// BuildSubscriptionEndpointsFromChainsWithResolver is like BuildSubscriptionEndpointsFromChains
+// using an explicit CoreNodeParserResolver.
+func BuildSubscriptionEndpointsFromChainsWithResolver(
+	nodes []NodeConfig,
+	chains []ChainConfig,
+	bindings []SubscriptionBinding,
+	opts SubscriptionOptions,
+	resolve CoreNodeParserResolver,
+) []SubscriptionEndpoint {
+	compiled, ok := CompileSubscriptionTopologyWithResolver(nodes, chains, opts, resolve)
 	if !ok {
 		return nil
 	}
 	return compiled.BuildEndpoints(bindings)
 }
 
-func indexValidNodesForSub(nodes []NodeConfig) map[int64]CompiledNode {
+func indexValidNodesForSub(nodes []NodeConfig, resolve CoreNodeParserResolver) map[int64]CompiledNode {
 	nodesByID := make(map[int64]CompiledNode, len(nodes))
 	for _, n := range nodes {
 		if n.ID <= 0 {
@@ -140,7 +162,7 @@ func indexValidNodesForSub(nodes []NodeConfig) map[int64]CompiledNode {
 		if _, dup := nodesByID[n.ID]; dup {
 			continue
 		}
-		vn, err := validateNodeRecordWithOptions(n, CompileOptions{})
+		vn, err := validateNodeRecordWithOptions(n, CompileOptions{ResolveNodeParser: resolve})
 		if err != nil {
 			continue
 		}
@@ -149,7 +171,7 @@ func indexValidNodesForSub(nodes []NodeConfig) map[int64]CompiledNode {
 	return nodesByID
 }
 
-func indexActiveChainsForSub(chains []ChainConfig, nodesByID map[int64]CompiledNode, td TransportDefaults) map[int64]CompiledChain {
+func indexActiveChainsForSub(chains []ChainConfig, nodesByID map[int64]CompiledNode, td TransportDefaults, resolve CoreNodeParserResolver) map[int64]CompiledChain {
 	activeChainsByID := make(map[int64]CompiledChain, len(chains))
 	for _, c := range chains {
 		if c.ID <= 0 || !c.Enabled || c.EgressMode == ChainModeBlackhole {
@@ -158,7 +180,7 @@ func indexActiveChainsForSub(chains []ChainConfig, nodesByID map[int64]CompiledN
 		if c.EgressMode != ChainModeDirect && c.EgressMode != ChainModeGateway {
 			continue
 		}
-		vc, err := validateActiveChain(c, nodesByID, td, CompileOptions{})
+		vc, err := validateActiveChain(c, nodesByID, td, CompileOptions{ResolveNodeParser: resolve})
 		if err != nil {
 			continue
 		}

@@ -1,9 +1,11 @@
-package xray
+package xray_test
 
 import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -14,7 +16,7 @@ import (
 func TestXrayFallbackTransitInboundBalancerAndSharedExitUUID(t *testing.T) {
 	t.Parallel()
 
-	kp, err := GenerateRealityKeypair()
+	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	entry := topology.NodeConfig{
@@ -134,13 +136,13 @@ func TestXrayFallbackTransitInboundBalancerAndSharedExitUUID(t *testing.T) {
 	}
 	stateWithoutFB.Chains = append(stateWithoutFB.Chains, state.Chains[1])
 	stateWithoutFB.Bindings = state.Bindings
-	assert.NotEqual(t, topology.ComputeNodeChainRoutingSig(state, entry.Name), topology.ComputeNodeChainRoutingSig(stateWithoutFB, entry.Name))
+	assert.NotEqual(t, computeNodeChainRoutingSig(state, entry.Name), computeNodeChainRoutingSig(stateWithoutFB, entry.Name))
 }
 
 func TestXrayPreferPlusFallbackTransitInbound(t *testing.T) {
 	t.Parallel()
 
-	kp, err := GenerateRealityKeypair()
+	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 	entry := topology.NodeConfig{
 		ID: 1, Name: "xr-pf-entry", CoreType: topology.CoreTypeXray, Enabled: true,

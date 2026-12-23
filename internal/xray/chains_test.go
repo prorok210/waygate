@@ -1,4 +1,4 @@
-package xray
+package xray_test
 
 import (
 	"encoding/json"
@@ -6,6 +6,8 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+
+	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -33,15 +35,15 @@ func makeUniversalNode(t *testing.T, id int64, name, v4, v6 string) topology.Nod
 	}
 }
 
-func inboundMap(cfg *Config) map[string]InboundConfig {
-	out := make(map[string]InboundConfig, len(cfg.Inbounds))
+func inboundMap(cfg *xray.Config) map[string]xray.InboundConfig {
+	out := make(map[string]xray.InboundConfig, len(cfg.Inbounds))
 	for _, inb := range cfg.Inbounds {
 		out[inb.Tag] = inb
 	}
 	return out
 }
 
-func outboundJSONMap(t *testing.T, cfg *Config) map[string]map[string]any {
+func outboundJSONMap(t *testing.T, cfg *xray.Config) map[string]map[string]any {
 	t.Helper()
 	out := make(map[string]map[string]any, len(cfg.Outbounds))
 	for _, raw := range cfg.Outbounds {
@@ -587,19 +589,19 @@ func TestGraphMultiChainSinglePortCustomPortAndUnusedNode(t *testing.T) {
 	assert.Equal(t, "egress-c4", cfg.Routing.Rules[6].OutboundTag)
 
 	// Routing signature sensitivity: adding user on c1 does NOT change sig; adding user on c2/c3 DOES.
-	sig1 := topology.ComputeNodeChainRoutingSig(state, "entry")
+	sig1 := computeNodeChainRoutingSig(state, "entry")
 	assert.NotEmpty(t, sig1)
 	stateExtraC1 := state
 	stateExtraC1.Bindings = append(append([]topology.SubscriptionBinding(nil), state.Bindings...), topology.SubscriptionBinding{
 		XrayEmail: "dave", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusActive,
 	})
-	assert.Equal(t, sig1, topology.ComputeNodeChainRoutingSig(stateExtraC1, "entry"))
+	assert.Equal(t, sig1, computeNodeChainRoutingSig(stateExtraC1, "entry"))
 
 	stateAddC2 := state
 	stateAddC2.Bindings = append(append([]topology.SubscriptionBinding(nil), state.Bindings...), topology.SubscriptionBinding{
 		XrayEmail: "dave", ChainID: 2, ClientUUID: genUUID(t), Status: topology.UserStatusActive,
 	})
-	assert.NotEqual(t, sig1, topology.ComputeNodeChainRoutingSig(stateAddC2, "entry"))
+	assert.NotEqual(t, sig1, computeNodeChainRoutingSig(stateAddC2, "entry"))
 
 	// Unused node emits minimal fail-closed config and empty BuildInboundUsers.
 	unusedCfg, err := BuildNodeConfig(state, "unused")
@@ -819,7 +821,7 @@ func TestBuildSubscriptionEndpointsFromChains(t *testing.T) {
 		{XrayEmail: "alice", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusDisabled},
 	}
 
-	eps := topology.BuildSubscriptionEndpointsFromChains([]topology.NodeConfig{n1, n2, n3, n4, n5Disabled}, chains, bindings, topology.SubscriptionOptions{})
+	eps := buildSubscriptionEndpointsFromChains([]topology.NodeConfig{n1, n2, n3, n4, n5Disabled}, chains, bindings, topology.SubscriptionOptions{})
 	// Expect:
 	// - Chain 1 (publish_ipv6=false on dual-stack): IPv4 only, Port 443 (even with ExitSNIMux=true)
 	// - Chain 2 (publish_ipv6=true on dual-stack): IPv4 ("c2-pubv6") + IPv6 ("c2-pubv6 (IPv6)"), Port 4443
@@ -939,7 +941,7 @@ func TestGraphDisabledStagingNodeAndWG0OnlyDownstreamHop(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, iuExit)
 
-	eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
+	eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
 	require.Len(t, eps, 1)
 	assert.Equal(t, "192.0.2.10", eps[0].Host)
 	assert.Equal(t, clientUUID, eps[0].ClientUUID)
@@ -957,7 +959,7 @@ func TestGraphDisabledStagingNodeAndWG0OnlyDownstreamHop(t *testing.T) {
 	}
 	_, err = BuildNodeConfig(badEntryState, "wg-exit")
 	require.Error(t, err)
-	assert.Empty(t, topology.BuildSubscriptionEndpointsFromChains(badEntryState.Nodes, badEntryState.Chains, []topology.SubscriptionBinding{
+	assert.Empty(t, buildSubscriptionEndpointsFromChains(badEntryState.Nodes, badEntryState.Chains, []topology.SubscriptionBinding{
 		{XrayEmail: "alice", ChainID: 2, ClientUUID: clientUUID, Status: topology.UserStatusActive},
 	}, topology.SubscriptionOptions{}))
 }
@@ -1639,7 +1641,7 @@ func TestPolymorphicGatewayRoutingSigAndSubscriptions(t *testing.T) {
 		},
 	}
 
-	sigFull := topology.ComputeNodeChainRoutingSig(base, "node-a")
+	sigFull := computeNodeChainRoutingSig(base, "node-a")
 	require.NotEmpty(t, sigFull)
 
 	// Adding user to primary chain must NOT change sig.
@@ -1647,14 +1649,14 @@ func TestPolymorphicGatewayRoutingSigAndSubscriptions(t *testing.T) {
 	extraPrimary.Bindings = append(append([]topology.SubscriptionBinding(nil), base.Bindings...), topology.SubscriptionBinding{
 		XrayEmail: "carol", ChainID: 1, ClientUUID: genUUID(t), Status: topology.UserStatusActive,
 	})
-	assert.Equal(t, sigFull, topology.ComputeNodeChainRoutingSig(extraPrimary, "node-a"))
+	assert.Equal(t, sigFull, computeNodeChainRoutingSig(extraPrimary, "node-a"))
 
 	// decryptSecrets=false parity: nil GatewayConfig with same GatewayID > 0 must yield IDENTICAL sig.
 	noSecrets := base
 	noSecrets.Chains = append([]topology.ChainConfig(nil), base.Chains...)
 	noSecrets.Chains[1].Hops = append([]topology.ChainHopConfig(nil), base.Chains[1].Hops...)
 	noSecrets.Chains[1].Hops[1].GatewayConfig = nil
-	assert.Equal(t, sigFull, topology.ComputeNodeChainRoutingSig(noSecrets, "node-a"))
+	assert.Equal(t, sigFull, computeNodeChainRoutingSig(noSecrets, "node-a"))
 
 	// BuildInboundUsers succeeds with GatewayConfig=nil and GatewayID > 0.
 	iu, err := BuildInboundUsers(noSecrets, "node-a")
@@ -1665,7 +1667,7 @@ func TestPolymorphicGatewayRoutingSigAndSubscriptions(t *testing.T) {
 	// Changing GatewayID or adding another gateway hop on secondary chain MUST change sig.
 	changedGW := noSecrets
 	changedGW.Chains[1].Hops[1].GatewayID = 99
-	assert.NotEqual(t, sigFull, topology.ComputeNodeChainRoutingSig(changedGW, "node-a"))
+	assert.NotEqual(t, sigFull, computeNodeChainRoutingSig(changedGW, "node-a"))
 
 	// When GatewayID == 0 on egress gateway mode, changing GatewayConfig changes sig.
 	egressState1 := topology.ClusterState{
@@ -1679,7 +1681,7 @@ func TestPolymorphicGatewayRoutingSigAndSubscriptions(t *testing.T) {
 	egressState2 := egressState1
 	egressState2.Chains = append([]topology.ChainConfig(nil), egressState1.Chains...)
 	egressState2.Chains[1].GatewayConfig = gw2
-	assert.NotEqual(t, topology.ComputeNodeChainRoutingSig(egressState1, "node-a"), topology.ComputeNodeChainRoutingSig(egressState2, "node-a"))
+	assert.NotEqual(t, computeNodeChainRoutingSig(egressState1, "node-a"), computeNodeChainRoutingSig(egressState2, "node-a"))
 
 	// Subscriptions: valid polymorphic chain emits entry endpoints; invalid [Gw1, Node B] or [Node A, Gw1, Node B(wg0)] excluded.
 	subChains := []topology.ChainConfig{
@@ -1705,7 +1707,7 @@ func TestPolymorphicGatewayRoutingSigAndSubscriptions(t *testing.T) {
 		{XrayEmail: "bob", ChainID: 3, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 		{XrayEmail: "bob", ChainID: 4, ClientUUID: genUUID(t), Status: topology.UserStatusActive},
 	}
-	eps := topology.BuildSubscriptionEndpointsFromChains(base.Nodes, subChains, subBindings, topology.SubscriptionOptions{})
+	eps := buildSubscriptionEndpointsFromChains(base.Nodes, subChains, subBindings, topology.SubscriptionOptions{})
 	require.Len(t, eps, 1)
 	assert.Equal(t, int64(2), eps[0].ChainID)
 	assert.Equal(t, "192.0.2.1", eps[0].Host)
@@ -1717,7 +1719,7 @@ func TestDualStackWildcardAndSingleStackListenerSeparation(t *testing.T) {
 	t2 := genUUID(t)
 	t3 := genUUID(t)
 
-	collectClientTagsFromConfig := func(cfg *Config) []string {
+	collectClientTagsFromConfig := func(cfg *xray.Config) []string {
 		var tags []string
 		for _, inb := range cfg.Inbounds {
 			if inb.Tag == "client" || strings.HasPrefix(inb.Tag, "client-") {
@@ -1943,7 +1945,7 @@ func TestDualStackWildcardAndSingleStackListenerSeparation(t *testing.T) {
 }
 
 func TestTransitListenersPublicAndWG0Coexistence(t *testing.T) {
-	buildExitConfig := func(t *testing.T, wgIP string, families ...string) *Config {
+	buildExitConfig := func(t *testing.T, wgIP string, families ...string) *xray.Config {
 		t.Helper()
 		entry := makeUniversalNode(t, 1, "entry", "192.0.2.10", "2001:db8::10")
 		entry.WGIP = "10.250.0.1"
@@ -2121,23 +2123,6 @@ func TestTransitListenersPublicAndWG0Coexistence(t *testing.T) {
 			{Tag: "transit-wg", Listen: "fd00:db8::2", Port: 8444, Sockopt: &topology.SockoptSettings{V6Only: true}, IsWG0: true},
 		}))
 	})
-}
-
-func TestMarshalFreedomOutboundSchema(t *testing.T) {
-	raw, err := marshalFreedomOutbound("egress-c7")
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"tag":"egress-c7","protocol":"freedom","settings":{},"streamSettings":{"sockopt":{"domainStrategy":"UseIP"}}}`, string(raw))
-
-	var parsed map[string]any
-	require.NoError(t, json.Unmarshal(raw, &parsed))
-	settings := requireMap(t, parsed["settings"])
-	assert.Empty(t, settings, "freedom settings must be empty object without deprecated domainStrategy")
-	ss := requireMap(t, parsed["streamSettings"])
-	assert.NotContains(t, ss, "network")
-	assert.NotContains(t, ss, "security")
-	sockopt := requireMap(t, ss["sockopt"])
-	assert.Equal(t, "UseIP", sockopt["domainStrategy"])
-	assert.Len(t, sockopt, 1)
 }
 
 func TestTransitTransportVisionAndXHTTP(t *testing.T) {
@@ -2434,7 +2419,7 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 		assert.NotContains(t, requireMap(t, requireSlice(t, requireMap(t, requireSlice(t, requireMap(t, exitOut["settings"])["vnext"])[0])["users"])[0]), "flow")
 
 		// Subscriptions follow ClientTransport only, unaffected by TransitTransport.
-		eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
+		eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
 		require.Len(t, eps, 2)
 		assert.Equal(t, "tcp", eps[0].Transport)
 		assert.Equal(t, topology.VLESSFlowVision, eps[0].Flow)
@@ -2481,7 +2466,7 @@ func TestTransitTransportVisionAndXHTTP(t *testing.T) {
 			require.Errorf(t, err, "BuildNodeConfig(entry, %q)", bad)
 			_, err = BuildInboundUsers(state, "entry")
 			require.Errorf(t, err, "BuildInboundUsers(entry, %q)", bad)
-			eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
+			eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
 			assert.Empty(t, eps, "chain targeting node with invalid transit_transport (%q) must not publish endpoints", bad)
 		}
 	})
@@ -2542,7 +2527,7 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 		assert.Equal(t, "client-v4", iu[0].Tag)
 		assert.Equal(t, "client-v6", iu[1].Tag)
 
-		eps := topology.BuildSubscriptionEndpointsFromChains(state443.Nodes, state443.Chains, state443.Bindings, topology.SubscriptionOptions{})
+		eps := buildSubscriptionEndpointsFromChains(state443.Nodes, state443.Chains, state443.Bindings, topology.SubscriptionOptions{})
 		require.Len(t, eps, 1)
 		assert.Equal(t, "192.0.2.10", eps[0].Host)
 		assert.Equal(t, 443, eps[0].Port, "subscription must advertise public port 443, never direct_port")
@@ -2615,11 +2600,11 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 		assert.True(t, foundPrimaryRule, "expected primary routing rule for chain 1 (entry_port 0)")
 
 		// ComputeNodeChainRoutingSig tracks secondary chain (entry_port 443) grouped with entry_port 0.
-		sig := topology.ComputeNodeChainRoutingSig(state, "mux-entry")
+		sig := computeNodeChainRoutingSig(state, "mux-entry")
 		assert.Contains(t, sig, topology.FormatChainUserEmail("bob", 2))
 
 		// Subscription endpoints advertise public port 443 for both entry_port 0 and 443, and 4443 for dedicated port.
-		eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
+		eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
 		require.Len(t, eps, 3)
 		assert.Equal(t, 443, eps[0].Port)
 		assert.Equal(t, 443, eps[1].Port)
@@ -2653,7 +2638,7 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 		assert.Contains(t, err.Error(), "collides with direct_port (8443)")
 		_, err = BuildInboundUsers(stateDefault, "mux-default")
 		require.Error(t, err)
-		assert.Empty(t, topology.BuildSubscriptionEndpointsFromChains(stateDefault.Nodes, stateDefault.Chains, stateDefault.Bindings, topology.SubscriptionOptions{}))
+		assert.Empty(t, buildSubscriptionEndpointsFromChains(stateDefault.Nodes, stateDefault.Chains, stateDefault.Bindings, topology.SubscriptionOptions{}))
 
 		nCustomDirect := makeUniversalNode(t, 2, "mux-custom", "192.0.2.31", "")
 		nCustomDirect.ExitSNIMux = true
@@ -2685,7 +2670,7 @@ func TestSNIMuxEntryPortEquivalenceDeduplicationAndValidation(t *testing.T) {
 }
 
 func TestRegularNodeEntryPort0And443Normalization(t *testing.T) {
-	collectClientTags := func(cfg *Config) []string {
+	collectClientTags := func(cfg *xray.Config) []string {
 		var tags []string
 		for _, inb := range cfg.Inbounds {
 			if inb.Tag == "client" || strings.HasPrefix(inb.Tag, "client-") {
@@ -2841,10 +2826,10 @@ func TestRegularNodeEntryPort0And443Normalization(t *testing.T) {
 				assert.Equal(t, tc.expectedTag, iu[0].Tag)
 				require.Len(t, iu[0].Users, 2)
 
-				sig := topology.ComputeNodeChainRoutingSig(state, nEntry.Name)
+				sig := computeNodeChainRoutingSig(state, nEntry.Name)
 				assert.Contains(t, sig, topology.FormatChainUserEmail("bob", 2))
 
-				eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
+				eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
 				require.Len(t, eps, 2)
 				assert.Equal(t, 443, eps[0].Port)
 				assert.Equal(t, 443, eps[1].Port)

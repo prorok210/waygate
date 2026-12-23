@@ -137,13 +137,23 @@ type BalancerPlan struct {
 	Tolerance int
 }
 
-// BuildSingboxNodePlan validates cluster state and builds a deterministic CompiledNodePlan for nodeName.
 // BuildSingboxNodePlan compiles cluster state and builds the sing-box node plan for nodeName.
 func BuildSingboxNodePlan(state topology.ClusterState, nodeName string) (*CompiledNodePlan, error) {
+	return BuildSingboxNodePlanWithOptions(state, nodeName, topology.CompileOptions{
+		RequireGatewayConfig: true,
+		ResolveNodeParser:    NewParserResolver(),
+	})
+}
+
+// BuildSingboxNodePlanWithOptions compiles cluster state with explicit CompileOptions and builds the sing-box node plan for nodeName.
+func BuildSingboxNodePlanWithOptions(state topology.ClusterState, nodeName string, opts topology.CompileOptions) (*CompiledNodePlan, error) {
 	if _, err := topology.FindNode(state.Nodes, nodeName); err != nil {
 		return nil, err
 	}
-	compiled, err := topology.CompileCluster(state, true)
+	if opts.ResolveNodeParser == nil {
+		opts.ResolveNodeParser = NewParserResolver()
+	}
+	compiled, err := topology.CompileClusterWithOptions(state, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -158,14 +168,14 @@ func BuildSingboxNodePlanFromCompiled(state topology.ClusterState, compiled *top
 	}
 	vn, ok := compiled.NodeByName(nodeName)
 	if !ok {
-		return nil, fmt.Errorf("xray: node %q not found", nodeName)
+		return nil, fmt.Errorf("singbox: node %q not found", nodeName)
 	}
 	if vn.CoreType != topology.CoreTypeSingbox {
-		return nil, fmt.Errorf("xray: node %q uses core_type %q (not singbox)", vn.Cfg.Name, vn.CoreType)
+		return nil, fmt.Errorf("singbox: node %q uses core_type %q (not singbox)", vn.Cfg.Name, vn.CoreType)
 	}
 	cfg, err := ParseSingboxCoreConfig(vn.Cfg.CoreConfigJSON)
 	if err != nil {
-		return nil, fmt.Errorf("xray: node %q: %w", vn.Cfg.Name, err)
+		return nil, fmt.Errorf("singbox: node %q: %w", vn.Cfg.Name, err)
 	}
 
 	plan := &CompiledNodePlan{

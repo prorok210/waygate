@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/prorok210/waygate/internal/driver"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/xray"
@@ -239,7 +240,10 @@ func TestSingboxAnyTLSTransitCrossCoreAndPlan(t *testing.T) {
 				},
 			}},
 		}
-		_, err := driversingbox.BuildSingboxNodePlan(primaryState, sbExit.Name)
+		_, err := driversingbox.BuildSingboxNodePlanWithOptions(primaryState, sbExit.Name, topology.CompileOptions{
+			RequireGatewayConfig: true,
+			ResolveNodeParser:    driver.DefaultRegistry().NodeParserResolver(),
+		})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "anytls")
 
@@ -262,7 +266,10 @@ func TestSingboxAnyTLSTransitCrossCoreAndPlan(t *testing.T) {
 				},
 			},
 		}}
-		_, err = driversingbox.BuildSingboxNodePlan(fallbackState, sbExit.Name)
+		_, err = driversingbox.BuildSingboxNodePlanWithOptions(fallbackState, sbExit.Name, topology.CompileOptions{
+			RequireGatewayConfig: true,
+			ResolveNodeParser:    driver.DefaultRegistry().NodeParserResolver(),
+		})
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "anytls")
 	})

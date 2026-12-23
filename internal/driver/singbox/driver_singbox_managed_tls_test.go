@@ -10,13 +10,13 @@ import (
 	"github.com/prorok210/waygate/internal/proto"
 
 	"github.com/prorok210/waygate/internal/core"
-	_ "github.com/prorok210/waygate/internal/driver"
+	"github.com/prorok210/waygate/internal/driver"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestSingboxDriverManagedACMETLSDescriptorsSpecsAndRender(t *testing.T) {
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	drv, err := reg.Resolve(core.CoreTypeSingbox)
 	require.NoError(t, err)
 

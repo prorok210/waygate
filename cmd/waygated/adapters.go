@@ -6,12 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"strings"
-	"sync"
 	"time"
 
-	"github.com/prorok210/waygate/internal/auth"
-	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/metrics"
@@ -30,7 +26,7 @@ var (
 
 	_ server.NodeController          = (*cluster.NodeController)(nil)
 	_ server.SubPreviewer            = (*subpreview.Previewer)(nil)
-	_ server.IPService               = (*ipServiceAdapter)(nil)
+	_ server.IPService               = (*cluster.IPService)(nil)
 	_ server.GatewayService          = (*chains.GatewayService)(nil)
 	_ server.ChainService            = (*chains.Service)(nil)
 	_ server.NotifyTester            = (*notify.TelegramBot)(nil)
@@ -39,7 +35,8 @@ var (
 	_ metrics.AlertStore             = (*cluster.MetricsStore)(nil)
 	_ notify.StatusProvider          = (*telegramStatusProvider)(nil)
 	_ ipmgmt.CheckStore              = (*ipCheckStoreAdapter)(nil)
-	_ server.ProviderResolver        = (*serverProviderResolverAdapter)(nil)
+	_ server.ProviderResolver        = (*ipProviderResolverAdapter)(nil)
+	_ cluster.ProviderByIDResolver   = (*ipProviderResolverAdapter)(nil)
 )
 
 // telegramStatusProvider supplies strictly read-only cluster status views for Telegram commands.
@@ -145,7 +142,7 @@ func (p *telegramStatusProvider) buildNodeSummary(ctx context.Context, n store.N
 		XrayUp:          xrayUp,
 		TransitOK:       transitOK,
 		TransitDegraded: transitDegraded,
-		IPHealthy:       p.isNodeIPHealthy(ctx, n),
+		IPHealthy:       clustersync.IsNodeIPHealthy(ctx, p.store, &n),
 		CPUPct:          sample.CPUPct,
 		MemUsedPct:      calcMemUsedPct(sample, hasSample),
 		DiskUsedPct:     sample.DiskUsedPct,
@@ -165,14 +162,6 @@ func resolveLiveNodeTransitStatus(
 		}
 	}
 	return reachable && xrayUp, false, ""
-}
-
-func (p *telegramStatusProvider) isNodeIPHealthy(ctx context.Context, n store.Node) bool {
-	return isNodeIPHealthyWithStore(ctx, p.store, n)
-}
-
-func isNodeIPHealthyWithStore(ctx context.Context, st *store.Store, n store.Node) bool {
-	return clustersync.IsNodeIPHealthy(ctx, st, &n)
 }
 
 func calcMemUsedPct(sample store.MetricSample, hasSample bool) float64 {
@@ -231,7 +220,7 @@ type ipProviderResolverAdapter struct {
 	opts       []ipmgmt.ProviderOption
 }
 
-func (a *ipProviderResolverAdapter) ResolveProvider(ctx context.Context, providerID int64) (ipmgmt.Provider, error) {
+func (a *ipProviderResolverAdapter) ResolveProviderByID(ctx context.Context, providerID int64) (ipmgmt.Provider, error) {
 	p, err := a.store.GetProviderByID(ctx, providerID)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
@@ -239,10 +228,10 @@ func (a *ipProviderResolverAdapter) ResolveProvider(ctx context.Context, provide
 		}
 		return nil, err
 	}
-	return a.ResolveProviderRecord(ctx, *p)
+	return a.ResolveProvider(ctx, *p)
 }
 
-func (a *ipProviderResolverAdapter) ResolveProviderRecord(ctx context.Context, p store.Provider) (ipmgmt.Provider, error) {
+func (a *ipProviderResolverAdapter) ResolveProvider(ctx context.Context, p store.Provider) (ipmgmt.Provider, error) {
 	cfgMap := map[string]string{}
 	if p.ConfigEnc != "" {
 		if a.box == nil {
@@ -274,123 +263,6 @@ func (a *ipProviderResolverAdapter) ResolveProviderConfig(ctx context.Context, k
 	return ipmgmt.NewProvider(kind, cfgMap, opts...)
 }
 
-type serverProviderResolverAdapter struct {
-	inner *ipProviderResolverAdapter
-}
-
-func (a *serverProviderResolverAdapter) ResolveProvider(ctx context.Context, p store.Provider) (ipmgmt.Provider, error) {
-	if a == nil || a.inner == nil {
-		return nil, errors.New("waygated: provider resolver is not configured")
-	}
-	return a.inner.ResolveProviderRecord(ctx, p)
-}
-
-func (a *serverProviderResolverAdapter) ResolveProviderConfig(ctx context.Context, kind string, cfgMap map[string]string) (ipmgmt.Provider, error) {
-	if a == nil || a.inner == nil {
-		return nil, errors.New("waygated: provider resolver is not configured")
-	}
-	return a.inner.ResolveProviderConfig(ctx, kind, cfgMap)
-}
-
-// ipServiceAdapter implements internal/server.IPService backed by ipmgmt.Monitor & DNS providers.
-type ipServiceAdapter struct {
-	store     *store.Store
-	box       *crypto.Box
-	monitor   *ipmgmt.Monitor
-	providers *ipProviderResolverAdapter
-	audit     *auth.AuditLogger
-
-	nodeOpsMu sync.Mutex
-	nodeBusy  map[int64]bool
-}
-
-func (s *ipServiceAdapter) RunChecks(ctx context.Context, nodeID int64) ([]store.IPCheck, error) {
-	results, err := s.executeIPChecks(ctx, nodeID)
-	if err != nil {
-		return nil, err
-	}
-	return s.attachIPCheckIDs(ctx, results), nil
-}
-
-func (s *ipServiceAdapter) executeIPChecks(ctx context.Context, nodeID int64) ([]ipmgmt.CheckResult, error) {
-	if nodeID > 0 {
-		n, err := s.store.GetNodeByID(ctx, nodeID)
-		if err != nil {
-			return nil, err
-		}
-		chains, err := s.store.ListChainsUsingNode(ctx, nodeID, true)
-		if err != nil {
-			return nil, err
-		}
-		allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
-		if err != nil {
-			return nil, err
-		}
-		return s.monitor.CheckNode(ctx, toMonitoredNodeWithCluster(*n, chains, allNodes, true))
-	}
-	nodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
-	if err != nil {
-		return nil, err
-	}
-	chains, err := s.store.ListChains(ctx)
-	if err != nil {
-		return nil, err
-	}
-	monitored := make([]ipmgmt.MonitoredNode, 0, len(nodes))
-	for _, n := range nodes {
-		monitored = append(monitored, toMonitoredNodeWithCluster(n, chains, nodes, false))
-	}
-	return s.monitor.RunOnce(ctx, monitored)
-}
-
-func (s *ipServiceAdapter) attachIPCheckIDs(ctx context.Context, results []ipmgmt.CheckResult) []store.IPCheck {
-	queryLimit := max(len(results)*2, 50)
-	latestByNode := make(map[int64][]store.IPCheck)
-	matchedIDs := make(map[int64]bool, len(results))
-	out := make([]store.IPCheck, 0, len(results))
-	for _, res := range results {
-		row := store.IPCheck{
-			NodeID:    res.NodeID,
-			IP:        res.IP,
-			Family:    res.Family,
-			Port:      res.Port,
-			OK:        res.OK,
-			RTTMs:     res.RTTMs,
-			Detail:    res.Detail,
-			CheckedAt: res.CheckedAt,
-		}
-		cached, ok := latestByNode[res.NodeID]
-		if !ok {
-			if recent, lErr := s.store.ListIPChecks(ctx, res.NodeID, queryLimit); lErr == nil {
-				cached = recent
-			}
-			latestByNode[res.NodeID] = cached
-		}
-		if matchedID := matchPersistedIPCheckID(cached, matchedIDs, row); matchedID > 0 {
-			row.ID = matchedID
-			matchedIDs[matchedID] = true
-		}
-		out = append(out, row)
-	}
-	return out
-}
-
-func matchPersistedIPCheckID(cached []store.IPCheck, matchedIDs map[int64]bool, row store.IPCheck) int64 {
-	for _, c := range cached {
-		if !matchedIDs[c.ID] && c.IP == row.IP && c.Family == row.Family && c.Port == row.Port && c.CheckedAt.Equal(row.CheckedAt) {
-			return c.ID
-		}
-	}
-	for _, c := range cached {
-		if !matchedIDs[c.ID] && c.IP == row.IP && c.Family == row.Family && c.Port == row.Port {
-			return c.ID
-		}
-	}
-	return 0
-}
-
-// Conversion & shared helper functions.
-
 func latestNodeMetricSample(ctx context.Context, st *store.Store, nodeID int64) (store.MetricSample, bool) {
 	sample, err := st.GetLatestMetricSample(ctx, nodeID)
 	if err != nil || sample == nil {
@@ -399,62 +271,17 @@ func latestNodeMetricSample(ctx context.Context, st *store.Store, nodeID int64) 
 	return *sample, true
 }
 
-// ResolveNodeProbePorts returns the deduplicated sorted public entry ports that
-// nodeID exposes across enabled, non-blackhole chains where it serves as hop 0.
-// Chains with entry_port == 0 map to ipmgmt.DefaultProbePort (443) even when the
-// node uses exit_sni_mux, never DirectPort (8443) or TransitPort (8444).
-func ResolveNodeProbePorts(nodeID int64, chains []store.Chain) []int {
-	return clustersync.ResolveNodeProbePorts(nodeID, chains)
-}
-
 func toMonitoredNodeWithChains(n store.Node, chains []store.Chain, forceEnabled bool) ipmgmt.MonitoredNode {
-	return toMonitoredNodeWithCluster(n, chains, nil, forceEnabled)
+	return cluster.ToMonitoredNodeWithCluster(n, chains, nil, forceEnabled)
 }
 
 func toMonitoredNodeWithCluster(n store.Node, chains []store.Chain, allNodes []store.Node, forceEnabled bool) ipmgmt.MonitoredNode {
-	enabled := n.Enabled
-	if forceEnabled {
-		enabled = true
-	}
-	coreType := strings.ToLower(strings.TrimSpace(n.CoreType))
-	if coreType == core.CoreTypeNone {
-		return ipmgmt.MonitoredNode{
-			ID:         n.ID,
-			Name:       n.Name,
-			CoreType:   core.CoreTypeNone,
-			PublicIPv4: n.PublicIPv4,
-			PublicIPv6: n.PublicIPv6,
-			ChainAware: true,
-			Enabled:    enabled,
-		}
-	}
-	targets := clustersync.ResolveNodeProbeTargets(n, chains, allNodes)
-	ports := make([]int, 0, len(targets))
-	portTargets := make([]ipmgmt.PortProbeTarget, 0, len(targets))
-	for _, t := range targets {
-		ports = append(ports, t.Port)
-		portTargets = append(portTargets, ipmgmt.PortProbeTarget{
-			Port: t.Port,
-			SNI:  t.SNI,
-		})
-	}
-	primaryPort := 0
-	if len(ports) > 0 {
-		primaryPort = ports[0]
-	}
-	return ipmgmt.MonitoredNode{
-		ID:          n.ID,
-		Name:        n.Name,
-		CoreType:    coreType,
-		PublicIPv4:  n.PublicIPv4,
-		PublicIPv6:  n.PublicIPv6,
-		Port:        primaryPort,
-		Ports:       ports,
-		PortTargets: portTargets,
-		ChainAware:  true,
-		SNI:         n.RealitySNI,
-		Enabled:     enabled,
-	}
+	return cluster.ToMonitoredNodeWithCluster(n, chains, allNodes, forceEnabled)
+}
+
+// ResolveNodeProbePorts delegates to clustersync.ResolveNodeProbePorts.
+func ResolveNodeProbePorts(nodeID int64, chains []store.Chain) []int {
+	return clustersync.ResolveNodeProbePorts(nodeID, chains)
 }
 
 func cloneInt64Ptr(p *int64) *int64 {

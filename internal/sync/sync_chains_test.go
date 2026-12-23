@@ -19,6 +19,7 @@ import (
 
 	"github.com/prorok210/waygate/internal/agent"
 	"github.com/prorok210/waygate/internal/crypto"
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
@@ -845,8 +846,9 @@ func TestPolymorphicGatewayChainReconcileAndRoutingSigParity(t *testing.T) {
 	require.NoError(t, err)
 	loadedFalse, err := syncer.loadClusterState(ctx, false, 0)
 	require.NoError(t, err)
-	sigTrue := topology.ComputeNodeChainRoutingSig(loadedTrue.state, nEntry.Name)
-	sigFalse := topology.ComputeNodeChainRoutingSig(loadedFalse.state, nEntry.Name)
+	sigOpts := topology.CompileOptions{ResolveNodeParser: driver.DefaultRegistry().NodeParserResolver()}
+	sigTrue := topology.ComputeNodeChainRoutingSigWithOptions(loadedTrue.state, nEntry.Name, sigOpts)
+	sigFalse := topology.ComputeNodeChainRoutingSigWithOptions(loadedFalse.state, nEntry.Name, sigOpts)
 	assert.NotEmpty(t, sigTrue)
 	assert.Equal(t, sigTrue, sigFalse)
 

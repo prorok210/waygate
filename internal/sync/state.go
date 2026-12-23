@@ -31,6 +31,7 @@ type loadedCluster struct {
 	nodeContexts   map[int64]core.NodeContext
 	compiled       *topology.CompiledCluster
 	haproxyMirrors map[int64]core.HAProxyMirrorConfig
+	registry       *core.Registry
 }
 
 func (lc *loadedCluster) nodeChainRoutingSig(nodeName string) string {
@@ -40,14 +41,22 @@ func (lc *loadedCluster) nodeChainRoutingSig(nodeName string) string {
 	if lc.compiled != nil {
 		return lc.compiled.NodeChainRoutingSig(nodeName)
 	}
-	return topology.ComputeNodeChainRoutingSig(lc.state, nodeName)
+	return topology.ComputeNodeChainRoutingSigWithOptions(lc.state, nodeName, topology.CompileOptions{
+		ResolveNodeParser: effectiveCoreRegistry(lc.registry).NodeParserResolver(),
+	})
 }
 
 func (lc *loadedCluster) buildInboundUsers(nodeName string) ([]topology.InboundUserList, error) {
 	if lc != nil && lc.compiled != nil {
 		return lc.compiled.BuildNodeInboundUsers(nodeName)
 	}
-	return xray.BuildInboundUsers(lc.state, nodeName)
+	var reg *core.Registry
+	if lc != nil {
+		reg = lc.registry
+	}
+	return xray.BuildInboundUsersWithOptions(lc.state, nodeName, topology.CompileOptions{
+		ResolveNodeParser: effectiveCoreRegistry(reg).NodeParserResolver(),
+	})
 }
 
 type dnsValidationMode uint8
@@ -144,6 +153,7 @@ func (s *ClusterSyncer) buildLoadedClusterFromSnapshot(ctx context.Context, snap
 		nodeContexts:   nodeContexts,
 		compiled:       compiled,
 		haproxyMirrors: buildHAProxyMirrorsMap(snap.Mirrors, s.effectiveHAProxyMirrorPort()),
+		registry:       s.effectiveRegistry(),
 	}, nil
 }
 
@@ -152,10 +162,7 @@ func (s *ClusterSyncer) compileLoadedClusterOnce(
 	nodeContexts map[int64]core.NodeContext,
 	opts loadClusterOpts,
 ) (*topology.CompiledCluster, error) {
-	reg := s.registry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := s.effectiveRegistry()
 	// Sync structured core_config_json into legacy NodeConfig fields ONCE per cluster snapshot
 	// so every node render hits the O(1) CompiledCluster fast-path without O(N^2) JSON re-marshaling.
 	syncedNodes := make([]topology.NodeConfig, len(state.Nodes))
@@ -581,13 +588,13 @@ func (s *ClusterSyncer) maybeDecryptNodeKey(
 	coreType := normalizeNodeCoreType(n.CoreType)
 	configMode := normalizeNodeConfigMode(n.ConfigMode)
 	if n.RealityPrivateKeyEnc == "" {
-		if isUnconfiguredInitialCoreSwitchNode(n) {
+		if isUnconfiguredInitialCoreSwitchNode(s.effectiveRegistry(), n) {
 			if allowUnconfigured {
 				return "", nil
 			}
 			return "", fmt.Errorf("sync: node %q missing encrypted reality private key", n.Name)
 		}
-		if (coreType == core.CoreTypeXray || coreType == core.CoreTypeSingbox) && configMode != core.ConfigModeRaw && nodeRequiresRealityPrivateKeyForCore(coreType, n.CoreConfigJSON) {
+		if (coreType == core.CoreTypeXray || coreType == core.CoreTypeSingbox) && configMode != core.ConfigModeRaw && nodeRequiresRealityPrivateKeyForCore(s.effectiveRegistry(), coreType, n.CoreConfigJSON) {
 			return "", fmt.Errorf("sync: node %q missing encrypted reality private key", n.Name)
 		}
 		return "", nil
@@ -599,11 +606,11 @@ func (s *ClusterSyncer) maybeDecryptNodeKey(
 	return plainKey, nil
 }
 
-func nodeRequiresRealityPrivateKeyForCore(coreType, coreConfigJSON string) bool {
-	return topology.NodeHasEnabledRealityInbound(topology.NodeConfig{
+func nodeRequiresRealityPrivateKeyForCore(reg *core.Registry, coreType, coreConfigJSON string) bool {
+	return topology.NodeHasEnabledRealityInboundWithResolver(topology.NodeConfig{
 		CoreType:       coreType,
 		CoreConfigJSON: coreConfigJSON,
-	})
+	}, effectiveCoreRegistry(reg).NodeParserResolver())
 }
 
 func (s *ClusterSyncer) maybeDecryptNodeTemplate(n store.Node, decryptSecrets bool, onlyNodeID int64) (string, bool, error) {
@@ -637,7 +644,7 @@ func (s *ClusterSyncer) validateExternalRealityDests(
 		if !needValidate {
 			continue
 		}
-		for _, dest := range topology.CollectNodeExternalRealityDests(nc) {
+		for _, dest := range topology.CollectNodeExternalRealityDestsWithResolver(nc, s.effectiveRegistry().NodeParserResolver()) {
 			resolver, err := s.externalDestResolver(dest, dnsMode)
 			if err == nil {
 				err = topology.ValidateExternalDestWithResolver(ctx, dest, clusterIPs, resolver)
@@ -827,7 +834,8 @@ func derefInt64(p *int64) int64 {
 // encrypted private key digest, cluster transport defaults, active chain topology,
 // and HAProxy SNI mirror domains touching the node). Its output is invariant to decryptSecrets
 // so RestartNode and SyncUsersLive can reliably detect structural drift without decrypting secrets.
-func computeNodeStructuralSigWithMirrors(
+func computeNodeStructuralSigWithMirrorsAndRegistry(
+	reg *core.Registry,
 	node store.Node,
 	state topology.ClusterState,
 	chainRoutingSig string,
@@ -883,12 +891,12 @@ func computeNodeStructuralSigWithMirrors(
 	writeField("xpadding_bytes", strings.TrimSpace(state.XPaddingBytes))
 	writeField("fingerprint", strings.TrimSpace(state.Fingerprint))
 	writeField("chain_routing_sig", chainRoutingSig)
-	writeOptionalNodeSigExtras(writeField, node, haMirrors)
+	writeOptionalNodeSigExtras(reg, writeField, node, haMirrors)
 	writeRelevantChainTopologySig(writeField, node.ID, state)
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-func writeOptionalNodeSigExtras(writeField func(string, string), node store.Node, haMirrors core.HAProxyMirrorConfig) {
+func writeOptionalNodeSigExtras(reg *core.Registry, writeField func(string, string), node store.Node, haMirrors core.HAProxyMirrorConfig) {
 	if len(haMirrors.Domains) > 0 {
 		domains := append([]string(nil), haMirrors.Domains...)
 		sort.Strings(domains)
@@ -900,7 +908,7 @@ func writeOptionalNodeSigExtras(writeField func(string, string), node store.Node
 	}
 	nc := core.NodeContextFromNode(storeNodeToXrayNodeConfig(node))
 	nc.BuildTags = singboxBuildTagsFromNode(node)
-	for _, field := range core.ResolveStructuralSigExtras(nil, nc) {
+	for _, field := range core.ResolveStructuralSigExtras(effectiveCoreRegistry(reg), nc) {
 		writeField(field.Key, field.Value)
 	}
 }

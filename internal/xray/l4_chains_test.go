@@ -1,4 +1,4 @@
-package xray
+package xray_test
 
 import (
 	"testing"
@@ -123,7 +123,7 @@ func TestL4AwareChainsHAProxyToXrayAndMultiHop(t *testing.T) {
 	assert.Contains(t, exitOuts, "egress-c11")
 
 	// 3. Subscription endpoints: Host/Port from hop 0 (ha-entry), crypto/transport/XMux from terminatingHop (xr-term).
-	eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
+	eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
 	require.Len(t, eps, 4) // 2 chains * (IPv4 + PublishIPv6)
 
 	// Chain 10 IPv4 endpoint

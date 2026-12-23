@@ -7,12 +7,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/core"
-	_ "github.com/prorok210/waygate/internal/driver"
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/topology"
 )
 
 func TestXrayDriverManagedACMETLSValidationAndDescriptors(t *testing.T) {
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	drv, err := reg.Resolve(core.CoreTypeXray)
 	require.NoError(t, err)
 

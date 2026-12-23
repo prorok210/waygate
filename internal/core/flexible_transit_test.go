@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/core"
-	_ "github.com/prorok210/waygate/internal/driver"
+	"github.com/prorok210/waygate/internal/driver"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/topology"
@@ -53,7 +53,7 @@ func TestXrayDriverFlexibleTransitProjectionAndValidation(t *testing.T) {
 func TestSingboxXrayFlexibleTransitRenderInterop(t *testing.T) {
 	t.Parallel()
 
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	sbEntry := topology.NodeConfig{
 		ID: 1, Name: "sb-entry", Enabled: true, CoreType: core.CoreTypeSingbox,
 		PublicIPv4: "198.51.100.1", PublicDomain: "sb.example.com",
@@ -86,10 +86,10 @@ func TestSingboxXrayFlexibleTransitRenderInterop(t *testing.T) {
 			},
 		}},
 	}
-	_, err := core.CompileCluster(reg, state, false)
+	compiled, err := core.CompileCluster(reg, state, false)
 	require.NoError(t, err)
 
-	sbRendered, err := driversingbox.NewSingboxDriver().Render(core.RenderContext{State: state, NodeName: "sb-entry"})
+	sbRendered, err := driversingbox.NewSingboxDriver().Render(core.RenderContext{State: state, NodeName: "sb-entry", Compiled: compiled, Registry: reg})
 	require.NoError(t, err)
 	wire := string(sbRendered.WireConfig)
 	assert.Contains(t, wire, `"server": "cdn.exit.example.com"`)
@@ -98,7 +98,7 @@ func TestSingboxXrayFlexibleTransitRenderInterop(t *testing.T) {
 	assert.Contains(t, wire, `"Host": "ws.exit.example.com"`)
 	assert.Contains(t, wire, `"ipv4_only"`)
 
-	xrayRendered, err := driverxray.NewXrayDriver().Render(core.RenderContext{State: state, NodeName: "xray-exit"})
+	xrayRendered, err := driverxray.NewXrayDriver().Render(core.RenderContext{State: state, NodeName: "xray-exit", Compiled: compiled, Registry: reg})
 	require.NoError(t, err)
 	assert.Contains(t, string(xrayRendered.WireConfig), `"listen": "127.0.0.1"`)
 	assert.Contains(t, string(xrayRendered.WireConfig), `"security": "none"`)

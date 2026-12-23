@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/core"
-	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/topology"
@@ -36,10 +35,11 @@ func (c *Service) prepareAndValidateChain(ctx context.Context, chain *store.Chai
 	if err != nil {
 		return fmt.Errorf("load cluster snapshot for chain validation: %w", err)
 	}
-	return prepareAndValidateChainWithSnapshot(snap, chain, nil)
+	return prepareAndValidateChainWithSnapshotWithRegistry(c.effectiveRegistry(), snap, chain, nil)
 }
 
-func prepareAndValidateChainWithSnapshot(snap *store.ClusterSnapshot, chain, prev *store.Chain) error {
+func prepareAndValidateChainWithSnapshotWithRegistry(reg *core.Registry, snap *store.ClusterSnapshot, chain, prev *store.Chain) error {
+	reg = effectiveRegistry(reg)
 	if chain == nil {
 		return fmt.Errorf("%w: chain is required", store.ErrInvalidInput)
 	}
@@ -78,7 +78,7 @@ func prepareAndValidateChainWithSnapshot(snap *store.ClusterSnapshot, chain, pre
 	var prevNode *store.Node
 	for i := range hops {
 		prevIsGateway := i > 0 && hops[i-1].IsGateway()
-		curNode, err := validateAndNormalizeSingleHopFromSnapshot(nodeByID, gwByID, chain, i, &hops[i], prevIsGateway, prevNode, seenNodes, seenGateways)
+		curNode, err := validateAndNormalizeSingleHopFromSnapshot(reg, nodeByID, gwByID, chain, i, &hops[i], prevIsGateway, prevNode, seenNodes, seenGateways)
 		if err != nil {
 			return err
 		}
@@ -86,7 +86,7 @@ func prepareAndValidateChainWithSnapshot(snap *store.ClusterSnapshot, chain, pre
 	}
 
 	chain.Hops = hops
-	return validateCandidateChainGraphInSnapshot(snap.Nodes, snap.Chains, chain)
+	return validateCandidateChainGraphInSnapshotWithRegistry(reg, snap.Nodes, snap.Chains, chain)
 }
 
 func indexNodesByID(nodes []store.Node) map[int64]store.Node {
@@ -106,6 +106,7 @@ func indexGatewaysByID(gateways []store.ExternalGateway) map[int64]store.Externa
 }
 
 func validateAndNormalizeSingleHopFromSnapshot(
+	reg *core.Registry,
 	nodeByID map[int64]store.Node,
 	gwByID map[int64]store.ExternalGateway,
 	chain *store.Chain,
@@ -130,7 +131,7 @@ func validateAndNormalizeSingleHopFromSnapshot(
 	if kind == store.ChainHopKindGateway {
 		return nil, validateAndNormalizeGatewayHopFromSnapshot(gwByID, chain, h, seenGateways)
 	}
-	return validateAndNormalizeNodeHopFromSnapshot(nodeByID, chain, idx, h, prevIsGateway, prevNode, seenNodes)
+	return validateAndNormalizeNodeHopFromSnapshot(reg, nodeByID, chain, idx, h, prevIsGateway, prevNode, seenNodes)
 }
 
 func resolveChainHopKind(h *store.ChainHop) (string, error) {
@@ -193,6 +194,7 @@ func validateAndNormalizeGatewayHopFromSnapshot(
 }
 
 func validateAndNormalizeNodeHopFromSnapshot(
+	reg *core.Registry,
 	nodeByID map[int64]store.Node,
 	chain *store.Chain,
 	idx int,
@@ -231,7 +233,7 @@ func validateAndNormalizeNodeHopFromSnapshot(
 		return nil, err
 	}
 	h.FallbackTransitInboundTag = normFBTag
-	tf, err := validateNodeHopTransit(prevNode, n, idx, h.TransitFamily, h.TransitInboundTag, h.FallbackTransitInboundTag, prevIsGateway, chain.Enabled)
+	tf, err := validateNodeHopTransit(reg, prevNode, n, idx, h.TransitFamily, h.TransitInboundTag, h.FallbackTransitInboundTag, prevIsGateway, chain.Enabled)
 	if err != nil {
 		return nil, err
 	}
@@ -250,12 +252,12 @@ func validateAndNormalizeNodeHopFromSnapshot(
 	return &n, nil
 }
 
-func validateCandidateChainGraphInSnapshot(allNodes []store.Node, allChains []store.Chain, chain *store.Chain) error {
+func validateCandidateChainGraphInSnapshotWithRegistry(reg *core.Registry, allNodes []store.Node, allChains []store.Chain, chain *store.Chain) error {
 	if chain == nil || chain.EgressMode == topology.ChainModeBlackhole {
 		return nil
 	}
 
-	reg := core.DefaultRegistry()
+	reg = effectiveRegistry(reg)
 	nodeConfigs := buildValidationNodeConfigs(allNodes, chain.Enabled)
 	candID := nextCandidateChainID(chain.ID, allChains)
 
@@ -423,14 +425,14 @@ func storeChainToXrayChain(c store.Chain) topology.ChainConfig {
 	return cc
 }
 
-func effectiveL4TargetPortForInbound(entryPort int, clientInboundTag string, to store.Node) int {
+func effectiveL4TargetPortForInbound(reg *core.Registry, entryPort int, clientInboundTag string, to store.Node) int {
 	if strings.EqualFold(strings.TrimSpace(to.CoreType), core.CoreTypeHAProxy) {
 		return effectiveL4TargetPort(entryPort, to)
 	}
-	if port, err := topology.EffectiveChainL4TargetPort(storeNodeToGraphNodeConfig(to), topology.ChainConfig{
+	if port, err := topology.EffectiveChainL4TargetPortWithResolver(storeNodeToGraphNodeConfig(to), topology.ChainConfig{
 		EntryPort:        entryPort,
 		ClientInboundTag: clientInboundTag,
-	}); err == nil && port > 0 {
+	}, effectiveRegistry(reg).NodeParserResolver()); err == nil && port > 0 {
 		return port
 	}
 	return effectiveL4TargetPort(entryPort, to)
@@ -472,7 +474,7 @@ func normalizeAdapterTransitInboundTag(raw string) (string, error) {
 	return normTag, nil
 }
 
-func validateNodeHopTransit(from *store.Node, to store.Node, idx int, rawFamily, transitInboundTag, fallbackTransitInboundTag string, prevIsGateway, requireEnabled bool) (string, error) {
+func validateNodeHopTransit(reg *core.Registry, from *store.Node, to store.Node, idx int, rawFamily, transitInboundTag, fallbackTransitInboundTag string, prevIsGateway, requireEnabled bool) (string, error) {
 	if idx == 0 {
 		return validateNodeHop0Transit(rawFamily, transitInboundTag, fallbackTransitInboundTag)
 	}
@@ -483,7 +485,7 @@ func validateNodeHopTransit(from *store.Node, to store.Node, idx int, rawFamily,
 	if !requireEnabled {
 		return tf, nil
 	}
-	if err := validateTransitFamilyNodes(from, to, tf, transitInboundTag); err != nil {
+	if err := validateTransitFamilyNodes(reg, from, to, tf, transitInboundTag); err != nil {
 		return "", err
 	}
 	if fallbackTransitInboundTag != "" {
@@ -491,7 +493,7 @@ func validateNodeHopTransit(from *store.Node, to store.Node, idx int, rawFamily,
 		if topology.IsPreferTransitFamily(fbFam) {
 			fbFam = topology.TransitFamilyIPv4
 		}
-		if err := validateTransitFamilyNodes(from, to, fbFam, fallbackTransitInboundTag); err != nil {
+		if err := validateTransitFamilyNodes(reg, from, to, fbFam, fallbackTransitInboundTag); err != nil {
 			return "", err
 		}
 	}
@@ -556,9 +558,9 @@ func validateChainGatewayInSnapshot(gwByID map[int64]store.ExternalGateway, chai
 	}
 }
 
-func validateTransitFamilyNodes(from *store.Node, to store.Node, tf, transitInboundTag string) error {
+func validateTransitFamilyNodes(reg *core.Registry, from *store.Node, to store.Node, tf, transitInboundTag string) error {
 	if tf != topology.TransitFamilyWG0 {
-		if tin, ok := resolveEffectiveTransitInboundDescriptor(from, to, tf, transitInboundTag); ok {
+		if tin, ok := resolveEffectiveTransitInboundDescriptor(reg, from, to, tf, transitInboundTag); ok {
 			if tin.SecurityMode == topology.SecurityModeNone || tin.CDNHost != "" {
 				return nil
 			}
@@ -729,7 +731,7 @@ func wrapChainRevertError(initialErr, rbErr error) error {
 		Reason:   reason,
 		Err:      fmt.Errorf("%w (%w)", initialErr, rbErr),
 	}
-	return fmt.Errorf("%w: %w", server.ErrChainRevertFailed, rollbackRecErr)
+	return fmt.Errorf("%w: %w", ErrChainRevertFailed, rollbackRecErr)
 }
 
 func generateUUIDv4() (string, error) {

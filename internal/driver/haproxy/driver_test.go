@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/core"
-	_ "github.com/prorok210/waygate/internal/driver"
+	"github.com/prorok210/waygate/internal/driver"
 	driverhaproxy "github.com/prorok210/waygate/internal/driver/haproxy"
 	"github.com/prorok210/waygate/internal/topology"
 )
@@ -30,7 +30,7 @@ func TestHAProxyDriverPureL4AndAutoSNIRouting(t *testing.T) {
 			},
 		}},
 	}
-	resSingle, err := drv.Render(core.RenderContext{State: singleState, NodeName: ha.Name})
+	resSingle, err := drv.Render(core.RenderContext{Registry: driver.DefaultRegistry(), State: singleState, NodeName: ha.Name})
 	require.NoError(t, err)
 	assert.Equal(t, core.FormatHAProxy, resSingle.Format)
 	assert.Equal(t, resSingle.FullHash, resSingle.StructuralHash)
@@ -45,7 +45,7 @@ func TestHAProxyDriverPureL4AndAutoSNIRouting(t *testing.T) {
 	// 2. Single chain + sni_routing_mode="always" -> emits SNI inspection.
 	haAlways := ha
 	haAlways.CoreConfigJSON = `{"sni_routing_mode":"always"}`
-	resAlways, err := drv.Render(core.RenderContext{
+	resAlways, err := drv.Render(core.RenderContext{Registry: driver.DefaultRegistry(),
 		State:    topology.ClusterState{Nodes: []topology.NodeConfig{haAlways, xr1}, Chains: singleState.Chains},
 		NodeName: haAlways.Name,
 	})
@@ -82,7 +82,7 @@ func TestHAProxyDriverPureL4AndAutoSNIRouting(t *testing.T) {
 			},
 		},
 	}
-	resMulti, err := drv.Render(core.RenderContext{State: multiState, NodeName: ha.Name})
+	resMulti, err := drv.Render(core.RenderContext{Registry: driver.DefaultRegistry(), State: multiState, NodeName: ha.Name})
 	require.NoError(t, err)
 	cfgMulti := string(resMulti.WireConfig)
 	assert.Contains(t, cfgMulti, "frontend ft_port_443")
@@ -94,12 +94,12 @@ func TestHAProxyDriverPureL4AndAutoSNIRouting(t *testing.T) {
 	assert.Contains(t, cfgMulti, "server srv_xr-nl-1_c3 10.250.0.2:8443")
 
 	// Determinism check.
-	resMulti2, err := drv.Render(core.RenderContext{State: multiState, NodeName: ha.Name})
+	resMulti2, err := drv.Render(core.RenderContext{Registry: driver.DefaultRegistry(), State: multiState, NodeName: ha.Name})
 	require.NoError(t, err)
 	assert.Equal(t, resMulti.FullHash, resMulti2.FullHash)
 
 	// Unused HAProxy emits global + defaults only.
-	resUnused, err := drv.Render(core.RenderContext{
+	resUnused, err := drv.Render(core.RenderContext{Registry: driver.DefaultRegistry(),
 		State:    topology.ClusterState{Nodes: []topology.NodeConfig{ha}},
 		NodeName: ha.Name,
 	})
@@ -115,7 +115,7 @@ func TestHAProxyDriverFailClosedConflictsAndInjection(t *testing.T) {
 	// Duplicate SNI across xr1 and xr2 (case-insensitive).
 	xr2.RealitySNI = "XR-1.EXAMPLE.COM"
 
-	_, err := drv.Render(core.RenderContext{
+	_, err := drv.Render(core.RenderContext{Registry: driver.DefaultRegistry(),
 		State: topology.ClusterState{
 			Nodes: []topology.NodeConfig{ha, xr1, xr2},
 			Chains: []topology.ChainConfig{
@@ -138,7 +138,7 @@ func TestHAProxyDriverFailClosedConflictsAndInjection(t *testing.T) {
 	haProxyV2 := testHAProxyNode("ha-pv2", "", "", `{"send_proxy_v2":true}`)
 	xrNoProxy := testXrayNode(t, 2, "xr-no-pp", "198.51.100.20", "", "")
 	xrNoProxy.CoreConfigJSON = `{"sockopt":{"accept_proxy_protocol":false}}`
-	_, err = drv.Render(core.RenderContext{
+	_, err = drv.Render(core.RenderContext{Registry: driver.DefaultRegistry(),
 		State: topology.ClusterState{
 			Nodes: []topology.NodeConfig{haProxyV2, xrNoProxy},
 			Chains: []topology.ChainConfig{{
@@ -154,7 +154,7 @@ func TestHAProxyDriverFailClosedConflictsAndInjection(t *testing.T) {
 	// send_proxy_v2=true with compatible downstream emits send-proxy-v2.
 	xrCompat := testXrayNode(t, 2, "xr-ok-pp", "198.51.100.20", "", "")
 	xrCompat.CoreConfigJSON = `{"sockopt":{"accept_proxy_protocol":true}}`
-	resPV2, err := drv.Render(core.RenderContext{
+	resPV2, err := drv.Render(core.RenderContext{Registry: driver.DefaultRegistry(),
 		State: topology.ClusterState{
 			Nodes: []topology.NodeConfig{haProxyV2, xrCompat},
 			Chains: []topology.ChainConfig{{
@@ -181,7 +181,7 @@ func TestHAProxyDriverTemplateAndRawModes(t *testing.T) {
 	// Template mode allowlisted overrides.
 	ha.ConfigMode = core.ConfigModeTemplate
 	ha.ConfigTemplate = `{"maxconn":8192,"nbthread":4,"retries":3,"balance":"leastconn","option_redispatch":true,"tcplog":true}`
-	resTmpl, err := drv.Render(core.RenderContext{
+	resTmpl, err := drv.Render(core.RenderContext{Registry: driver.DefaultRegistry(),
 		State: topology.ClusterState{
 			Nodes: []topology.NodeConfig{ha, xr},
 			Chains: []topology.ChainConfig{{
@@ -209,7 +209,7 @@ func TestHAProxyDriverTemplateAndRawModes(t *testing.T) {
 	rawNode := ha
 	rawNode.ConfigMode = core.ConfigModeRaw
 	rawNode.ConfigTemplate = "global\n    maxconn 2048\ndefaults\n    mode tcp\nfrontend ft_443\n    bind 0.0.0.0:443\n    default_backend bk_1\nbackend bk_1\n    server s1 198.51.100.20:443\n"
-	rawRes, err := drv.Render(core.RenderContext{
+	rawRes, err := drv.Render(core.RenderContext{Registry: driver.DefaultRegistry(),
 		State:    topology.ClusterState{Nodes: []topology.NodeConfig{rawNode}},
 		NodeName: rawNode.Name,
 	})
@@ -244,7 +244,7 @@ func TestHAProxyDriverRenderMirrorsSNIRouting(t *testing.T) {
 			Hops: []topology.ChainHopConfig{{HopOrder: 0, NodeID: ha.ID}, {HopOrder: 1, NodeID: xr.ID}},
 		}},
 	}
-	resWithChain, err := drv.Render(core.RenderContext{
+	resWithChain, err := drv.Render(core.RenderContext{Registry: driver.DefaultRegistry(),
 		State:    singleChainState,
 		NodeName: ha.Name,
 		HAProxyMirrorsByNodeID: map[int64]core.HAProxyMirrorConfig{
@@ -265,7 +265,7 @@ func TestHAProxyDriverRenderMirrorsSNIRouting(t *testing.T) {
 	assert.Contains(t, cfgText, "backend waygate_sub_mirror\n    mode tcp\n    server srv_waygate_sub_mirror 127.0.0.1:19443 send-proxy-v2")
 
 	// 2. Zero chains + haproxy_sni mirrors renders ft_port_443 + waygate_sub_mirror without default_backend.
-	resNoChain, err := drv.Render(core.RenderContext{
+	resNoChain, err := drv.Render(core.RenderContext{Registry: driver.DefaultRegistry(),
 		State:    topology.ClusterState{Nodes: []topology.NodeConfig{ha}},
 		NodeName: ha.Name,
 		HAProxyMirrorsByNodeID: map[int64]core.HAProxyMirrorConfig{
@@ -280,7 +280,7 @@ func TestHAProxyDriverRenderMirrorsSNIRouting(t *testing.T) {
 	assert.NotContains(t, noChainText, "default_backend")
 
 	// 3. Duplicate SNI against downstream chain SNI is rejected fail-closed.
-	_, err = drv.Render(core.RenderContext{
+	_, err = drv.Render(core.RenderContext{Registry: driver.DefaultRegistry(),
 		State:    singleChainState,
 		NodeName: ha.Name,
 		HAProxyMirrorsByNodeID: map[int64]core.HAProxyMirrorConfig{
@@ -292,7 +292,7 @@ func TestHAProxyDriverRenderMirrorsSNIRouting(t *testing.T) {
 
 	// 4. sni_routing_mode=off rejects haproxy_sni mirrors fail-closed.
 	haOff := testHAProxyNode("ha-off", "", "10.250.0.1", `{"sni_routing_mode":"off"}`)
-	_, err = drv.Render(core.RenderContext{
+	_, err = drv.Render(core.RenderContext{Registry: driver.DefaultRegistry(),
 		State:    topology.ClusterState{Nodes: []topology.NodeConfig{haOff}},
 		NodeName: haOff.Name,
 		HAProxyMirrorsByNodeID: map[int64]core.HAProxyMirrorConfig{

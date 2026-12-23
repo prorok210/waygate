@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/core"
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
@@ -57,7 +58,7 @@ func TestFallbackTransitInboundProbeDegradedAndRefsGuard(t *testing.T) {
 	assert.True(t, checkGraphNodeInboundsForCore(exit, []store.Chain{*ch}, []store.Node{*entry, *exit}, []string{"transit-v4", "transit-ws-cdn"}))
 
 	// Removing or disabling fallback inbound on exit is rejected.
-	err = validateCandidateTransitInboundRefs(core.DefaultRegistry(), *exit, core.NodeContext{
+	err = validateCandidateTransitInboundRefs(driver.DefaultRegistry(), *exit, core.NodeContext{
 		Node:           storeNodeToXrayNodeConfig(*exit),
 		CoreType:       core.CoreTypeXray,
 		CoreConfigJSON: `{"transit_transport":"xhttp","transit_port":8444}`,

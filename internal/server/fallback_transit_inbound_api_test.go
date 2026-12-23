@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/prorok210/waygate/internal/service/cluster"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/xray"
 )
@@ -100,7 +101,7 @@ func TestFallbackTransitInboundAPIRoundTripAndValidation(t *testing.T) {
 	// Guard removing a fallback_transit_inbound_tag referenced by a saved chain.
 	exitStoreNode, err := env.st.GetNodeByID(context.Background(), exit.ID)
 	require.NoError(t, err)
-	msg, err := env.srv.checkNodeTransitInboundRefs(exitStoreNode, []store.Chain{{
+	msg, err := cluster.CheckNodeTransitInboundRefs(env.srv.effectiveCoreRegistry(), exitStoreNode, []store.Chain{{
 		ID: 42, Name: "ok-fb", Enabled: true,
 		Hops: []store.ChainHop{{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit.ID, FallbackTransitInboundTag: "ws-cdn"}},
 	}})
@@ -109,7 +110,7 @@ func TestFallbackTransitInboundAPIRoundTripAndValidation(t *testing.T) {
 
 	candidateWithoutFB := *exitStoreNode
 	candidateWithoutFB.CoreConfigJSON = `{"transit_transport":"xhttp","transit_port":8444}`
-	msg, err = env.srv.checkNodeTransitInboundRefs(&candidateWithoutFB, []store.Chain{{
+	msg, err = cluster.CheckNodeTransitInboundRefs(env.srv.effectiveCoreRegistry(), &candidateWithoutFB, []store.Chain{{
 		ID: 42, Name: "ok-fb", Enabled: true,
 		Hops: []store.ChainHop{{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &exit.ID, FallbackTransitInboundTag: "ws-cdn"}},
 	}})

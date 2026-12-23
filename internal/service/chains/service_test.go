@@ -23,7 +23,6 @@ import (
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
-	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/service/cluster"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/store/storetest"
@@ -281,8 +280,8 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 				{HopOrder: 1, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4},
 			},
 		})
-		require.ErrorIs(t, err, server.ErrChainReconcileFailed)
-		require.NotErrorIs(t, err, server.ErrChainRevertFailed)
+		require.ErrorIs(t, err, ErrChainReconcileFailed)
+		require.NotErrorIs(t, err, ErrChainRevertFailed)
 
 		chains, err := st.ListChains(ctx)
 		require.NoError(t, err)
@@ -434,7 +433,7 @@ func TestConcurrentReconcilesSerializedAcrossAdapters(t *testing.T) {
 					}
 				case 2, 3:
 					rawCfg := fmt.Sprintf("vless://11111111-2222-4333-8444-555555555555@203.0.113.%d:443?type=tcp&security=tls&sni=up.example.com#GW", 60+idx*10+step)
-					_, _ = gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{RawConfig: &rawCfg})
+					_, _ = gwSvc.UpdateGateway(ctx, "admin", gw.ID, UpdateGatewayRequest{RawConfig: &rawCfg})
 				default:
 					_, _ = nodeCtrl.ApplyClusterChanges(ctx)
 				}
@@ -494,7 +493,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 		newCfg := "vless://33333333-4444-4555-8666-777777777777@public-up.example.com:443?type=tcp&security=tls&sni=public-up.example.com#FailUp"
 		errCh := make(chan error, 1)
 		go func() {
-			_, uErr := gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{RawConfig: &newCfg})
+			_, uErr := gwSvc.UpdateGateway(ctx, "admin", gw.ID, UpdateGatewayRequest{RawConfig: &newCfg})
 			errCh <- uErr
 		}()
 
@@ -523,7 +522,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 		sharedMu.Unlock()
 
 		uErr := <-errCh
-		require.ErrorIs(t, uErr, server.ErrChainReconcileFailed)
+		require.ErrorIs(t, uErr, ErrChainReconcileFailed)
 
 		// Rollback MUST restore the post-lock concurrent state, NOT pre-lock gw-initial!
 		after, err := st.GetExternalGatewayByID(ctx, gw.ID)
@@ -544,7 +543,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 		newName := "gw-renamed"
 		done := make(chan error, 1)
 		go func() {
-			_, uErr := gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{Name: &newName})
+			_, uErr := gwSvc.UpdateGateway(ctx, "admin", gw.ID, UpdateGatewayRequest{Name: &newName})
 			done <- uErr
 		}()
 		time.Sleep(25 * time.Millisecond)
@@ -587,7 +586,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 		newCfg := "vless://33333333-4444-4555-8666-777777777777@public-up.example.com:443?type=tcp&security=tls&sni=public-up.example.com#Trans"
 		errCh := make(chan error, 1)
 		go func() {
-			_, uErr := gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{RawConfig: &newCfg})
+			_, uErr := gwSvc.UpdateGateway(ctx, "admin", gw.ID, UpdateGatewayRequest{RawConfig: &newCfg})
 			errCh <- uErr
 		}()
 
@@ -659,7 +658,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 		sharedMu.Unlock()
 
 		uErr := <-errCh
-		require.ErrorIs(t, uErr, server.ErrChainReconcileFailed)
+		require.ErrorIs(t, uErr, ErrChainReconcileFailed)
 
 		after, err := st.GetChainByID(ctx, ch.ID)
 		require.NoError(t, err)
@@ -698,7 +697,7 @@ func TestUpdateGatewayReconcilesAndRollsBackChainHops(t *testing.T) {
 
 	callsBefore := len(factory.snapshotCalls())
 	updatedCfg := "vless://11111111-2222-4333-8444-555555555555@203.0.113.56:443?type=tcp&security=tls&sni=mid2.example.com#MidGW2"
-	gwUpdated, err := gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{RawConfig: &updatedCfg})
+	gwUpdated, err := gwSvc.UpdateGateway(ctx, "admin", gw.ID, UpdateGatewayRequest{RawConfig: &updatedCfg})
 	require.NoError(t, err)
 	assert.NotEqual(t, origEnc, gwUpdated.ConfigEnc)
 	assert.Len(t, factory.snapshotCalls(), callsBefore, "UpdateGateway must defer agent apply to explicit ApplyPendingChanges")
@@ -714,8 +713,8 @@ func TestUpdateGatewayReconcilesAndRollsBackChainHops(t *testing.T) {
 	n2.RealityPrivateKeyEnc = "corrupt-key-to-fail-validation"
 	require.NoError(t, st.UpdateNode(ctx, n2))
 	badUpdateCfg := "vless://11111111-2222-4333-8444-555555555555@203.0.113.57:443?type=tcp&security=tls&sni=mid3.example.com#MidGW3"
-	_, err = gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{RawConfig: &badUpdateCfg})
-	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+	_, err = gwSvc.UpdateGateway(ctx, "admin", gw.ID, UpdateGatewayRequest{RawConfig: &badUpdateCfg})
+	require.ErrorIs(t, err, ErrChainReconcileFailed)
 	n2.RealityPrivateKeyEnc = origN2Key
 	require.NoError(t, st.UpdateNode(ctx, n2))
 
@@ -1375,8 +1374,8 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 	require.NoError(t, st.UpdateNode(ctx, n1))
 	ch3.EntryPort = 0
 	_, err = chSvc.UpdateChain(ctx, "admin", ch3)
-	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
-	require.NotErrorIs(t, err, server.ErrChainRevertFailed)
+	require.ErrorIs(t, err, ErrChainReconcileFailed)
+	require.NotErrorIs(t, err, ErrChainRevertFailed)
 	n1.RealityPrivateKeyEnc = origN1Key
 	require.NoError(t, st.UpdateNode(ctx, n1))
 
@@ -1640,7 +1639,7 @@ func TestResolveTransitProbeTargetDomainCDNAndALPN(t *testing.T) {
 	}
 
 	// Domain cdn_host populates TargetHost + TargetFamily + ALPN with empty TargetIP.
-	reqDom, addrDom, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
+	reqDom, addrDom, errMsg := resolveTransitProbeTargetWithRegistry(nil, 0, "", anchor, resolvedProbeHop{
 		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "cdn-dom"},
 		node: exitNode,
 	}, "cdn-dom", topology.TransitFamilyIPv6, nil)
@@ -1654,7 +1653,7 @@ func TestResolveTransitProbeTargetDomainCDNAndALPN(t *testing.T) {
 	assert.Equal(t, []string{"h2", "http/1.1"}, reqDom.ALPN)
 
 	// IP literal cdn_host populates TargetIP with empty TargetHost.
-	reqIP, addrIP, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
+	reqIP, addrIP, errMsg := resolveTransitProbeTargetWithRegistry(nil, 0, "", anchor, resolvedProbeHop{
 		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "cdn-ip"},
 		node: exitNode,
 	}, "cdn-ip", topology.TransitFamilyIPv4, nil)
@@ -1665,7 +1664,7 @@ func TestResolveTransitProbeTargetDomainCDNAndALPN(t *testing.T) {
 	assert.Empty(t, reqIP.TargetFamily)
 
 	// Direct IP named REALITY inbound uses node IP + named port + named SNI.
-	reqVis, addrVis, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
+	reqVis, addrVis, errMsg := resolveTransitProbeTargetWithRegistry(nil, 0, "", anchor, resolvedProbeHop{
 		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "sb-vis"},
 		node: exitNode,
 	}, "sb-vis", topology.TransitFamilyIPv4, nil)
@@ -1702,7 +1701,7 @@ func TestResolveTransitProbeTargetAnyTLSSingbox(t *testing.T) {
 		Enabled: true,
 	}
 
-	req, addr, errMsg := resolveTransitProbeTarget(0, "", anchor, resolvedProbeHop{
+	req, addr, errMsg := resolveTransitProbeTargetWithRegistry(nil, 0, "", anchor, resolvedProbeHop{
 		hop:  store.ChainHop{HopOrder: 1, Kind: store.ChainHopKindNode, TransitInboundTag: "anytls-8445"},
 		node: *exitNode,
 	}, "anytls-8445", topology.TransitFamilyIPv4, nil)
@@ -1788,7 +1787,7 @@ func TestChainAndGatewayValidateBeforeCommitNeverPersistsInvalidState(t *testing
 			{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID},
 		},
 	})
-	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+	require.ErrorIs(t, err, ErrChainReconcileFailed)
 	chainsAfterBadCreate, err := st.ListChains(ctx)
 	require.NoError(t, err)
 	require.Len(t, chainsAfterBadCreate, 1)
@@ -1807,7 +1806,7 @@ func TestChainAndGatewayValidateBeforeCommitNeverPersistsInvalidState(t *testing
 			{HopOrder: 1, Kind: store.ChainHopKindNode, NodeID: &n2.ID, TransitFamily: topology.TransitFamilyIPv4},
 		},
 	})
-	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+	require.ErrorIs(t, err, ErrChainReconcileFailed)
 
 	unchangedChain, err := st.GetChainByID(ctx, baseChain.ID)
 	require.NoError(t, err)
@@ -1822,11 +1821,11 @@ func TestChainAndGatewayValidateBeforeCommitNeverPersistsInvalidState(t *testing
 	// 3. UpdateGateway failing ValidateClusterSnapshot must fail before writing to DB, leaving gateway untouched.
 	badName := "vbc-gw-bad"
 	newRaw := "socks5://user2:pass2@gw-vbc.example.com:1080"
-	_, err = gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{
+	_, err = gwSvc.UpdateGateway(ctx, "admin", gw.ID, UpdateGatewayRequest{
 		Name:      &badName,
 		RawConfig: &newRaw,
 	})
-	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+	require.ErrorIs(t, err, ErrChainReconcileFailed)
 
 	unchangedGW, err := st.GetExternalGatewayByID(ctx, gw.ID)
 	require.NoError(t, err)
@@ -2198,7 +2197,7 @@ func TestChainAndGatewayMutationsResolveDNSOutsideWithTopologyTx(t *testing.T) {
 	// 3. UpdateGateway must resolve DNS outside WithTopologyTx.
 	resolveCalls.Store(0)
 	updatedRaw := "socks5://u2:p2@gw-lockfree-v2.example.com:1080"
-	_, err = gwSvc.UpdateGateway(ctx, "admin", gw.ID, server.UpdateGatewayRequest{
+	_, err = gwSvc.UpdateGateway(ctx, "admin", gw.ID, UpdateGatewayRequest{
 		RawConfig: &updatedRaw,
 	})
 	require.NoError(t, err)
@@ -2282,7 +2281,7 @@ func TestChainMutationRetriesOnceOnDNSCacheMissAndFailsClosedOnSSRF(t *testing.T
 		Enabled:    true,
 		Hops:       []store.ChainHop{{HopOrder: 0, Kind: store.ChainHopKindNode, NodeID: &n1.ID}},
 	})
-	require.ErrorIs(t, err, server.ErrChainReconcileFailed)
+	require.ErrorIs(t, err, ErrChainReconcileFailed)
 	chainsAfterSSRF, err := st.ListChains(ctx)
 	require.NoError(t, err)
 	assert.Empty(t, chainsAfterSSRF, "unvalidated or SSRF-failing concurrent host must never commit")
