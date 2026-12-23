@@ -1,4 +1,4 @@
-package xray
+package topology_test
 
 import (
 	"testing"

@@ -6,7 +6,6 @@ import (
 	"io/fs"
 	"log/slog"
 	"net/netip"
-	"strings"
 	"sync"
 	"time"
 
@@ -17,6 +16,7 @@ import (
 	"github.com/prorok210/waygate/internal/metrics"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/service/chains"
+	"github.com/prorok210/waygate/internal/service/subpreview"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/sub"
 	clustersync "github.com/prorok210/waygate/internal/sync"
@@ -112,10 +112,7 @@ type AlertNotifier interface {
 }
 
 // SubMirrorLink pairs a configured mirror origin with its canonical subscription link.
-type SubMirrorLink struct {
-	BaseURL string
-	SubURL  string
-}
+type SubMirrorLink = subpreview.MirrorLink
 
 // SubPreviewer builds canonical subscription URLs and SVG QR codes for user previews.
 type SubPreviewer interface {
@@ -128,57 +125,31 @@ type SubMirrorPreviewer interface {
 	BuildSubMirrors(subToken string) []SubMirrorLink
 }
 
-// DefaultSubPreviewer builds subscription URLs from baseURL/prefix and renders
-// ISO/IEC 18004 QR SVGs via internal/sub.RenderQRSVG.
+// DefaultSubPreviewer builds subscription URLs and mirror links via internal/service/subpreview
+// and renders ISO/IEC 18004 QR SVGs via internal/sub.RenderQRSVG.
 type DefaultSubPreviewer struct {
 	BaseURL    string
 	MirrorURLs []string
 	Prefix     string
 }
 
+func (p DefaultSubPreviewer) previewer() subpreview.Previewer {
+	return subpreview.NewWithMirrors(p.BaseURL, p.MirrorURLs, p.Prefix)
+}
+
 // BuildSubURL constructs the canonical subscription link for subToken.
 func (p DefaultSubPreviewer) BuildSubURL(subToken string) string {
-	prefix := strings.Trim(strings.TrimSpace(p.Prefix), "/")
-	if prefix == "" {
-		prefix = "sub"
-	}
-	base := strings.TrimRight(strings.TrimSpace(p.BaseURL), "/")
-	if base == "" {
-		return "/" + prefix + "/" + subToken
-	}
-	return base + "/" + prefix + "/" + subToken
+	return p.previewer().BuildSubURL(subToken)
 }
 
 // BuildSubMirrors constructs canonical mirror subscription links for subToken.
 func (p DefaultSubPreviewer) BuildSubMirrors(subToken string) []SubMirrorLink {
-	if len(p.MirrorURLs) == 0 {
-		return nil
-	}
-	prefix := strings.Trim(strings.TrimSpace(p.Prefix), "/")
-	if prefix == "" {
-		prefix = "sub"
-	}
-	primaryBase := strings.TrimRight(strings.TrimSpace(p.BaseURL), "/")
-	out := make([]SubMirrorLink, 0, len(p.MirrorURLs))
-	for _, rawBase := range p.MirrorURLs {
-		base := strings.TrimRight(strings.TrimSpace(rawBase), "/")
-		if base == "" || strings.EqualFold(base, primaryBase) {
-			continue
-		}
-		out = append(out, SubMirrorLink{
-			BaseURL: base,
-			SubURL:  base + "/" + prefix + "/" + subToken,
-		})
-	}
-	if len(out) == 0 {
-		return nil
-	}
-	return out
+	return p.previewer().BuildSubMirrors(subToken)
 }
 
 // RenderQRSVG renders an inline SVG QR code for subURL.
 func (p DefaultSubPreviewer) RenderQRSVG(subURL string) (string, error) {
-	return sub.RenderQRSVG(subURL)
+	return p.previewer().RenderQRSVG(subURL)
 }
 
 // SettingsService abstracts live runtime general, Telegram, core/client-template, and

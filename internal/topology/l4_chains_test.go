@@ -1,4 +1,4 @@
-package xray_test
+package topology_test
 
 import (
 	"testing"
@@ -10,11 +10,11 @@ import (
 	"github.com/prorok210/waygate/internal/upstream"
 )
 
-func makeHAProxyTestNode(id int64, name, v4, v6, wgip, coreJSON string) topology.NodeConfig {
+func makeHAProxyTestNode(name, v6, wgip, coreJSON string) topology.NodeConfig {
 	return topology.NodeConfig{
-		ID:             id,
+		ID:             1,
 		Name:           name,
-		PublicIPv4:     v4,
+		PublicIPv4:     "192.0.2.10",
 		PublicIPv6:     v6,
 		WGIP:           wgip,
 		CoreType:       topology.CoreTypeHAProxy,
@@ -24,7 +24,7 @@ func makeHAProxyTestNode(id int64, name, v4, v6, wgip, coreJSON string) topology
 }
 
 func TestL4AwareChainsHAProxyToXrayAndMultiHop(t *testing.T) {
-	haEntry := makeHAProxyTestNode(1, "ha-entry", "192.0.2.10", "2001:db8::10", "10.250.0.1", `{"default_listen_port":8443,"send_proxy_v2":true}`)
+	haEntry := makeHAProxyTestNode("ha-entry", "2001:db8::10", "10.250.0.1", `{"default_listen_port":8443,"send_proxy_v2":true}`)
 	haEntry.PublishIPv6 = true
 
 	xrayTerm := makeUniversalNode(t, 2, "xr-term", "198.51.100.20", "2001:db8::20")
@@ -123,7 +123,7 @@ func TestL4AwareChainsHAProxyToXrayAndMultiHop(t *testing.T) {
 	assert.Contains(t, exitOuts, "egress-c11")
 
 	// 3. Subscription endpoints: Host/Port from hop 0 (ha-entry), crypto/transport/XMux from terminatingHop (xr-term).
-	eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
+	eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings)
 	require.Len(t, eps, 4) // 2 chains * (IPv4 + PublishIPv6)
 
 	// Chain 10 IPv4 endpoint
@@ -165,7 +165,7 @@ func TestL4AwareChainsHAProxyToXrayAndMultiHop(t *testing.T) {
 }
 
 func TestL4RelayAutoModeAndDirectCoexistence(t *testing.T) {
-	ha := makeHAProxyTestNode(1, "ha-front", "192.0.2.10", "", "10.250.0.1", `{"send_proxy_v2":false}`)
+	ha := makeHAProxyTestNode("ha-front", "", "10.250.0.1", `{"send_proxy_v2":false}`)
 	xrMid := makeUniversalNode(t, 2, "xr-mid", "198.51.100.20", "2001:db8::20")
 	xrMid.WGIP = "10.250.0.2"
 	xrExit := makeUniversalNode(t, 3, "xr-exit", "203.0.113.30", "2001:db8::30")
@@ -217,7 +217,7 @@ func TestL4RelayAutoModeAndDirectCoexistence(t *testing.T) {
 }
 
 func TestL4ChainsFailClosedCases(t *testing.T) {
-	ha := makeHAProxyTestNode(1, "ha-1", "192.0.2.10", "", "10.250.0.1", `{"send_proxy_v2":true}`)
+	ha := makeHAProxyTestNode("ha-1", "", "10.250.0.1", `{"send_proxy_v2":true}`)
 	xr := makeUniversalNode(t, 2, "xr-1", "198.51.100.20", "")
 	xr.CoreConfigJSON = `{"sockopt":{"accept_proxy_protocol":false}}`
 
