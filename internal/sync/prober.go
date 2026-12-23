@@ -25,8 +25,55 @@ import (
 )
 
 // Prober executes upstream, transit-edge, background transit-cycle, and IP health probes.
+//
+// Lock invariant: transit.mu and payload.mu are leaf locks guarding only in-memory caches.
 type Prober struct {
-	syncer *ClusterSyncer
+	syncer  *ClusterSyncer
+	transit transitProbeCache
+	payload payloadProbeState
+}
+
+type transitProbeCache struct {
+	mu      sync.RWMutex
+	entries map[int64]transitEvalResult
+}
+
+func (c *transitProbeCache) get(nodeID int64) (transitEvalResult, bool) {
+	c.mu.RLock()
+	res, ok := c.entries[nodeID]
+	c.mu.RUnlock()
+	return res, ok
+}
+
+func (c *transitProbeCache) set(nodeID int64, res transitEvalResult) {
+	c.mu.Lock()
+	if c.entries == nil {
+		c.entries = make(map[int64]transitEvalResult)
+	}
+	c.entries[nodeID] = res
+	c.mu.Unlock()
+}
+
+func (c *transitProbeCache) delete(nodeID int64) {
+	c.mu.Lock()
+	delete(c.entries, nodeID)
+	c.mu.Unlock()
+}
+
+func newProber(syncer *ClusterSyncer) *Prober {
+	return &Prober{
+		syncer: syncer,
+		payload: payloadProbeState{
+			sem: make(chan struct{}, maxConcurrentBackgroundPayloadProbes),
+		},
+	}
+}
+
+func (p *Prober) evictTransitNode(nodeID int64) {
+	if p == nil || nodeID <= 0 {
+		return
+	}
+	p.transit.delete(nodeID)
 }
 
 // ProbeUpstreamOnNode selects nodeID (if > 0, verifying it is enabled) or, when
@@ -312,10 +359,7 @@ func (p *Prober) resolveSnapshotTransitEval(
 }
 
 func (p *Prober) cachedTransitEval(nodeID int64) transitEvalResult {
-	s := p.syncer
-	s.transitCacheMu.RLock()
-	res, ok := s.transitCache[nodeID]
-	s.transitCacheMu.RUnlock()
+	res, ok := p.transit.get(nodeID)
 	if !ok {
 		return transitEvalResult{ok: true}
 	}
@@ -323,16 +367,10 @@ func (p *Prober) cachedTransitEval(nodeID int64) transitEvalResult {
 }
 
 func (p *Prober) storeCachedTransitEval(nodeID int64, res transitEvalResult) {
-	s := p.syncer
 	if nodeID <= 0 {
 		return
 	}
-	s.transitCacheMu.Lock()
-	if s.transitCache == nil {
-		s.transitCache = make(map[int64]transitEvalResult)
-	}
-	s.transitCache[nodeID] = res
-	s.transitCacheMu.Unlock()
+	p.transit.set(nodeID, res)
 }
 
 // RunTransitProbeCycle probes outgoing transit edges across all enabled nodes using

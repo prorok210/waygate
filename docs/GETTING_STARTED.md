@@ -13,7 +13,7 @@ For installation, reverse proxies, and TLS setup, see [`docs/DEPLOYMENT.md`](DEP
 - **Proxy Core:** The actual data-plane binary supervised by `waygate-agent`: `xray`, `singbox`, `haproxy`, or `none` (agent-only mode for monitoring, probing, or hosting subscription mirrors).
 - **Chain:** An ordered path of 1 to 16 hops from a client entry node to an egress target (`direct`, an external gateway, or `blackhole`). Hop `0` is always a managed node where end users connect.
 - **Hop Failover & Latency Pools:** Consecutive middle or exit node hops sharing a pool group automatically act as a resilient target group — either `failover` (prefer the primary hop, fall back when degraded) or `urltest` (continuously pick the lowest-latency healthy hop).
-- **Routing Profile:** A reusable rule set attached to managed nodes by priority. Xray profiles apply L7 rules (domain, IP, port, protocol, or network -> `gateway`, `block`, or `direct`). HAProxy profiles apply L4 rules (SNI or source CIDR -> `reject`, `rate_limit`, or `backend`).
+- **Routing Profile:** A reusable rule set attached to managed nodes by priority. Xray and sing-box profiles apply L7 rules (domain, IP, port, protocol, network, and sing-box `rule_set` tags -> `gateway`, `block`, or `direct`). HAProxy profiles apply L4 rules (SNI or source CIDR -> `reject`, `rate_limit`, or `backend`).
 - **External Gateway:** A standalone outbound proxy (`vless`, `vmess`, `trojan`, `shadowsocks`, `socks`, `http`, or `wireguard`) that Waygate does not manage with an agent. You can attach it as a middle hop or as a chain's egress.
 - **Access Group:** A reusable bundle of chains plus default traffic limit and reset schedule. Assigning subscriptions to an access group lets you grant or adjust chain access for many subscriptions at once.
 - **HWID Device Binding:** Optional per-subscription device tracking using a client's `X-HWID` header. Waygate stores only a SHA-256 hash and short display prefix (never raw IDs), and lets you choose `off` (track only), `warn` (emit a warning header over `max_devices`), or `enforce` (reject new unbound devices above `max_devices`).
@@ -84,17 +84,17 @@ Before starting, make sure `waygated` is running and `WAYGATE_AGENT_TUNNEL_PUBLI
 
 ### 2. Install and Activate a Proxy Core
 
-1. Open the node in **Nodes** and go to its **Core** tab.
+1. Open the node in **Nodes** and go to its **Core** tab (quick setup presets pre-fill common Xray, sing-box, and HAProxy defaults).
 2. Select a core driver (`xray`, `singbox`, or `haproxy`). For `xray` or `singbox`, click install to download a verified binary onto the node.
    - If the node cannot reach GitHub directly, use the **Via Control Plane** delivery option.
 3. Configure at least one client inbound (for example VLESS + REALITY or TLS on port `443`). For a 2-hop chain, also add a transit inbound on the exit node.
 
 ### 3. Build a 1-Hop or 2-Hop Chain
 
-1. Go to **Chains -> Create Chain**.
+1. Go to **Chains -> Create Chain** (use the quick presets or the readable pan-and-zoom Chain Canvas).
 2. Pick your entry node as **Hop 0** and select its client inbound.
-3. For a **1-hop chain**, leave egress set to **direct** and save.
-4. For a **2-hop chain**, click to add your exit node as **Hop 1**, pick its transit family (`ipv4`, `ipv6`, `ipv4_prefer`, `ipv6_prefer`, or `wg0`) and transit inbound, then save with **direct** egress (or choose an external gateway).
+3. For a **1-hop chain**, leave egress set to **direct** and click **Save Draft** (or **Apply Now** to push immediately).
+4. For a **2-hop chain**, add your exit node as **Hop 1**, pick its transit family (`ipv4`, `ipv6`, `ipv4_prefer`, `ipv6_prefer`, or `wg0`) and transit inbound, then save with **direct** egress (or choose an external gateway).
 
 ### 4. Apply Pending Changes
 
@@ -108,8 +108,10 @@ Nothing restarts while you edit. When your node and chain are saved:
 
 1. Open **Users** and create a user.
 2. Open **Subscriptions** (or create a subscription from the user detail view), assign it to your chain or an **Access Group**, and set optional quota, expiry, or HWID device limits.
-3. Copy the subscription link or open its HTML portal URL to scan the inline QR code from a VLESS, sing-box, Clash/Mihomo, or Xray client.
+3. Copy the subscription link or open its HTML portal URL (`?lang=en|ru` supported) for one-click import across 8 clients (with an OS-aware primary button, **All apps** drawer, inline QR code, live device-limit counter, and copyable fallback mirrors).
 4. *(Optional)* Add one or more **Managed Subscription Mirrors** under **Subscriptions** so clients can fetch profiles through your reverse-tunnel nodes with automatic HTTPS and stale-cache fallback.
+
+The console's live 4-step onboarding checklist tracks your progress from live cluster state, and Settings are organized into five tabs: **General**, **Client Experience**, **Infrastructure**, **Integrations**, and **Access & System** (legacy `?tab=` links redirect automatically).
 
 ---
 

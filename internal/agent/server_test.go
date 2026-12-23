@@ -285,9 +285,7 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 		procDir,
 		"cpu  100 0 50 850 0 0 0 0\n",
 		"MemTotal: 2048000 kB\nMemAvailable: 1024000 kB\n",
-		"h1\nh2\neth0: 4096 10 0 0 0 0 0 0 8192 10 0 0 0 0 0 0\n",
 		"0.25 0.15 0.10 1/80 123\n",
-		"3600.0 7000.0\n",
 	)
 	now := time.Date(2026, 11, 25, 15, 0, 0, 0, time.UTC)
 	sysMetrics := NewSysMetricsCollector(SysMetricsConfig{
@@ -600,9 +598,7 @@ func TestServerMetricsMonotonicDeltaErrorAndFailedWrite(t *testing.T) {
 		procDir,
 		"cpu  100 0 50 850 0 0 0 0\n",
 		"MemTotal: 2048000 kB\nMemAvailable: 1024000 kB\n",
-		"h1\nh2\neth0: 4096 10 0 0 0 0 0 0 8192 10 0 0 0 0 0 0\n",
 		"0.25 0.15 0.10 1/80 123\n",
-		"3600.0 7000.0\n",
 	)
 	sysMetrics := NewSysMetricsCollector(SysMetricsConfig{
 		ProcRoot: procDir,
@@ -764,9 +760,7 @@ func TestServerMetricsStoppedXrayAndNoRestartPreservesTrafficBaseline(t *testing
 		procDir,
 		"cpu  200 0 100 700 0 0 0 0\n",
 		"MemTotal: 4096000 kB\nMemAvailable: 1024000 kB\n",
-		"h1\nh2\neth0: 4096 10 0 0 0 0 0 0 8192 10 0 0 0 0 0 0\n",
 		"0.75 0.50 0.25 1/80 123\n",
-		"3600.0 7000.0\n",
 	)
 	sysMetrics := NewSysMetricsCollector(SysMetricsConfig{
 		ProcRoot: procDir,
@@ -1175,9 +1169,7 @@ func TestServerMultiCoreXrayAndHAProxyEndpoints(t *testing.T) {
 			procDir,
 			"cpu  100 0 50 850 0 0 0 0\n",
 			"MemTotal: 2048000 kB\nMemAvailable: 1024000 kB\n",
-			"h1\nh2\neth0: 4096 10 0 0 0 0 0 0 8192 10 0 0 0 0 0 0\n",
 			"0.25 0.15 0.10 1/80 123\n",
-			"3600.0 7000.0\n",
 		)
 		sysMetrics := NewSysMetricsCollector(SysMetricsConfig{
 			ProcRoot: procDir,

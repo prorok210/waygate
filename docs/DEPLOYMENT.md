@@ -130,7 +130,7 @@ Reference config: [`configs/waygate-agent.example.json`](../configs/waygate-agen
 
 ### Runtime Layout & Zero-Downtime Restarts
 
-`waygate-agent` keeps all state under `/var/lib/waygate-agent` (`0700`/`0600`, symlinks refused): `state.json`, `cores/`, `runtime/`, `logs/core.log`, `tls-certs/`, and `mirrors/`.
+`waygate-agent` keeps all writable state under `/var/lib/waygate-agent` (`0700`/`0600`, symlinks refused): `pki/` (`ca.crt`, `node.crt`, `node.key`), `state.json`, `cores/`, `runtime/`, `logs/core.log`, `tls-certs/`, and `mirrors/`. When `waygate-agent join` runs with the default `--config-dir /etc/waygate-agent`, it places PKI files in `/var/lib/waygate-agent/pki` automatically so certificate renewal can write rotated files under `ProtectSystem=strict`.
 
 [`deploy/systemd/waygate-agent.service`](../deploy/systemd/waygate-agent.service) pairs `KillMode=process` with `--keep-core-on-exit`, so restarting or upgrading `waygate-agent` leaves active proxy connections running and re-attaches via `runtime/proc.json`. To stop the proxy core itself, click **Deactivate** in the Web UI (or call `POST /agent/v1/core/stop`). Removing the package stops the full cgroup.
 
@@ -172,8 +172,7 @@ Packages create system accounts, directories, tmpfiles rules, systemd units, and
 ### Hardened Systemd Units
 
 - [`deploy/systemd/waygated.service`](../deploy/systemd/waygated.service) runs as `waygate:waygate` with `ReadWritePaths=/var/lib/waygate`, `ReadOnlyPaths=/etc/waygate`, `MemoryHigh=512M`, `MemoryMax=768M`, `MemorySwapMax=0`, and `GOMEMLIMIT=512MiB`. Keep secret files (`0600 waygate:waygate`) in `/etc/waygate/`: `database.url`, `telegram.token` (if enabled), and `security-webhook.secret` (if enabled). Raw core config mode is off by default (`allow_unsafe_raw_config: false`).
-- [`deploy/systemd/waygate-agent.service`](../deploy/systemd/waygate-agent.service) runs as `waygate-agent:waygate-agent` with `CAP_NET_BIND_SERVICE` so managed cores and mirrors can bind `:443` without root.
-  > **Note (upcoming PKI layout):** Current packaged units store node mTLS files under read-only `/etc/waygate-agent/pki`. The upcoming move to writable `/var/lib/waygate-agent/pki` allows automatic certificate renewal to write rotated certs under `ProtectSystem=strict`.
+- [`deploy/systemd/waygate-agent.service`](../deploy/systemd/waygate-agent.service) runs as `waygate-agent:waygate-agent` with `CAP_NET_BIND_SERVICE` so managed cores and mirrors can bind `:443` without root, `ReadOnlyPaths=/etc/waygate-agent`, and `ReadWritePaths=/var/lib/waygate-agent`. Node mTLS files (`ca.crt`, `node.crt`, `node.key`) live under writable `/var/lib/waygate-agent/pki` (`0700`/`0600`), allowing automatic certificate renewal to persist rotated certs under `ProtectSystem=strict`.
 
 ---
 
@@ -299,7 +298,7 @@ tunnel.example.com {
   2. If `database.auto_migrate` is `false`, run `waygated migrate --config /etc/waygate/waygated.json` first.
   3. **`.deb`/`.rpm`:** install the new package (`apt install ./waygated_*.deb` or `rpm -Uvh waygated_*.rpm`); post-install runs `systemctl try-restart waygated.service`.
   4. **Docker Compose:** update the checkout and run `docker compose up -d --build` (or set `WAYGATE_IMAGE` in `deploy/docker/.env` to a schema-compatible release tag and run `docker compose pull && docker compose up -d`).
-- **`waygate-agent` (zero-downtime):** Upgrade the package or replace `/usr/local/bin/waygate-agent` and run `systemctl restart waygate-agent`. Because of `KillMode=process` and `--keep-core-on-exit`, active client traffic continues while the new agent re-attaches.
+- **`waygate-agent` (zero-downtime):** Run `waygate-agent upgrade [--version <vX.Y.Z>] [--binary-path <path>] [--restart=true|false]` (downloads from allowlisted GitHub releases, verifies `SHA256SUMS` and platform headers, smoke-checks the binary, saves `<binary>.prev`, and triggers `systemctl try-restart waygate-agent` only when the unit sets `KillMode=process` and `--keep-core-on-exit`), or upgrade the `.deb`/`.rpm` package directly. Active client traffic continues while the new agent re-attaches via `runtime/proc.json`. Remote upgrades are also exposed over mTLS via `POST /agent/v1/self-update`.
 
 ---
 
@@ -342,9 +341,9 @@ Back up at the PostgreSQL and secret-file layers (there is no in-app dump endpoi
 3. For `wss://`, check that the proxy forwards `Upgrade` and `Connection "upgrade"` on `/agent/tunnel` with long read/send timeouts and trusts `/etc/waygate/ca.crt`.
 4. Confirm `--ca-sha256` matches the current `ca.crt` fingerprint; regenerate the command in **Nodes -> Add Node** if the CA was re-initialized.
 
-### System self-checks (**Settings -> System**)
+### System self-checks (**Settings -> Access & System**)
 
-Before digging through logs, open **Settings -> System** for built-in diagnostics:
+Before digging through logs, open **Settings -> Access & System** (legacy `?tab=system` redirects here) for built-in diagnostics:
 
 - **Runtime & Database cards:** Verify `waygated` version, embedded UI status, PostgreSQL version, applied schema version, and connection pool usage (`max_conns >= 2`).
 - **Proxy & TLS Self-Check** (`operator`/`owner`, `GET /api/v1/system/proxy-check`): Confirms detected client IP, whether the request arrived via a trusted proxy, effective HTTPS detection, and resolved `Secure` cookie state. Flags `forwarded_headers_untrusted`, `trust_proxy_without_forwarded_headers`, `insecure_transport`, `secure_cookies_never`, and `secure_cookies_always_over_http`.
@@ -352,7 +351,7 @@ Before digging through logs, open **Settings -> System** for built-in diagnostic
 
 ### `403` CSRF errors or login loop behind Nginx/Caddy
 
-1. Check **Settings -> System -> Proxy & TLS Self-Check** (if signed in via SSH tunnel) to see whether forwarded headers and HTTPS are recognized.
+1. Check **Settings -> Access & System -> Proxy & TLS Self-Check** (if signed in via SSH tunnel) to see whether forwarded headers and HTTPS are recognized.
 2. Enable `trust_proxy_client: true` and list the proxy IP or CIDR in `trusted_proxies` (for host Nginx/Caddy in front of Docker Compose, add the Docker bridge subnet such as `172.16.0.0/12`).
 3. Forward `Host`, `X-Forwarded-Proto $scheme`, and `X-Forwarded-For` consistently.
 4. If testing over plain HTTP locally, keep `secure_cookies: "auto"` (or `"never"` only on isolated loopback). Using `"always"` over plain HTTP causes browsers to drop the `waygate_session` cookie and loop back to login.

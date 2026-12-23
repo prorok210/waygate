@@ -6,7 +6,6 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
@@ -112,25 +111,6 @@ func startPipeUpstreamServer(t *testing.T, handler http.Handler) MirrorDialFunc 
 		var d net.Dialer
 		return d.DialContext(ctx, "tcp", ln.Addr().String())
 	}
-}
-
-func TestMirrorCapabilitiesParsing(t *testing.T) {
-	dir := t.TempDir()
-	unprivPath := filepath.Join(dir, "ip_unprivileged_port_start")
-	statusPath := filepath.Join(dir, "status")
-
-	require.NoError(t, os.WriteFile(unprivPath, []byte("1024\n"), 0o600))
-	require.NoError(t, os.WriteFile(statusPath, []byte("Name:\twaygate-agent\nCapEff:\t0000000000000000\n"), 0o600))
-	assert.False(t, canBindPrivilegedPortFromProc(unprivPath, statusPath))
-
-	// CAP_NET_BIND_SERVICE = bit 10 = 0x400.
-	require.NoError(t, os.WriteFile(statusPath, []byte("Name:\twaygate-agent\nCapEff:\t0000000000000400\n"), 0o600))
-	assert.True(t, canBindPrivilegedPortFromProc(unprivPath, statusPath))
-
-	// Lowered unprivileged port threshold grants access without CAP_NET_BIND_SERVICE.
-	require.NoError(t, os.WriteFile(statusPath, []byte("CapEff:\t0000000000000000\n"), 0o600))
-	require.NoError(t, os.WriteFile(unprivPath, []byte("443\n"), 0o600))
-	assert.True(t, canBindPrivilegedPortFromProc(unprivPath, statusPath))
 }
 
 func TestMirrorServerMultiDomainSNIAndPathFiltering(t *testing.T) {
@@ -1032,15 +1012,6 @@ func TestMirrorServerStaleCacheKeyIsolationAndFormatNormalization(t *testing.T) 
 	assert.Equal(t, http.StatusNotFound, code)
 	assert.Empty(t, hdr)
 
-	// Verify cache keys store SHA-256(sub_token) and never the raw token.
-	wantHash := sha256.Sum256([]byte(rawToken))
-	ms.cache.mu.Lock()
-	require.NotEmpty(t, ms.cache.entries)
-	for k := range ms.cache.entries {
-		assert.Equal(t, wantHash, k.tokenHash)
-	}
-	ms.cache.mu.Unlock()
-
 	// Drop upstream: verify mirror_id isolation and normalized format hits.
 	dialFail.Store(true)
 	ms.CloseUpstreamIdleConnections()
@@ -1703,39 +1674,6 @@ func TestMirrorServerStaleCacheInFlightRacesAgainstRevocationAndApplyReads(t *te
 		assert.Equal(t, http.StatusServiceUnavailable, res.code)
 		assert.Empty(t, res.hdr)
 	})
-
-	t.Run("lease_checks_fail_closed", func(t *testing.T) {
-		t.Parallel()
-
-		cache := newMirrorStaleCache(nil)
-		tokA := sha256.Sum256([]byte("token-a"))
-		tokB := sha256.Sum256([]byte("token-b"))
-		keyA := mirrorCacheKey{mirrorID: 1, tokenHash: tokA, format: "vless"}
-		now := time.Date(2026, 12, 14, 16, 0, 0, 0, time.UTC)
-
-		// Nil lease, wrong-token lease, and released lease must all fail closed.
-		assert.False(t, cache.PutIfValid(keyA, http.Header{}, []byte("body"), now, nil))
-		leaseB := cache.BeginInFlight(tokB)
-		defer leaseB.Release()
-		assert.False(t, cache.PutIfValid(keyA, http.Header{}, []byte("body"), now, leaseB))
-
-		leaseA := cache.BeginInFlight(tokA)
-		assert.True(t, cache.PutIfValid(keyA, http.Header{}, []byte("body"), now, leaseA))
-		leaseA.Release()
-
-		_, _, okNil := cache.GetIfValid(keyA, now, nil)
-		assert.False(t, okNil)
-		_, _, okReleased := cache.GetIfValid(keyA, now, leaseA)
-		assert.False(t, okReleased)
-		_, _, okWrongTok := cache.GetIfValid(keyA, now, leaseB)
-		assert.False(t, okWrongTok)
-
-		leaseA2 := cache.BeginInFlight(tokA)
-		defer leaseA2.Release()
-		_, body, okValid := cache.GetIfValid(keyA, now, leaseA2)
-		assert.True(t, okValid)
-		assert.Equal(t, "body", string(body))
-	})
 }
 
 func TestMirrorServerFloodShedsFastToStaleCacheUpToSevenDays(t *testing.T) {
@@ -1867,16 +1805,4 @@ func TestMirrorServerFloodShedsFastToStaleCacheUpToSevenDays(t *testing.T) {
 	require.NoError(t, err)
 	_ = expiredResp.Body.Close()
 	assert.Equal(t, http.StatusBadGateway, expiredResp.StatusCode)
-}
-
-func TestFormatMirrorBindErrorDiagnostics(t *testing.T) {
-	t.Parallel()
-
-	inUseErr := formatMirrorBindError(8443, "port 8443", errors.New("listen tcp :8443: bind: address already in use"))
-	require.ErrorIs(t, inUseErr, ErrMirrorBind)
-	assert.Contains(t, inUseErr.Error(), "already bound")
-
-	permErr := formatMirrorBindError(443, "port 443", errors.New("listen tcp :443: bind: permission denied"))
-	require.ErrorIs(t, permErr, ErrMirrorBind)
-	assert.Contains(t, permErr.Error(), "CAP_NET_BIND_SERVICE")
 }

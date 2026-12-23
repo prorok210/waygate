@@ -378,9 +378,7 @@ func TestRefCountedNodeLockMutualExclusionEvictAndNoLeak(t *testing.T) {
 	assert.Zero(t, violations.Load(), "concurrent lockNode/EvictNode must preserve strict mutual exclusion")
 	assert.Equal(t, int32(1), maxInCS.Load())
 
-	syncer.nodeLocksMu.Lock()
-	remaining := len(syncer.nodeLocks)
-	syncer.nodeLocksMu.Unlock()
+	remaining := syncer.nodeLocks.Len()
 	assert.Zero(t, remaining, "ref-counted nodeLocks must auto-evict all idle entries with zero leak")
 }
 

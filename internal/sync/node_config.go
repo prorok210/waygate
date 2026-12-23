@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -956,16 +957,37 @@ func (nc *NodeConfigService) fetchDeployedNodeConfig(ctx context.Context, node s
 		rpcCtx, cancel := s.withAgentTimeout(ctx)
 		resp, gerr := coreClient.GetCoreConfig(rpcCtx)
 		cancel()
-		if gerr == nil {
+		if gerr == nil && resp != nil {
 			h := strings.TrimSpace(resp.ConfigHash)
 			if h == "" && resp.Config != "" {
 				h = sha256HexBytes([]byte(resp.Config))
 			}
 			return resp.Config, h, ""
 		}
-		if !isLegacyEndpointNotFoundError(gerr) || coreType != core.CoreTypeXray {
-			return "", "", sanitizeSyncError(gerr)
+		if gerr == nil {
+			s.effectiveLogger().WarnContext(ctx, "GetCoreConfig returned nil response while inspecting node config",
+				slog.Int64("node_id", node.ID),
+				slog.String("node_name", SanitizeReconcileTextMax(node.Name, maxReconcileNodeNameRunes)),
+				slog.String("core_type", coreType),
+			)
+			return "", "", "agent returned empty response for /agent/v1/core/config"
 		}
+		if !isLegacyEndpointNotFoundError(gerr) || coreType != core.CoreTypeXray {
+			sanitized := sanitizeSyncError(gerr)
+			s.effectiveLogger().WarnContext(ctx, "GetCoreConfig failed while inspecting node config",
+				slog.Int64("node_id", node.ID),
+				slog.String("node_name", SanitizeReconcileTextMax(node.Name, maxReconcileNodeNameRunes)),
+				slog.String("core_type", coreType),
+				slog.String("err", sanitized),
+			)
+			return "", "", sanitized
+		}
+		s.effectiveLogger().WarnContext(ctx, "GetCoreConfig unsupported by legacy agent; falling back to /health hash",
+			slog.Int64("node_id", node.ID),
+			slog.String("node_name", SanitizeReconcileTextMax(node.Name, maxReconcileNodeNameRunes)),
+			slog.String("core_type", coreType),
+			slog.String("err", sanitizeSyncError(gerr)),
+		)
 	}
 
 	// Legacy agent without /agent/v1/core/config: fall back to /health hash.

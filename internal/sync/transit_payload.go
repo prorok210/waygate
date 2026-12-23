@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prorok210/waygate/internal/proto"
@@ -45,6 +46,50 @@ type singleTransitOutcome struct {
 	detail          string
 }
 
+// payloadProbeState bounds background payload-transfer probes and caches their outcomes.
+//
+// Lock invariant: mu is a leaf lock protecting entries only.
+type payloadProbeState struct {
+	mu      sync.Mutex
+	entries map[payloadProbeCacheKey]payloadProbeCacheEntry
+	sem     chan struct{}
+}
+
+func (ps *payloadProbeState) lookup(key payloadProbeCacheKey, now time.Time, interval time.Duration) (payloadProbeCacheEntry, bool) {
+	if interval <= 0 {
+		return payloadProbeCacheEntry{}, false
+	}
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	if ps.entries == nil {
+		return payloadProbeCacheEntry{}, true
+	}
+	entry, ok := ps.entries[key]
+	if !ok {
+		return payloadProbeCacheEntry{}, true
+	}
+	return entry, now.Sub(entry.checkedAt) >= interval
+}
+
+func (ps *payloadProbeState) store(key payloadProbeCacheKey, entry payloadProbeCacheEntry) {
+	ps.mu.Lock()
+	defer ps.mu.Unlock()
+	if ps.entries == nil {
+		ps.entries = make(map[payloadProbeCacheKey]payloadProbeCacheEntry)
+	}
+	if _, exists := ps.entries[key]; !exists && len(ps.entries) >= maxPayloadProbeCacheEntries {
+		evictOldestPayloadProbeEntry(ps.entries)
+	}
+	ps.entries[key] = entry
+}
+
+func (ps *payloadProbeState) count() int {
+	ps.mu.Lock()
+	n := len(ps.entries)
+	ps.mu.Unlock()
+	return n
+}
+
 func (s *ClusterSyncer) effectiveTransitPayloadBytes() int {
 	if s.transitPayloadBytes >= proto.MinTransitPayloadBytes && s.transitPayloadBytes <= proto.MaxTransitPayloadBytes {
 		return s.transitPayloadBytes
@@ -65,31 +110,11 @@ func makePayloadProbeCacheKey(t transitProbeTarget) payloadProbeCacheKey {
 }
 
 func (s *ClusterSyncer) payloadProbeCacheLookup(key payloadProbeCacheKey, now time.Time) (entry payloadProbeCacheEntry, due bool) {
-	if s.transitPayloadInterval <= 0 {
-		return payloadProbeCacheEntry{}, false
-	}
-	s.payloadProbeMu.Lock()
-	defer s.payloadProbeMu.Unlock()
-	if s.payloadProbeCache == nil {
-		return payloadProbeCacheEntry{}, true
-	}
-	entry, ok := s.payloadProbeCache[key]
-	if !ok {
-		return payloadProbeCacheEntry{}, true
-	}
-	return entry, now.Sub(entry.checkedAt) >= s.transitPayloadInterval
+	return s.getProber().payload.lookup(key, now, s.transitPayloadInterval)
 }
 
 func (s *ClusterSyncer) payloadProbeCacheStore(key payloadProbeCacheKey, entry payloadProbeCacheEntry) {
-	s.payloadProbeMu.Lock()
-	defer s.payloadProbeMu.Unlock()
-	if s.payloadProbeCache == nil {
-		s.payloadProbeCache = make(map[payloadProbeCacheKey]payloadProbeCacheEntry)
-	}
-	if _, exists := s.payloadProbeCache[key]; !exists && len(s.payloadProbeCache) >= maxPayloadProbeCacheEntries {
-		evictOldestPayloadProbeEntry(s.payloadProbeCache)
-	}
-	s.payloadProbeCache[key] = entry
+	s.getProber().payload.store(key, entry)
 }
 
 func evictOldestPayloadProbeEntry(cache map[payloadProbeCacheKey]payloadProbeCacheEntry) {
@@ -125,12 +150,15 @@ func (s *ClusterSyncer) probeSingleTransitEdge(
 	key := makePayloadProbeCacheKey(t)
 	cached, due := s.payloadProbeCacheLookup(key, now)
 	if due {
-		select {
-		case s.payloadProbeSem <- struct{}{}:
-			defer func() { <-s.payloadProbeSem }()
-			return s.runBackgroundPayloadProbe(probeCtx, prober, key, t, timeoutSec, now)
-		default:
-			// Rate-limited: fall back to lightweight handshake probe and preserve cached degradation.
+		sem := s.getProber().payload.sem
+		if sem != nil {
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+				return s.runBackgroundPayloadProbe(probeCtx, prober, key, t, timeoutSec, now)
+			default:
+				// Rate-limited: fall back to lightweight handshake probe and preserve cached degradation.
+			}
 		}
 	}
 

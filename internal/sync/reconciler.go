@@ -26,38 +26,7 @@ func (r *Reconciler) scheduleSingboxQuotaReload(nodeID int64) {
 	if s == nil || nodeID <= 0 {
 		return
 	}
-	s.singboxReloadMu.Lock()
-	if s.singboxReloadClosed || !s.singboxAutoReload || s.singboxReloadCtx == nil || s.singboxReloadCtx.Err() != nil {
-		s.singboxReloadMu.Unlock()
-		return
-	}
-	if prev, exists := s.singboxReloadTimers[nodeID]; exists {
-		prev.Stop()
-		delete(s.singboxReloadTimers, nodeID)
-	}
-	debounce := s.singboxReloadDebounce
-	if debounce <= 0 {
-		debounce = 5 * time.Second
-	}
-	ctx := s.singboxReloadCtx
-	var self *time.Timer
-	self = time.AfterFunc(debounce, func() {
-		s.singboxReloadMu.Lock()
-		if s.singboxReloadTimers[nodeID] != self {
-			s.singboxReloadMu.Unlock()
-			return
-		}
-		delete(s.singboxReloadTimers, nodeID)
-		if s.singboxReloadClosed || !s.singboxAutoReload || ctx.Err() != nil {
-			s.singboxReloadMu.Unlock()
-			return
-		}
-		// Register active work while holding singboxReloadMu so Close() cannot invoke Wait()
-		// concurrently with Add(1) from a counter of zero.
-		s.singboxReloadWG.Add(1)
-		s.singboxReloadMu.Unlock()
-		defer s.singboxReloadWG.Done()
-
+	s.singboxReload.schedule(nodeID, func(ctx context.Context) {
 		if _, err := r.SyncNode(ctx, nodeID); err != nil && ctx.Err() == nil {
 			s.effectiveLogger().WarnContext(ctx, "sing-box debounced quota reload failed",
 				slog.Int64("node_id", nodeID),
@@ -65,53 +34,51 @@ func (r *Reconciler) scheduleSingboxQuotaReload(nodeID int64) {
 			)
 		}
 	})
-	s.singboxReloadTimers[nodeID] = self
-	s.singboxReloadMu.Unlock()
 }
 
-func (r *Reconciler) reconcileTopoNodeWithSnapshotLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) (*nodeDeploySnapshot, bool, error) {
+func (r *Reconciler) reconcileTopoNodeWithSnapshotLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) (*nodeDeploySnapshot, string, bool, error) {
 	s := r.syncer
 	matchKind, prevFullHash := s.getNodeConfig().classifyTopoNodeMatch(item)
 	if matchKind == topoMatchChanged {
 		updatedNode, primed, err := s.getTelemetry().primeNodeRuntimeInfo(ctx, item.node)
 		if err != nil {
-			return nil, false, err
+			return nil, "", false, err
 		}
 		if primed {
 			localLoaded := r.cloneLoadedClusterWithUpdatedNode(loaded, updatedNode)
 			updatedItem, rerr := s.getNodeConfig().renderClusterNodeConfig(localLoaded, updatedNode)
 			if rerr != nil {
-				return nil, false, rerr
+				return nil, "", false, rerr
 			}
 			item = updatedItem
 		}
 		client, err := s.clientFactory.ClientForNode(item.node)
 		if err != nil {
 			_ = s.recordNodeTransportError(ctx, item.node, err)
-			return nil, false, newNodeApplyError(item.node, ConciseTransportReason(err), err)
+			return nil, "", false, newNodeApplyError(item.node, ConciseTransportReason(err), err)
 		}
 		if client == nil {
 			nerr := fmt.Errorf("sync: client factory returned nil client for node %q", item.node.Name)
 			_ = s.recordNodeTransportError(ctx, item.node, nerr)
-			return nil, false, newNodeApplyError(item.node, SanitizeReconcileText(nerr.Error()), nerr)
+			return nil, "", false, newNodeApplyError(item.node, SanitizeReconcileText(nerr.Error()), nerr)
 		}
-		snap := s.snapshotNodeDeployConfig(ctx, client, item)
+		snap, warn := s.snapshotNodeDeployConfig(ctx, client, item)
 		_, _, mutated, err := r.pushItemWithClient(ctx, client, item, false)
-		return snap, mutated, err
+		return snap, warn, mutated, err
 	}
 
 	client, health, err := s.getTelemetry().fetchNodeHealth(ctx, item.node, "reconcile")
 	if err != nil {
-		return nil, false, err
+		return nil, "", false, err
 	}
 	if !healthCoreRunning(health, item.coreType) {
-		snap := s.snapshotNodeDeployConfig(ctx, client, item)
+		snap, warn := s.snapshotNodeDeployConfig(ctx, client, item)
 		_, _, mutated, err := r.pushItemWithClient(ctx, client, item, false)
-		return snap, mutated, err
+		return snap, warn, mutated, err
 	}
-	snap := s.snapshotNodeDeployConfig(ctx, client, item)
+	snap, warn := s.snapshotNodeDeployConfig(ctx, client, item)
 	mutated, err := r.reconcileHealthyTopoNodeLocked(ctx, loaded, client, item, health, matchKind, prevFullHash)
-	return snap, mutated, err
+	return snap, warn, mutated, err
 }
 
 func (r *Reconciler) cloneLoadedClusterWithUpdatedNode(loaded *loadedCluster, updatedNode store.Node) *loadedCluster {

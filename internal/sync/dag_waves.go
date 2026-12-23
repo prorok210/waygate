@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -21,26 +22,6 @@ const (
 	nodeRollbackTimeout   = 15 * time.Second
 )
 
-type nodeLockEntry struct {
-	mu   sync.Mutex
-	refs int
-}
-
-func (s *ClusterSyncer) newNodeUnlock(nodeID int64, entry *nodeLockEntry) func() {
-	var once sync.Once
-	return func() {
-		once.Do(func() {
-			entry.mu.Unlock()
-			s.nodeLocksMu.Lock()
-			entry.refs--
-			if entry.refs == 0 && s.nodeLocks[nodeID] == entry {
-				delete(s.nodeLocks, nodeID)
-			}
-			s.nodeLocksMu.Unlock()
-		})
-	}
-}
-
 // lockNode acquires the ref-counted per-node mutex for nodeID and returns an idempotent
 // unlock function that automatically evicts the map entry once the last holder/waiter releases.
 // Independent nodes never block each other during config pushes, restarts, or core switches.
@@ -48,49 +29,25 @@ func (s *ClusterSyncer) lockNode(nodeID int64) func() {
 	if s == nil || nodeID <= 0 {
 		return func() {}
 	}
-	s.nodeLocksMu.Lock()
-	if s.nodeLocks == nil {
-		s.nodeLocks = make(map[int64]*nodeLockEntry)
+	unlock := s.nodeLocks.Lock(nodeID)
+	var once sync.Once
+	return func() {
+		once.Do(unlock)
 	}
-	entry := s.nodeLocks[nodeID]
-	if entry == nil {
-		entry = &nodeLockEntry{}
-		s.nodeLocks[nodeID] = entry
-	}
-	entry.refs++
-	s.nodeLocksMu.Unlock()
-
-	entry.mu.Lock()
-	return s.newNodeUnlock(nodeID, entry)
 }
 
 func (s *ClusterSyncer) tryLockNode(nodeID int64) (func(), bool) {
 	if s == nil || nodeID <= 0 {
 		return func() {}, true
 	}
-	s.nodeLocksMu.Lock()
-	if s.nodeLocks == nil {
-		s.nodeLocks = make(map[int64]*nodeLockEntry)
-	}
-	entry := s.nodeLocks[nodeID]
-	if entry != nil {
-		if !entry.mu.TryLock() {
-			s.nodeLocksMu.Unlock()
-			return nil, false
-		}
-		entry.refs++
-		s.nodeLocksMu.Unlock()
-		return s.newNodeUnlock(nodeID, entry), true
-	}
-	entry = &nodeLockEntry{}
-	if !entry.mu.TryLock() {
-		s.nodeLocksMu.Unlock()
+	unlock, ok := s.nodeLocks.TryLock(nodeID)
+	if !ok {
 		return nil, false
 	}
-	entry.refs = 1
-	s.nodeLocks[nodeID] = entry
-	s.nodeLocksMu.Unlock()
-	return s.newNodeUnlock(nodeID, entry), true
+	var once sync.Once
+	return func() {
+		once.Do(unlock)
+	}, true
 }
 
 // CompileCount returns the number of single-pass cluster topology compilations performed by this syncer.
@@ -174,6 +131,7 @@ type topoWaveOutcome struct {
 	skippedNodes        []int64
 	rolledBackNodes     []int64
 	rollbackFailedNodes []int64
+	warnings            []string
 	err                 error
 }
 
@@ -277,27 +235,13 @@ func (s *ClusterSyncer) pushTopoWavesDetailed(
 			outcome.appliedNodes = excludeNodeIDs(outcome.appliedNodes, outcome.rolledBackNodes)
 			break
 		}
-		preWave := make([]*nodeDeploySnapshot, len(wave))
-		waveMutatedFlags := make([]bool, len(wave))
-		var preWaveMu sync.Mutex
-		waveErrs, waveStatus := s.runDAGWave(wave, renderedByID, downstreamDeps, blockedNodes, nil, func(item renderedNodeConfig) error {
-			snap, mutated, err := s.getReconciler().reconcileTopoNodeWithSnapshotLocked(ctx, loaded, item)
-			if snap != nil || mutated {
-				preWaveMu.Lock()
-				for i, n := range wave {
-					if n.ID == item.node.ID {
-						preWave[i] = snap
-						waveMutatedFlags[i] = mutated
-						break
-					}
-				}
-				preWaveMu.Unlock()
-			}
-			return err
-		})
-		recordTopoWaveResults(wave, renderedByID, waveErrs, waveStatus, pendingByID, blockedNodes, &outcome, &allErrs)
-		mutatedOK, mutatedAfterPushFail := s.collectMutatedWaveSnapshots(wave, waveStatus, preWave, waveMutatedFlags)
-		if waveHasFailure(waveStatus) && (hasAnySnapshots(appliedSnapshots[:waveIdx]) || len(mutatedOK) > 0 || len(mutatedAfterPushFail) > 0) {
+		execRes := s.execTopoWave(ctx, loaded, wave, renderedByID, downstreamDeps, blockedNodes)
+		if len(execRes.warnings) > 0 {
+			outcome.warnings = append(outcome.warnings, execRes.warnings...)
+		}
+		recordTopoWaveResults(wave, renderedByID, execRes.errs, execRes.statuses, pendingByID, blockedNodes, &outcome, &allErrs)
+		mutatedOK, mutatedAfterPushFail := s.collectMutatedWaveSnapshots(wave, execRes.statuses, execRes.preWave, execRes.mutatedFlags)
+		if waveHasFailure(execRes.statuses) && (hasAnySnapshots(appliedSnapshots[:waveIdx]) || len(mutatedOK) > 0 || len(mutatedAfterPushFail) > 0) {
 			waveMutated := make([]nodeDeploySnapshot, 0, len(mutatedOK)+len(mutatedAfterPushFail))
 			waveMutated = append(waveMutated, mutatedOK...)
 			waveMutated = append(waveMutated, mutatedAfterPushFail...)
@@ -313,6 +257,49 @@ func (s *ClusterSyncer) pushTopoWavesDetailed(
 	}
 	outcome.err = errors.Join(allErrs...)
 	return outcome
+}
+
+type topoWaveExecResult struct {
+	errs         []error
+	statuses     []waveNodeStatus
+	preWave      []*nodeDeploySnapshot
+	mutatedFlags []bool
+	warnings     []string
+}
+
+func (s *ClusterSyncer) execTopoWave(
+	ctx context.Context,
+	loaded *loadedCluster,
+	wave []store.Node,
+	renderedByID map[int64]renderedNodeConfig,
+	downstreamDeps map[int64][]int64,
+	blockedNodes map[int64]bool,
+) topoWaveExecResult {
+	res := topoWaveExecResult{
+		preWave:      make([]*nodeDeploySnapshot, len(wave)),
+		mutatedFlags: make([]bool, len(wave)),
+	}
+	var mu sync.Mutex
+	res.errs, res.statuses = s.runDAGWave(wave, renderedByID, downstreamDeps, blockedNodes, nil, func(item renderedNodeConfig) error {
+		snap, warn, mutated, err := s.getReconciler().reconcileTopoNodeWithSnapshotLocked(ctx, loaded, item)
+		if snap == nil && !mutated && warn == "" {
+			return err
+		}
+		mu.Lock()
+		if warn != "" {
+			res.warnings = append(res.warnings, warn)
+		}
+		for i, n := range wave {
+			if n.ID == item.node.ID {
+				res.preWave[i] = snap
+				res.mutatedFlags[i] = mutated
+				break
+			}
+		}
+		mu.Unlock()
+		return err
+	})
+	return res
 }
 
 func waveHasFailure(statuses []waveNodeStatus) bool {
@@ -350,19 +337,36 @@ func excludeNodeIDs(ids, excluded []int64) []int64 {
 	return out
 }
 
-func (s *ClusterSyncer) snapshotNodeDeployConfig(ctx context.Context, client AgentClient, item renderedNodeConfig) *nodeDeploySnapshot {
+func (s *ClusterSyncer) snapshotNodeDeployConfig(ctx context.Context, client AgentClient, item renderedNodeConfig) (*nodeDeploySnapshot, string) {
 	if s == nil || client == nil || strings.TrimSpace(item.node.LastConfigHash) == "" {
-		return nil
+		return nil, ""
 	}
 	coreClient, ok := client.(CoreAgentClient)
 	if !ok {
-		return nil
+		return nil, ""
 	}
 	rpcCtx, cancel := s.withAgentTimeout(ctx)
 	resp, gerr := coreClient.GetCoreConfig(rpcCtx)
 	cancel()
-	if gerr != nil || resp == nil || strings.TrimSpace(resp.Config) == "" || strings.TrimSpace(resp.ConfigHash) == "" {
-		return nil
+	if gerr != nil {
+		reason := sanitizeSyncError(gerr)
+		warn := fmt.Sprintf("node %q: pre-push config snapshot failed (%s); rollback unavailable", item.node.Name, reason)
+		s.effectiveLogger().WarnContext(ctx, "pre-push GetCoreConfig snapshot failed; continuing without rollback snapshot",
+			slog.Int64("node_id", item.node.ID),
+			slog.String("node_name", SanitizeReconcileTextMax(item.node.Name, maxReconcileNodeNameRunes)),
+			slog.String("core_type", item.coreType),
+			slog.String("err", reason),
+		)
+		return nil, warn
+	}
+	if resp == nil || strings.TrimSpace(resp.Config) == "" || strings.TrimSpace(resp.ConfigHash) == "" {
+		warn := fmt.Sprintf("node %q: pre-push config snapshot returned empty config or hash; rollback unavailable", item.node.Name)
+		s.effectiveLogger().WarnContext(ctx, "pre-push GetCoreConfig returned empty config or hash; continuing without rollback snapshot",
+			slog.Int64("node_id", item.node.ID),
+			slog.String("node_name", SanitizeReconcileTextMax(item.node.Name, maxReconcileNodeNameRunes)),
+			slog.String("core_type", item.coreType),
+		)
+		return nil, warn
 	}
 	prevMem, hasMem := s.getAppliedConfig(item.node.ID)
 	snap := nodeDeploySnapshot{
@@ -378,7 +382,7 @@ func (s *ClusterSyncer) snapshotNodeDeployConfig(ctx context.Context, client Age
 		prevAppliedMem:  prevMem,
 		hasAppliedMem:   hasMem,
 	}
-	return &snap
+	return &snap, ""
 }
 
 func (s *ClusterSyncer) collectMutatedWaveSnapshots(
@@ -651,13 +655,18 @@ func (s *ClusterSyncer) syncUsersLiveParallel(
 }
 
 func (s *ClusterSyncer) reconcileUpstreamPeersWaves(ctx context.Context, targetNodeID int64) error {
+	_, err := s.reconcileUpstreamPeersWavesWithWarnings(ctx, targetNodeID)
+	return err
+}
+
+func (s *ClusterSyncer) reconcileUpstreamPeersWavesWithWarnings(ctx context.Context, targetNodeID int64) ([]string, error) {
 	loaded, err := s.loadClusterState(ctx, true, 0)
 	if err != nil {
-		return fmt.Errorf("reload cluster state for upstream peer sync: %w", err)
+		return nil, fmt.Errorf("reload cluster state for upstream peer sync: %w", err)
 	}
 	upstreamIDs := collectUpstreamPeerNodeIDs(targetNodeID, loaded.storeNodes, loaded.state.Chains)
 	if len(upstreamIDs) == 0 {
-		return nil
+		return nil, nil
 	}
 	waves := filterTopoWaves(
 		collectEnabledTopoWaves(loaded.storeNodes, loaded.state.Nodes, loaded.state.Chains),
@@ -667,38 +676,132 @@ func (s *ClusterSyncer) reconcileUpstreamPeersWaves(ctx context.Context, targetN
 		},
 	)
 	if len(waves) == 0 {
-		return nil
+		return nil, nil
 	}
-	var peerErrs []error
-	for _, wave := range waves {
-		waveErrs := make([]error, len(wave))
-		var eg errgroup.Group
-		eg.SetLimit(maxDAGWaveConcurrency)
-
-		for idx, peer := range wave {
-			eg.Go(func() error {
-				unlock := s.lockNode(peer.ID)
-				defer unlock()
-				peerItem, rerr := s.renderClusterNodeConfig(loaded, peer)
-				if rerr != nil {
-					waveErrs[idx] = fmt.Errorf("render upstream peer %q: %w", peer.Name, rerr)
-					return nil
-				}
-				if _, _, perr := s.pushItemWithOptions(ctx, peerItem, false); perr != nil {
-					waveErrs[idx] = fmt.Errorf("push upstream peer %q: %w", peer.Name, perr)
-				}
-				return nil
-			})
+	var allErrs []error
+	var warnings []string
+	appliedSnapshots := make([][]nodeDeploySnapshot, len(waves))
+	for waveIdx, wave := range waves {
+		if cerr := ctx.Err(); cerr != nil {
+			allErrs = append(allErrs, fmt.Errorf("upstream peer sync canceled: %w", cerr))
+			s.rollbackUpstreamPeers(ctx, targetNodeID, appliedSnapshots[:waveIdx], &allErrs)
+			break
 		}
-		_ = eg.Wait()
-
-		for _, err := range waveErrs {
-			if err != nil {
-				peerErrs = append(peerErrs, err)
-			}
+		waveRes := s.pushUpstreamPeerWave(ctx, loaded, wave)
+		warnings = append(warnings, waveRes.warnings...)
+		appliedSnapshots[waveIdx] = waveRes.mutated
+		if len(waveRes.errs) > 0 {
+			allErrs = append(allErrs, waveRes.errs...)
+			s.rollbackUpstreamPeers(ctx, targetNodeID, appliedSnapshots[:waveIdx+1], &allErrs)
+			break
 		}
 	}
-	return errors.Join(peerErrs...)
+	return warnings, errors.Join(allErrs...)
+}
+
+type upstreamPeerWaveResult struct {
+	errs     []error
+	warnings []string
+	mutated  []nodeDeploySnapshot
+}
+
+type upstreamPeerAttempt struct {
+	snap *nodeDeploySnapshot
+	warn string
+	err  error
+}
+
+func (s *ClusterSyncer) pushUpstreamPeerWave(
+	ctx context.Context,
+	loaded *loadedCluster,
+	wave []store.Node,
+) upstreamPeerWaveResult {
+	attempts := make([]upstreamPeerAttempt, len(wave))
+	var eg errgroup.Group
+	eg.SetLimit(maxDAGWaveConcurrency)
+
+	for idx, peer := range wave {
+		eg.Go(func() error {
+			attempts[idx] = s.pushSingleUpstreamPeer(ctx, loaded, peer)
+			return nil
+		})
+	}
+	_ = eg.Wait()
+
+	var res upstreamPeerWaveResult
+	for _, a := range attempts {
+		if a.warn != "" {
+			res.warnings = append(res.warnings, a.warn)
+		}
+		if a.err != nil {
+			res.errs = append(res.errs, a.err)
+		}
+		if a.snap != nil {
+			res.mutated = append(res.mutated, *a.snap)
+		}
+	}
+	return res
+}
+
+func (s *ClusterSyncer) pushSingleUpstreamPeer(
+	ctx context.Context,
+	loaded *loadedCluster,
+	peer store.Node,
+) upstreamPeerAttempt {
+	unlock := s.lockNode(peer.ID)
+	defer unlock()
+
+	peerItem, rerr := s.renderClusterNodeConfig(loaded, peer)
+	if rerr != nil {
+		return upstreamPeerAttempt{err: fmt.Errorf("render upstream peer %q: %w", peer.Name, rerr)}
+	}
+	client, cerr := s.clientFactory.ClientForNode(peerItem.node)
+	if cerr != nil {
+		_ = s.recordNodeTransportError(ctx, peerItem.node, cerr)
+		return upstreamPeerAttempt{err: fmt.Errorf("connect upstream peer %q: %w", peer.Name, newNodeApplyError(peerItem.node, ConciseTransportReason(cerr), cerr))}
+	}
+	if client == nil {
+		nerr := fmt.Errorf("sync: client factory returned nil client for node %q", peerItem.node.Name)
+		_ = s.recordNodeTransportError(ctx, peerItem.node, nerr)
+		return upstreamPeerAttempt{err: fmt.Errorf("connect upstream peer %q: %w", peer.Name, newNodeApplyError(peerItem.node, SanitizeReconcileText(nerr.Error()), nerr))}
+	}
+	snap, warn := s.snapshotNodeDeployConfig(ctx, client, peerItem)
+	_, _, mutated, perr := s.getReconciler().pushItemWithClient(ctx, client, peerItem, false)
+	if !mutated {
+		snap = nil
+	}
+	if perr != nil {
+		return upstreamPeerAttempt{snap: snap, warn: warn, err: fmt.Errorf("push upstream peer %q: %w", peer.Name, perr)}
+	}
+	return upstreamPeerAttempt{snap: snap, warn: warn}
+}
+
+func (s *ClusterSyncer) rollbackUpstreamPeers(
+	ctx context.Context,
+	targetNodeID int64,
+	appliedWaves [][]nodeDeploySnapshot,
+	allErrs *[]error,
+) {
+	if !hasAnySnapshots(appliedWaves) {
+		return
+	}
+	var rbOutcome topoWaveOutcome
+	s.rollbackPriorWaves(ctx, appliedWaves, &rbOutcome, allErrs)
+	logger := s.effectiveLogger()
+	if len(rbOutcome.rollbackFailedNodes) > 0 {
+		logger.ErrorContext(ctx, "upstream peer wave rollback completed with failures",
+			slog.Int64("target_node_id", targetNodeID),
+			slog.Any("rolled_back_node_ids", rbOutcome.rolledBackNodes),
+			slog.Any("rollback_failed_node_ids", rbOutcome.rollbackFailedNodes),
+		)
+		return
+	}
+	if len(rbOutcome.rolledBackNodes) > 0 {
+		logger.WarnContext(ctx, "upstream peer wave rolled back after partial failure",
+			slog.Int64("target_node_id", targetNodeID),
+			slog.Any("rolled_back_node_ids", rbOutcome.rolledBackNodes),
+		)
+	}
 }
 
 // expectedClientInboundTags extracts client-facing inbound tags from a rendered wire config

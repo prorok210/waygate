@@ -5556,18 +5556,22 @@ func TestEvictNodeClearsReverseNodeStateAndClientCache(t *testing.T) {
 	t.Cleanup(syncer.Close)
 
 	const reverseNodeID int64 = 77
-	syncer.nodeStateMu.Lock()
-	syncer.appliedNodes[reverseNodeID] = nodeAppliedConfig{fullHash: "abc", agentAddr: ""}
-	syncer.agentTLSCertsDirs[reverseNodeID] = "/var/lib/waygate-agent/tls-certs"
-	syncer.nodeStateMu.Unlock()
+	syncer.nodeState.mu.Lock()
+	syncer.nodeState.applied = map[int64]nodeAppliedConfig{
+		reverseNodeID: {fullHash: "abc", agentAddr: ""},
+	}
+	syncer.nodeState.tlsCertsDirs = map[int64]string{
+		reverseNodeID: "/var/lib/waygate-agent/tls-certs",
+	}
+	syncer.nodeState.mu.Unlock()
 
 	// Reverse nodes have empty AgentAddr; EvictNode must still evict all caches keyed by nodeID.
 	syncer.EvictNode(reverseNodeID, "")
 
-	syncer.nodeStateMu.Lock()
-	_, hasApplied := syncer.appliedNodes[reverseNodeID]
-	_, hasCertsDir := syncer.agentTLSCertsDirs[reverseNodeID]
-	syncer.nodeStateMu.Unlock()
+	syncer.nodeState.mu.Lock()
+	_, hasApplied := syncer.nodeState.applied[reverseNodeID]
+	_, hasCertsDir := syncer.nodeState.tlsCertsDirs[reverseNodeID]
+	syncer.nodeState.mu.Unlock()
 
 	assert.False(t, hasApplied, "appliedNodes entry must be evicted for reverse node")
 	assert.False(t, hasCertsDir, "agentTLSCertsDirs entry must be evicted for reverse node")

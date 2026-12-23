@@ -821,9 +821,7 @@ func TestSingboxAutoReloadDisableCancelsTimersAndCloseRaceSafe(t *testing.T) {
 	syncer.scheduleSingboxQuotaReload(99)
 	// Disabling must immediately cancel armed timer.
 	syncer.SetSingboxAutoReloadPolicy(false, 40*time.Millisecond)
-	syncer.singboxReloadMu.Lock()
-	assert.Empty(t, syncer.singboxReloadTimers)
-	syncer.singboxReloadMu.Unlock()
+	assert.Equal(t, 0, syncer.singboxReload.timerCount())
 
 	// Concurrent schedule + Close must never panic on WaitGroup reuse/add race.
 	syncer.SetSingboxAutoReloadPolicy(true, 1*time.Millisecond)
@@ -1223,9 +1221,7 @@ func TestSyncUsersLiveConvergedSingboxWithExpiredUserNoChurn(t *testing.T) {
 	assert.Empty(t, sbFake.closedEmails)
 	assert.Equal(t, appliesBefore, sbFake.applyCount)
 	sbFake.mu.Unlock()
-	syncer.singboxReloadMu.Lock()
-	assert.Empty(t, syncer.singboxReloadTimers)
-	syncer.singboxReloadMu.Unlock()
+	assert.Equal(t, 0, syncer.singboxReload.timerCount())
 
 	// Once the active user actually changes (disabled), SyncUsersLive must notify, kick, and reload.
 	active.Status = "disabled"

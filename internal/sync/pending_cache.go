@@ -6,8 +6,11 @@ import (
 	"encoding/binary"
 	"fmt"
 	"hash"
-	"slices"
+	"sync"
+	"sync/atomic"
 	"time"
+
+	"golang.org/x/sync/singleflight"
 
 	"github.com/prorok210/waygate/internal/store"
 )
@@ -24,12 +27,62 @@ type pendingCacheEntry struct {
 	result *ClusterPendingChanges
 }
 
+// pendingStateCache caches computed ClusterPendingChanges keyed by topology revision
+// and runtime input fingerprint, coalescing concurrent recomputations via singleflight.
+//
+// Lock invariant: mu is a leaf lock protecting entry only; never held during store I/O
+// or compute callbacks.
+type pendingStateCache struct {
+	rev               atomic.Uint64
+	computeCount      atomic.Int64
+	mu                sync.RWMutex
+	entry             *pendingCacheEntry
+	flight            singleflight.Group
+	beforeComputeHook func() // test-only hook for deterministic singleflight tests
+}
+
+func (c *pendingStateCache) revision() uint64 {
+	return c.rev.Load()
+}
+
+func (c *pendingStateCache) invalidate() {
+	c.rev.Add(1)
+	c.mu.Lock()
+	c.entry = nil
+	c.mu.Unlock()
+}
+
+func (c *pendingStateCache) lookup(key pendingCacheKey) (*ClusterPendingChanges, bool) {
+	c.mu.RLock()
+	entry := c.entry
+	c.mu.RUnlock()
+	if entry == nil || entry.key != key {
+		return nil, false
+	}
+	return cloneClusterPendingChanges(entry.result), true
+}
+
+func (c *pendingStateCache) store(key pendingCacheKey, res *ClusterPendingChanges) {
+	if res == nil {
+		return
+	}
+	cloned := cloneClusterPendingChanges(res)
+	c.mu.Lock()
+	if c.rev.Load() == key.rev {
+		c.entry = &pendingCacheEntry{
+			key:    key,
+			result: cloned,
+		}
+	}
+	c.mu.Unlock()
+}
+
 // TopologyRevision returns the monotonic pending-changes cache revision counter.
 func (s *ClusterSyncer) TopologyRevision() uint64 {
 	if s == nil {
 		return 0
 	}
-	return s.pendingRev.Load()
+	return s.pending.revision()
 }
 
 // InvalidatePendingCache bumps topology_revision and clears the cached PendingChanges
@@ -38,10 +91,7 @@ func (s *ClusterSyncer) InvalidatePendingCache() {
 	if s == nil {
 		return
 	}
-	s.pendingRev.Add(1)
-	s.pendingCacheMu.Lock()
-	s.pendingCache = nil
-	s.pendingCacheMu.Unlock()
+	s.pending.invalidate()
 }
 
 // PendingComputeCount returns how many full PendingChanges computations executed
@@ -50,7 +100,7 @@ func (s *ClusterSyncer) PendingComputeCount() int64 {
 	if s == nil {
 		return 0
 	}
-	return s.pendingComputeCount.Load()
+	return s.pending.computeCount.Load()
 }
 
 // RenderCount returns how many node wire-config renders executed.
@@ -76,32 +126,15 @@ func cloneClusterPendingChanges(src *ClusterPendingChanges) *ClusterPendingChang
 }
 
 func (s *ClusterSyncer) lookupPendingCache(key pendingCacheKey) (*ClusterPendingChanges, bool) {
-	s.pendingCacheMu.RLock()
-	entry := s.pendingCache
-	s.pendingCacheMu.RUnlock()
-	if entry == nil || entry.key != key {
-		return nil, false
-	}
-	return cloneClusterPendingChanges(entry.result), true
+	return s.pending.lookup(key)
 }
 
 func (s *ClusterSyncer) storePendingCache(key pendingCacheKey, res *ClusterPendingChanges) {
-	if res == nil {
-		return
-	}
-	cloned := cloneClusterPendingChanges(res)
-	s.pendingCacheMu.Lock()
-	if s.pendingRev.Load() == key.rev {
-		s.pendingCache = &pendingCacheEntry{
-			key:    key,
-			result: cloned,
-		}
-	}
-	s.pendingCacheMu.Unlock()
+	s.pending.store(key, res)
 }
 
 func (s *ClusterSyncer) getPendingChangesCached(ctx context.Context) (*ClusterPendingChanges, error) {
-	rev := s.pendingRev.Load()
+	rev := s.pending.revision()
 	snap, err := s.store.LoadClusterSnapshot(ctx)
 	if err != nil {
 		return nil, &ReconcileError{
@@ -119,16 +152,16 @@ func (s *ClusterSyncer) getPendingChangesCached(ctx context.Context) (*ClusterPe
 	}
 
 	flightKey := fmt.Sprintf("%d:%x", key.rev, key.fingerprint)
-	ch := s.pendingFlight.DoChan(flightKey, func() (any, error) {
+	ch := s.pending.flight.DoChan(flightKey, func() (any, error) {
 		if cached, ok := s.lookupPendingCache(key); ok {
 			return cached, nil
 		}
-		if s.beforePendingComputeHook != nil {
-			s.beforePendingComputeHook()
+		if s.pending.beforeComputeHook != nil {
+			s.pending.beforeComputeHook()
 		}
 		computeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), pendingComputeTimeout)
 		defer cancel()
-		s.pendingComputeCount.Add(1)
+		s.pending.computeCount.Add(1)
 		res, cerr := s.computePendingChangesFromSnapshot(computeCtx, snap, true)
 		if cerr != nil {
 			return nil, cerr
@@ -177,35 +210,7 @@ func (s *ClusterSyncer) hashPendingRuntimeInputs(h hash.Hash) {
 	writeHashInt(h, s.apiPort)
 	writeHashInt(h, s.haproxyMirrorPort)
 
-	s.nodeStateMu.Lock()
-	appliedIDs := make([]int64, 0, len(s.appliedNodes))
-	for id := range s.appliedNodes {
-		appliedIDs = append(appliedIDs, id)
-	}
-	slices.Sort(appliedIDs)
-	writeHashInt(h, len(appliedIDs))
-	for _, id := range appliedIDs {
-		st := s.appliedNodes[id]
-		writeHashInt64(h, id)
-		writeHashString(h, st.agentAddr)
-		writeHashString(h, st.fullHash)
-		writeHashString(h, st.structuralHash)
-		writeHashString(h, st.chainRoutingSig)
-		writeHashString(h, st.nodeStructSig)
-		writeHashString(h, st.usersHash)
-	}
-
-	certIDs := make([]int64, 0, len(s.agentTLSCertsDirs))
-	for id := range s.agentTLSCertsDirs {
-		certIDs = append(certIDs, id)
-	}
-	slices.Sort(certIDs)
-	writeHashInt(h, len(certIDs))
-	for _, id := range certIDs {
-		writeHashInt64(h, id)
-		writeHashString(h, s.agentTLSCertsDirs[id])
-	}
-	s.nodeStateMu.Unlock()
+	s.nodeState.writeFingerprint(h)
 }
 
 func hashPendingNodes(h hash.Hash, nodes []store.Node) {

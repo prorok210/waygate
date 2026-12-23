@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/prorok210/waygate/internal/core"
@@ -28,8 +29,67 @@ import (
 )
 
 // CoreInstaller orchestrates core binary installation, verification, proxy_via_cp streaming, and install status polling.
+//
+// Lock invariant: releases.mu and jobs.mu are leaf locks guarding only in-memory maps.
 type CoreInstaller struct {
-	syncer *ClusterSyncer
+	syncer   *ClusterSyncer
+	releases coreReleaseCache
+	jobs     installJobTracker
+	download coreDownloadHooks // test-only hooks for proxy_via_cp download tests
+}
+
+type coreReleaseCache struct {
+	mu      sync.Mutex
+	entries map[string]cachedCoreReleases
+}
+
+func (c *coreReleaseCache) get(coreType string, now time.Time) ([]githubRelease, time.Time, bool) {
+	c.mu.Lock()
+	cached, ok := c.entries[coreType]
+	c.mu.Unlock()
+	if !ok || now.Sub(cached.fetchedAt) >= defaultCoreReleasesCacheTTL {
+		return nil, time.Time{}, false
+	}
+	return cached.releases, cached.fetchedAt, true
+}
+
+func (c *coreReleaseCache) set(coreType string, fetchedAt time.Time, releases []githubRelease) {
+	c.mu.Lock()
+	if c.entries == nil {
+		c.entries = make(map[string]cachedCoreReleases)
+	}
+	c.entries[coreType] = cachedCoreReleases{
+		fetchedAt: fetchedAt,
+		releases:  releases,
+	}
+	c.mu.Unlock()
+}
+
+type installJobTracker struct {
+	mu        sync.Mutex
+	completed map[int64]string
+}
+
+func (t *installJobTracker) markCompleted(nodeID int64, jobID string) bool {
+	if nodeID <= 0 || jobID == "" {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.completed == nil {
+		t.completed = make(map[int64]string)
+	}
+	if t.completed[nodeID] == jobID {
+		return false
+	}
+	t.completed[nodeID] = jobID
+	return true
+}
+
+func newCoreInstaller(syncer *ClusterSyncer) *CoreInstaller {
+	return &CoreInstaller{
+		syncer: syncer,
+	}
 }
 
 const (
@@ -194,7 +254,7 @@ func (ci *CoreInstaller) InstallNodeCore(ctx context.Context, nodeID int64, req 
 		return nil, err
 	}
 
-	norm, err := validateCoreInstallRequestWithValidator(req, s.coreDownload.urlValidator)
+	norm, err := validateCoreInstallRequestWithValidator(req, ci.download.urlValidator)
 	if err != nil {
 		return nil, err
 	}
@@ -394,7 +454,6 @@ func (ci *CoreInstaller) startProxiedCoreInstall(
 	sourceURL string,
 	urlPath string,
 ) (*proto.InstallCoreResponse, error) {
-	s := ci.syncer
 	stagingDir, artifactPath, magicHead, err := ci.downloadAndVerifyCoreArtifact(ctx, sourceURL, req.SHA256)
 	if err != nil {
 		return nil, err
@@ -419,8 +478,8 @@ func (ci *CoreInstaller) startProxiedCoreInstall(
 	}
 
 	uploadTimeout := defaultCPUploadTimeout
-	if s.coreDownload.timeout > 0 {
-		uploadTimeout = s.coreDownload.timeout
+	if ci.download.timeout > 0 {
+		uploadTimeout = ci.download.timeout
 	}
 	uploadCtx, cancel := context.WithTimeout(ctx, uploadTimeout)
 	defer cancel()
@@ -447,8 +506,7 @@ func (ci *CoreInstaller) downloadAndVerifyCoreArtifact(
 	sourceURL string,
 	expectedSHA string,
 ) (stagingDir, artifactPath string, magicHead []byte, err error) {
-	s := ci.syncer
-	dlTimeout := s.coreDownload.timeout
+	dlTimeout := ci.download.timeout
 	if dlTimeout <= 0 {
 		dlTimeout = defaultCPDownloadTimeout
 	}
@@ -478,7 +536,7 @@ func (ci *CoreInstaller) downloadAndVerifyCoreArtifact(
 		return "", "", nil, ErrCoreInstallArtifactTooLarge
 	}
 
-	stagingDir, err = createCPStagingDir0700(s.coreDownload.tempDir)
+	stagingDir, err = createCPStagingDir0700(ci.download.tempDir)
 	if err != nil {
 		return "", "", nil, fmt.Errorf("sync: create staging dir: %w", err)
 	}
@@ -501,13 +559,12 @@ func (ci *CoreInstaller) downloadAndVerifyCoreArtifact(
 }
 
 func (ci *CoreInstaller) newCPDownloadHTTPClient(timeout time.Duration) *http.Client {
-	s := ci.syncer
-	if s.coreDownload.httpClient != nil {
-		return s.coreDownload.httpClient
+	if ci.download.httpClient != nil {
+		return ci.download.httpClient
 	}
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
-	if s.coreDownload.tlsConfig != nil {
-		tlsCfg = s.coreDownload.tlsConfig.Clone()
+	if ci.download.tlsConfig != nil {
+		tlsCfg = ci.download.tlsConfig.Clone()
 		if tlsCfg.MinVersion < tls.VersionTLS12 {
 			tlsCfg.MinVersion = tls.VersionTLS12
 		}
@@ -515,7 +572,7 @@ func (ci *CoreInstaller) newCPDownloadHTTPClient(timeout time.Duration) *http.Cl
 
 	transport := &http.Transport{
 		Proxy:                 nil, // Never bypass SSRF dialer via environment proxy.
-		DialContext:           s.safeCPDownloadDialContext,
+		DialContext:           ci.safeCPDownloadDialContext,
 		TLSClientConfig:       tlsCfg,
 		TLSHandshakeTimeout:   defaultCPDownloadDialTimeout,
 		ResponseHeaderTimeout: defaultCPDownloadHeaderTimeout,
@@ -527,13 +584,12 @@ func (ci *CoreInstaller) newCPDownloadHTTPClient(timeout time.Duration) *http.Cl
 		Transport: transport,
 		Timeout:   timeout,
 		CheckRedirect: func(next *http.Request, via []*http.Request) error {
-			return validateCPDownloadRedirect(next.URL, via, s.coreDownload.allowPrivate, s.coreDownload.urlValidator != nil)
+			return validateCPDownloadRedirect(next.URL, via, ci.download.allowPrivate, ci.download.urlValidator != nil)
 		},
 	}
 }
 
 func (ci *CoreInstaller) safeCPDownloadDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
-	s := ci.syncer
 	host, portStr, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, fmt.Errorf("invalid dial address: %w", err)
@@ -541,7 +597,7 @@ func (ci *CoreInstaller) safeCPDownloadDialContext(ctx context.Context, network,
 	if _, err := parseStrictPort(portStr); err != nil {
 		return nil, err
 	}
-	if !s.coreDownload.allowPrivate && s.coreDownload.urlValidator == nil && portStr != "443" {
+	if !ci.download.allowPrivate && ci.download.urlValidator == nil && portStr != "443" {
 		return nil, fmt.Errorf("ssrf blocked: download port %q is forbidden", portStr)
 	}
 
@@ -566,19 +622,18 @@ func (ci *CoreInstaller) safeCPDownloadDialContext(ctx context.Context, network,
 }
 
 func (ci *CoreInstaller) resolveAndValidateCPDownloadIPs(ctx context.Context, host string) ([]netip.Addr, error) {
-	s := ci.syncer
 	if literal, err := netip.ParseAddr(host); err == nil {
 		if literal.Zone() != "" {
 			return nil, errors.New("zoned IP addresses are forbidden")
 		}
 		unmapped := literal.Unmap()
-		if !s.coreDownload.allowPrivate && !isAllowedPublicCPDownloadIP(unmapped) {
+		if !ci.download.allowPrivate && !isAllowedPublicCPDownloadIP(unmapped) {
 			return nil, fmt.Errorf("ssrf blocked: disallowed download IP %s", unmapped)
 		}
 		return []netip.Addr{unmapped}, nil
 	}
 
-	if !s.coreDownload.allowPrivate {
+	if !ci.download.allowPrivate {
 		if err := validatePublicCPDownloadHost(host); err != nil {
 			return nil, fmt.Errorf("ssrf blocked: %w", err)
 		}
@@ -595,7 +650,7 @@ func (ci *CoreInstaller) resolveAndValidateCPDownloadIPs(ctx context.Context, ho
 	out := make([]netip.Addr, 0, len(resolved))
 	for _, ip := range resolved {
 		unmapped := ip.Unmap()
-		if !s.coreDownload.allowPrivate && !isAllowedPublicCPDownloadIP(unmapped) {
+		if !ci.download.allowPrivate && !isAllowedPublicCPDownloadIP(unmapped) {
 			return nil, fmt.Errorf("ssrf blocked: download host resolved to private or reserved IP %s", unmapped)
 		}
 		out = append(out, unmapped)
@@ -605,8 +660,8 @@ func (ci *CoreInstaller) resolveAndValidateCPDownloadIPs(ctx context.Context, ho
 
 func (ci *CoreInstaller) lookupCPDownloadIPs(ctx context.Context, host string) ([]netip.Addr, error) {
 	s := ci.syncer
-	if s.coreDownload.lookupIP != nil {
-		return s.coreDownload.lookupIP(ctx, host)
+	if ci.download.lookupIP != nil {
+		return ci.download.lookupIP(ctx, host)
 	}
 	if s.resolveIPs != nil {
 		return s.resolveIPs(ctx, host)
@@ -665,20 +720,10 @@ func (ci *CoreInstaller) refreshNodeRuntimeAfterCoreInstall(
 }
 
 func (ci *CoreInstaller) markInstallJobCompleted(nodeID int64, jobID string) bool {
-	s := ci.syncer
-	if s == nil || nodeID <= 0 || jobID == "" {
+	if ci == nil {
 		return false
 	}
-	s.nodeStateMu.Lock()
-	defer s.nodeStateMu.Unlock()
-	if s.completedInstallJobs == nil {
-		s.completedInstallJobs = make(map[int64]string)
-	}
-	if s.completedInstallJobs[nodeID] == jobID {
-		return false
-	}
-	s.completedInstallJobs[nodeID] = jobID
-	return true
+	return ci.jobs.markCompleted(nodeID, jobID)
 }
 
 func mapCoreInstallAgentError(nodeName string, err error) error {

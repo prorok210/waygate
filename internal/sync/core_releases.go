@@ -196,13 +196,11 @@ func (s *ClusterSyncer) fetchOrCachedGitHubReleases(
 	coreType string,
 	forceRefresh bool,
 ) ([]githubRelease, time.Time, error) {
+	ci := s.getCoreInstaller()
 	now := s.now().UTC()
 	if !forceRefresh {
-		s.releaseCacheMu.Lock()
-		cached, ok := s.releaseCache[coreType]
-		s.releaseCacheMu.Unlock()
-		if ok && now.Sub(cached.fetchedAt) < defaultCoreReleasesCacheTTL {
-			return cached.releases, cached.fetchedAt, nil
+		if releases, fetchedAt, ok := ci.releases.get(coreType, now); ok {
+			return releases, fetchedAt, nil
 		}
 	}
 
@@ -212,29 +210,22 @@ func (s *ClusterSyncer) fetchOrCachedGitHubReleases(
 	}
 
 	fetchedAt := s.now().UTC()
-	s.releaseCacheMu.Lock()
-	if s.releaseCache == nil {
-		s.releaseCache = make(map[string]cachedCoreReleases)
-	}
-	s.releaseCache[coreType] = cachedCoreReleases{
-		fetchedAt: fetchedAt,
-		releases:  releases,
-	}
-	s.releaseCacheMu.Unlock()
+	ci.releases.set(coreType, fetchedAt, releases)
 
 	return releases, fetchedAt, nil
 }
 
 func (s *ClusterSyncer) fetchGitHubReleasesFromAPI(ctx context.Context, coreType string) ([]githubRelease, error) {
+	dl := s.getCoreInstaller().download
 	baseURL := githubReleasesAPIBaseURL
-	if strings.TrimSpace(s.coreDownload.releasesAPIBaseURL) != "" {
-		baseURL = strings.TrimRight(strings.TrimSpace(s.coreDownload.releasesAPIBaseURL), "/")
+	if strings.TrimSpace(dl.releasesAPIBaseURL) != "" {
+		baseURL = strings.TrimRight(strings.TrimSpace(dl.releasesAPIBaseURL), "/")
 	}
 	endpoint := fmt.Sprintf("%s/repos/%s/releases?per_page=%d", baseURL, githubRepoForCore(coreType), maxCoreReleasesPerPage)
 
 	timeout := defaultCoreReleasesTimeout
-	if s.coreDownload.timeout > 0 && s.coreDownload.timeout < timeout {
-		timeout = s.coreDownload.timeout
+	if dl.timeout > 0 && dl.timeout < timeout {
+		timeout = dl.timeout
 	}
 	reqCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -302,12 +293,13 @@ func isJSONDecodeError(err error) bool {
 }
 
 func (s *ClusterSyncer) newCPReleasesHTTPClient(timeout time.Duration) *http.Client {
-	if s.coreDownload.httpClient != nil {
-		return s.coreDownload.httpClient
+	dl := s.getCoreInstaller().download
+	if dl.httpClient != nil {
+		return dl.httpClient
 	}
 	tlsCfg := &tls.Config{MinVersion: tls.VersionTLS12}
-	if s.coreDownload.tlsConfig != nil {
-		tlsCfg = s.coreDownload.tlsConfig.Clone()
+	if dl.tlsConfig != nil {
+		tlsCfg = dl.tlsConfig.Clone()
 		if tlsCfg.MinVersion < tls.VersionTLS12 {
 			tlsCfg.MinVersion = tls.VersionTLS12
 		}
@@ -323,12 +315,12 @@ func (s *ClusterSyncer) newCPReleasesHTTPClient(timeout time.Duration) *http.Cli
 		ForceAttemptHTTP2:     true,
 	}
 
-	hasCustomBase := strings.TrimSpace(s.coreDownload.releasesAPIBaseURL) != ""
+	hasCustomBase := strings.TrimSpace(dl.releasesAPIBaseURL) != ""
 	return &http.Client{
 		Transport: transport,
 		Timeout:   timeout,
 		CheckRedirect: func(next *http.Request, via []*http.Request) error {
-			return validateCPReleasesRedirect(next.URL, via, s.coreDownload.allowPrivate, hasCustomBase)
+			return validateCPReleasesRedirect(next.URL, via, dl.allowPrivate, hasCustomBase)
 		},
 	}
 }
@@ -417,7 +409,7 @@ func (s *ClusterSyncer) convertGitHubReleaseItem(
 		return CoreReleaseItem{}, false
 	}
 
-	parsedURL, err := validateCPInstallSourceURLForCore(coreType, asset.BrowserDownloadURL, s.coreDownload.urlValidator)
+	parsedURL, err := validateCPInstallSourceURLForCore(coreType, asset.BrowserDownloadURL, s.getCoreInstaller().download.urlValidator)
 	if err != nil {
 		return CoreReleaseItem{}, false
 	}
