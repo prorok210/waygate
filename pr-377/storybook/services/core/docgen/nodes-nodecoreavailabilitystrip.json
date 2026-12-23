@@ -1,0 +1,250 @@
+{
+  "components": {
+    "nodes-nodecoreavailabilitystrip": {
+      "id": "nodes-nodecoreavailabilitystrip",
+      "path": "./src/modules/nodes/ui/NodeCoreAvailabilityStrip.stories.tsx",
+      "name": "NodeCoreAvailabilityStrip",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "NodeCoreAvailabilityStrip",
+        "exportName": "NodeCoreAvailabilityStrip",
+        "filePath": "src/modules/nodes/ui/NodeCoreAvailabilityStrip.tsx",
+        "props": {
+          "buckets": {
+            "name": "buckets",
+            "required": true,
+            "type": {
+              "name": "readonly CoreAvailabilityBucket[]",
+              "element": {
+                "name": "CoreAvailabilityBucket"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeCoreAvailabilityStripProps",
+              "fileName": "src/modules/nodes/ui/NodeCoreAvailabilityStrip.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreAvailabilityStripProps",
+                "fileName": "src/modules/nodes/ui/NodeCoreAvailabilityStrip.tsx"
+              }
+            ]
+          },
+          "summary": {
+            "name": "summary",
+            "required": true,
+            "type": {
+              "name": "CoreUptimeSummary | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeCoreAvailabilityStripProps",
+              "fileName": "src/modules/nodes/ui/NodeCoreAvailabilityStrip.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreAvailabilityStripProps",
+                "fileName": "src/modules/nodes/ui/NodeCoreAvailabilityStrip.tsx"
+              }
+            ]
+          },
+          "range": {
+            "name": "range",
+            "required": true,
+            "type": {
+              "name": "enum",
+              "raw": "\"1h\" | \"24h\" | \"6h\" | \"7d\"",
+              "value": [
+                {
+                  "value": "\"1h\""
+                },
+                {
+                  "value": "\"24h\""
+                },
+                {
+                  "value": "\"6h\""
+                },
+                {
+                  "value": "\"7d\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeCoreAvailabilityStripProps",
+              "fileName": "src/modules/nodes/ui/NodeCoreAvailabilityStrip.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreAvailabilityStripProps",
+                "fileName": "src/modules/nodes/ui/NodeCoreAvailabilityStrip.tsx"
+              }
+            ]
+          },
+          "coreLabel": {
+            "name": "coreLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeCoreAvailabilityStripProps",
+              "fileName": "src/modules/nodes/ui/NodeCoreAvailabilityStrip.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreAvailabilityStripProps",
+                "fileName": "src/modules/nodes/ui/NodeCoreAvailabilityStrip.tsx"
+              }
+            ]
+          },
+          "loading": {
+            "name": "loading",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "NodeCoreAvailabilityStripProps",
+              "fileName": "src/modules/nodes/ui/NodeCoreAvailabilityStrip.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreAvailabilityStripProps",
+                "fileName": "src/modules/nodes/ui/NodeCoreAvailabilityStrip.tsx"
+              }
+            ]
+          },
+          "error": {
+            "name": "error",
+            "required": false,
+            "type": {
+              "name": "string | null | undefined"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "null"
+            },
+            "parent": {
+              "name": "NodeCoreAvailabilityStripProps",
+              "fileName": "src/modules/nodes/ui/NodeCoreAvailabilityStrip.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreAvailabilityStripProps",
+                "fileName": "src/modules/nodes/ui/NodeCoreAvailabilityStrip.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "buckets": {
+          "name": "buckets",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "readonly CoreAvailabilityBucket[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "CoreAvailabilityBucket"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly CoreAvailabilityBucket[]"
+            }
+          }
+        },
+        "summary": {
+          "name": "summary",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "CoreUptimeSummary | null"
+          },
+          "table": {
+            "type": {
+              "summary": "CoreUptimeSummary | null"
+            }
+          }
+        },
+        "range": {
+          "name": "range",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "\"1h\" | \"24h\" | \"6h\" | \"7d\"",
+            "name": "enum",
+            "value": [
+              "1h",
+              "24h",
+              "6h",
+              "7d"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"1h\" | \"24h\" | \"6h\" | \"7d\""
+            }
+          }
+        },
+        "coreLabel": {
+          "name": "coreLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "loading": {
+          "name": "loading",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "error": {
+          "name": "error",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "string | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null | undefined"
+            }
+          }
+        }
+      }
+    }
+  }
+}
