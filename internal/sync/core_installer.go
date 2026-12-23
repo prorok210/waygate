@@ -27,6 +27,11 @@ import (
 	"github.com/prorok210/waygate/internal/store"
 )
 
+// CoreInstaller orchestrates core binary installation, verification, proxy_via_cp streaming, and install status polling.
+type CoreInstaller struct {
+	syncer *ClusterSyncer
+}
+
 const (
 	// CoreInstallDeliveryDirect instructs the node agent to download the allowlisted
 	// release artifact directly over HTTPS.
@@ -177,7 +182,8 @@ func validateCoreInstallRequestWithValidator(
 // from the node's architecture when source_url is omitted, and starts an asynchronous
 // Xray binary installation either directly on the agent ("direct") or by downloading,
 // verifying SHA-256, and streaming the artifact from waygated over mTLS ("proxy_via_cp").
-func (s *ClusterSyncer) InstallNodeCore(ctx context.Context, nodeID int64, req CoreInstallRequest) (*CoreInstallResult, error) {
+func (ci *CoreInstaller) InstallNodeCore(ctx context.Context, nodeID int64, req CoreInstallRequest) (*CoreInstallResult, error) {
+	s := ci.syncer
 	if s == nil || s.store == nil || s.clientFactory == nil {
 		return nil, fmt.Errorf("%w: cluster syncer is not configured", ErrInvalidConfig)
 	}
@@ -198,12 +204,12 @@ func (s *ClusterSyncer) InstallNodeCore(ctx context.Context, nodeID int64, req C
 		return nil, fmt.Errorf("sync: load node %d: %w", nodeID, err)
 	}
 
-	client, installerClient, err := s.coreInstallerClientForNode(*node)
+	client, installerClient, err := ci.coreInstallerClientForNode(*node)
 	if err != nil {
 		return nil, err
 	}
 
-	sourceURL, urlPath, arch, err := s.resolveCoreInstallSourceURL(ctx, *node, client, norm)
+	sourceURL, urlPath, arch, err := ci.resolveCoreInstallSourceURL(ctx, *node, client, norm)
 	if err != nil {
 		return nil, err
 	}
@@ -215,7 +221,7 @@ func (s *ClusterSyncer) InstallNodeCore(ctx context.Context, nodeID int64, req C
 		norm.SHA256 = resolvedSHA
 	}
 
-	agentResp, err := s.dispatchCoreInstall(ctx, *node, installerClient, norm, sourceURL, urlPath)
+	agentResp, err := ci.dispatchCoreInstall(ctx, *node, installerClient, norm, sourceURL, urlPath)
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +237,7 @@ func (s *ClusterSyncer) InstallNodeCore(ctx context.Context, nodeID int64, req C
 	}, nil
 }
 
-func (s *ClusterSyncer) dispatchCoreInstall(
+func (ci *CoreInstaller) dispatchCoreInstall(
 	ctx context.Context,
 	node store.Node,
 	installerClient CoreInstallerAgentClient,
@@ -241,9 +247,9 @@ func (s *ClusterSyncer) dispatchCoreInstall(
 ) (*proto.InstallCoreResponse, error) {
 	switch norm.Delivery {
 	case CoreInstallDeliveryDirect:
-		return s.startDirectCoreInstall(ctx, node, installerClient, norm, sourceURL, urlPath)
+		return ci.startDirectCoreInstall(ctx, node, installerClient, norm, sourceURL, urlPath)
 	case CoreInstallDeliveryProxyViaCP:
-		return s.startProxiedCoreInstall(ctx, node, installerClient, norm, sourceURL, urlPath)
+		return ci.startProxiedCoreInstall(ctx, node, installerClient, norm, sourceURL, urlPath)
 	default:
 		return nil, fmt.Errorf("%w: delivery must be 'direct' or 'proxy_via_cp'", ErrCoreInstallInvalid)
 	}
@@ -253,7 +259,8 @@ func (s *ClusterSyncer) dispatchCoreInstall(
 // When a terminal "succeeded" state is observed, it performs a best-effort refresh of persisted
 // node runtime metadata (installed_cores, last_core_version, core_running) and emits an SSE
 // node status update once per completed job.
-func (s *ClusterSyncer) GetNodeCoreInstallStatus(ctx context.Context, nodeID int64) (*proto.InstallCoreStatusResponse, error) {
+func (ci *CoreInstaller) GetNodeCoreInstallStatus(ctx context.Context, nodeID int64) (*proto.InstallCoreStatusResponse, error) {
+	s := ci.syncer
 	if s == nil || s.store == nil || s.clientFactory == nil {
 		return nil, fmt.Errorf("%w: cluster syncer is not configured", ErrInvalidConfig)
 	}
@@ -269,7 +276,7 @@ func (s *ClusterSyncer) GetNodeCoreInstallStatus(ctx context.Context, nodeID int
 		return nil, fmt.Errorf("sync: load node %d: %w", nodeID, err)
 	}
 
-	client, installerClient, err := s.coreInstallerClientForNode(*node)
+	client, installerClient, err := ci.coreInstallerClientForNode(*node)
 	if err != nil {
 		return nil, err
 	}
@@ -286,9 +293,9 @@ func (s *ClusterSyncer) GetNodeCoreInstallStatus(ctx context.Context, nodeID int
 
 	switch status.State {
 	case proto.CoreInstallStateSucceeded:
-		s.refreshNodeRuntimeAfterCoreInstall(ctx, *node, client, status)
+		ci.refreshNodeRuntimeAfterCoreInstall(ctx, *node, client, status)
 	case proto.CoreInstallStateFailed, proto.CoreInstallStateRolledBack:
-		if status.JobID != "" && s.markInstallJobCompleted(node.ID, status.JobID) {
+		if status.JobID != "" && ci.markInstallJobCompleted(node.ID, status.JobID) {
 			s.emitNodeStatusFromModel(ctx, *node, node.CoreRunning, node.LastSeenAt, firstNonEmpty(node.LastCoreVersion, node.LastXrayVersion), node.LastError)
 		}
 	}
@@ -296,7 +303,8 @@ func (s *ClusterSyncer) GetNodeCoreInstallStatus(ctx context.Context, nodeID int
 	return status, nil
 }
 
-func (s *ClusterSyncer) coreInstallerClientForNode(node store.Node) (AgentClient, CoreInstallerAgentClient, error) {
+func (ci *CoreInstaller) coreInstallerClientForNode(node store.Node) (AgentClient, CoreInstallerAgentClient, error) {
+	s := ci.syncer
 	client, err := s.clientFactory.ClientForNode(node)
 	if err != nil {
 		return nil, nil, fmt.Errorf("sync: create agent client for node %q: %w", node.Name, err)
@@ -311,12 +319,13 @@ func (s *ClusterSyncer) coreInstallerClientForNode(node store.Node) (AgentClient
 	return client, installerClient, nil
 }
 
-func (s *ClusterSyncer) resolveCoreInstallSourceURL(
+func (ci *CoreInstaller) resolveCoreInstallSourceURL(
 	ctx context.Context,
 	node store.Node,
 	client AgentClient,
 	req CoreInstallRequest,
 ) (string, string, string, error) {
+	s := ci.syncer
 	if req.SourceURL != "" {
 		parsed, err := url.Parse(req.SourceURL)
 		if err != nil {
@@ -349,7 +358,7 @@ func (s *ClusterSyncer) resolveCoreInstallSourceURL(
 	return parsed.String(), parsed.Path, arch, nil
 }
 
-func (s *ClusterSyncer) startDirectCoreInstall(
+func (ci *CoreInstaller) startDirectCoreInstall(
 	ctx context.Context,
 	node store.Node,
 	installerClient CoreInstallerAgentClient,
@@ -357,6 +366,7 @@ func (s *ClusterSyncer) startDirectCoreInstall(
 	sourceURL string,
 	urlPath string,
 ) (*proto.InstallCoreResponse, error) {
+	s := ci.syncer
 	rpcCtx, cancel := s.withAgentTimeout(ctx)
 	resp, err := installerClient.InstallCore(rpcCtx, &proto.InstallCoreRequest{
 		CoreType:  req.CoreType,
@@ -376,7 +386,7 @@ func (s *ClusterSyncer) startDirectCoreInstall(
 	return resp, nil
 }
 
-func (s *ClusterSyncer) startProxiedCoreInstall(
+func (ci *CoreInstaller) startProxiedCoreInstall(
 	ctx context.Context,
 	node store.Node,
 	installerClient CoreInstallerAgentClient,
@@ -384,7 +394,8 @@ func (s *ClusterSyncer) startProxiedCoreInstall(
 	sourceURL string,
 	urlPath string,
 ) (*proto.InstallCoreResponse, error) {
-	stagingDir, artifactPath, magicHead, err := s.downloadAndVerifyCoreArtifact(ctx, sourceURL, req.SHA256)
+	s := ci.syncer
+	stagingDir, artifactPath, magicHead, err := ci.downloadAndVerifyCoreArtifact(ctx, sourceURL, req.SHA256)
 	if err != nil {
 		return nil, err
 	}
@@ -431,11 +442,12 @@ func (s *ClusterSyncer) startProxiedCoreInstall(
 	return resp, nil
 }
 
-func (s *ClusterSyncer) downloadAndVerifyCoreArtifact(
+func (ci *CoreInstaller) downloadAndVerifyCoreArtifact(
 	ctx context.Context,
 	sourceURL string,
 	expectedSHA string,
 ) (stagingDir, artifactPath string, magicHead []byte, err error) {
+	s := ci.syncer
 	dlTimeout := s.coreDownload.timeout
 	if dlTimeout <= 0 {
 		dlTimeout = defaultCPDownloadTimeout
@@ -443,7 +455,7 @@ func (s *ClusterSyncer) downloadAndVerifyCoreArtifact(
 	dlCtx, cancel := context.WithTimeout(ctx, dlTimeout)
 	defer cancel()
 
-	client := s.newCPDownloadHTTPClient(dlTimeout)
+	client := ci.newCPDownloadHTTPClient(dlTimeout)
 	httpReq, err := http.NewRequestWithContext(dlCtx, http.MethodGet, sourceURL, nil)
 	if err != nil {
 		return "", "", nil, fmt.Errorf("%w: build download request failed", ErrCoreInstallInvalid)
@@ -488,7 +500,8 @@ func (s *ClusterSyncer) downloadAndVerifyCoreArtifact(
 	return stagingDir, artifactPath, head, nil
 }
 
-func (s *ClusterSyncer) newCPDownloadHTTPClient(timeout time.Duration) *http.Client {
+func (ci *CoreInstaller) newCPDownloadHTTPClient(timeout time.Duration) *http.Client {
+	s := ci.syncer
 	if s.coreDownload.httpClient != nil {
 		return s.coreDownload.httpClient
 	}
@@ -519,7 +532,8 @@ func (s *ClusterSyncer) newCPDownloadHTTPClient(timeout time.Duration) *http.Cli
 	}
 }
 
-func (s *ClusterSyncer) safeCPDownloadDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+func (ci *CoreInstaller) safeCPDownloadDialContext(ctx context.Context, network, addr string) (net.Conn, error) {
+	s := ci.syncer
 	host, portStr, err := net.SplitHostPort(addr)
 	if err != nil {
 		return nil, fmt.Errorf("invalid dial address: %w", err)
@@ -531,7 +545,7 @@ func (s *ClusterSyncer) safeCPDownloadDialContext(ctx context.Context, network, 
 		return nil, fmt.Errorf("ssrf blocked: download port %q is forbidden", portStr)
 	}
 
-	ips, err := s.resolveAndValidateCPDownloadIPs(ctx, host)
+	ips, err := ci.resolveAndValidateCPDownloadIPs(ctx, host)
 	if err != nil {
 		return nil, err
 	}
@@ -551,7 +565,8 @@ func (s *ClusterSyncer) safeCPDownloadDialContext(ctx context.Context, network, 
 	return nil, errors.New("no valid IP addresses resolved for download host")
 }
 
-func (s *ClusterSyncer) resolveAndValidateCPDownloadIPs(ctx context.Context, host string) ([]netip.Addr, error) {
+func (ci *CoreInstaller) resolveAndValidateCPDownloadIPs(ctx context.Context, host string) ([]netip.Addr, error) {
+	s := ci.syncer
 	if literal, err := netip.ParseAddr(host); err == nil {
 		if literal.Zone() != "" {
 			return nil, errors.New("zoned IP addresses are forbidden")
@@ -569,7 +584,7 @@ func (s *ClusterSyncer) resolveAndValidateCPDownloadIPs(ctx context.Context, hos
 		}
 	}
 
-	resolved, err := s.lookupCPDownloadIPs(ctx, host)
+	resolved, err := ci.lookupCPDownloadIPs(ctx, host)
 	if err != nil {
 		return nil, fmt.Errorf("resolve download host: %w", err)
 	}
@@ -588,7 +603,8 @@ func (s *ClusterSyncer) resolveAndValidateCPDownloadIPs(ctx context.Context, hos
 	return out, nil
 }
 
-func (s *ClusterSyncer) lookupCPDownloadIPs(ctx context.Context, host string) ([]netip.Addr, error) {
+func (ci *CoreInstaller) lookupCPDownloadIPs(ctx context.Context, host string) ([]netip.Addr, error) {
+	s := ci.syncer
 	if s.coreDownload.lookupIP != nil {
 		return s.coreDownload.lookupIP(ctx, host)
 	}
@@ -600,12 +616,13 @@ func (s *ClusterSyncer) lookupCPDownloadIPs(ctx context.Context, host string) ([
 	return net.DefaultResolver.LookupNetIP(lookupCtx, "ip", host)
 }
 
-func (s *ClusterSyncer) refreshNodeRuntimeAfterCoreInstall(
+func (ci *CoreInstaller) refreshNodeRuntimeAfterCoreInstall(
 	ctx context.Context,
 	node store.Node,
 	client AgentClient,
 	status *proto.InstallCoreStatusResponse,
 ) {
+	s := ci.syncer
 	healthCtx, cancel := s.withAgentTimeout(ctx)
 	health, err := client.Health(healthCtx)
 	cancel()
@@ -640,14 +657,15 @@ func (s *ClusterSyncer) refreshNodeRuntimeAfterCoreInstall(
 
 	shouldEmit := true
 	if status.JobID != "" {
-		shouldEmit = s.markInstallJobCompleted(node.ID, status.JobID)
+		shouldEmit = ci.markInstallJobCompleted(node.ID, status.JobID)
 	}
 	if shouldEmit {
 		s.emitNodeStatusFromModel(ctx, node, coreRunning, &now, ver, node.LastError)
 	}
 }
 
-func (s *ClusterSyncer) markInstallJobCompleted(nodeID int64, jobID string) bool {
+func (ci *CoreInstaller) markInstallJobCompleted(nodeID int64, jobID string) bool {
+	s := ci.syncer
 	if s == nil || nodeID <= 0 || jobID == "" {
 		return false
 	}

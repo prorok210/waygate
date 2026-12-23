@@ -111,7 +111,8 @@ type preparedCandidate struct {
 // GetNodeConfig loads the node's current config state, renders its desired wire config,
 // queries the node's mTLS agent for deployed config when available, and masks secrets
 // unless revealSecrets is true.
-func (s *ClusterSyncer) GetNodeConfig(ctx context.Context, nodeID int64, revealSecrets bool) (*NodeConfigSnapshot, error) {
+func (nc *NodeConfigService) GetNodeConfig(ctx context.Context, nodeID int64, revealSecrets bool) (*NodeConfigSnapshot, error) {
+	s := nc.syncer
 	if nodeID <= 0 {
 		return nil, fmt.Errorf("%w: nodeID must be positive", ErrInvalidConfig)
 	}
@@ -138,12 +139,12 @@ func (s *ClusterSyncer) GetNodeConfig(ctx context.Context, nodeID int64, revealS
 			SecretsMasked:  !revealSecrets,
 		}, nil
 	}
-	prep, err := s.prepareAndRenderCandidate(ctx, *node, nil, false)
+	prep, err := nc.prepareAndRenderCandidate(ctx, *node, nil, false)
 	if err != nil {
 		return nil, err
 	}
 
-	deployedRaw, deployedHash, fetchErr := s.fetchDeployedNodeConfig(ctx, *node, prep.coreType)
+	deployedRaw, deployedHash, fetchErr := nc.fetchDeployedNodeConfig(ctx, *node, prep.coreType)
 
 	secretsMasked := !revealSecrets
 	renderedText := string(prep.rendered.WireConfig)
@@ -152,10 +153,10 @@ func (s *ClusterSyncer) GetNodeConfig(ctx context.Context, nodeID int64, revealS
 	if secretsMasked {
 		renderedText = string(prep.rendered.RedactedWireConfig)
 		if deployedText != "" {
-			deployedText = redactConfigTextForCore(prep.coreType, deployedText)
+			deployedText = redactConfigTextForCore(s.effectiveRegistry(), prep.coreType, deployedText)
 		}
 		if templateText != "" {
-			templateText = redactTemplateTextForCore(prep.coreType, templateText)
+			templateText = redactTemplateTextForCore(s.effectiveRegistry(), prep.coreType, templateText)
 		}
 	}
 
@@ -180,7 +181,8 @@ func (s *ClusterSyncer) GetNodeConfig(ctx context.Context, nodeID int64, revealS
 }
 
 // PreviewNodeConfig renders candidate config overrides for a node without persisting or applying them.
-func (s *ClusterSyncer) PreviewNodeConfig(ctx context.Context, nodeID int64, candidate NodeConfigCandidate) (*NodeConfigPreview, error) {
+func (nc *NodeConfigService) PreviewNodeConfig(ctx context.Context, nodeID int64, candidate NodeConfigCandidate) (*NodeConfigPreview, error) {
+	s := nc.syncer
 	if nodeID <= 0 {
 		return nil, fmt.Errorf("%w: nodeID must be positive", ErrInvalidConfig)
 	}
@@ -192,11 +194,11 @@ func (s *ClusterSyncer) PreviewNodeConfig(ctx context.Context, nodeID int64, can
 	if err != nil {
 		return nil, err
 	}
-	prep, err := s.prepareAndRenderCandidate(ctx, *node, &candidate, true)
+	prep, err := nc.prepareAndRenderCandidate(ctx, *node, &candidate, true)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.validateCandidateManagedTLS(ctx, prep.node); err != nil {
+	if err := nc.validateCandidateManagedTLS(ctx, prep.node); err != nil {
 		return nil, err
 	}
 
@@ -216,13 +218,14 @@ func (s *ClusterSyncer) PreviewNodeConfig(ctx context.Context, nodeID int64, can
 		StructuralHash:       prep.rendered.StructuralHash,
 		ConfigFormat:         prep.spec.ConfigFormat,
 		SecretsMasked:        secretsMasked,
-		SubscriptionPreviews: buildNodeSubscriptionPreviews(prep),
+		SubscriptionPreviews: buildNodeSubscriptionPreviews(s.effectiveRegistry(), prep),
 	}, nil
 }
 
 // ValidateNodeConfig validates candidate config locally (schema, node context, chain graph,
 // wire render/validation) and optionally performs an agent dry-run via /agent/v1/core/validate.
-func (s *ClusterSyncer) ValidateNodeConfig(ctx context.Context, nodeID int64, candidate NodeConfigCandidate) (*NodeConfigValidation, error) {
+func (nc *NodeConfigService) ValidateNodeConfig(ctx context.Context, nodeID int64, candidate NodeConfigCandidate) (*NodeConfigValidation, error) {
+	s := nc.syncer
 	if nodeID <= 0 {
 		return nil, fmt.Errorf("%w: nodeID must be positive", ErrInvalidConfig)
 	}
@@ -244,7 +247,7 @@ func (s *ClusterSyncer) ValidateNodeConfig(ctx context.Context, nodeID int64, ca
 		configMode = normalizeNodeConfigMode(*candidate.ConfigMode)
 	}
 
-	prep, err := s.prepareAndRenderCandidate(ctx, *node, &candidate, true)
+	prep, err := nc.prepareAndRenderCandidate(ctx, *node, &candidate, true)
 	if err != nil {
 		if errors.Is(err, ErrConfigValidation) || errors.Is(err, ErrConfigConflict) || errors.Is(err, ErrCoreNotConfigured) {
 			return &NodeConfigValidation{
@@ -256,7 +259,7 @@ func (s *ClusterSyncer) ValidateNodeConfig(ctx context.Context, nodeID int64, ca
 		}
 		return nil, err
 	}
-	if tlsErr := s.validateCandidateManagedTLS(ctx, prep.node); tlsErr != nil {
+	if tlsErr := nc.validateCandidateManagedTLS(ctx, prep.node); tlsErr != nil {
 		return &NodeConfigValidation{
 			Valid:      false,
 			CoreType:   coreType,
@@ -283,16 +286,17 @@ func (s *ClusterSyncer) ValidateNodeConfig(ctx context.Context, nodeID int64, ca
 		return res, nil
 	}
 
-	s.validateNodeConfigOnAgent(ctx, node, prep, res)
+	nc.validateNodeConfigOnAgent(ctx, node, prep, res)
 	return res, nil
 }
 
-func (s *ClusterSyncer) validateNodeConfigOnAgent(
+func (nc *NodeConfigService) validateNodeConfigOnAgent(
 	ctx context.Context,
 	node *store.Node,
 	prep *preparedCandidate,
 	res *NodeConfigValidation,
 ) {
+	s := nc.syncer
 	res.AgentChecked = true
 	setAgentFailure := func(msg string) {
 		b := false
@@ -315,7 +319,7 @@ func (s *ClusterSyncer) validateNodeConfigOnAgent(
 	}
 
 	rpcCtx, cancel := s.withAgentTimeout(ctx)
-	dryRunWire, dryRunErr := s.buildDryRunWireConfig(prep)
+	dryRunWire, dryRunErr := nc.buildDryRunWireConfig(prep)
 	if dryRunErr != nil {
 		cancel()
 		setAgentFailure(sanitizeSyncError(dryRunErr))
@@ -345,8 +349,9 @@ func (s *ClusterSyncer) validateNodeConfigOnAgent(
 // UpdateNodeConfig validates and persists node multi-core config settings cleanly, and when
 // candidate.Apply is true pre-issues any missing ACME certificates OUTSIDE syncMu (with a full
 // ACME timeout budget rather than the 30s config-push timeout) before applying the core config.
-func (s *ClusterSyncer) UpdateNodeConfig(ctx context.Context, nodeID int64, candidate NodeConfigCandidate) (*NodeConfigApplyResult, error) {
-	result, saved, syncEmptyCerts, err := s.PersistNodeConfig(ctx, nodeID, candidate)
+func (nc *NodeConfigService) UpdateNodeConfig(ctx context.Context, nodeID int64, candidate NodeConfigCandidate) (*NodeConfigApplyResult, error) {
+	s := nc.syncer
+	result, saved, syncEmptyCerts, err := nc.PersistNodeConfig(ctx, nodeID, candidate)
 	if err != nil {
 		return nil, err
 	}
@@ -354,18 +359,19 @@ func (s *ClusterSyncer) UpdateNodeConfig(ctx context.Context, nodeID int64, cand
 		return result, nil
 	}
 	if saved != nil && saved.Enabled {
-		if err := s.EnsureNodeTLSCertsDetached(ctx, *saved); err != nil {
+		if err := s.getReconciler().EnsureNodeTLSCertsDetached(ctx, *saved); err != nil {
 			result.ApplyError = sanitizeSyncError(err)
 			return result, nil
 		}
 	}
-	s.ApplyPersistedNodeConfig(ctx, saved, result, syncEmptyCerts)
+	nc.ApplyPersistedNodeConfig(ctx, saved, result, syncEmptyCerts)
 	return result, nil
 }
 
 // PersistNodeConfig validates and persists a node config candidate under syncMu without
 // performing external ACME issuance or pushing to the agent.
-func (s *ClusterSyncer) PersistNodeConfig(ctx context.Context, nodeID int64, candidate NodeConfigCandidate) (*NodeConfigApplyResult, *store.Node, bool, error) {
+func (nc *NodeConfigService) PersistNodeConfig(ctx context.Context, nodeID int64, candidate NodeConfigCandidate) (*NodeConfigApplyResult, *store.Node, bool, error) {
+	s := nc.syncer
 	if nodeID <= 0 {
 		return nil, nil, false, fmt.Errorf("%w: nodeID must be positive", ErrInvalidConfig)
 	}
@@ -380,11 +386,11 @@ func (s *ClusterSyncer) PersistNodeConfig(ctx context.Context, nodeID int64, can
 	if err != nil {
 		return nil, nil, false, err
 	}
-	prep, err := s.prepareAndRenderCandidate(ctx, *node, &candidate, true)
+	prep, err := nc.prepareAndRenderCandidate(ctx, *node, &candidate, true)
 	if err != nil {
 		return nil, nil, false, err
 	}
-	if err := s.validateCandidateManagedTLS(ctx, prep.node); err != nil {
+	if err := nc.validateCandidateManagedTLS(ctx, prep.node); err != nil {
 		return nil, nil, false, err
 	}
 
@@ -427,7 +433,8 @@ func (s *ClusterSyncer) PersistNodeConfig(ctx context.Context, nodeID int64, can
 // ApplyPersistedNodeConfig acquires the per-node lock to push a previously persisted node
 // config (plus any already-issued TLS certificates), then releases it and reconciles
 // affected upstream peers in reverse topological DAG waves.
-func (s *ClusterSyncer) ApplyPersistedNodeConfig(ctx context.Context, saved *store.Node, result *NodeConfigApplyResult, syncEmptyCerts bool) {
+func (nc *NodeConfigService) ApplyPersistedNodeConfig(ctx context.Context, saved *store.Node, result *NodeConfigApplyResult, syncEmptyCerts bool) {
+	s := nc.syncer
 	if saved == nil || saved.ID <= 0 {
 		return
 	}
@@ -436,7 +443,7 @@ func (s *ClusterSyncer) ApplyPersistedNodeConfig(ctx context.Context, saved *sto
 	defer cancel()
 
 	unlock := s.lockNode(saved.ID)
-	ok := s.applyUpdatedNodeConfigDetachedLocked(applyCtx, saved, result, syncEmptyCerts)
+	ok := nc.applyUpdatedNodeConfigDetachedLocked(applyCtx, saved, result, syncEmptyCerts)
 	unlock()
 	if !ok {
 		return
@@ -448,17 +455,18 @@ func (s *ClusterSyncer) ApplyPersistedNodeConfig(ctx context.Context, saved *sto
 
 // ResetNodeConfig resets config_mode to "managed" and clears any stored config_template_enc
 // override, validating against the active cluster graph before persisting.
-func (s *ClusterSyncer) ResetNodeConfig(ctx context.Context, nodeID int64, apply bool) (*NodeConfigApplyResult, error) {
+func (nc *NodeConfigService) ResetNodeConfig(ctx context.Context, nodeID int64, apply bool) (*NodeConfigApplyResult, error) {
 	managed := core.ConfigModeManaged
 	emptyTmpl := ""
-	return s.UpdateNodeConfig(ctx, nodeID, NodeConfigCandidate{
+	return nc.UpdateNodeConfig(ctx, nodeID, NodeConfigCandidate{
 		ConfigMode:     &managed,
 		ConfigTemplate: &emptyTmpl,
 		Apply:          apply,
 	})
 }
 
-func (s *ClusterSyncer) applyUpdatedNodeConfigDetachedLocked(applyCtx context.Context, saved *store.Node, result *NodeConfigApplyResult, syncEmptyCerts bool) bool {
+func (nc *NodeConfigService) applyUpdatedNodeConfigDetachedLocked(applyCtx context.Context, saved *store.Node, result *NodeConfigApplyResult, syncEmptyCerts bool) bool {
+	s := nc.syncer
 	if saved == nil || saved.ID <= 0 {
 		return false
 	}
@@ -478,7 +486,7 @@ func (s *ClusterSyncer) applyUpdatedNodeConfigDetachedLocked(applyCtx context.Co
 		return false
 	}
 
-	primedNode, _, err := s.primeNodeRuntimeInfo(applyCtx, *fresh)
+	primedNode, _, err := s.getTelemetry().primeNodeRuntimeInfo(applyCtx, *fresh)
 	if err != nil {
 		result.ApplyError = sanitizeSyncError(err)
 		return false
@@ -489,18 +497,18 @@ func (s *ClusterSyncer) applyUpdatedNodeConfigDetachedLocked(applyCtx context.Co
 		result.ApplyError = sanitizeSyncError(err)
 		return false
 	}
-	item, err := s.renderClusterNodeConfig(loaded, primedNode)
+	item, err := nc.renderClusterNodeConfig(loaded, primedNode)
 	if err != nil {
 		result.ApplyError = sanitizeSyncError(err)
 		return false
 	}
 	if syncEmptyCerts {
-		if err := s.syncPersistedNodeTLSCertsBeforeApply(applyCtx, item.node, true); err != nil {
+		if err := s.getReconciler().syncPersistedNodeTLSCertsBeforeApply(applyCtx, item.node, true); err != nil {
 			result.ApplyError = sanitizeSyncError(err)
 			return false
 		}
 	}
-	_, appliedHash, err := s.pushItemWithOptions(applyCtx, item, false)
+	_, appliedHash, err := s.getReconciler().pushItemWithOptions(applyCtx, item, false)
 	if err != nil {
 		result.ApplyError = sanitizeSyncError(err)
 		return false
@@ -546,20 +554,18 @@ func collectUpstreamPeerNodeIDs(targetNodeID int64, storeNodes []store.Node, cha
 	return out
 }
 
-func (s *ClusterSyncer) buildDryRunWireConfig(prep *preparedCandidate) (string, error) {
+func (nc *NodeConfigService) buildDryRunWireConfig(prep *preparedCandidate) (string, error) {
+	s := nc.syncer
 	if prep == nil {
 		return "", nil
 	}
 	if prep.coreType != core.CoreTypeXray || prep.configMode == core.ConfigModeRaw || prep.loaded == nil {
 		return string(prep.rendered.WireConfig), nil
 	}
-	previewNodes, matchingChains, syntheticInbounds := buildPreviewNodesAndChains(prep)
+	reg := s.effectiveRegistry()
+	previewNodes, matchingChains, syntheticInbounds := buildPreviewNodesAndChains(reg, prep)
 	if len(syntheticInbounds) == 0 {
 		return string(prep.rendered.WireConfig), nil
-	}
-	reg := s.registry
-	if reg == nil {
-		reg = core.DefaultRegistry()
 	}
 	synthState := prep.loaded.state
 	synthState.Nodes = previewNodes
@@ -610,15 +616,16 @@ func (s *ClusterSyncer) buildDryRunWireConfig(prep *preparedCandidate) (string, 
 
 // ValidateNodeCandidateAgainstChains checks whether updating node fields (e.g., core_type or
 // core_config via PATCH /api/v1/nodes/{id}) keeps the node valid and preserves all active chains.
-func (s *ClusterSyncer) ValidateNodeCandidateAgainstChains(ctx context.Context, candidate store.Node) error {
-	prep, err := s.prepareAndRenderCandidate(ctx, candidate, nil, true)
+func (nc *NodeConfigService) ValidateNodeCandidateAgainstChains(ctx context.Context, candidate store.Node) error {
+	prep, err := nc.prepareAndRenderCandidate(ctx, candidate, nil, true)
 	if err != nil {
 		return err
 	}
-	return s.validateCandidateManagedTLS(ctx, prep.node)
+	return nc.validateCandidateManagedTLS(ctx, prep.node)
 }
 
-func (s *ClusterSyncer) validateCandidateManagedTLS(ctx context.Context, node store.Node) error {
+func (nc *NodeConfigService) validateCandidateManagedTLS(ctx context.Context, node store.Node) error {
+	s := nc.syncer
 	mgr := s.getTLSCertManager()
 	if mgr == nil {
 		return nil
@@ -629,18 +636,16 @@ func (s *ClusterSyncer) validateCandidateManagedTLS(ctx context.Context, node st
 	return nil
 }
 
-func (s *ClusterSyncer) prepareAndRenderCandidate(
+func (nc *NodeConfigService) prepareAndRenderCandidate(
 	ctx context.Context,
 	base store.Node,
 	cand *NodeConfigCandidate,
 	validateChainGraph bool,
 ) (*preparedCandidate, error) {
-	reg := s.registry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	s := nc.syncer
+	reg := s.effectiveRegistry()
 
-	allNodes, subs, chains, err := s.loadCandidateStoreInputs(ctx)
+	allNodes, subs, chains, err := nc.loadCandidateStoreInputs(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -660,11 +665,11 @@ func (s *ClusterSyncer) prepareAndRenderCandidate(
 	if err := drv.ValidateNode(nodeContexts[candidateNode.ID]); err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrConfigValidation, err)
 	}
-	if err := s.validateCandidatePostDriverChecks(ctx, reg, candidateNode, nodeContexts[candidateNode.ID], nodeConfigs, allNodes, mergedNodes, chains, validateChainGraph); err != nil {
+	if err := nc.validateCandidatePostDriverChecks(ctx, reg, candidateNode, nodeContexts[candidateNode.ID], nodeConfigs, allNodes, mergedNodes, chains, validateChainGraph); err != nil {
 		return nil, err
 	}
 
-	state, err := s.buildCandidateClusterState(ctx, nodeConfigs, chains, subs)
+	state, err := nc.buildCandidateClusterState(ctx, nodeConfigs, chains, subs)
 	if err != nil {
 		return nil, err
 	}
@@ -673,7 +678,7 @@ func (s *ClusterSyncer) prepareAndRenderCandidate(
 		return nil, err
 	}
 
-	haproxyMirrors, err := loadHAProxyMirrorsFromStore(ctx, s.store, s.effectiveHAProxyMirrorPort())
+	haproxyMirrors, err := loadHAProxyMirrorsFromStore(ctx, s.store, nc.effectiveHAProxyMirrorPort())
 	if err != nil {
 		return nil, fmt.Errorf("sync: list mirrors for candidate render: %w", err)
 	}
@@ -701,13 +706,15 @@ func (s *ClusterSyncer) prepareAndRenderCandidate(
 			nodeContexts:   nodeContexts,
 			compiled:       compiled,
 			haproxyMirrors: haproxyMirrors,
+			registry:       reg,
 		},
 		rendered:   rendered,
 		legacyHash: legacyHash,
 	}, nil
 }
 
-func (s *ClusterSyncer) loadCandidateStoreInputs(ctx context.Context) ([]store.Node, []store.Subscription, []store.Chain, error) {
+func (nc *NodeConfigService) loadCandidateStoreInputs(ctx context.Context) ([]store.Node, []store.Subscription, []store.Chain, error) {
+	s := nc.syncer
 	allNodes, err := s.store.ListNodes(ctx, store.NodeFilter{})
 	if err != nil {
 		return nil, nil, nil, fmt.Errorf("sync: list nodes: %w", err)
@@ -841,12 +848,13 @@ func applyTemplateOverride(
 	return ""
 }
 
-func (s *ClusterSyncer) buildCandidateClusterState(
+func (nc *NodeConfigService) buildCandidateClusterState(
 	ctx context.Context,
 	nodeConfigs []topology.NodeConfig,
 	chains []store.Chain,
 	subs []store.Subscription,
 ) (topology.ClusterState, error) {
+	s := nc.syncer
 	clusterIPs := topology.CollectClusterIPs(nodeConfigs)
 	now := s.now().UTC()
 	var (
@@ -861,7 +869,7 @@ func (s *ClusterSyncer) buildCandidateClusterState(
 		}
 	}
 
-	defaults := s.effectiveCoreDefaults()
+	defaults := nc.effectiveCoreDefaults()
 	return topology.ClusterState{
 		Nodes:         nodeConfigs,
 		Chains:        chainConfigs,
@@ -938,7 +946,8 @@ func renderCandidateWireConfig(
 	return rendered, legacyHash, nil
 }
 
-func (s *ClusterSyncer) fetchDeployedNodeConfig(ctx context.Context, node store.Node, coreType string) (rawCfg string, hash string, fetchErr string) {
+func (nc *NodeConfigService) fetchDeployedNodeConfig(ctx context.Context, node store.Node, coreType string) (rawCfg string, hash string, fetchErr string) {
+	s := nc.syncer
 	client, err := s.clientFactory.ClientForNode(node)
 	if err != nil {
 		return "", "", sanitizeSyncError(err)
@@ -969,7 +978,7 @@ func (s *ClusterSyncer) fetchDeployedNodeConfig(ctx context.Context, node store.
 	return "", strings.TrimSpace(health.ConfigHash), "agent does not support config inspection (/agent/v1/core/config)"
 }
 
-func redactConfigTextForCore(coreType, raw string) string {
+func redactConfigTextForCore(reg *core.Registry, coreType, raw string) string {
 	if raw == "" {
 		return ""
 	}
@@ -977,20 +986,20 @@ func redactConfigTextForCore(coreType, raw string) string {
 	if ct == core.CoreTypeNone || ct == core.CoreTypeHAProxy {
 		return raw
 	}
-	redacted, err := core.RedactCoreConfig(nil, ct, []byte(raw))
+	redacted, err := core.RedactCoreConfig(effectiveCoreRegistry(reg), ct, []byte(raw))
 	if err == nil {
 		return string(redacted)
 	}
 	return redactedConfigPlaceholder
 }
 
-func redactTemplateTextForCore(coreType, tmpl string) string {
+func redactTemplateTextForCore(reg *core.Registry, coreType, tmpl string) string {
 	if tmpl == "" {
 		return ""
 	}
 	ct := normalizeNodeCoreType(coreType)
 	if ct == core.CoreTypeXray || ct == core.CoreTypeSingbox {
-		redacted, err := core.RedactCoreConfig(nil, ct, []byte(tmpl))
+		redacted, err := core.RedactCoreConfig(effectiveCoreRegistry(reg), ct, []byte(tmpl))
 		if err == nil {
 			return string(redacted)
 		}
@@ -998,7 +1007,7 @@ func redactTemplateTextForCore(coreType, tmpl string) string {
 	return redactedConfigPlaceholder
 }
 
-func (s *ClusterSyncer) validateCandidatePostDriverChecks(
+func (nc *NodeConfigService) validateCandidatePostDriverChecks(
 	ctx context.Context,
 	reg *core.Registry,
 	candidateNode store.Node,
@@ -1009,10 +1018,11 @@ func (s *ClusterSyncer) validateCandidatePostDriverChecks(
 	chains []store.Chain,
 	validateChainGraph bool,
 ) error {
+	s := nc.syncer
 	if s.resolveIPs != nil && (candidateNode.CoreType == core.CoreTypeXray || candidateNode.CoreType == core.CoreTypeSingbox) {
 		clusterIPs := topology.CollectClusterIPs(nodeConfigs)
 		candXrayNode := candidateCtx.NormalizedNode()
-		for _, dest := range topology.CollectNodeExternalRealityDests(candXrayNode) {
+		for _, dest := range topology.CollectNodeExternalRealityDestsWithResolver(candXrayNode, s.effectiveRegistry().NodeParserResolver()) {
 			if err := topology.ValidateExternalDestWithResolver(ctx, dest, clusterIPs, s.resolveIPs); err != nil {
 				return fmt.Errorf("%w: external reality_dest %q: %w", ErrConfigValidation, dest, err)
 			}
@@ -1027,7 +1037,7 @@ func (s *ClusterSyncer) validateCandidatePostDriverChecks(
 	if err := validateCandidateTransitInboundRefs(reg, candidateNode, candidateCtx, chains); err != nil {
 		return err
 	}
-	return s.validateCandidateDedicatedMirrorPorts(ctx, candidateNode)
+	return nc.validateCandidateDedicatedMirrorPorts(ctx, candidateNode)
 }
 
 func validateCandidateTransitInboundRefs(
@@ -1126,7 +1136,8 @@ func hopIndexTargetsNode(hops []store.ChainHop, idx int, nodeID int64) bool {
 	return idx >= 0 && idx < len(hops) && hops[idx].IsNode() && hops[idx].NodeIDValue() == nodeID
 }
 
-func (s *ClusterSyncer) validateCandidateDedicatedMirrorPorts(ctx context.Context, candidateNode store.Node) error {
+func (nc *NodeConfigService) validateCandidateDedicatedMirrorPorts(ctx context.Context, candidateNode store.Node) error {
+	s := nc.syncer
 	if normalizeNodeCoreType(candidateNode.CoreType) != core.CoreTypeXray {
 		return nil
 	}
@@ -1142,7 +1153,7 @@ func (s *ClusterSyncer) validateCandidateDedicatedMirrorPorts(ctx context.Contex
 		if !mir.Enabled || mir.ListenMode != store.MirrorListenModeDedicatedPort {
 			continue
 		}
-		if col := checkStaticNodePortCollision(candidateNode, portCfg, mir.ListenPort); col != nil {
+		if col := checkStaticNodePortCollision(nc.syncer.effectiveRegistry(), candidateNode, portCfg, mir.ListenPort); col != nil {
 			return fmt.Errorf("%w: %s (mirror %q)", ErrConfigConflict, col.message, mir.Domain)
 		}
 	}

@@ -14,14 +14,11 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/crypto"
-	"github.com/prorok210/waygate/internal/server"
 	"github.com/prorok210/waygate/internal/service/cluster"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/upstream"
 )
-
-var _ server.GatewayService = (*GatewayService)(nil)
 
 type GatewayService struct {
 	Store             *store.Store
@@ -101,7 +98,7 @@ type parsedGatewayUpdate struct {
 	sumJSON   string
 }
 
-func (g *GatewayService) parseGatewayUpdateRequest(ctx context.Context, gatewayID int64, req server.UpdateGatewayRequest) (parsedGatewayUpdate, error) {
+func (g *GatewayService) parseGatewayUpdateRequest(ctx context.Context, gatewayID int64, req UpdateGatewayRequest) (parsedGatewayUpdate, error) {
 	var out parsedGatewayUpdate
 	if req.Name != nil {
 		n, nErr := normalizeGatewayName(*req.Name)
@@ -127,7 +124,7 @@ func (g *GatewayService) parseGatewayUpdateRequest(ctx context.Context, gatewayI
 	return out, nil
 }
 
-func (g *GatewayService) UpdateGateway(ctx context.Context, actor string, id int64, req server.UpdateGatewayRequest) (*store.ExternalGateway, error) {
+func (g *GatewayService) UpdateGateway(ctx context.Context, actor string, id int64, req UpdateGatewayRequest) (*store.ExternalGateway, error) {
 	upd, err := g.parseGatewayUpdateRequest(ctx, id, req)
 	if err != nil {
 		return nil, err
@@ -197,7 +194,7 @@ func (g *GatewayService) prevalidateGatewayUpdateDNS(
 	valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
 	defer cancelVal()
 	if valErr := g.Syncer.PrevalidateClusterSnapshotDNS(valCtx, cloneSnapshotWithGateway(preSnap, gw)); valErr != nil {
-		return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
+		return fmt.Errorf("%w: %w", ErrChainReconcileFailed, valErr)
 	}
 	return nil
 }
@@ -229,7 +226,7 @@ func (g *GatewayService) commitValidatedGatewayUpdate(
 			valErr := g.Syncer.ValidateClusterSnapshotInTx(valCtx, candSnap)
 			cancelVal()
 			if valErr != nil {
-				return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
+				return fmt.Errorf("%w: %w", ErrChainReconcileFailed, valErr)
 			}
 		}
 		if err := ttx.UpdateExternalGateway(txCtx, &gw); err != nil {

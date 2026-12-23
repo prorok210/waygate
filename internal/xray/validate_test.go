@@ -1,4 +1,4 @@
-package xray
+package xray_test
 
 import (
 	"crypto/rand"
@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+
+	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -115,7 +117,7 @@ func TestInjectOutboundDialerProxy_AllProtocolsAndPreservation(t *testing.T) {
 			built, err := parsed.BuildXrayOutbound("gw-c1-h2")
 			require.NoError(t, err)
 
-			injected, err := InjectOutboundDialerProxy(built, "gw-c1-h1")
+			injected, err := xray.InjectOutboundDialerProxy(built, "gw-c1-h1")
 			require.NoError(t, err)
 
 			var obj map[string]any
@@ -135,7 +137,7 @@ func TestInjectOutboundDialerProxy_AllProtocolsAndPreservation(t *testing.T) {
 
 	t.Run("preserves existing sockopt fields", func(t *testing.T) {
 		raw := json.RawMessage(`{"tag":"gw-2","protocol":"vless","streamSettings":{"network":"tcp","security":"tls","tlsSettings":{"serverName":"cdn.example.com"},"sockopt":{"mark":255,"tcpFastOpen":true}}}`)
-		injected, err := InjectOutboundDialerProxy(raw, "gw-1")
+		injected, err := xray.InjectOutboundDialerProxy(raw, "gw-1")
 		require.NoError(t, err)
 
 		var obj map[string]any
@@ -180,7 +182,7 @@ func TestInjectOutboundDialerProxy_RejectsInvalidInputs(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := InjectOutboundDialerProxy(json.RawMessage(tc.raw), tc.dialerTag)
+			_, err := xray.InjectOutboundDialerProxy(json.RawMessage(tc.raw), tc.dialerTag)
 			require.Error(t, err)
 		})
 	}

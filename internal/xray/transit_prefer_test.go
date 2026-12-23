@@ -1,7 +1,9 @@
-package xray
+package xray_test
 
 import (
 	"testing"
+
+	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -64,16 +66,16 @@ func TestPreferTransitFamilyXrayBalancerFallbackAndObservatory(t *testing.T) {
 	assert.True(t, entryCfg.Observatory.EnableConcurrency)
 
 	require.Len(t, entryCfg.Routing.Balancers, 2)
-	assert.Equal(t, BalancerConfig{
+	assert.Equal(t, xray.BalancerConfig{
 		Tag:         "bal-c1-h1",
 		Selector:    []string{"hop-c1-h1-v6"},
-		Strategy:    &BalancerStrategyConfig{Type: "leastPing"},
+		Strategy:    &xray.BalancerStrategyConfig{Type: "leastPing"},
 		FallbackTag: "hop-c1-h1-v4",
 	}, entryCfg.Routing.Balancers[0])
-	assert.Equal(t, BalancerConfig{
+	assert.Equal(t, xray.BalancerConfig{
 		Tag:         "bal-c2-h2",
 		Selector:    []string{"hop-c2-h2-v6"},
-		Strategy:    &BalancerStrategyConfig{Type: "leastPing"},
+		Strategy:    &xray.BalancerStrategyConfig{Type: "leastPing"},
 		FallbackTag: "hop-c2-h2-v4",
 	}, entryCfg.Routing.Balancers[1])
 
@@ -118,10 +120,10 @@ func TestPreferTransitFamilyXrayBalancerFallbackAndObservatory(t *testing.T) {
 	require.NotNil(t, midCfg.Observatory)
 	assert.Equal(t, []string{"hop-c1-h2-v4"}, midCfg.Observatory.SubjectSelector)
 	require.Len(t, midCfg.Routing.Balancers, 1)
-	assert.Equal(t, BalancerConfig{
+	assert.Equal(t, xray.BalancerConfig{
 		Tag:         "bal-c1-h2",
 		Selector:    []string{"hop-c1-h2-v4"},
-		Strategy:    &BalancerStrategyConfig{Type: "leastPing"},
+		Strategy:    &xray.BalancerStrategyConfig{Type: "leastPing"},
 		FallbackTag: "hop-c1-h2-v6",
 	}, midCfg.Routing.Balancers[0])
 	midOutMap := outboundJSONMap(t, midCfg)

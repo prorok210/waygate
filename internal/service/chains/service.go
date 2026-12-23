@@ -13,14 +13,11 @@ import (
 
 	"github.com/prorok210/waygate/internal/auth"
 	"github.com/prorok210/waygate/internal/core"
-	_ "github.com/prorok210/waygate/internal/driver" // register default core drivers
-	"github.com/prorok210/waygate/internal/server"
+	"github.com/prorok210/waygate/internal/driver"
 	"github.com/prorok210/waygate/internal/store"
 	clustersync "github.com/prorok210/waygate/internal/sync"
 	"github.com/prorok210/waygate/internal/topology"
 )
-
-var _ server.ChainService = (*Service)(nil)
 
 const (
 	postCommitSyncTimeout  = 60 * time.Second
@@ -38,6 +35,7 @@ type Service struct {
 	Store                      *store.Store
 	Cipher                     auth.Cipher
 	Syncer                     *clustersync.ClusterSyncer
+	Registry                   *core.Registry
 	Audit                      *auth.AuditLogger
 	ResolveIPs                 func(context.Context, string) ([]netip.Addr, error)
 	DefaultProbeURL            string
@@ -49,6 +47,20 @@ type Service struct {
 	ReconcileMu                *sync.Mutex
 	OnChainsChanged            func(context.Context)
 	OnPendingChanged           func()
+}
+
+func (c *Service) effectiveRegistry() *core.Registry {
+	if c == nil {
+		return effectiveRegistry(nil)
+	}
+	return effectiveRegistry(c.Registry)
+}
+
+func effectiveRegistry(reg *core.Registry) *core.Registry {
+	if reg != nil {
+		return reg
+	}
+	return driver.DefaultRegistry()
 }
 
 func (c *Service) notifyPendingChanged() {
@@ -73,7 +85,7 @@ func (c *Service) prevalidateSnapshotDNS(ctx context.Context, snap *store.Cluste
 	valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
 	defer cancelVal()
 	if valErr := c.Syncer.PrevalidateClusterSnapshotDNS(valCtx, snap); valErr != nil {
-		return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
+		return fmt.Errorf("%w: %w", ErrChainReconcileFailed, valErr)
 	}
 	return nil
 }
@@ -85,7 +97,7 @@ func (c *Service) validateSnapshotInTx(ctx context.Context, snap *store.ClusterS
 	valCtx, cancelVal := detachedTimeoutContext(ctx, postCommitSyncTimeout)
 	defer cancelVal()
 	if valErr := c.Syncer.ValidateClusterSnapshotInTx(valCtx, snap); valErr != nil {
-		return fmt.Errorf("%w: %w", server.ErrChainReconcileFailed, valErr)
+		return fmt.Errorf("%w: %w", ErrChainReconcileFailed, valErr)
 	}
 	return nil
 }
@@ -113,8 +125,8 @@ func cloneChainForPrevalidation(src store.Chain) store.Chain {
 	return cp
 }
 
-func canPrevalidateChainCandidate(snap *store.ClusterSnapshot, cand *store.Chain, prev *store.Chain) bool {
-	return prepareAndValidateChainWithSnapshot(snap, cand, prev) == nil
+func canPrevalidateChainCandidate(reg *core.Registry, snap *store.ClusterSnapshot, cand *store.Chain, prev *store.Chain) bool {
+	return prepareAndValidateChainWithSnapshotWithRegistry(reg, snap, cand, prev) == nil
 }
 
 func (c *Service) prevalidateCreateChainDNS(ctx context.Context, chain *store.Chain) error {
@@ -126,7 +138,7 @@ func (c *Service) prevalidateCreateChainDNS(ctx context.Context, chain *store.Ch
 		return err
 	}
 	cand := cloneChainForPrevalidation(*chain)
-	if !canPrevalidateChainCandidate(preSnap, &cand, nil) {
+	if !canPrevalidateChainCandidate(c.effectiveRegistry(), preSnap, &cand, nil) {
 		// Let the authoritative serialized WithTopologyTx return validation errors against locked state.
 		return nil
 	}
@@ -146,7 +158,7 @@ func (c *Service) prevalidateUpdateChainDNS(ctx context.Context, chain *store.Ch
 		return nil
 	}
 	cand := cloneChainForPrevalidation(*chain)
-	if !canPrevalidateChainCandidate(preSnap, &cand, &prevPre) {
+	if !canPrevalidateChainCandidate(c.effectiveRegistry(), preSnap, &cand, &prevPre) {
 		return nil
 	}
 	return c.prevalidateSnapshotDNS(ctx, cloneSnapshotWithUpdatedChain(preSnap, cand, nil))
@@ -196,7 +208,7 @@ func (c *Service) CreateChain(ctx context.Context, actor string, chain *store.Ch
 				if err != nil {
 					return err
 				}
-				if err := prepareAndValidateChainWithSnapshot(snap, chain, nil); err != nil {
+				if err := prepareAndValidateChainWithSnapshotWithRegistry(c.effectiveRegistry(), snap, chain, nil); err != nil {
 					return err
 				}
 				if chain.Enabled && c.Syncer != nil {
@@ -248,7 +260,7 @@ func (c *Service) UpdateChain(ctx context.Context, actor string, chain *store.Ch
 				if !ok {
 					return store.ErrNotFound
 				}
-				if err := prepareAndValidateChainWithSnapshot(snap, chain, &prev); err != nil {
+				if err := prepareAndValidateChainWithSnapshotWithRegistry(c.effectiveRegistry(), snap, chain, &prev); err != nil {
 					return err
 				}
 				uuidPlan, err := planChainUUIDReallocationsFromSnapshot(snap, chain)

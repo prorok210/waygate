@@ -1,7 +1,9 @@
-package xray
+package xray_test
 
 import (
 	"testing"
+
+	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -53,7 +55,7 @@ func TestManagedACMETLSPrimaryAndNamedInbounds(t *testing.T) {
 		Enabled: true,
 	}
 
-	specs, err := topology.ExtractNodeManagedTLSSpecs(node)
+	specs, err := extractNodeManagedTLSSpecs(node)
 	require.NoError(t, err)
 	require.Len(t, specs, 2)
 	assert.Equal(t, topology.ManagedTLSSpec{Domain: "edge.example.com", ChallengeType: topology.TLSACMEChallengeDNS01}, specs[0])
@@ -76,7 +78,7 @@ func TestManagedACMETLSPrimaryAndNamedInbounds(t *testing.T) {
 	cfg, err := BuildNodeConfig(state, node.Name)
 	require.NoError(t, err)
 
-	byPort := make(map[int]InboundConfig)
+	byPort := make(map[int]xray.InboundConfig)
 	for _, inb := range cfg.Inbounds {
 		if inb.Protocol == "vless" {
 			byPort[inb.Port] = inb
@@ -130,27 +132,27 @@ func TestManagedACMETLSValidationFailures(t *testing.T) {
 	// Missing both tls_sni and public_domain.
 	n1 := base
 	n1.CoreConfigJSON = `{"security_mode":"tls","tls_cert_source":"managed_acme"}`
-	_, err := topology.ExtractNodeManagedTLSSpecs(n1)
+	_, err := extractNodeManagedTLSSpecs(n1)
 	require.Error(t, err)
 
 	// IP literal in public_domain with empty tls_sni is rejected.
 	n2 := base
 	n2.PublicDomain = "192.0.2.10"
 	n2.CoreConfigJSON = `{"security_mode":"tls","tls_cert_source":"managed_acme"}`
-	_, err = topology.ExtractNodeManagedTLSSpecs(n2)
+	_, err = extractNodeManagedTLSSpecs(n2)
 	require.Error(t, err)
 
 	// Invalid challenge type is rejected.
 	n3 := base
 	n3.PublicDomain = "edge.example.com"
 	n3.CoreConfigJSON = `{"security_mode":"tls","tls_cert_source":"managed_acme","tls_acme_challenge":"http01"}`
-	_, err = topology.ExtractNodeManagedTLSSpecs(n3)
+	_, err = extractNodeManagedTLSSpecs(n3)
 	require.Error(t, err)
 
 	// Custom mode still enforces tls_cert_file and tls_key_file strictly.
 	n4 := base
 	n4.PublicDomain = "edge.example.com"
 	n4.CoreConfigJSON = `{"security_mode":"tls"}`
-	_, err = topology.ExtractNodeManagedTLSSpecs(n4)
+	_, err = extractNodeManagedTLSSpecs(n4)
 	require.Error(t, err)
 }

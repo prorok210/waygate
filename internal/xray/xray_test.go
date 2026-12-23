@@ -1,4 +1,4 @@
-package xray
+package xray_test
 
 import (
 	"context"
@@ -12,6 +12,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -38,10 +40,10 @@ func genRealityKey(t *testing.T) string {
 	return base64.RawURLEncoding.EncodeToString(b[:])
 }
 
-func requireVLESSClients(t *testing.T, inb InboundConfig) []topology.VLESSClient {
+func requireVLESSClients(t *testing.T, inb xray.InboundConfig) []topology.VLESSClient {
 	t.Helper()
-	settings, ok := inb.Settings.(VLESSInboundSettings)
-	require.Truef(t, ok, "inbound %q settings type = %T, want VLESSInboundSettings", inb.Tag, inb.Settings)
+	settings, ok := inb.Settings.(xray.VLESSInboundSettings)
+	require.Truef(t, ok, "inbound %q settings type = %T, want xray.VLESSInboundSettings", inb.Tag, inb.Settings)
 	return settings.Clients
 }
 
@@ -325,7 +327,7 @@ func TestDeterministicSerializationAndConfigHash(t *testing.T) {
 		require.NoErrorf(t, err, "GenerateNodeConfig(s2, %q)", name)
 		assert.Equalf(t, h1, h2, "non-deterministic ConfigHash for %q", name)
 		assert.Equalf(t, string(b1), string(b2), "non-deterministic JSON output for %q", name)
-		assert.Equalf(t, h1, ConfigHash(b1), "ConfigHash mismatch for %q", name)
+		assert.Equalf(t, h1, xray.ConfigHash(b1), "xray.ConfigHash mismatch for %q", name)
 	}
 }
 
@@ -415,8 +417,8 @@ func TestRoutingIPOnDemandBlocklistsAndOrdering(t *testing.T) {
 
 		// Round-trip through JSON to verify exact serialized routing schema.
 		var parsed struct {
-			Inbounds []InboundConfig `json:"inbounds"`
-			Routing  RoutingConfig   `json:"routing"`
+			Inbounds []xray.InboundConfig `json:"inbounds"`
+			Routing  xray.RoutingConfig   `json:"routing"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &parsed), "unmarshal generated config for node-exit-1")
 		assert.Equal(t, "IPOnDemand", parsed.Routing.DomainStrategy)
@@ -516,8 +518,8 @@ func TestRoutingIPOnDemandBlocklistsAndOrdering(t *testing.T) {
 		require.NoError(t, err, "GenerateNodeConfig(node-entry-2)")
 
 		var parsed struct {
-			Inbounds []InboundConfig `json:"inbounds"`
-			Routing  RoutingConfig   `json:"routing"`
+			Inbounds []xray.InboundConfig `json:"inbounds"`
+			Routing  xray.RoutingConfig   `json:"routing"`
 		}
 		require.NoError(t, json.Unmarshal(raw, &parsed), "unmarshal generated config for node-entry-2")
 		assert.Equal(t, "AsIs", parsed.Routing.DomainStrategy)
@@ -720,7 +722,7 @@ func TestClientTransportVisionAndXHTTP(t *testing.T) {
 
 	entryCfg, err := BuildNodeConfig(state, "node-entry-2")
 	require.NoError(t, err, "BuildNodeConfig(entry, vision)")
-	inboundsByTag := make(map[string]InboundConfig)
+	inboundsByTag := make(map[string]xray.InboundConfig)
 	for _, inb := range entryCfg.Inbounds {
 		inboundsByTag[inb.Tag] = inb
 	}
@@ -766,7 +768,7 @@ func TestClientTransportVisionAndXHTTP(t *testing.T) {
 	state.Nodes[0].ClientTransport = topology.ClientTransportVision
 	exitCfg, err := BuildNodeConfig(state, "node-exit-1")
 	require.NoError(t, err, "BuildNodeConfig(exit, vision)")
-	exitInbounds := make(map[string]InboundConfig)
+	exitInbounds := make(map[string]xray.InboundConfig)
 	for _, inb := range exitCfg.Inbounds {
 		exitInbounds[inb.Tag] = inb
 	}
@@ -826,7 +828,7 @@ func TestClientTransportVisionAndXHTTP(t *testing.T) {
 
 	// 4. Subscription endpoints carry Transport="tcp", Flow="xtls-rprx-vision" for vision
 	//    and Transport="xhttp", Flow="" for xhttp/default.
-	eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], topology.SubscriptionOptions{})
+	eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], topology.SubscriptionOptions{})
 	require.Len(t, eps, 2)
 	for _, ep := range eps {
 		assert.Equal(t, "tcp", ep.Transport)
@@ -835,7 +837,7 @@ func TestClientTransportVisionAndXHTTP(t *testing.T) {
 		assert.Empty(t, ep.XHTTPMode)
 		assert.Empty(t, ep.XPaddingBytes)
 	}
-	xhttpEps := topology.BuildSubscriptionEndpointsFromChains(xhttpState.Nodes, xhttpState.Chains, xhttpState.Bindings[:2], topology.SubscriptionOptions{})
+	xhttpEps := buildSubscriptionEndpointsFromChains(xhttpState.Nodes, xhttpState.Chains, xhttpState.Bindings[:2], topology.SubscriptionOptions{})
 	require.Len(t, xhttpEps, 2)
 	for _, ep := range xhttpEps {
 		assert.Equal(t, topology.ClientTransportXHTTP, ep.Transport)
@@ -862,7 +864,7 @@ func TestClientTransportVisionAndXHTTP(t *testing.T) {
 		require.Errorf(t, err, "BuildInboundUsers(exit, %q)", bad)
 
 		// BuildSubscriptionEndpointsFromChains skips invalid transport nodes fail-closed.
-		filtered := topology.BuildSubscriptionEndpointsFromChains(badState.Nodes, badState.Chains, badState.Bindings, topology.SubscriptionOptions{})
+		filtered := buildSubscriptionEndpointsFromChains(badState.Nodes, badState.Chains, badState.Bindings, topology.SubscriptionOptions{})
 		for _, ep := range filtered {
 			assert.NotEqualf(t, "node-entry-2", ep.NodeName, "invalid transport node (%q) must not be published", bad)
 		}
@@ -895,7 +897,7 @@ func TestFingerprintAndSpiderXDefaultsAndOverrides(t *testing.T) {
 	assert.Equal(t, "firefox", rs["fingerprint"])
 	assert.Equal(t, "/", rs["spiderX"])
 
-	eps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], topology.SubscriptionOptions{})
+	eps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], topology.SubscriptionOptions{})
 	require.Len(t, eps, 2)
 	for _, ep := range eps {
 		assert.Equal(t, "firefox", ep.Fingerprint)
@@ -912,7 +914,7 @@ func TestFingerprintAndSpiderXDefaultsAndOverrides(t *testing.T) {
 	assert.Equal(t, "chrome", chromeRS["fingerprint"])
 	assert.Equal(t, "/cluster-spx", chromeRS["spiderX"])
 
-	chromeEps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], topology.SubscriptionOptions{
+	chromeEps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], topology.SubscriptionOptions{
 		Fingerprint: "chrome",
 		SpiderX:     "/sub-spx",
 	})
@@ -935,7 +937,7 @@ func TestFingerprintAndSpiderXDefaultsAndOverrides(t *testing.T) {
 	assert.Equal(t, "safari", overrideRS["fingerprint"])
 	assert.Equal(t, "/entry-spx", overrideRS["spiderX"])
 
-	overrideEps := topology.BuildSubscriptionEndpointsFromChains(nodeOverride.Nodes, nodeOverride.Chains, nodeOverride.Bindings[:2], topology.SubscriptionOptions{
+	overrideEps := buildSubscriptionEndpointsFromChains(nodeOverride.Nodes, nodeOverride.Chains, nodeOverride.Bindings[:2], topology.SubscriptionOptions{
 		Fingerprint: "chrome",
 		SpiderX:     "/sub-spx",
 	})
@@ -957,7 +959,7 @@ func TestFingerprintAndSpiderXDefaultsAndOverrides(t *testing.T) {
 		_, err = BuildNodeConfig(badCluster, "node-entry-2")
 		require.Errorf(t, err, "BuildNodeConfig invalid cluster fingerprint %q", badFP)
 
-		assert.Empty(t, topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], topology.SubscriptionOptions{Fingerprint: badFP}))
+		assert.Empty(t, buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], topology.SubscriptionOptions{Fingerprint: badFP}))
 	}
 	for _, badSpx := range []string{"no-leading-slash", " /space", "/tab\t", "/ctrl\n"} {
 		bad := sampleCluster(t)
@@ -970,7 +972,7 @@ func TestFingerprintAndSpiderXDefaultsAndOverrides(t *testing.T) {
 		_, err = BuildNodeConfig(badCluster, "node-entry-2")
 		require.Errorf(t, err, "BuildNodeConfig invalid cluster spiderX %q", badSpx)
 
-		assert.Empty(t, topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], topology.SubscriptionOptions{SpiderX: badSpx}))
+		assert.Empty(t, buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings[:2], topology.SubscriptionOptions{SpiderX: badSpx}))
 	}
 }
 
@@ -1034,7 +1036,7 @@ func TestRelayVsExitRoutingAndSniffingConfig(t *testing.T) {
 	assert.Equal(t, []string{"http", "tls", "fakedns"}, clientInb.Sniffing.DestOverride)
 	assert.True(t, clientInb.Sniffing.RouteOnly)
 	require.Len(t, ovrRelayCfg.Routing.Rules, 6)
-	assert.Equal(t, blockedPrivateCIDRs, ovrRelayCfg.Routing.Rules[2].IP)
+	assert.Equal(t, xray.BlockedPrivateCIDRs(), ovrRelayCfg.Routing.Rules[2].IP)
 	assert.Equal(t, "hop-c2-h1", ovrRelayCfg.Routing.Rules[4].OutboundTag)
 
 	// 4. Explicit NodeConfig overrides on exit node (disable sniffing, private-IP block, and set AsIs).

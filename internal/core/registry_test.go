@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/prorok210/waygate/internal/core"
-	_ "github.com/prorok210/waygate/internal/driver"
+	"github.com/prorok210/waygate/internal/driver"
 )
 
 type stubDriver struct {
@@ -25,7 +25,7 @@ func (s *stubDriver) Render(_ core.RenderContext) (core.RenderedConfig, error) {
 func (s *stubDriver) ValidateWireConfig(_ []byte) error { return nil }
 
 func TestDefaultRegistryAndSpecs(t *testing.T) {
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	require.NotNil(t, reg)
 
 	specs := reg.List()

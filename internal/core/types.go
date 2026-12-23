@@ -232,7 +232,7 @@ func ResolveNodeClientInbounds(reg *Registry, nc NodeContext) ([]ClientInboundDe
 		return []ClientInboundDescriptor{}, nil
 	}
 	if reg == nil {
-		reg = DefaultRegistry()
+		return nil, fmt.Errorf("%w: driver registry is required", ErrUnknownCoreType)
 	}
 	drv, err := reg.Resolve(ct)
 	if err != nil {
@@ -266,7 +266,7 @@ func ResolveNodeManagedTLSSpecs(reg *Registry, nc NodeContext) ([]ManagedTLSCert
 		return []ManagedTLSCertSpec{}, nil
 	}
 	if reg == nil {
-		reg = DefaultRegistry()
+		return nil, fmt.Errorf("%w: driver registry is required", ErrUnknownCoreType)
 	}
 	drv, err := reg.Resolve(ct)
 	if err != nil {
@@ -329,7 +329,7 @@ func ResolveNodeTransitInbounds(reg *Registry, nc NodeContext) ([]TransitInbound
 		return []TransitInboundDescriptor{}, nil
 	}
 	if reg == nil {
-		reg = DefaultRegistry()
+		return nil, fmt.Errorf("%w: driver registry is required", ErrUnknownCoreType)
 	}
 	drv, err := reg.Resolve(ct)
 	if err != nil {
@@ -415,7 +415,7 @@ func RedactCoreConfig(reg *Registry, coreType string, raw []byte) ([]byte, error
 		return raw, nil
 	}
 	if reg == nil {
-		reg = DefaultRegistry()
+		return nil, fmt.Errorf("%w: driver registry is required", ErrUnknownCoreType)
 	}
 	drv, err := reg.Resolve(ct)
 	if err != nil {
@@ -441,7 +441,7 @@ func ExpectedInboundTags(reg *Registry, coreType string, rawWireConfig []byte) (
 		return nil, nil
 	}
 	if reg == nil {
-		reg = DefaultRegistry()
+		return nil, fmt.Errorf("%w: driver registry is required", ErrUnknownCoreType)
 	}
 	drv, err := reg.Resolve(ct)
 	if err != nil {
@@ -476,7 +476,7 @@ func SyncNodeConfig(reg *Registry, n *topology.NodeConfig) error {
 		return nil
 	}
 	if reg == nil {
-		reg = DefaultRegistry()
+		return fmt.Errorf("%w: driver registry is required", ErrUnknownCoreType)
 	}
 	drv, err := reg.Resolve(ct)
 	if err != nil {
@@ -506,7 +506,7 @@ func SyncNodeConfigWithSubmitted(reg *Registry, n *topology.NodeConfig, rawSubmi
 		return nil
 	}
 	if reg == nil {
-		reg = DefaultRegistry()
+		return fmt.Errorf("%w: driver registry is required", ErrUnknownCoreType)
 	}
 	drv, err := reg.Resolve(ct)
 	if err != nil {
@@ -538,11 +538,8 @@ type StructuralSigExtrasProvider interface {
 // registered for nc.EffectiveCoreType(), or nil when unsupported.
 func ResolveStructuralSigExtras(reg *Registry, nc NodeContext) []StructuralSigField {
 	ct := nc.EffectiveCoreType()
-	if ct == CoreTypeNone {
+	if ct == CoreTypeNone || reg == nil {
 		return nil
-	}
-	if reg == nil {
-		reg = DefaultRegistry()
 	}
 	drv, err := reg.Resolve(ct)
 	if err != nil {
@@ -552,6 +549,12 @@ func ResolveStructuralSigExtras(reg *Registry, nc NodeContext) []StructuralSigFi
 		return provider.StructuralSigExtras(nc)
 	}
 	return nil
+}
+
+// TopologyNodeParserProvider is an optional interface implemented by CoreDriver implementations
+// that supply core-specific JSON hint parsing and node validation for topology compilation.
+type TopologyNodeParserProvider interface {
+	TopologyNodeParser() topology.CoreNodeParser
 }
 
 // CoreDriver defines the extensible interface implemented by each proxy/relay core.
@@ -578,48 +581,23 @@ func NewRegistry() *Registry {
 	}
 }
 
-var (
-	defaultDriverFactoriesMu sync.RWMutex
-	defaultDriverFactories   = make(map[string]func() CoreDriver)
-)
-
-// RegisterDefaultDriver registers a driver factory included in DefaultRegistry().
-// Driver packages (internal/driver/*) register themselves via internal/driver.
-func RegisterDefaultDriver(coreType string, factory func() CoreDriver) {
-	if factory == nil {
-		return
+// NodeParserResolver returns a topology.CoreNodeParserResolver backed by drivers registered in r.
+func (r *Registry) NodeParserResolver() topology.CoreNodeParserResolver {
+	if r == nil {
+		return nil
 	}
-	typ := strings.ToLower(strings.TrimSpace(coreType))
-	if typ == "" || typ == CoreTypeNone {
-		return
-	}
-	defaultDriverFactoriesMu.Lock()
-	defaultDriverFactories[typ] = factory
-	defaultDriverFactoriesMu.Unlock()
-}
-
-// DefaultRegistry returns a fresh Registry populated with all registered default drivers
-// (typically "xray", "haproxy", and "singbox" once internal/driver is imported).
-func DefaultRegistry() *Registry {
-	r := NewRegistry()
-	defaultDriverFactoriesMu.RLock()
-	types := make([]string, 0, len(defaultDriverFactories))
-	for typ := range defaultDriverFactories {
-		types = append(types, typ)
-	}
-	sort.Strings(types)
-	factories := make([]func() CoreDriver, 0, len(types))
-	for _, typ := range types {
-		factories = append(factories, defaultDriverFactories[typ])
-	}
-	defaultDriverFactoriesMu.RUnlock()
-
-	for _, factory := range factories {
-		if err := r.Register(factory()); err != nil {
-			panic(err)
+	return func(coreType string) (topology.CoreNodeParser, bool) {
+		drv, ok := r.Get(coreType)
+		if !ok {
+			return nil, false
 		}
+		provider, ok := drv.(TopologyNodeParserProvider)
+		if !ok {
+			return nil, false
+		}
+		parser := provider.TopologyNodeParser()
+		return parser, parser != nil
 	}
-	return r
 }
 
 // Register registers a CoreDriver under its Spec().Type identifier, rejecting invalid or duplicate types.

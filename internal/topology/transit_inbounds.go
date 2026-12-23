@@ -65,7 +65,7 @@ func isReservedTransitInboundTag(tag string) bool {
 	return false
 }
 
-type rawTransitInboundHints struct {
+type RawTransitInboundHints struct {
 	Tag               string        `json:"tag"`
 	Label             string        `json:"label"`
 	Enabled           *bool         `json:"enabled"`
@@ -91,7 +91,7 @@ type rawTransitInboundHints struct {
 	XHTTPPath         string        `json:"xhttp_path"`
 	XHTTPMode         string        `json:"xhttp_mode"`
 	XHTTPHost         string        `json:"xhttp_host"`
-	XMux              *rawXMuxHints `json:"xmux"`
+	XMux              *RawXMuxHints `json:"xmux"`
 	WSPath            string        `json:"ws_path"`
 	WSHost            string        `json:"ws_host"`
 	GRPCServiceName   string        `json:"grpc_service_name"`
@@ -180,7 +180,12 @@ type ResolvedTransitInbound struct {
 	MinIdleSession           int
 }
 
-func parseRawTransitInbounds(raw []rawTransitInboundHints, nodeName string) ([]ParsedTransitInbound, error) {
+// ParseRawTransitInbounds parses and validates raw transit inbound hint objects for nodeName.
+func ParseRawTransitInbounds(raw []RawTransitInboundHints, nodeName string) ([]ParsedTransitInbound, error) {
+	return parseRawTransitInbounds(raw, nodeName)
+}
+
+func parseRawTransitInbounds(raw []RawTransitInboundHints, nodeName string) ([]ParsedTransitInbound, error) {
 	if len(raw) == 0 {
 		return nil, nil
 	}
@@ -208,7 +213,7 @@ func parseRawTransitInbounds(raw []rawTransitInboundHints, nodeName string) ([]P
 	return out, nil
 }
 
-func parseSingleTransitInbound(raw rawTransitInboundHints, nodeName string, idx int) (ParsedTransitInbound, error) {
+func parseSingleTransitInbound(raw RawTransitInboundHints, nodeName string, idx int) (ParsedTransitInbound, error) {
 	tag, err := ValidateTransitInboundTag(raw.Tag)
 	if err != nil {
 		return ParsedTransitInbound{}, fmt.Errorf("xray: node %q transit_inbounds[%d]: %w", nodeName, idx, err)
@@ -248,7 +253,7 @@ func parseSingleTransitInbound(raw rawTransitInboundHints, nodeName string, idx 
 	return p, nil
 }
 
-func applyParsedTransitSecurity(p *ParsedTransitInbound, raw rawTransitInboundHints, nodeName string) error {
+func applyParsedTransitSecurity(p *ParsedTransitInbound, raw RawTransitInboundHints, nodeName string) error {
 	if err := applyParsedTransitReality(p, raw, nodeName); err != nil {
 		return err
 	}
@@ -270,7 +275,7 @@ func applyParsedTransitSecurity(p *ParsedTransitInbound, raw rawTransitInboundHi
 	return nil
 }
 
-func applyParsedTransitReality(p *ParsedTransitInbound, raw rawTransitInboundHints, nodeName string) error {
+func applyParsedTransitReality(p *ParsedTransitInbound, raw RawTransitInboundHints, nodeName string) error {
 	if raw.RealityMode != "" && raw.RealityMode != RealityModeSelfSteal && raw.RealityMode != RealityModeExternal {
 		return fmt.Errorf("xray: node %q transit_inbound %q: invalid reality_mode %q", nodeName, p.Tag, raw.RealityMode)
 	}
@@ -289,7 +294,7 @@ func applyParsedTransitReality(p *ParsedTransitInbound, raw rawTransitInboundHin
 	return applyParsedTransitRealityClientOpts(p, raw, nodeName)
 }
 
-func applyParsedTransitRealityClientOpts(p *ParsedTransitInbound, raw rawTransitInboundHints, nodeName string) error {
+func applyParsedTransitRealityClientOpts(p *ParsedTransitInbound, raw RawTransitInboundHints, nodeName string) error {
 	if raw.ShortIDs != nil {
 		if len(raw.ShortIDs) == 0 {
 			return fmt.Errorf("xray: node %q transit_inbound %q: short_ids must not be empty when specified", nodeName, p.Tag)
@@ -318,7 +323,7 @@ func applyParsedTransitRealityClientOpts(p *ParsedTransitInbound, raw rawTransit
 	return nil
 }
 
-func applyParsedTransitTLSAndNone(p *ParsedTransitInbound, raw rawTransitInboundHints, nodeName string) error {
+func applyParsedTransitTLSAndNone(p *ParsedTransitInbound, raw RawTransitInboundHints, nodeName string) error {
 	if err := applyParsedTransitTLSSource(p, raw, nodeName); err != nil {
 		return err
 	}
@@ -338,7 +343,7 @@ func applyParsedTransitTLSAndNone(p *ParsedTransitInbound, raw rawTransitInbound
 	return nil
 }
 
-func applyParsedTransitTLSSource(p *ParsedTransitInbound, raw rawTransitInboundHints, nodeName string) error {
+func applyParsedTransitTLSSource(p *ParsedTransitInbound, raw RawTransitInboundHints, nodeName string) error {
 	if raw.TLSSNI != "" {
 		if err := ValidateTLSSNI(raw.TLSSNI, "tls_sni"); err != nil {
 			return fmt.Errorf("xray: node %q transit_inbound %q: %w", nodeName, p.Tag, err)
@@ -362,7 +367,7 @@ func applyParsedTransitTLSSource(p *ParsedTransitInbound, raw rawTransitInboundH
 	return nil
 }
 
-func applyParsedTransitTLSCertPaths(p *ParsedTransitInbound, raw rawTransitInboundHints, nodeName string) error {
+func applyParsedTransitTLSCertPaths(p *ParsedTransitInbound, raw RawTransitInboundHints, nodeName string) error {
 	if raw.TLSCertFile != "" {
 		if err := ValidateLocalFilePath(raw.TLSCertFile, "tls_cert_file"); err != nil {
 			return fmt.Errorf("xray: node %q transit_inbound %q: %w", nodeName, p.Tag, err)
@@ -385,7 +390,7 @@ func applyParsedTransitTLSCertPaths(p *ParsedTransitInbound, raw rawTransitInbou
 	return nil
 }
 
-func applyParsedTransitTransport(p *ParsedTransitInbound, raw rawTransitInboundHints, nodeName string) error {
+func applyParsedTransitTransport(p *ParsedTransitInbound, raw RawTransitInboundHints, nodeName string) error {
 	if err := applyParsedTransitXHTTP(p, raw, nodeName); err != nil {
 		return err
 	}
@@ -423,7 +428,7 @@ func applyParsedTransitTransport(p *ParsedTransitInbound, raw rawTransitInboundH
 	return nil
 }
 
-func applyParsedTransitXHTTP(p *ParsedTransitInbound, raw rawTransitInboundHints, nodeName string) error {
+func applyParsedTransitXHTTP(p *ParsedTransitInbound, raw RawTransitInboundHints, nodeName string) error {
 	if raw.XHTTPPath != "" {
 		if err := ValidateXHTTPPath(raw.XHTTPPath, "xhttp_path"); err != nil {
 			return fmt.Errorf("xray: node %q transit_inbound %q: %w", nodeName, p.Tag, err)
@@ -444,7 +449,7 @@ func applyParsedTransitXHTTP(p *ParsedTransitInbound, raw rawTransitInboundHints
 		p.XHTTPHost = strings.ToLower(raw.XHTTPHost)
 	}
 	if raw.XMux != nil {
-		xmux, err := NormalizeXHTTPXMux(raw.XMux.toSettings())
+		xmux, err := NormalizeXHTTPXMux(raw.XMux.ToSettings())
 		if err != nil {
 			return fmt.Errorf("xray: node %q transit_inbound %q: %w", nodeName, p.Tag, err)
 		}

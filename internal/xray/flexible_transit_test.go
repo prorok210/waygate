@@ -1,4 +1,4 @@
-package xray
+package xray_test
 
 import (
 	"encoding/json"
@@ -213,7 +213,7 @@ func TestFlexibleTransitTransportsAndSecurityModes(t *testing.T) {
 			assert.Equal(t, tc.wantFlow, trClients[0].Flow)
 
 			// Verify client inbound & subscriptions remain completely decoupled from transit settings.
-			subEps := topology.BuildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
+			subEps := buildSubscriptionEndpointsFromChains(state.Nodes, state.Chains, state.Bindings, topology.SubscriptionOptions{})
 			require.NotEmpty(t, subEps)
 			assert.Equal(t, topology.ClientTransportXHTTP, subEps[0].Transport)
 			assert.Equal(t, topology.SecurityModeReality, subEps[0].Security)
@@ -313,14 +313,14 @@ func TestFlexibleTransitManagedACMESpecs(t *testing.T) {
 			"transit_cdn_port":8443
 		}`,
 	}
-	specs, err := topology.ExtractNodeManagedTLSSpecs(n)
+	specs, err := extractNodeManagedTLSSpecs(n)
 	require.NoError(t, err)
 	require.Len(t, specs, 1)
 	assert.Equal(t, "tr-acme.example.com", specs[0].Domain)
 	assert.Equal(t, topology.TLSACMEChallengeDNS01, specs[0].ChallengeType)
 	assert.Equal(t, 8443, specs[0].CDNPort)
 
-	hints, err := topology.ParseNodeCoreHints(n)
+	hints, err := parseNodeCoreHints(n)
 	require.NoError(t, err)
 	assert.Equal(t, "/var/lib/waygate/certs/tr-acme.example.com.crt", hints.TransitTLSCertFile)
 	assert.Equal(t, "/var/lib/waygate/certs/tr-acme.example.com.key", hints.TransitTLSKeyFile)
@@ -425,7 +425,7 @@ func TestSingboxToXrayWSAndGRPCTransitInterop(t *testing.T) {
 					},
 				}},
 			}
-			plan, err := driversingbox.BuildSingboxNodePlan(state, sbEntry.Name)
+			plan, err := driversingbox.BuildSingboxNodePlanWithOptions(state, sbEntry.Name, testCompileOpts(true))
 			if tc.wantErr {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), "vision")

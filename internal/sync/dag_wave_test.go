@@ -711,7 +711,7 @@ func TestRawModeHAProxyUndecryptedCompilesOnDecryptSecretsFalseAndOnlyNodeID(t *
 	idleNode := seedChainNode(t, st, box, "raw-ha-idle-xray", "127.0.0.1:19523", "198.51.100.113", "", "10.250.0.113", false)
 	idlePrep, err := syncer.prepareAndRenderCandidate(ctx, *idleNode, nil, true)
 	require.NoError(t, err)
-	_, _, synthInbounds := buildPreviewNodesAndChains(idlePrep)
+	_, _, synthInbounds := buildPreviewNodesAndChains(syncer.effectiveRegistry(), idlePrep)
 	require.NotEmpty(t, synthInbounds, "idle Xray peer must produce synthetic inbounds to exercise buildDryRunWireConfig compile")
 	dryRunWire, err := syncer.buildDryRunWireConfig(idlePrep)
 	require.NoError(t, err)

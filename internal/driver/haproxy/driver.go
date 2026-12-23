@@ -26,6 +26,7 @@ var (
 	_ core.L4EdgeValidator             = (*Driver)(nil)
 	_ core.ConfigRedactor              = (*Driver)(nil)
 	_ core.ExpectedInboundTagsProvider = (*Driver)(nil)
+	_ core.TopologyNodeParserProvider  = (*Driver)(nil)
 )
 
 // Driver implements core.CoreDriver for HAProxy L4 TCP passthrough & SNI routing nodes.
@@ -165,8 +166,8 @@ func (d *Driver) ValidateWireConfig(raw []byte) error {
 // Render builds HAProxy wire configuration in managed, template, or raw mode.
 func (d *Driver) Render(ctx core.RenderContext) (core.RenderedConfig, error) {
 	reg := ctx.Registry
-	if reg == nil {
-		reg = core.DefaultRegistry()
+	if ctx.Compiled == nil && reg == nil {
+		return core.RenderedConfig{}, fmt.Errorf("%w: driver registry is required to render haproxy without precompiled cluster", core.ErrUnknownCoreType)
 	}
 	nc, err := core.FindTargetNodeContext(ctx, core.CoreTypeHAProxy)
 	if err != nil {

@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/prorok210/waygate/internal/certs"
+	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/proto"
 	"github.com/prorok210/waygate/internal/store"
@@ -63,6 +64,7 @@ type MirrorManagerConfig struct {
 	Store                     *store.Store
 	Box                       *crypto.Box
 	Clients                   AgentClientFactory
+	Registry                  *core.Registry
 	Providers                 MirrorProviderResolver
 	ACME                      ACMEIssuer
 	HasTunnelSession          func(nodeID int64) bool
@@ -163,6 +165,7 @@ type MirrorManager struct {
 	store                   *store.Store
 	box                     *crypto.Box
 	clients                 AgentClientFactory
+	registry                *core.Registry
 	providers               MirrorProviderResolver
 	acme                    ACMEIssuer
 	hasTunnelSession        func(nodeID int64) bool
@@ -214,6 +217,7 @@ func NewMirrorManager(cfg MirrorManagerConfig) (*MirrorManager, error) {
 		store:                   cfg.Store,
 		box:                     cfg.Box,
 		clients:                 cfg.Clients,
+		registry:                cfg.Registry,
 		providers:               cfg.Providers,
 		acme:                    cfg.ACME,
 		hasTunnelSession:        cfg.HasTunnelSession,

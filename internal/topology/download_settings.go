@@ -337,3 +337,143 @@ func firstSliceElem(vals []string) string {
 	}
 	return vals[0]
 }
+
+type RawXHTTPDownloadHints struct {
+	Enabled          bool     `json:"enabled"`
+	TargetMode       string   `json:"target_mode"`
+	NodeID           int64    `json:"node_id"`
+	Address          string   `json:"address"`
+	Port             int      `json:"port"`
+	Security         string   `json:"security"`
+	SNI              string   `json:"sni"`
+	ALPN             []string `json:"alpn"`
+	Fingerprint      string   `json:"fingerprint"`
+	RealityPublicKey string   `json:"reality_public_key"`
+	RealityShortID   string   `json:"reality_short_id"`
+	RealitySpiderX   string   `json:"reality_spider_x"`
+	XHTTPHost        string   `json:"xhttp_host"`
+	XHTTPPath        string   `json:"xhttp_path"`
+	XHTTPMode        string   `json:"xhttp_mode"`
+}
+
+type ParsedXHTTPDownload struct {
+	Enabled          bool
+	TargetMode       string
+	NodeID           int64
+	Address          string
+	AddressIsIP      bool
+	Port             int
+	Security         string
+	SNI              string
+	ALPN             []string
+	Fingerprint      string
+	RealityPublicKey string
+	RealityShortID   string
+	RealitySpiderX   string
+	XHTTPHost        string
+	XHTTPPath        string
+	XHTTPMode        string
+}
+
+func ParseXHTTPDownloadHints(raw *RawXHTTPDownloadHints) (*ParsedXHTTPDownload, error) {
+	return parseXHTTPDownloadHints(raw)
+}
+
+func parseXHTTPDownloadHints(raw *RawXHTTPDownloadHints) (*ParsedXHTTPDownload, error) {
+	targetMode, err := NormalizeXHTTPDownloadTargetMode(raw.TargetMode)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errInvalidXHTTPDownload, err)
+	}
+	if err := ValidateExplicitPort(raw.Port, "xhttp_download.port"); err != nil {
+		return nil, fmt.Errorf("%w: %w", errInvalidXHTTPDownload, err)
+	}
+	alpn, err := NormalizeTLSALPN(raw.ALPN)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errInvalidXHTTPDownload, err)
+	}
+	fp, err := NormalizeFingerprint(raw.Fingerprint)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errInvalidXHTTPDownload, err)
+	}
+	if err := ValidateTLSSNI(raw.SNI, "xhttp_download.sni"); err != nil {
+		return nil, fmt.Errorf("%w: %w", errInvalidXHTTPDownload, err)
+	}
+	if err := ValidateHTTPHostHeader(raw.XHTTPHost, "xhttp_download.xhttp_host"); err != nil {
+		return nil, fmt.Errorf("%w: %w", errInvalidXHTTPDownload, err)
+	}
+	if err := ValidateXHTTPPath(raw.XHTTPPath, "xhttp_download.xhttp_path"); err != nil {
+		return nil, fmt.Errorf("%w: %w", errInvalidXHTTPDownload, err)
+	}
+	xmode, err := NormalizeXHTTPMode(raw.XHTTPMode)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errInvalidXHTTPDownload, err)
+	}
+	out := &ParsedXHTTPDownload{
+		Enabled:     true,
+		TargetMode:  targetMode,
+		NodeID:      raw.NodeID,
+		Port:        raw.Port,
+		SNI:         strings.ToLower(raw.SNI),
+		ALPN:        alpn,
+		Fingerprint: fp,
+		XHTTPHost:   strings.ToLower(raw.XHTTPHost),
+		XHTTPPath:   raw.XHTTPPath,
+		XHTTPMode:   xmode,
+	}
+	if err := validateXHTTPDownloadTargetAndSecurity(out, raw); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func validateXHTTPDownloadTargetAndSecurity(out *ParsedXHTTPDownload, raw *RawXHTTPDownloadHints) error {
+	if err := validateXHTTPDownloadSecurityParams(out, raw); err != nil {
+		return err
+	}
+	if out.TargetMode == XHTTPDownloadTargetNode {
+		if out.NodeID <= 0 {
+			return fmt.Errorf("%w: node_id must be positive when target_mode is %q", errInvalidXHTTPDownload, XHTTPDownloadTargetNode)
+		}
+		if strings.TrimSpace(raw.Address) != "" {
+			return fmt.Errorf("%w: address must be empty when target_mode is %q", errInvalidXHTTPDownload, XHTTPDownloadTargetNode)
+		}
+		return nil
+	}
+	if out.NodeID != 0 {
+		return fmt.Errorf("%w: node_id must be omitted when target_mode is %q", errInvalidXHTTPDownload, XHTTPDownloadTargetExplicit)
+	}
+	addr, isIP, err := ValidatePublicEndpointAddress(raw.Address, "xhttp_download.address")
+	if err != nil {
+		return fmt.Errorf("%w: %w", errInvalidXHTTPDownload, err)
+	}
+	out.Address = addr
+	out.AddressIsIP = isIP
+	if out.Security == SecurityModeTLS && isIP && out.SNI == "" && out.XHTTPHost == "" {
+		return fmt.Errorf("%w: tls downloadSettings with an IP address requires explicit sni or xhttp_host", errInvalidXHTTPDownload)
+	}
+	return nil
+}
+
+func validateXHTTPDownloadSecurityParams(out *ParsedXHTTPDownload, raw *RawXHTTPDownloadHints) error {
+	if raw.Security != "" || out.TargetMode == XHTTPDownloadTargetExplicit {
+		sec, err := NormalizeXHTTPDownloadSecurity(raw.Security)
+		if err != nil {
+			return fmt.Errorf("%w: %w", errInvalidXHTTPDownload, err)
+		}
+		out.Security = sec
+	}
+	if err := ValidateRealityPublicKey(raw.RealityPublicKey, "xhttp_download.reality_public_key"); err != nil {
+		return fmt.Errorf("%w: %w", errInvalidXHTTPDownload, err)
+	}
+	if err := ValidateShortID(raw.RealityShortID); err != nil {
+		return fmt.Errorf("%w: %w", errInvalidXHTTPDownload, err)
+	}
+	spx, err := NormalizeSpiderX(raw.RealitySpiderX)
+	if err != nil {
+		return fmt.Errorf("%w: %w", errInvalidXHTTPDownload, err)
+	}
+	out.RealityPublicKey = raw.RealityPublicKey
+	out.RealityShortID = raw.RealityShortID
+	out.RealitySpiderX = spx
+	return nil
+}

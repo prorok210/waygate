@@ -14,6 +14,7 @@ import (
 	"github.com/prorok210/waygate/internal/ipmgmt"
 	"github.com/prorok210/waygate/internal/pki"
 	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/service/cluster"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/xray"
@@ -337,29 +338,10 @@ type NodeDetailDTO struct {
 }
 
 // NodeDNSRecordChangeDTO describes one DNS record outcome from POST /api/v1/nodes/{id}/dns/sync.
-type NodeDNSRecordChangeDTO struct {
-	Type            string `json:"type"`
-	Name            string `json:"name"`
-	Action          string `json:"action"`
-	ZoneID          string `json:"zone_id"`
-	RecordID        string `json:"record_id"`
-	PreviousContent string `json:"previous_content,omitempty"`
-	Content         string `json:"content"`
-	TTL             int    `json:"ttl"`
-	Proxied         bool   `json:"proxied"`
-}
+type NodeDNSRecordChangeDTO = cluster.NodeDNSRecordChangeDTO
 
 // NodeDNSSyncResponse is returned by POST /api/v1/nodes/{id}/dns/sync.
-type NodeDNSSyncResponse struct {
-	OK           bool                     `json:"ok"`
-	NodeID       int64                    `json:"node_id"`
-	ProviderID   int64                    `json:"provider_id"`
-	ProviderName string                   `json:"provider_name"`
-	ProviderKind string                   `json:"provider_kind"`
-	Domain       string                   `json:"domain"`
-	ZoneID       string                   `json:"zone_id,omitempty"`
-	Changes      []NodeDNSRecordChangeDTO `json:"changes"`
-}
+type NodeDNSSyncResponse = cluster.NodeDNSSyncResponse
 
 // NodeSyncResponse is returned by POST /api/v1/nodes/{id}/sync.
 type NodeSyncResponse struct {
@@ -859,12 +841,18 @@ func parseProviderMetaOrEmpty(raw string) map[string]string {
 	return m
 }
 
-func nodeToDTO(n store.Node) NodeDTO {
-	return NodeToDTO(n)
+func nodeToDTO(reg *core.Registry, n store.Node) NodeDTO {
+	return NodeToDTOWithRegistry(reg, n)
 }
 
 // NodeToDTO maps a store.Node into its public API NodeDTO representation.
 func NodeToDTO(n store.Node) NodeDTO {
+	return NodeToDTOWithRegistry(resolveCoreRegistry(nil), n)
+}
+
+// NodeToDTOWithRegistry maps a store.Node into its public API NodeDTO representation using reg.
+func NodeToDTOWithRegistry(reg *core.Registry, n store.Node) NodeDTO {
+	reg = resolveCoreRegistry(reg)
 	coreType, configMode, clientTransport, transitTransport, connMode := normalizeNodeDTODefaults(n)
 	lastCoreVersion, lastXrayVersion := resolveNodeDTOVersions(n, coreType)
 	coreConfigured := coreType != core.CoreTypeNone
@@ -886,8 +874,8 @@ func NodeToDTO(n store.Node) NodeDTO {
 		AgentVersion:       strings.TrimSpace(n.AgentVersion),
 		InstalledCores:     parseInstalledCoresOrEmpty(n.InstalledCoresJSON),
 		CoreConfig:         normalizeNodeCoreConfigDTO(n, coreType, clientTransport, transitTransport),
-		ClientInbounds:     resolveNodeClientInboundsDTO(n, coreType),
-		TransitInbounds:    resolveNodeTransitInboundsDTO(n, coreType),
+		ClientInbounds:     resolveNodeClientInboundsDTO(reg, n, coreType),
+		TransitInbounds:    resolveNodeTransitInboundsDTO(reg, n, coreType),
 		ConfigMode:         configMode,
 		PublicIPv4:         n.PublicIPv4,
 		PublicIPv6:         n.PublicIPv6,
@@ -965,26 +953,26 @@ func resolveNodeTrafficStatsModeDTO(n store.Node, coreType string) string {
 	}
 }
 
-func resolveNodeClientInboundsDTO(n store.Node, coreType string) []core.ClientInboundDescriptor {
+func resolveNodeClientInboundsDTO(reg *core.Registry, n store.Node, coreType string) []core.ClientInboundDescriptor {
 	if coreType == core.CoreTypeNone || coreType == core.CoreTypeHAProxy {
 		return []core.ClientInboundDescriptor{}
 	}
 	nc := storeNodeToGraphConfig(n)
 	nc.CoreType = coreType
-	descs, err := core.ResolveNodeClientInbounds(core.DefaultRegistry(), core.NodeContextFromNode(nc))
+	descs, err := core.ResolveNodeClientInbounds(reg, core.NodeContextFromNode(nc))
 	if err != nil || len(descs) == 0 {
 		return []core.ClientInboundDescriptor{}
 	}
 	return descs
 }
 
-func resolveNodeTransitInboundsDTO(n store.Node, coreType string) []core.TransitInboundDescriptor {
+func resolveNodeTransitInboundsDTO(reg *core.Registry, n store.Node, coreType string) []core.TransitInboundDescriptor {
 	if coreType == core.CoreTypeNone || coreType == core.CoreTypeHAProxy {
 		return []core.TransitInboundDescriptor{}
 	}
 	nc := storeNodeToGraphConfig(n)
 	nc.CoreType = coreType
-	descs, err := core.ResolveNodeTransitInbounds(core.DefaultRegistry(), core.NodeContextFromNode(nc))
+	descs, err := core.ResolveNodeTransitInbounds(reg, core.NodeContextFromNode(nc))
 	if err != nil || len(descs) == 0 {
 		return []core.TransitInboundDescriptor{}
 	}
@@ -1031,7 +1019,7 @@ func resolveNodeDTOVersions(n store.Node, coreType string) (lastCoreVersion, las
 }
 
 func (s *Server) enrichNodeDTO(n store.Node) NodeDTO {
-	dto := nodeToDTO(n)
+	dto := nodeToDTO(s.effectiveCoreRegistry(), n)
 	if dto.ConnectionMode != store.NodeConnectionModeReverse {
 		return dto
 	}

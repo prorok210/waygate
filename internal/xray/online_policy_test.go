@@ -1,8 +1,10 @@
-package xray
+package xray_test
 
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -13,7 +15,7 @@ func TestGenerateNodeConfigEnablesStatsUserOnline(t *testing.T) {
 	raw, _, err := GenerateNodeConfig(state, "node-exit-1")
 	require.NoError(t, err)
 
-	var cfg Config
+	var cfg xray.Config
 	require.NoError(t, json.Unmarshal(raw, &cfg))
 
 	level0, ok := cfg.Policy.Levels["0"]

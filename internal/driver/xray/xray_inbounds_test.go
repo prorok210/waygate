@@ -12,7 +12,7 @@ import (
 	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/prorok210/waygate/internal/core"
-	_ "github.com/prorok210/waygate/internal/driver"
+	"github.com/prorok210/waygate/internal/driver"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/topology"
 )
@@ -115,7 +115,7 @@ func TestXrayClientInboundsNormalizationAndValidation(t *testing.T) {
 }
 
 func TestXrayClientInboundDescriptorsAndGraphResolution(t *testing.T) {
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	ha1 := topology.NodeConfig{ID: 1, Name: "ha-1", CoreType: core.CoreTypeHAProxy, PublicIPv4: "198.51.100.1", WGIP: "10.250.0.1", Enabled: true}
 	ha2 := topology.NodeConfig{ID: 2, Name: "ha-2", CoreType: core.CoreTypeHAProxy, PublicIPv4: "198.51.100.2", WGIP: "10.250.0.2", Enabled: true}
 	xr := topology.NodeConfig{
@@ -311,7 +311,7 @@ func TestNormalizeCoreConfigRejectsInvalidXPaddingAndUnboundExternalReality(t *t
 }
 
 func TestCompileClusterRejectsHAProxyL4PrimaryPortCollisionWithNamedInbound(t *testing.T) {
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
@@ -417,7 +417,7 @@ func TestXrayDriverOptionalPrimaryInbound(t *testing.T) {
 	assert.Equal(t, "ws-443", inbsNamed[0].Tag)
 	assert.Equal(t, 443, inbsNamed[0].ListenPort)
 
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	_, err = core.CompileCluster(reg, topology.ClusterState{
 		Nodes: []topology.NodeConfig{named443},
 		Chains: []topology.ChainConfig{{

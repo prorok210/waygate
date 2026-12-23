@@ -199,10 +199,7 @@ func (s *ClusterSyncer) switchNodeCore(
 		return nil, err
 	}
 
-	reg := s.registry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
+	reg := s.effectiveRegistry()
 	targetCore, err := validateSwitchTargetCore(reg, targetCoreType)
 	if err != nil {
 		return nil, err

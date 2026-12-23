@@ -441,9 +441,5 @@ func (s *ClusterSyncer) reconcileUpstreamPeersWaves(ctx context.Context, targetN
 // expectedClientInboundTags extracts client-facing inbound tags from a rendered wire config
 // using the core driver's ExpectedInboundTagsProvider interface.
 func (s *ClusterSyncer) expectedClientInboundTags(coreType string, wireRaw []byte) ([]string, error) {
-	reg := s.registry
-	if reg == nil {
-		reg = core.DefaultRegistry()
-	}
-	return core.ExpectedInboundTags(reg, coreType, wireRaw)
+	return core.ExpectedInboundTags(s.effectiveRegistry(), coreType, wireRaw)
 }

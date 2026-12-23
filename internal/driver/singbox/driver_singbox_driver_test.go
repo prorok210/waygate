@@ -10,7 +10,7 @@ import (
 	"github.com/prorok210/waygate/internal/proto"
 
 	"github.com/prorok210/waygate/internal/core"
-	_ "github.com/prorok210/waygate/internal/driver"
+	"github.com/prorok210/waygate/internal/driver"
 	driversingbox "github.com/prorok210/waygate/internal/driver/singbox"
 	driverxray "github.com/prorok210/waygate/internal/driver/xray"
 	"github.com/prorok210/waygate/internal/topology"
@@ -219,7 +219,7 @@ func TestSingboxDriverRenderAllProtocolsAndRedaction(t *testing.T) {
 }
 
 func TestSingboxMultiHopCrossCoreChainsAndFailClosed(t *testing.T) {
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	priv1, pub1 := testSingboxKeys(t)
 	priv2, pub2 := testSingboxKeys(t)
 	priv3, pub3 := testSingboxKeys(t)
@@ -291,14 +291,14 @@ func TestSingboxMultiHopCrossCoreChainsAndFailClosed(t *testing.T) {
 	require.Len(t, compiled.Chains, 3)
 
 	sbDrv := driversingbox.NewSingboxDriver()
-	sbRendered, err := sbDrv.Render(core.RenderContext{State: state, NodeName: "sb-entry"})
+	sbRendered, err := sbDrv.Render(core.RenderContext{State: state, NodeName: "sb-entry", Compiled: compiled, Registry: reg})
 	require.NoError(t, err)
 	// Because xray-exit also receives an xray->xray wg0 edge on 8444, sb-entry targets transit-wg-tcp on 8445!
 	assert.Contains(t, string(sbRendered.WireConfig), `"server_port": 8445`)
 	assert.Contains(t, string(sbRendered.WireConfig), `"flow": "xtls-rprx-vision"`)
 
 	xrayDrv := driverxray.NewXrayDriver()
-	xrayRendered, err := xrayDrv.Render(core.RenderContext{State: state, NodeName: "xray-exit"})
+	xrayRendered, err := xrayDrv.Render(core.RenderContext{State: state, NodeName: "xray-exit", Compiled: compiled, Registry: reg})
 	require.NoError(t, err)
 	assert.Contains(t, string(xrayRendered.WireConfig), `"tag": "transit-wg"`)
 	assert.Contains(t, string(xrayRendered.WireConfig), `"tag": "transit-wg-tcp"`)
@@ -476,7 +476,7 @@ func TestSingboxToSingboxAndGatewayChains(t *testing.T) {
 }
 
 func TestSingboxDriverRedactOutboundUUIDs(t *testing.T) {
-	reg := core.DefaultRegistry()
+	reg := driver.DefaultRegistry()
 	drv, ok := reg.Get(core.CoreTypeSingbox)
 	require.True(t, ok)
 

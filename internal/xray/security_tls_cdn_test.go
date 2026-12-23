@@ -1,7 +1,9 @@
-package xray
+package xray_test
 
 import (
 	"testing"
+
+	"github.com/prorok210/waygate/internal/xray"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -71,7 +73,7 @@ func TestBuildNodeConfigSecurityModeTLSStandaloneAndVision(t *testing.T) {
 	visionInb := findInboundByTag(t, visionCfg.Inbounds, "client-v4")
 	assert.Equal(t, "tcp", visionInb.StreamSettings.Network)
 	assert.Equal(t, topology.SecurityModeTLS, visionInb.StreamSettings.Security)
-	vlessSettings, ok := visionInb.Settings.(VLESSInboundSettings)
+	vlessSettings, ok := visionInb.Settings.(xray.VLESSInboundSettings)
 	require.True(t, ok)
 	require.Len(t, vlessSettings.Clients, 1)
 	assert.Equal(t, topology.VLESSFlowVision, vlessSettings.Clients[0].Flow)
@@ -131,9 +133,9 @@ func TestBuildNodeConfigSecurityModeNoneLoopbackOnly(t *testing.T) {
 }
 
 func TestSecurityModeHybridTLSClientWithRealityTransitAndHAProxy(t *testing.T) {
-	kpRelay, err := GenerateRealityKeypair()
+	kpRelay, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
-	kpExit, err := GenerateRealityKeypair()
+	kpExit, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	haNode := topology.NodeConfig{
@@ -268,7 +270,7 @@ func TestSecurityAndXHTTPDownloadValidationFailures(t *testing.T) {
 }
 
 func TestBuildSubscriptionEndpointsTLSNoneCDNAndXHTTPSplit(t *testing.T) {
-	kp, err := GenerateRealityKeypair()
+	kp, err := xray.GenerateRealityKeypair()
 	require.NoError(t, err)
 
 	// 1. TLS + CDN + Explicit XHTTP Split downloadSettings.
@@ -335,7 +337,7 @@ func TestBuildSubscriptionEndpointsTLSNoneCDNAndXHTTPSplit(t *testing.T) {
 		{XrayEmail: "u@example.com", ChainID: 5, ClientUUID: "55555555-2222-4333-8444-555555555555", Status: topology.UserStatusActive, Enabled: true},
 	}
 
-	eps := topology.BuildSubscriptionEndpointsFromChains(nodes, chains, bindings, topology.SubscriptionOptions{})
+	eps := buildSubscriptionEndpointsFromChains(nodes, chains, bindings, topology.SubscriptionOptions{})
 	require.Len(t, eps, 3, "none-unpub must be skipped fail-closed")
 
 	// Chain 1: TLS + CDN IP + explicit downloadSettings.
@@ -381,7 +383,7 @@ func TestBuildSubscriptionEndpointsTLSNoneCDNAndXHTTPSplit(t *testing.T) {
 
 	// Simulate IP rotation on target node 4 -> downloadSettings updates automatically.
 	nodes[3].PublicIPv4 = "203.0.113.99"
-	epsRotated := topology.BuildSubscriptionEndpointsFromChains(nodes, chains, bindings, topology.SubscriptionOptions{})
+	epsRotated := buildSubscriptionEndpointsFromChains(nodes, chains, bindings, topology.SubscriptionOptions{})
 	require.Len(t, epsRotated, 3)
 	assert.Equal(t, "203.0.113.99", epsRotated[2].XHTTPExtra.DownloadSettings["address"])
 
@@ -427,7 +429,7 @@ func TestBuildSubscriptionEndpointsTLSNoneCDNAndXHTTPSplit(t *testing.T) {
 	require.Error(t, inheritErr)
 }
 
-func findInboundByTag(t *testing.T, inbounds []InboundConfig, tag string) InboundConfig {
+func findInboundByTag(t *testing.T, inbounds []xray.InboundConfig, tag string) xray.InboundConfig {
 	t.Helper()
 	for _, inb := range inbounds {
 		if inb.Tag == tag {
@@ -435,5 +437,5 @@ func findInboundByTag(t *testing.T, inbounds []InboundConfig, tag string) Inboun
 		}
 	}
 	t.Fatalf("inbound tag %q not found", tag)
-	return InboundConfig{}
+	return xray.InboundConfig{}
 }
