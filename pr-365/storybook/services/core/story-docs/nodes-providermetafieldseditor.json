@@ -1,0 +1,194 @@
+{
+  "components": {
+    "nodes-providermetafieldseditor": {
+      "id": "nodes-providermetafieldseditor",
+      "name": "ProviderMetaFieldsEditor",
+      "path": "./src/modules/nodes/ui/ProviderMetaFieldsEditor.stories.tsx",
+      "import": "import { ProviderMetaFieldsEditor } from './ProviderMetaFieldsEditor';\nimport { MOCK_PROVIDERS, MOCK_PROVIDER_CATALOG } from '@/app/mocks/fixtures';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "nodes-providermetafieldseditor--cloudflare-dns-node-fields": {
+          "id": "nodes-providermetafieldseditor--cloudflare-dns-node-fields",
+          "name": "Cloudflare Dns Node Fields",
+          "snippet": "const CloudflareDnsNodeFields = () => (\n  <ProviderMetaFieldsEditor\n    idPrefix=\"story-dns-meta\"\n    label=\"DNS Provider Metadata\"\n    provider={MOCK_PROVIDERS[0]}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    entries={{ record_name: 'edge-1.example.com', zone_id: 'zone-example-001', ttl: '120' }}\n    onChange={fn()}\n  />\n);",
+          "template": [
+            "const CloudflareDnsNodeFields = () => (\n  <ProviderMetaFieldsEditor",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n    idPrefix=\"story-dns-meta\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "label",
+              "text": "\n    label=\"DNS Provider Metadata\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "provider",
+              "text": "\n    provider={MOCK_PROVIDERS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "entries",
+              "text": "\n    entries={{ record_name: 'edge-1.example.com', zone_id: 'zone-example-001', ttl: '120' }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onChange",
+              "text": "\n    onChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "label",
+                "provider",
+                "descriptor",
+                "entries",
+                "onChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-providermetafieldseditor--cloudflare-with-custom-meta": {
+          "id": "nodes-providermetafieldseditor--cloudflare-with-custom-meta",
+          "name": "Cloudflare With Custom Meta",
+          "snippet": "const CloudflareWithCustomMeta = () => (\n  <ProviderMetaFieldsEditor\n    idPrefix=\"story-dns-meta\"\n    label=\"DNS Provider Metadata\"\n    provider={MOCK_PROVIDERS[0]}\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}\n    entries={{\n      record_name: 'edge-1.example.com',\n      zone_id: 'zone-example-001',\n      proxied: 'false',\n      ttl: '60',\n      region_tag: 'eu-central',\n    }}\n    onChange={fn()}\n  />\n);",
+          "template": [
+            "const CloudflareWithCustomMeta = () => (\n  <ProviderMetaFieldsEditor",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n    idPrefix=\"story-dns-meta\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "label",
+              "text": "\n    label=\"DNS Provider Metadata\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "provider",
+              "text": "\n    provider={MOCK_PROVIDERS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n    descriptor={MOCK_PROVIDER_CATALOG.find((d) => d.kind === 'cloudflare')}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "entries",
+              "text": "\n    entries={{\n      record_name: 'edge-1.example.com',\n      zone_id: 'zone-example-001',\n      proxied: 'false',\n      ttl: '60',\n      region_tag: 'eu-central',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onChange",
+              "text": "\n    onChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "label",
+                "provider",
+                "descriptor",
+                "entries",
+                "onChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-providermetafieldseditor--unschematized-provider-fallback": {
+          "id": "nodes-providermetafieldseditor--unschematized-provider-fallback",
+          "name": "Unschematized Provider Fallback",
+          "snippet": "const UnschematizedProviderFallback = () => (\n  <ProviderMetaFieldsEditor\n    idPrefix=\"story-dns-meta\"\n    label=\"DNS Provider Metadata\"\n    provider={{\n      ...MOCK_PROVIDERS[0]!,\n      name: 'custom-dns-account',\n      kind: 'cloudflare',\n    }}\n    descriptor={undefined}\n    entries={{ zone_id: 'zone-example-001', project_id: 'proj-01' }}\n    onChange={fn()}\n  />\n);",
+          "template": [
+            "const UnschematizedProviderFallback = () => (\n  <ProviderMetaFieldsEditor",
+            {
+              "kind": "attr",
+              "arg": "idPrefix",
+              "text": "\n    idPrefix=\"story-dns-meta\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "label",
+              "text": "\n    label=\"DNS Provider Metadata\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "provider",
+              "text": "\n    provider={{\n      ...MOCK_PROVIDERS[0]!,\n      name: 'custom-dns-account',\n      kind: 'cloudflare',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "descriptor",
+              "text": "\n    descriptor={undefined}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "entries",
+              "text": "\n    entries={{ zone_id: 'zone-example-001', project_id: 'proj-01' }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onChange",
+              "text": "\n    onChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "idPrefix",
+                "label",
+                "provider",
+                "descriptor",
+                "entries",
+                "onChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_PROVIDERS[0]!` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
