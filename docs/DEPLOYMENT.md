@@ -4,6 +4,18 @@ Install, configure, upgrade, back up, and troubleshoot `waygated` (Control Plane
 
 For concepts and your first chain after installing, see [`docs/GETTING_STARTED.md`](GETTING_STARTED.md).
 
+## Table of Contents
+
+- [1. Release Artifacts](#1-release-artifacts)
+- [2. Control Plane (`waygated`)](#2-control-plane-waygated)
+- [3. Node Agent (`waygate-agent`)](#3-node-agent-waygate-agent)
+- [4. Packages, Systemd & Docker Compose](#4-packages-systemd--docker-compose)
+- [5. Reverse Proxy & Listener Isolation](#5-reverse-proxy--listener-isolation)
+- [6. Upgrades](#6-upgrades)
+- [7. PKI Revocation, Rotation & Backups](#7-pki-revocation-rotation--backups)
+- [8. Legacy & Migration Notes](#8-legacy--migration-notes)
+- [9. Troubleshooting & FAQ](#9-troubleshooting--faq)
+
 ---
 
 ## 1. Release Artifacts
@@ -35,7 +47,7 @@ JSON config fields can be overridden via environment variables. Note that Postgr
 
 | Category | Environment Variables |
 | --- | --- |
-| Config & state | `WAYGATE_CONFIG`, `WAYGATE_DATA_DIR`, `WAYGATE_MASTER_KEY_PATH`, `WAYGATE_PKI_DIR`, `WAYGATE_PREVIOUS_MASTER_KEY_PATH`, `WAYGATE_CRYPTO_STRICT_V2` |
+| Config & state | `WAYGATE_CONFIG`, `WAYGATE_DATA_DIR`, `WAYGATE_MASTER_KEY_PATH`, `WAYGATE_PKI_DIR`, `WAYGATE_PREVIOUS_MASTER_KEY_PATH` (`crypto rotate-key` only), `WAYGATE_CRYPTO_STRICT_V2` |
 | Database DSN & pool | `WAYGATE_DATABASE_URL`, `WAYGATE_DATABASE_URL_FILE`, `DATABASE_URL` (fallback), `WAYGATE_DB_MAX_CONNS`, `WAYGATE_DB_MIN_CONNS`, `WAYGATE_DB_MAX_CONN_LIFETIME_SEC`, `WAYGATE_DB_MAX_CONN_IDLE_SEC`, `WAYGATE_DB_CONNECT_TIMEOUT_SEC`, `WAYGATE_DB_AUTO_MIGRATE` |
 | Listeners & subscriptions | `WAYGATE_ADMIN_LISTEN`, `WAYGATE_SUB_LISTEN`, `WAYGATE_AGENT_TUNNEL_LISTEN`, `WAYGATE_AGENT_TUNNEL_PUBLIC_URL`, `WAYGATE_SUB_BASE_URL`, `WAYGATE_SUB_MIRROR_URLS` (CSV), `WAYGATE_SUB_PREFIX`, `WAYGATE_PROFILE_TITLE`, `WAYGATE_PROFILE_UPDATE_HOURS`, `WAYGATE_SUB_PAGE_TEMPLATE_FILE` |
 | Security & proxies | `WAYGATE_SESSION_TTL_HOURS`, `WAYGATE_SESSION_MAX_TTL_HOURS`, `WAYGATE_SECURE_COOKIES`, `WAYGATE_WEBAUTHN_RP_ID`, `WAYGATE_WEBAUTHN_RP_ORIGINS` (CSV origins), `WAYGATE_WEBAUTHN_RP_NAME`, `WAYGATE_TRUST_PROXY_CLIENT`, `WAYGATE_TRUSTED_PROXIES` (CSV CIDRs), `WAYGATE_ALLOW_UNSAFE_RAW_CONFIG`, `WAYGATE_ALLOWED_CUSTOM_API_ORIGINS` (CSV origins) |
@@ -154,7 +166,7 @@ Manual Compose details ([`deploy/docker/docker-compose.yml`](../deploy/docker/do
 - Loads DB credentials from secret files (`POSTGRES_PASSWORD_FILE` and `database.url_file` -> `/run/secrets/waygate_db_url`). If setting up manually on Linux without `quickstart.sh`, run `chmod 600` on both files and `chown 65532:65532 ./secrets/database.url`.
 - Publishes `127.0.0.1:8090` (Admin/UI), `127.0.0.1:8091` (Subscriptions), and `0.0.0.0:9443` (reverse tunnel).
 - Startup logs a warning that `postgres:5432` uses `sslmode=disable`; this is normal on the isolated Compose bridge network.
-- If a host Nginx/Caddy proxies into Docker, set `trust_proxy_client: true` and add your Docker bridge subnet (for example `172.16.0.0/12`) to `trusted_proxies` in `waygated.docker.json`.
+- If a host Nginx/Caddy proxies into Docker, set `WAYGATE_TRUST_PROXY_CLIENT=true` and `WAYGATE_TRUSTED_PROXIES` (for example `172.16.0.0/12`) in `deploy/docker/.env` (or `trust_proxy_client` / `trusted_proxies` in `waygated.docker.json`), then re-run `docker compose up -d`.
 - Dockerfiles: [`deploy/docker/Dockerfile.waygated`](../deploy/docker/Dockerfile.waygated) (`EXPOSE 8090 8091 9443`) and [`deploy/docker/Dockerfile.waygate-agent`](../deploy/docker/Dockerfile.waygate-agent) (zero exposed ports). Both run as non-root (`65532:65532`).
 
 ### `.deb` / `.rpm` Post-Install Steps
@@ -298,7 +310,11 @@ tunnel.example.com {
   2. If `database.auto_migrate` is `false`, run `waygated migrate --config /etc/waygate/waygated.json` first.
   3. **`.deb`/`.rpm`:** install the new package (`apt install ./waygated_*.deb` or `rpm -Uvh waygated_*.rpm`); post-install runs `systemctl try-restart waygated.service`.
   4. **Docker Compose:** update the checkout and run `docker compose up -d --build` (or set `WAYGATE_IMAGE` in `deploy/docker/.env` to a schema-compatible release tag and run `docker compose pull && docker compose up -d`).
-- **`waygate-agent` (zero-downtime):** Run `waygate-agent upgrade [--version <vX.Y.Z>] [--binary-path <path>] [--restart=true|false]` (downloads from allowlisted GitHub releases, verifies `SHA256SUMS` and platform headers, smoke-checks the binary, saves `<binary>.prev`, and triggers `systemctl try-restart waygate-agent` only when the unit sets `KillMode=process` and `--keep-core-on-exit`), or upgrade the `.deb`/`.rpm` package directly. Active client traffic continues while the new agent re-attaches via `runtime/proc.json`. Remote upgrades are also exposed over mTLS via `POST /agent/v1/self-update`.
+- **`waygate-agent` (zero-downtime):**
+  - Run `waygate-agent upgrade [--version <vX.Y.Z>] [--binary-path <path>] [--restart=true|false]`, or upgrade the `.deb`/`.rpm` package directly.
+  - The command downloads from allowlisted GitHub releases, verifies `SHA256SUMS` and platform headers, smoke-checks the binary, and saves `<binary>.prev` for rollback.
+  - It triggers `systemctl try-restart waygate-agent` only when the unit sets `KillMode=process` and `--keep-core-on-exit`, so active client traffic continues while the new agent re-attaches via `runtime/proc.json`.
+  - Remote upgrades are also exposed over mTLS via `POST /agent/v1/self-update`.
 
 ---
 
@@ -318,14 +334,19 @@ tunnel.example.com {
 Back up at the PostgreSQL and secret-file layers (there is no in-app dump endpoint):
 
 1. **PostgreSQL:** Schedule `pg_dump --format=custom` or continuous archiving (`pgBackRest` / managed snapshots).
-2. **Encryption key & PKI:** Back up `master.key` (on Docker Compose quickstart: `deploy/docker/data/master.key`; on systemd: `/var/lib/waygate/master.key`) and `/var/lib/waygate/pki/` offline with `0600` permissions. Encrypted database fields cannot be recovered without the matching `master.key`.
+2. **Encryption key & PKI:** Back up `master.key` and `/var/lib/waygate/pki/` offline with `0600` permissions. Encrypted database fields cannot be recovered without the matching `master.key`.
+   - On systemd, copy `/var/lib/waygate/master.key`.
+   - On Docker Compose, `deploy/docker/data/master.key` is only seeded once into the named volume `${PROJECT_NAME}_waygate_state` and becomes stale after `waygated crypto rotate-key --in-place`. Always export the active key directly from the volume:
+     ```sh
+     (umask 077 && docker run --rm -v <project>_waygate_state:/state:ro postgres:17-alpine cat /state/master.key > active-master.key)
+     ```
 3. **Rotating `master.key`:** Run `waygated crypto rotate-key --config /etc/waygate/waygated.json --in-place` (dry-run first with `--dry-run`) or `--new-key-file <path>`.
 
 ---
 
 ## 8. Legacy & Migration Notes
 
-- **Legacy `v1:` encryption migration:** New deployments write `v2:<kid>` AES-256-GCM ciphertexts automatically. Existing installs with legacy `v1:` rows can read them transparently, upgrade them with `waygated crypto rotate-key --upgrade-only`, and then set `crypto.strict_v2: true` (`WAYGATE_CRYPTO_STRICT_V2=true`) to reject `v1:`. During manual dual-key rollover, set `WAYGATE_PREVIOUS_MASTER_KEY_PATH` for read fallback until rotation completes.
+- **Legacy `v1:` encryption migration:** New deployments write `v2:<kid>` AES-256-GCM ciphertexts automatically. Existing installs with legacy `v1:` rows can read them transparently, upgrade them with `waygated crypto rotate-key --upgrade-only`, and then set `crypto.strict_v2: true` (`WAYGATE_CRYPTO_STRICT_V2=true`) to reject `v1:`. For dual-key recovery during `waygated crypto rotate-key`, pass `--previous-key-file` or set `WAYGATE_PREVIOUS_MASTER_KEY_PATH` (comma-separated paths); `waygated serve` itself does **not** read `WAYGATE_PREVIOUS_MASTER_KEY_PATH` at runtime.
 - **Legacy direct-mode (`listen`) agents:** Prefer outbound `reverse` mode for new nodes. If maintaining older direct-mode nodes listening on `:9223`:
   - Issue a server cert with `waygated pki issue-node --name <node> <--ip <ip,...> | --dns <fqdn>>`.
   - Rotate existing certs with `waygated pki rotate-node --config /etc/waygate/waygated.json --name node-1 --days 365`, copy `node.crt` and `node.key` to the host, then run `systemctl reload waygate-agent && systemctl reload waygated`.
