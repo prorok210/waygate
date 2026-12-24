@@ -162,6 +162,7 @@ func (r *Reconciler) reconcileHealthyTopoNodeLocked(
 
 func (r *Reconciler) recordAppliedItem(item renderedNodeConfig, fullHash string) {
 	s := r.syncer
+	s.nodeState.clearTransportError(item.node.ID, "")
 	s.recordAppliedConfig(item.node.ID, nodeAppliedConfig{
 		agentAddr:       nodeEndpointKey(item.node),
 		fullHash:        fullHash,
@@ -1190,7 +1191,6 @@ func (r *Reconciler) pushItemWithClient(ctx context.Context, client AgentClient,
 
 	r.recordAppliedItem(item, expectedHash)
 
-	s.nodeState.clearTransportError(item.node.ID, "")
 	warnErr := sanitizeSyncText(respErr)
 	if err := s.store.UpdateNodeAppliedStatus(ctx, item.node.ID, now, ver, expectedHash, item.structuralHash, warnErr); err != nil {
 		wrapped := fmt.Errorf("sync: persist status for node %q: %w", item.node.Name, err)
