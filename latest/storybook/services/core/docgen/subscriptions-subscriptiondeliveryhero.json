@@ -14,7 +14,7 @@
             "name": "sub",
             "required": true,
             "type": {
-              "name": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }"
+              "name": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; }"
             },
             "description": "",
             "defaultValue": null,
@@ -309,11 +309,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }"
+            "value": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; }"
           },
           "table": {
             "type": {
-              "summary": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }"
+              "summary": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; }"
             }
           }
         },

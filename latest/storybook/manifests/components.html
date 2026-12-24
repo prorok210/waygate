@@ -20647,11 +20647,11 @@ import { MOCK_SUBSCRIPTIONS } from '@/app/mocks/fixtures';</code></pre>
             <pre><code>Props:</code></pre>
             <pre><code>chains?: readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: &quot;direct&quot; | &quot;gateway&quot; | &quot;blackhole&quot;; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]
 
-initialSubscription?: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; } | null | undefined
+initialSubscription?: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; } | null | undefined
 
 nodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }[]
 
-onEditSubscription?: (sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }) =&gt; void
+onEditSubscription?: (sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; }) =&gt; void
 
 onOpenChange: (open: boolean) =&gt; void
 
@@ -20801,7 +20801,7 @@ rotating: boolean
 
 safeQrUri: string | null
 
-sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }
+sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; }
 
 subUrl: string</code></pre>
           </div>
@@ -21065,13 +21065,13 @@ nodes?: readonly { agent_addr: string; agent_id?: string | undefined; agent_vers
 
 onOpenChange: (open: boolean) =&gt; void
 
-onSuccess?: (sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }) =&gt; void
+onSuccess?: (sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; }) =&gt; void
 
 open: boolean
 
-subscription?: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; } | null | undefined
+subscription?: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; } | null | undefined
 
-users?: readonly { active_subscriptions_count: number; connected_ip?: string | null | undefined; created_at: string; display_name: string; id: number; note: string; status: &quot;disabled&quot; | &quot;active&quot;; subscriptions_count: number; ... 4 more ...; username: string; }[] = []</code></pre>
+users?: readonly { active_subscriptions_count: number; connected_ip?: string | null | undefined; created_at: string; display_name: string; id: number; note: string; online_ips?: string[] | null | undefined; ... 6 more ...; username: string; }[] = []</code></pre>
           </div>
         </div>
     
@@ -23439,17 +23439,17 @@ error?: string | null | undefined = null
 
 loading?: boolean = false
 
-onAddSubscription: (user: { active_subscriptions_count: number; connected_ip?: string | null | undefined; created_at: string; display_name: string; id: number; note: string; status: &quot;disabled&quot; | &quot;active&quot;; subscriptions_count: number; ... 4 more ...; username: string; }) =&gt; void
+onAddSubscription: (user: { active_subscriptions_count: number; connected_ip?: string | null | undefined; created_at: string; display_name: string; id: number; note: string; online_ips?: string[] | null | undefined; ... 6 more ...; username: string; }) =&gt; void
 
-onEditSubscription: (sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }) =&gt; void
+onEditSubscription: (sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; }) =&gt; void
 
-onOpenDelivery: (sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }) =&gt; void
+onOpenDelivery: (sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; }) =&gt; void
 
 onRetry?: () =&gt; void
 
-subscriptions: readonly { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }[]
+subscriptions: readonly { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; }[]
 
-user: { active_subscriptions_count: number; connected_ip?: string | null | undefined; created_at: string; display_name: string; id: number; note: string; status: &quot;disabled&quot; | &quot;active&quot;; subscriptions_count: number; ... 4 more ...; username: string; }</code></pre>
+user: { active_subscriptions_count: number; connected_ip?: string | null | undefined; created_at: string; display_name: string; id: number; note: string; online_ips?: string[] | null | undefined; ... 6 more ...; username: string; }</code></pre>
           </div>
         </div>
     
@@ -24042,7 +24042,7 @@ entries: readonly UserIpActivityEntry[]</code></pre>
             </div>
             <pre><code>Component: src/modules/users/ui/UserOverviewCard.tsx::UserOverviewCard</code></pre>
             <pre><code>Props:</code></pre>
-            <pre><code>user: { active_subscriptions_count: number; connected_ip?: string | null | undefined; created_at: string; display_name: string; id: number; note: string; status: &quot;disabled&quot; | &quot;active&quot;; subscriptions_count: number; ... 4 more ...; username: string; } &amp; { ...; }</code></pre>
+            <pre><code>user: { active_subscriptions_count: number; connected_ip?: string | null | undefined; created_at: string; display_name: string; id: number; note: string; online_ips?: string[] | null | undefined; ... 6 more ...; username: string; } &amp; { ...; }</code></pre>
           </div>
         </div>
     
