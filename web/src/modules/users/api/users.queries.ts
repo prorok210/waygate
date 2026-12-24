@@ -1,10 +1,10 @@
 import { queryOptions } from '@tanstack/react-query';
 import { openapiClient, triStatePatch, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
-import { usersKeys, type UsersListParams } from '@/api/queryKeys';
+import { usersKeys, type IPHistoryListParams, type UsersListParams } from '@/api/queryKeys';
 import type { Schemas } from '@/api/types';
 
-export { usersKeys, type UsersListParams };
+export { usersKeys, type IPHistoryListParams, type UsersListParams };
 
 export const usersApi = {
   list: (params?: UsersListParams, options?: RequestOptions) =>
@@ -34,6 +34,16 @@ export const usersApi = {
     ),
   remove: (id: number) =>
     unwrapOpenApi(openapiClient.DELETE('/api/v1/users/{id}', { params: { path: { id } } })),
+  ipHistory: (id: number, params?: IPHistoryListParams, options?: RequestOptions) =>
+    unwrapOpenApi(
+      openapiClient.GET('/api/v1/users/{id}/ip-history', {
+        ...options,
+        params: {
+          path: { id },
+          query: params,
+        },
+      }),
+    ),
 };
 
 export const usersQueries = {
@@ -47,5 +57,10 @@ export const usersQueries = {
     queryOptions({
       queryKey: usersKeys.detail(id),
       queryFn: ({ signal }) => usersApi.get(id, { signal }),
+    }),
+  ipHistory: (id: number, params?: IPHistoryListParams) =>
+    queryOptions({
+      queryKey: usersKeys.ipHistory(id, params),
+      queryFn: ({ signal }) => usersApi.ipHistory(id, params, { signal }),
     }),
 };

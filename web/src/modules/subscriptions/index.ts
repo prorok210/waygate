@@ -12,6 +12,7 @@ export { useAccessGroups } from './hooks/useAccessGroups';
 export { useSubscriptionDelivery } from './hooks/useSubscriptionDelivery';
 export type { DeliveryFormatTab, UseSubscriptionDeliveryOptions } from './hooks/useSubscriptionDelivery';
 export { useSubscriptionDevices } from './hooks/useSubscriptionDevices';
+export { useSubscriptionIpHistory } from './hooks/useSubscriptionIpHistory';
 export { useSubscriptionForm } from './hooks/useSubscriptionForm';
 export type { UseSubscriptionFormOptions } from './hooks/useSubscriptionForm';
 export { useSubscriptionsBulk } from './hooks/useSubscriptionsBulk';
@@ -21,6 +22,8 @@ export { AccessGroupFormDrawer } from './ui/AccessGroupFormDrawer';
 export { AccessGroupsTab } from './ui/AccessGroupsTab';
 export { SubscriptionsBulkBar } from './ui/SubscriptionsBulkBar';
 export { SubscriptionDevicesSection } from './ui/SubscriptionDevicesSection';
+export { SubscriptionIpHistorySection } from './ui/SubscriptionIpHistorySection';
+export type { SubscriptionIpHistorySectionProps } from './ui/SubscriptionIpHistorySection';
 export { useSubscriptionColumns } from './ui/useSubscriptionColumns';
 export {
   areIdArraysEqual,

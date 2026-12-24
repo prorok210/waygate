@@ -1774,6 +1774,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 		{21, "0021_singbox_routing_profiles.sql"},
 		{22, "0022_event_webhooks.sql"},
 		{23, "0023_webhook_index_hygiene.sql"},
+		{24, "0024_subscription_ip_history.sql"},
 	}
 	require.Len(t, migs, len(wantFiles))
 	for i, want := range wantFiles {
@@ -1788,7 +1789,7 @@ func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
 	require.NoError(t, err)
 	latest := migs[len(migs)-1].version
 	require.Equal(t, latest, ver)
-	require.Equal(t, 23, ver)
+	require.Equal(t, 24, ver)
 
 	// Verify deterministic sorting on synthetic FS.
 	validFS := fstest.MapFS{

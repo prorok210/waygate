@@ -27,6 +27,11 @@ export interface IPListParams {
   limit?: number;
 }
 
+export interface IPHistoryListParams {
+  limit?: number;
+  offset?: number;
+}
+
 export interface SubscriptionsListParams {
   user_id?: number;
   status?: string;
@@ -196,12 +201,15 @@ export const subscriptionsKeys = {
   detail: (id: number) => subscriptionsScope.of(id),
   links: (id: number) => subscriptionsScope.of(id, 'links'),
   devices: (id: number) => subscriptionsScope.of(id, 'devices'),
+  ipHistory: (id: number, params?: IPHistoryListParams) =>
+    subscriptionsScope.of(id, 'ip-history', params ?? {}),
 };
 
 export const usersKeys = {
   all: (params?: UsersListParams) => usersScope.of(params ?? {}),
   root: () => usersScope.all,
   detail: (id: number) => usersScope.of(id),
+  ipHistory: (id: number, params?: IPHistoryListParams) => usersScope.of(id, 'ip-history', params ?? {}),
 };
 
 export interface WebhookDeliveriesListParams {
