@@ -84,7 +84,7 @@ type LiveUserSyncer interface {
 type TrafficMetrics struct {
 	UserTraffic      []proto.UserTrafficDelta
 	UserOnlineIPs    []proto.UserOnlineIP
-	OnlineIPError    string
+	OnlineIPError    error
 	TrafficStatsMode string
 	Commit           func()
 }
@@ -103,7 +103,7 @@ type CumulativeTrafficMetrics struct {
 	TrafficStatsMode  string
 	UserTrafficTotals []proto.UserTrafficDelta
 	UserOnlineIPs     []proto.UserOnlineIP
-	OnlineIPError     string
+	OnlineIPError     error
 }
 
 // CumulativeTrafficCollector is an optional capability interface implemented by CoreManager

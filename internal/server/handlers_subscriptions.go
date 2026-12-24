@@ -1082,13 +1082,13 @@ func (s *Server) hydrateSubscriptionDTOs(ctx context.Context, subs []store.Subsc
 	if err != nil {
 		return nil, err
 	}
-	onlineByEmail := s.snapshotOnlineIPs()
+	onlineByEmail := s.snapshotObservedOnlineIPs()
 
 	for _, subRec := range subs {
 		dto := subscriptionToDTO(subRec, s.subPreviewer)
 		dto.DeviceCount = maps.deviceCounts[subRec.ID]
 		if len(onlineByEmail) > 0 && isEffectiveActiveSubscription(&subRec) {
-			if ips := onlineByEmail[subRec.XrayEmail]; len(ips) > 0 {
+			if ips := observedIPStrings(onlineByEmail[subRec.XrayEmail]); len(ips) > 0 {
 				dto.ConnectedIP = ips[0]
 				dto.OnlineIPs = ips
 			}

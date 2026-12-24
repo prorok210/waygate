@@ -699,17 +699,7 @@ func aggregateClashOnlineIPsFromSamples(samples []ClashConnectionSample) []proto
 	sort.Strings(emails)
 	out := make([]proto.UserOnlineIP, 0, len(byKey))
 	for _, email := range emails {
-		list := grouped[email]
-		sort.Slice(list, func(i, j int) bool {
-			if list[i].LastSeen != list[j].LastSeen {
-				return list[i].LastSeen > list[j].LastSeen
-			}
-			return list[i].IP < list[j].IP
-		})
-		if len(list) > maxOnlineIPsPerUser {
-			list = list[:maxOnlineIPsPerUser]
-		}
-		out = append(out, list...)
+		out = append(out, sortAndBoundOnlineIPs(grouped[email], maxOnlineIPsPerUser)...)
 	}
 	return out
 }

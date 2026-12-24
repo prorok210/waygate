@@ -1322,15 +1322,15 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	writePagedList(w, items, total)
 }
 
-func (s *Server) snapshotOnlineIPs() map[string][]string {
+func (s *Server) snapshotObservedOnlineIPs() map[string][]ObservedOnlineIP {
 	if s.connectedIPs == nil {
 		return nil
 	}
-	return s.connectedIPs.SnapshotOnlineIPs()
+	return s.connectedIPs.SnapshotObservedOnlineIPs()
 }
 
 func (s *Server) resolveUserOnlineIPs(ctx context.Context) map[int64][]string {
-	onlineByEmail := s.snapshotOnlineIPs()
+	onlineByEmail := s.snapshotObservedOnlineIPs()
 	if len(onlineByEmail) == 0 {
 		return nil
 	}
@@ -1338,27 +1338,19 @@ func (s *Server) resolveUserOnlineIPs(ctx context.Context) map[int64][]string {
 	if err != nil {
 		return nil
 	}
-	byUser := make(map[int64][]string)
-	seenByUser := make(map[int64]map[string]struct{})
+	groupsByUser := make(map[int64][][]ObservedOnlineIP)
 	for _, sub := range subs {
 		if sub.UserStatus != topology.UserStatusActive {
 			continue
 		}
-		ips := onlineByEmail[sub.XrayEmail]
-		if len(ips) == 0 {
-			continue
+		if obs := onlineByEmail[sub.XrayEmail]; len(obs) > 0 {
+			groupsByUser[sub.UserID] = append(groupsByUser[sub.UserID], obs)
 		}
-		seen := seenByUser[sub.UserID]
-		if seen == nil {
-			seen = make(map[string]struct{}, len(ips))
-			seenByUser[sub.UserID] = seen
-		}
-		for _, ip := range ips {
-			if _, dup := seen[ip]; dup {
-				continue
-			}
-			seen[ip] = struct{}{}
-			byUser[sub.UserID] = append(byUser[sub.UserID], ip)
+	}
+	byUser := make(map[int64][]string, len(groupsByUser))
+	for userID, groups := range groupsByUser {
+		if merged := mergeObservedOnlineIPGroups(groups, maxTrackedOnlineIPsPerSub); len(merged) > 0 {
+			byUser[userID] = merged
 		}
 	}
 	return byUser
@@ -1594,29 +1586,24 @@ func (s *Server) buildUserDetailDTO(ctx context.Context, userID int64) (UserDeta
 	if err != nil {
 		return UserDetailDTO{}, err
 	}
+	onlineByEmail := s.snapshotObservedOnlineIPs()
 	var activeCount int
 	var totalUsed, totalLimit int64
-	var connectedIP string
-	var onlineIPs []string
-	seenIPs := make(map[string]struct{})
-	for i, subRec := range subs {
+	var userObsGroups [][]ObservedOnlineIP
+	for _, subRec := range subs {
 		if u.Status == topology.UserStatusActive && subRec.Status == topology.UserStatusActive {
 			activeCount++
-			if i < len(subDTOs) {
-				if connectedIP == "" && subDTOs[i].ConnectedIP != "" {
-					connectedIP = subDTOs[i].ConnectedIP
-				}
-				for _, ip := range subDTOs[i].OnlineIPs {
-					if _, dup := seenIPs[ip]; dup {
-						continue
-					}
-					seenIPs[ip] = struct{}{}
-					onlineIPs = append(onlineIPs, ip)
-				}
+			if obs := onlineByEmail[subRec.XrayEmail]; len(obs) > 0 {
+				userObsGroups = append(userObsGroups, obs)
 			}
 		}
 		totalUsed += subRec.TrafficUsedBytes
 		totalLimit += subRec.TrafficLimitBytes
+	}
+	onlineIPs := mergeObservedOnlineIPGroups(userObsGroups, maxTrackedOnlineIPsPerSub)
+	var connectedIP string
+	if len(onlineIPs) > 0 {
+		connectedIP = onlineIPs[0]
 	}
 	return UserDetailDTO{
 		UserDTO: UserDTO{

@@ -580,6 +580,15 @@ describe('SSEProvider', () => {
       const invalidatedKeys = invalidateSpy.mock.calls.map((call) => call[0]?.queryKey);
       expect(invalidatedKeys).toContainEqual(['users']);
       expect(invalidatedKeys).toContainEqual(['subscriptions']);
+      const subCall = invalidateSpy.mock.calls.find(
+        (call) => JSON.stringify(call[0]?.queryKey) === JSON.stringify(['subscriptions']),
+      );
+      const predicate = subCall?.[0]?.predicate;
+      expect(predicate).toBeDefined();
+      expect(predicate?.({ queryKey: ['subscriptions', {}] } as never)).toBe(true);
+      expect(predicate?.({ queryKey: ['subscriptions', 1] } as never)).toBe(true);
+      expect(predicate?.({ queryKey: ['subscriptions', 1, 'links'] } as never)).toBe(false);
+      expect(predicate?.({ queryKey: ['subscriptions', 1, 'devices'] } as never)).toBe(false);
 
       invalidateSpy.mockClear();
       rerender(

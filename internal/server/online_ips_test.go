@@ -210,6 +210,37 @@ func TestUsersAndSubscriptionsConnectedIPAPI(t *testing.T) {
 	assert.False(t, exists, "connected_ip must be omitted when offline")
 	_, existsOnline := rawSub["online_ips"]
 	assert.False(t, existsOnline, "online_ips must be omitted when offline")
+
+	// Cross-subscription recency sorting: when a second active subscription has a newer IP
+	// than the alphabetically earlier subscription, UserDTO orders most-recent IP first.
+	recAliceZebra := env.doReq(http.MethodPost, "/api/v1/subscriptions", map[string]any{
+		"user_id": createdAlice.ID,
+		"name":    "zebra",
+		"status":  "active",
+	}, sess)
+	require.Equal(t, http.StatusCreated, recAliceZebra.Code)
+	var aliceZebra SubscriptionDTO
+	require.NoError(t, json.Unmarshal(recAliceZebra.Body.Bytes(), &aliceZebra))
+
+	tracker.UpdateFromSnapshots([]metrics.NodeSnapshot{
+		{
+			NodeID:    1,
+			Reachable: true,
+			XrayUp:    true,
+			Timestamp: 1710003000,
+			UserOnlineIPs: []metrics.UserOnlineIP{
+				{Username: aliceMain.XrayEmail, IP: "198.51.100.72", LastSeen: 1710003000},
+				{Username: aliceZebra.XrayEmail, IP: "2001:db8::99", LastSeen: 1710003500},
+			},
+		},
+	}, 1710003500)
+
+	recOrderedDetail := env.doReq(http.MethodGet, "/api/v1/users/"+itoa64(createdAlice.ID), nil, sess)
+	require.Equal(t, http.StatusOK, recOrderedDetail.Code)
+	var orderedDetail UserDetailDTO
+	require.NoError(t, json.Unmarshal(recOrderedDetail.Body.Bytes(), &orderedDetail))
+	assert.Equal(t, "2001:db8::99", orderedDetail.ConnectedIP)
+	assert.Equal(t, []string{"2001:db8::99", "198.51.100.72"}, orderedDetail.OnlineIPs)
 }
 
 func itoa64(v int64) string {

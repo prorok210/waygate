@@ -196,9 +196,7 @@ type ProviderResolver interface {
 
 // ConnectedIPProvider supplies the active client IP(s) observed per subscription xray_email.
 type ConnectedIPProvider interface {
-	ConnectedIPByEmail(xrayEmail string) string
-	SnapshotConnectedIPs() map[string]string
-	SnapshotOnlineIPs() map[string][]string
+	SnapshotObservedOnlineIPs() map[string][]ObservedOnlineIP
 }
 
 // TunnelSessionSnapshot describes an active reverse-tunnel session for a node.

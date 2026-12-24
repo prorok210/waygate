@@ -25,6 +25,13 @@ const INVALIDATION_COALESCE_MS = 150;
 interface PendingInvalidation {
   queryKey: readonly unknown[];
   exact?: boolean;
+  predicate?: (query: { queryKey: readonly unknown[] }) => boolean;
+}
+
+function isSubscriptionCoreQuery(query: { queryKey: readonly unknown[] }): boolean {
+  const key = query.queryKey;
+  if (key[0] !== 'subscriptions') return false;
+  return key[2] !== 'links' && key[2] !== 'devices';
 }
 
 function createInvalidationCoalescer(
@@ -51,15 +58,21 @@ function createInvalidationCoalescer(
     const entries = Array.from(pendingQueue.values());
     pendingQueue.clear();
     for (const entry of entries) {
-      void queryClient.invalidateQueries(
-        entry.exact ? { queryKey: entry.queryKey, exact: true } : { queryKey: entry.queryKey },
-      );
+      void queryClient.invalidateQueries({
+        queryKey: entry.queryKey,
+        ...(entry.exact ? { exact: true } : {}),
+        ...(entry.predicate ? { predicate: entry.predicate } : {}),
+      });
     }
   };
 
-  const schedule = (queryKey: readonly unknown[], exact = false) => {
-    const id = `${exact ? 'E' : 'P'}:${JSON.stringify(queryKey)}`;
-    pendingQueue.set(id, { queryKey, exact });
+  const schedule = (
+    queryKey: readonly unknown[],
+    exact = false,
+    predicate?: (query: { queryKey: readonly unknown[] }) => boolean,
+  ) => {
+    const id = `${exact ? 'E' : 'P'}:${predicate ? 'F' : 'A'}:${JSON.stringify(queryKey)}`;
+    pendingQueue.set(id, { queryKey, exact, predicate });
     if (flushTimer === null) {
       flushTimer = setTimeout(flush, delayMs);
     }
@@ -152,7 +165,7 @@ export function SSEProvider({
           }
           if (!hasAnyDirtyGuard(['subscription', 'form'])) {
             coalescer.schedule(usersKeys.root());
-            coalescer.schedule(subscriptionsKeys.all());
+            coalescer.schedule(subscriptionsKeys.all(), false, isSubscriptionCoreQuery);
           }
         } else if (eventType === 'node_status') {
           const ev = payload as Schemas['SSENodeStatusEvent'];
@@ -216,6 +229,13 @@ export function SSEProvider({
         void queryClient.invalidateQueries({ queryKey: alertsKeys.eventsAll() });
         if (!hasDirtyGuardForScope('subscription')) {
           void queryClient.invalidateQueries({ queryKey: mirrorsKeys.all() });
+        }
+        if (!hasAnyDirtyGuard(['subscription', 'form'])) {
+          void queryClient.invalidateQueries({ queryKey: usersKeys.root() });
+          void queryClient.invalidateQueries({
+            queryKey: subscriptionsKeys.all(),
+            predicate: isSubscriptionCoreQuery,
+          });
         }
         if (!hasDirtyGuardForScope('node')) {
           void queryClient.invalidateQueries({ queryKey: nodesKeys.tlsCertsAll() });

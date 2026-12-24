@@ -195,10 +195,13 @@ func (c *XrayGRPCClient) QueryUserOnlineIPs(ctx context.Context, fallbackEmails 
 		return nil, errors.New("agent: gRPC client is not initialized")
 	}
 	listCtx, cancelList := c.withDefaultTimeout(ctx)
-	emails, ok := c.queryOnlineUserEmails(listCtx)
+	emails, ok, listErr := c.queryOnlineUserEmails(listCtx)
 	cancelList()
 	if !ok {
 		emails = normalizeCandidateEmails(fallbackEmails)
+		if len(emails) == 0 {
+			return nil, listErr
+		}
 	}
 	if len(emails) == 0 {
 		return nil, nil
@@ -243,7 +246,7 @@ queryLoop:
 	if unimplemented.Load() {
 		return nil, nil
 	}
-	return collectOnlineIPQueryResults(results)
+	return collectOnlineIPQueryResults(results, batchCtx.Err())
 }
 
 type onlineIPQueryResult struct {
@@ -251,30 +254,34 @@ type onlineIPQueryResult struct {
 	err     error
 }
 
-func collectOnlineIPQueryResults(results []onlineIPQueryResult) ([]proto.UserOnlineIP, error) {
+func collectOnlineIPQueryResults(results []onlineIPQueryResult, batchErr error) ([]proto.UserOnlineIP, error) {
 	out := make([]proto.UserOnlineIP, 0, len(results))
 	var firstErr error
 	for _, r := range results {
 		if len(r.entries) > 0 {
 			out = append(out, r.entries...)
-		} else if firstErr == nil && r.err != nil {
+		}
+		if firstErr == nil && r.err != nil {
 			firstErr = r.err
 		}
 	}
-	if len(out) == 0 && firstErr != nil {
-		return nil, firstErr
+	if firstErr == nil {
+		firstErr = batchErr
 	}
-	return out, nil
+	return out, firstErr
 }
 
-func (c *XrayGRPCClient) queryOnlineUserEmails(ctx context.Context) ([]string, bool) {
+func (c *XrayGRPCClient) queryOnlineUserEmails(ctx context.Context) ([]string, bool, error) {
 	respData, err := c.conn.Invoke(ctx, grpcMethodGetAllOnlineUsers, nil)
 	if err != nil {
-		return nil, false
+		if code, ok := grpcStatusCode(err); ok && code == h2cgrpc.CodeUnimplemented {
+			return nil, false, nil
+		}
+		return nil, false, err
 	}
 	rawUsers, err := decodeGetAllOnlineUsersResponse(respData)
 	if err != nil {
-		return nil, false
+		return nil, false, err
 	}
 	parsed := make([]string, 0, len(rawUsers))
 	for _, raw := range rawUsers {
@@ -282,7 +289,7 @@ func (c *XrayGRPCClient) queryOnlineUserEmails(ctx context.Context) ([]string, b
 			parsed = append(parsed, email)
 		}
 	}
-	return normalizeCandidateEmails(parsed), true
+	return normalizeCandidateEmails(parsed), true, nil
 }
 
 func (c *XrayGRPCClient) queryOneUserOnlineIPs(ctx context.Context, email string) ([]proto.UserOnlineIP, bool, error) {
@@ -350,6 +357,19 @@ func normalizeCandidateEmails(raw []string) []string {
 	return out
 }
 
+func sortAndBoundOnlineIPs(entries []proto.UserOnlineIP, limit int) []proto.UserOnlineIP {
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].LastSeen != entries[j].LastSeen {
+			return entries[i].LastSeen > entries[j].LastSeen
+		}
+		return entries[i].IP < entries[j].IP
+	})
+	if limit > 0 && len(entries) > limit {
+		return entries[:limit]
+	}
+	return entries
+}
+
 func collectValidOnlineIPs(email string, ips map[string]int64, limit int) []proto.UserOnlineIP {
 	if len(ips) == 0 {
 		return nil
@@ -383,16 +403,7 @@ func collectValidOnlineIPs(email string, ips map[string]int64, limit int) []prot
 			LastSeen: ts,
 		})
 	}
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].LastSeen != out[j].LastSeen {
-			return out[i].LastSeen > out[j].LastSeen
-		}
-		return out[i].IP < out[j].IP
-	})
-	if limit > 0 && len(out) > limit {
-		out = out[:limit]
-	}
-	return out
+	return sortAndBoundOnlineIPs(out, limit)
 }
 
 func (c *XrayGRPCClient) invokeWithRetry(ctx context.Context, method string, req []byte) ([]byte, error) {

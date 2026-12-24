@@ -985,18 +985,15 @@ func (m *SingboxManager) collectOnlineIPsBestEffort(
 	client SingboxStatsClient,
 	apiCfg singboxAPIConfig,
 	tags SingboxBuildTags,
-) ([]proto.UserOnlineIP, string) {
+) ([]proto.UserOnlineIP, error) {
 	if client == nil || apiCfg.clashController == "" {
-		return nil, ""
+		return nil, nil
 	}
 	if tags.Known && !tags.HasClashAPI {
-		return nil, ""
+		return nil, nil
 	}
 	onlineIPs, err := client.QueryUserOnlineIPs(ctx, apiCfg.clashController, apiCfg.clashSecret)
-	if err != nil {
-		return nil, SanitizeError(err)
-	}
-	return onlineIPs, ""
+	return onlineIPs, err
 }
 
 func (m *SingboxManager) isRunningOnce(ctx context.Context) bool {

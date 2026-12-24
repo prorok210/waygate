@@ -1103,7 +1103,10 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 
 func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 	t.Helper()
-	env := newTestEnv(t)
+	tracker := NewConnectedIPTracker()
+	env := newTestEnv(t, func(c *Config) {
+		c.ConnectedIPs = tracker
+	})
 	sess := env.fastLogin(t)
 
 	// POST /api/v1/users (with atomic initial_subscription)
@@ -1126,6 +1129,19 @@ func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &user))
 	uidStr := strconv.FormatInt(user.ID, 10)
 	require.Len(t, user.Subscriptions, 1)
+
+	tracker.UpdateFromSnapshots([]metrics.NodeSnapshot{
+		{
+			NodeID:    1,
+			Reachable: true,
+			XrayUp:    true,
+			Timestamp: 1710001050,
+			UserOnlineIPs: []metrics.UserOnlineIP{
+				{Username: user.Subscriptions[0].XrayEmail, IP: "198.51.100.72", LastSeen: 1710001050},
+				{Username: user.Subscriptions[0].XrayEmail, IP: "203.0.113.44", LastSeen: 1710001000},
+			},
+		},
+	}, 1710001050)
 
 	// GET /api/v1/users (legacy search alias + q/limit/offset pagination)
 	h.do(env, http.MethodGet, "/api/v1/users?status=active&search=contract", nil, sess, http.StatusOK)

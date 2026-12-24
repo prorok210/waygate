@@ -809,8 +809,8 @@ func (s *Server) handleCumulativeMetrics(
 		s.writeEmptyTrafficMetrics(w, sys, sanitized)
 		return
 	}
-	if cm.OnlineIPError != "" {
-		s.errorLog.Printf("metrics: online IP collect failed: %s", SanitizeText(cm.OnlineIPError, 256))
+	if cm.OnlineIPError != nil {
+		s.errorLog.Printf("metrics: online IP collect failed: %s", SanitizeError(cm.OnlineIPError))
 	}
 	if !cm.Supported {
 		var statsMode string
@@ -881,8 +881,8 @@ func (s *Server) writeCommittedMetrics(
 	sys proto.SystemMetrics,
 	tm TrafficMetrics,
 ) {
-	if tm.OnlineIPError != "" {
-		s.errorLog.Printf("metrics: online IP collect failed: %s", SanitizeText(tm.OnlineIPError, 256))
+	if tm.OnlineIPError != nil {
+		s.errorLog.Printf("metrics: online IP collect failed: %s", SanitizeError(tm.OnlineIPError))
 	}
 	userTraffic := tm.UserTraffic
 	if userTraffic == nil {

@@ -797,10 +797,10 @@ func collectXrayOnlineIPs(
 	grpcClient GRPCClient,
 	syncer *UserSyncer,
 	totals []proto.UserTrafficDelta,
-) ([]proto.UserOnlineIP, string) {
+) ([]proto.UserOnlineIP, error) {
 	querier, ok := grpcClient.(OnlineIPQuerier)
 	if !ok {
-		return nil, ""
+		return nil, nil
 	}
 	candidates := make([]string, 0, len(totals))
 	for _, item := range totals {
@@ -816,10 +816,7 @@ func collectXrayOnlineIPs(
 		}
 	}
 	onlineIPs, err := querier.QueryUserOnlineIPs(ctx, candidates)
-	if err != nil {
-		return nil, SanitizeError(err)
-	}
-	return onlineIPs, ""
+	return onlineIPs, err
 }
 
 type xrayConfigEnvelope struct {
