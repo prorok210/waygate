@@ -953,6 +953,16 @@
         "$ref": "../services/core/story-docs/subscriptions-subscriptionformdrawer.json#/components/subscriptions-subscriptionformdrawer"
       }
     },
+    "modules-subscriptions-subscriptioniphistorysection": {
+      "id": "modules-subscriptions-subscriptioniphistorysection",
+      "name": "SubscriptionIpHistorySection",
+      "docgen": {
+        "$ref": "../services/core/docgen/modules-subscriptions-subscriptioniphistorysection.json#/components/modules-subscriptions-subscriptioniphistorysection"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/modules-subscriptions-subscriptioniphistorysection.json#/components/modules-subscriptions-subscriptioniphistorysection"
+      }
+    },
     "modules-subscriptions-subscriptionsbulkbar": {
       "id": "modules-subscriptions-subscriptionsbulkbar",
       "name": "SubscriptionsBulkBar",
@@ -991,6 +1001,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/users-useripactivitycell.json#/components/users-useripactivitycell"
+      }
+    },
+    "modules-users-useriphistorysection": {
+      "id": "modules-users-useriphistorysection",
+      "name": "UserIpHistorySection",
+      "docgen": {
+        "$ref": "../services/core/docgen/modules-users-useriphistorysection.json#/components/modules-users-useriphistorysection"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/modules-users-useriphistorysection.json#/components/modules-users-useriphistorysection"
       }
     },
     "users-useroverviewcard": {
