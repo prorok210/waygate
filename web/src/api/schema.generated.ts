@@ -6446,6 +6446,14 @@ export type components = {
             name: string;
             /** @example  */
             note: string;
+            /**
+             * @description Active client IPs observed for this subscription ordered most-recent first, omitted when offline.
+             * @example [
+             *       "198.51.100.72",
+             *       "203.0.113.44"
+             *     ]
+             */
+            online_ips?: string[] | null;
             status: components["schemas"]["SubscriptionStatus"];
             /** @example example-sub-token */
             sub_token: string;
@@ -6911,6 +6919,14 @@ export type components = {
             id: number;
             /** @example  */
             note: string;
+            /**
+             * @description Active client IPs observed across the user's active subscriptions ordered most-recent first, omitted when offline.
+             * @example [
+             *       "198.51.100.72",
+             *       "203.0.113.44"
+             *     ]
+             */
+            online_ips?: string[] | null;
             status: components["schemas"]["UserStatus"];
             /** @example 2 */
             subscriptions_count: number;

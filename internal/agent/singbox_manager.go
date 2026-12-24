@@ -675,10 +675,11 @@ func (m *SingboxManager) CollectTraffic(ctx context.Context) (TrafficMetrics, er
 			return m.collectClashTraffic(ctx, clashClient, clashTracker, apiCfg)
 		}
 	}
-	onlineIPs := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
+	onlineIPs, onlineIPErr := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
 	return TrafficMetrics{
 		UserTraffic:      []proto.UserTrafficDelta{},
 		UserOnlineIPs:    onlineIPs,
+		OnlineIPError:    onlineIPErr,
 		TrafficStatsMode: proto.TrafficStatsModeUnavailable,
 	}, nil
 }
@@ -690,7 +691,7 @@ func (m *SingboxManager) collectV2RayTraffic(
 	apiCfg singboxAPIConfig,
 	tags SingboxBuildTags,
 ) (TrafficMetrics, error) {
-	onlineIPs := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
+	onlineIPs, onlineIPErr := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
 	m.syncMetricsInstance(ctx, tracker, nil)
 
 	totals, terr := client.QueryUserTraffic(ctx, apiCfg.v2rayListen)
@@ -708,6 +709,7 @@ func (m *SingboxManager) collectV2RayTraffic(
 	return TrafficMetrics{
 		UserTraffic:      snap.Deltas,
 		UserOnlineIPs:    onlineIPs,
+		OnlineIPError:    onlineIPErr,
 		TrafficStatsMode: proto.TrafficStatsModeV2RayAPI,
 		Commit: func() {
 			tracker.Commit(snap)
@@ -801,11 +803,12 @@ func (m *SingboxManager) CollectCumulativeTraffic(ctx context.Context) (Cumulati
 			return m.collectClashCumulativeTraffic(ctx, clashClient, clashTracker, apiCfg)
 		}
 	}
-	onlineIPs := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
+	onlineIPs, onlineIPErr := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
 	return CumulativeTrafficMetrics{
 		Supported:        false,
 		TrafficStatsMode: proto.TrafficStatsModeUnavailable,
 		UserOnlineIPs:    onlineIPs,
+		OnlineIPError:    onlineIPErr,
 	}, nil
 }
 
@@ -831,13 +834,14 @@ func (m *SingboxManager) collectV2RayCumulativeTraffic(
 	if !ok {
 		return CumulativeTrafficMetrics{TrafficStatsMode: proto.TrafficStatsModeV2RayAPI}, nil
 	}
-	onlineIPs := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
+	onlineIPs, onlineIPErr := m.collectOnlineIPsBestEffort(ctx, client, apiCfg, tags)
 	return CumulativeTrafficMetrics{
 		Supported:         true,
 		CoreInstanceID:    instanceID,
 		TrafficStatsMode:  proto.TrafficStatsModeV2RayAPI,
 		UserTrafficTotals: totals,
 		UserOnlineIPs:     onlineIPs,
+		OnlineIPError:     onlineIPErr,
 	}, nil
 }
 
@@ -981,18 +985,15 @@ func (m *SingboxManager) collectOnlineIPsBestEffort(
 	client SingboxStatsClient,
 	apiCfg singboxAPIConfig,
 	tags SingboxBuildTags,
-) []proto.UserOnlineIP {
+) ([]proto.UserOnlineIP, error) {
 	if client == nil || apiCfg.clashController == "" {
-		return nil
+		return nil, nil
 	}
 	if tags.Known && !tags.HasClashAPI {
-		return nil
+		return nil, nil
 	}
 	onlineIPs, err := client.QueryUserOnlineIPs(ctx, apiCfg.clashController, apiCfg.clashSecret)
-	if err != nil {
-		return nil
-	}
-	return onlineIPs
+	return onlineIPs, err
 }
 
 func (m *SingboxManager) isRunningOnce(ctx context.Context) bool {

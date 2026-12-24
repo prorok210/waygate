@@ -247,9 +247,93 @@ func TestSingboxStatsClientLoopbackAndQuery(t *testing.T) {
 				LastSeen: time.Date(2026, 1, 1, 0, 0, 25, 0, time.UTC).Unix(),
 			},
 			{
+				Email:    "alice@example.com#c1",
+				IP:       "203.0.113.20",
+				LastSeen: time.Date(2026, 1, 1, 0, 0, 10, 0, time.UTC).Unix(),
+			},
+			{
 				Email:    "bob@example.com#c2",
 				IP:       "2001:db8::42",
 				LastSeen: time.Date(2026, 1, 1, 0, 0, 5, 0, time.UTC).Unix(),
+			},
+		}, ips)
+	})
+
+	t.Run("extracts user attribution from clash_api rule auth_user when metadata omits user fields", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/connections" {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = fmt.Fprint(w, `{
+				"connections": [
+					{
+						"id": "conn-1",
+						"start": "2026-01-01T00:00:20Z",
+						"upload": 1200,
+						"download": 4800,
+						"rule": "inbound=client-in-anytls-443 auth_user=alice/phone#c1 => route(bal-n7-v6p)",
+						"metadata": {"sourceIP": "198.51.100.14", "type": "anytls/client-in-anytls-443"}
+					},
+					{
+						"id": "conn-2",
+						"start": "2026-01-01T00:00:35Z",
+						"upload": 300,
+						"download": 900,
+						"rule": "inbound=client-in-anytls-443 auth_user=alice/phone#c1 => route(bal-n7-v6p)",
+						"metadata": {"sourceIP": "203.0.113.88", "type": "anytls/client-in-anytls-443"}
+					},
+					{
+						"id": "conn-multi",
+						"start": "2026-01-01T00:00:40Z",
+						"upload": 500,
+						"download": 500,
+						"rule": "inbound=client-in-anytls-443 auth_user=[alice/phone#c1 bob/laptop#c1] => route(bal-n7-v6p)",
+						"metadata": {"sourceIP": "192.0.2.55"}
+					},
+					{
+						"id": "conn-transit",
+						"start": "2026-01-01T00:00:45Z",
+						"upload": 500,
+						"download": 500,
+						"rule": "inbound=transit-in auth_user=transit-c1-h1 => route(direct)",
+						"metadata": {"sourceIP": "192.0.2.99"}
+					},
+					{
+						"id": "conn-unattributed",
+						"start": "2026-01-01T00:00:50Z",
+						"upload": 100,
+						"download": 200,
+						"rule": "inbound=client-in-anytls-443 => route(bal-n7-v6p)",
+						"metadata": {"sourceIP": "192.0.2.77"}
+					}
+				]
+			}`)
+		}))
+		defer srv.Close()
+
+		clashAddr := srv.Listener.Addr().String()
+		samples, err := client.QueryClashConnections(context.Background(), clashAddr, "")
+		require.NoError(t, err)
+		require.Len(t, samples, 2)
+		assert.Equal(t, "alice/phone#c1", samples[0].Email)
+		assert.Equal(t, int64(1200), samples[0].Upload)
+		assert.Equal(t, "198.51.100.14", samples[0].SourceIP)
+		assert.Equal(t, "alice/phone#c1", samples[1].Email)
+		assert.Equal(t, "203.0.113.88", samples[1].SourceIP)
+
+		ips := aggregateClashOnlineIPsFromSamples(samples)
+		require.Equal(t, []proto.UserOnlineIP{
+			{
+				Email:    "alice/phone#c1",
+				IP:       "203.0.113.88",
+				LastSeen: time.Date(2026, 1, 1, 0, 0, 35, 0, time.UTC).Unix(),
+			},
+			{
+				Email:    "alice/phone#c1",
+				IP:       "198.51.100.14",
+				LastSeen: time.Date(2026, 1, 1, 0, 0, 20, 0, time.UTC).Unix(),
 			},
 		}, ips)
 	})
