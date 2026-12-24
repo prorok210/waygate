@@ -56,12 +56,112 @@
             " />;"
           ]
         },
+        "modules-users-useriphistorysection--loading": {
+          "id": "modules-users-useriphistorysection--loading",
+          "name": "Loading",
+          "snippet": "const Loading = () => <UserIpHistorySection userId={1} />;",
+          "template": [
+            "const Loading = () => <UserIpHistorySection",
+            {
+              "kind": "attr",
+              "arg": "userId",
+              "text": " userId={1}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "userId"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
         "modules-users-useriphistorysection--load-error": {
           "id": "modules-users-useriphistorysection--load-error",
           "name": "Load Error",
           "snippet": "const LoadError = () => <UserIpHistorySection userId={1} />;",
           "template": [
             "const LoadError = () => <UserIpHistorySection",
+            {
+              "kind": "attr",
+              "arg": "userId",
+              "text": " userId={1}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "userId"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "modules-users-useriphistorysection--long-strings-and-pagination": {
+          "id": "modules-users-useriphistorysection--long-strings-and-pagination",
+          "name": "Long Strings And Pagination",
+          "snippet": "const LongStringsAndPagination = () => <UserIpHistorySection userId={1} />;",
+          "template": [
+            "const LongStringsAndPagination = () => <UserIpHistorySection",
+            {
+              "kind": "attr",
+              "arg": "userId",
+              "text": " userId={1}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "userId"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "modules-users-useriphistorysection--mobile-viewport": {
+          "id": "modules-users-useriphistorysection--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => <UserIpHistorySection userId={1} />;",
+          "template": [
+            "const MobileViewport = () => <UserIpHistorySection",
+            {
+              "kind": "attr",
+              "arg": "userId",
+              "text": " userId={1}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "userId"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "modules-users-useriphistorysection--russian-locale": {
+          "id": "modules-users-useriphistorysection--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => <UserIpHistorySection userId={1} />;",
+          "template": [
+            "const RussianLocale = () => <UserIpHistorySection",
             {
               "kind": "attr",
               "arg": "userId",

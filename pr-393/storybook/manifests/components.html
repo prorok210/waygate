@@ -620,7 +620,7 @@
 <header>
   <div class="wrap">
     <h1>Manifest Debugger</h1>
-    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/107 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">105/107 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">8/107 without API description</a><span class="filter-pill ok" aria-disabled="true">582 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">201/582 incomplete snippets</a></div>
+    <div class="summary"><a class="filter-pill all" data-k="all" href="#filter-all">All</a><a class="filter-pill err" data-k="errors" href="#filter-errors">1/107 API error</a><a class="filter-pill info" data-k="infos" href="#filter-infos">105/107 infos</a><a class="filter-pill" data-k="no-api" href="#filter-no-api">8/107 without API description</a><span class="filter-pill ok" aria-disabled="true">590 stories ok</span><a class="filter-pill info" data-k="story-warnings" href="#filter-story-warnings">201/590 incomplete snippets</a></div>
   </div>
 </header>
 <main>
@@ -21247,7 +21247,7 @@ import { MOCK_USERS, MOCK_CHAINS, MOCK_NODES, MOCK_SUBSCRIPTIONS } from '@/app/m
       <div class="badges">
         <label for="c-88-modules-subscriptions-subscriptioniphistorysection-props" class="badge ok as-toggle">2 prop types</label>
         <label for="c-88-modules-subscriptions-subscriptioniphistorysection-info" class="badge info as-toggle">1 info</label>
-        <label for="c-88-modules-subscriptions-subscriptioniphistorysection-stories" class="badge ok as-toggle">3 stories</label>
+        <label for="c-88-modules-subscriptions-subscriptioniphistorysection-stories" class="badge ok as-toggle">7 stories</label>
         
         
       </div>
@@ -21325,12 +21325,58 @@ subscriptionId: number | null</code></pre>
             </div>
             <div class="note ok">
               <div class="row">
+                <span class="ex-name">Loading</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const Loading = () =&gt; &lt;SubscriptionIpHistorySection subscriptionId={1} open /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
                 <span class="ex-name">Load Error</span>
                 <span class="badge ok">story ok</span>
               </div>
               
               
               <pre><code>const LoadError = () =&gt; (
+  &lt;SubscriptionIpHistorySection subscriptionId={1} open /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Long Strings And Pagination</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const LongStringsAndPagination = () =&gt; (
+  &lt;SubscriptionIpHistorySection subscriptionId={1} open /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Mobile Viewport</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const MobileViewport = () =&gt; (
+  &lt;SubscriptionIpHistorySection subscriptionId={1} open /&gt;
+);</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Russian Locale</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const RussianLocale = () =&gt; (
   &lt;SubscriptionIpHistorySection subscriptionId={1} open /&gt;
 );</code></pre>
               
@@ -24114,7 +24160,7 @@ entries: readonly UserIpActivityEntry[]</code></pre>
       <div class="badges">
         <label for="c-101-modules-users-useriphistorysection-props" class="badge ok as-toggle">1 prop type</label>
         <label for="c-101-modules-users-useriphistorysection-info" class="badge info as-toggle">1 info</label>
-        <label for="c-101-modules-users-useriphistorysection-stories" class="badge ok as-toggle">3 stories</label>
+        <label for="c-101-modules-users-useriphistorysection-stories" class="badge ok as-toggle">7 stories</label>
         
         
       </div>
@@ -24190,12 +24236,52 @@ entries: readonly UserIpActivityEntry[]</code></pre>
             </div>
             <div class="note ok">
               <div class="row">
+                <span class="ex-name">Loading</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const Loading = () =&gt; &lt;UserIpHistorySection userId={1} /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
                 <span class="ex-name">Load Error</span>
                 <span class="badge ok">story ok</span>
               </div>
               
               
               <pre><code>const LoadError = () =&gt; &lt;UserIpHistorySection userId={1} /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Long Strings And Pagination</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const LongStringsAndPagination = () =&gt; &lt;UserIpHistorySection userId={1} /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Mobile Viewport</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const MobileViewport = () =&gt; &lt;UserIpHistorySection userId={1} /&gt;;</code></pre>
+              
+            </div>
+            <div class="note ok">
+              <div class="row">
+                <span class="ex-name">Russian Locale</span>
+                <span class="badge ok">story ok</span>
+              </div>
+              
+              
+              <pre><code>const RussianLocale = () =&gt; &lt;UserIpHistorySection userId={1} /&gt;;</code></pre>
               
             </div>
         </div>
