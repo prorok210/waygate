@@ -244,20 +244,22 @@ describe('Node PKI revocation & re-enroll UI', () => {
 
     render(
       <I18nProvider initialLang="en">
-        <NodePkiRevokeDialog
-          open
-          onOpenChange={vi.fn()}
-          node={makeNode({ last_cert_serial_hex: '', last_cert_expires_at: null })}
-          mtlsCert={{ status: 'unavailable' }}
-          reason=""
-          onReasonChange={vi.fn()}
-          manualSerial="04ff01"
-          onManualSerialChange={onManualSerialChange}
-          error={null}
-          result={null}
-          isPending={false}
-          onConfirm={onConfirm}
-        />
+        <ToastProvider>
+          <NodePkiRevokeDialog
+            open
+            onOpenChange={vi.fn()}
+            node={makeNode({ last_cert_serial_hex: '', last_cert_expires_at: null })}
+            mtlsCert={{ status: 'unavailable' }}
+            reason=""
+            onReasonChange={vi.fn()}
+            manualSerial="04ff01"
+            onManualSerialChange={onManualSerialChange}
+            error={null}
+            result={null}
+            isPending={false}
+            onConfirm={onConfirm}
+          />
+        </ToastProvider>
       </I18nProvider>,
     );
 

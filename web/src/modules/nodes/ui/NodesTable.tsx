@@ -111,7 +111,7 @@ export function NodesTable({
       sortable: true,
       sortAccessor: (node) => node.name,
       stickyFirst: true,
-      className: 'pr-1.5 first:pl-3 xl:pr-2 xl:first:pl-5',
+      className: 'w-[17%] pr-1.5 first:pl-3 xl:pr-2 xl:first:pl-5',
       renderCell: (node) => {
         const attentionMessage = getNodeAttentionMessage(node, t('nodes.tunnel.disconnected'));
         const pendingBadge = renderPendingBadge?.(node);
@@ -169,7 +169,7 @@ export function NodesTable({
       header: t('nodes.colCore'),
       sortable: true,
       sortAccessor: (node) => node.core_type,
-      className: 'px-1.5 xl:px-2',
+      className: 'w-[16%] px-1.5 xl:px-2',
       renderCell: (node) => (
         <div className="flex flex-wrap items-center gap-1.5">
           <NodeCoreStatusCell node={node} layout="cell" />
@@ -191,19 +191,19 @@ export function NodesTable({
     {
       key: 'endpoints',
       header: t('nodes.colEndpoints'),
-      className: 'px-1.5 xl:px-2',
+      className: 'w-[21%] px-1.5 xl:px-2',
       renderCell: (node) => <NodeEndpointsCell node={node} variant="table" />,
     },
     {
       key: 'health',
       header: t('nodes.colHealth'),
-      className: 'px-1.5 xl:px-2',
+      className: 'w-[23%] px-1.5 xl:px-2',
       renderCell: (node) => <NodeAgentStatusCell node={node} />,
     },
     {
       key: 'transport',
       header: t('nodes.colMode'),
-      className: 'px-1.5 xl:px-2',
+      className: 'w-[16%] px-1.5 xl:px-2',
       renderCell: (node) => <NodeTransportBadges node={node} compact />,
     },
     ...(canMutate
@@ -213,7 +213,7 @@ export function NodesTable({
             header: t('nodes.colActions'),
             align: 'right' as const,
             stickyLast: true,
-            className: 'w-[1%] whitespace-nowrap pl-1 last:pr-2.5 xl:pl-1.5 xl:last:pr-3',
+            className: 'w-[76px] whitespace-nowrap pl-1 last:pr-2.5 xl:pl-1.5 xl:last:pr-3',
             renderCell: (node: Schemas['NodeDTO']) => {
               const isBusy = pendingActionNodeId === node.id;
               const coreConfigured = isNodeCoreConfigured(node);
@@ -325,7 +325,7 @@ export function NodesTable({
       title={t('nodes.tableTitle')}
       columns={columns}
       rows={nodes}
-      tableClassName="min-w-[680px]"
+      tableClassName="min-w-[920px] table-fixed"
       mobileSkeletonHeight={200}
       mobileSkeletonCount={4}
       getRowKey={(n) => n.id}
@@ -358,7 +358,7 @@ export function NodesTable({
             placeholder={t('nodes.searchPlaceholder')}
             value={search}
             onChange={(e) => onSearchChange(e.target.value)}
-            className="w-full sm:w-64"
+            className="w-full sm:w-52"
           />
 
           <div
@@ -398,7 +398,7 @@ export function NodesTable({
               { value: 'haproxy', label: t('nodes.filterCoreHaproxy') },
               { value: 'singbox', label: t('nodes.filterCoreSingbox') },
             ]}
-            className="w-full sm:w-40"
+            className="w-full sm:w-36"
           />
         </div>
       }

@@ -134,10 +134,6 @@ export function OverviewTelemetryCard({
       onRetry={onRetry}
       emptyTitle={t('overview.telemetryEmptyTitle')}
       emptyDescription={t('overview.telemetryEmptyDesc')}
-      tableToggleLabels={{
-        showTable: t('overview.telemetryShowTable'),
-        showChart: t('overview.telemetryShowChart'),
-      }}
     />
   );
 }

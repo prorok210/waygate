@@ -1,10 +1,22 @@
 import { useCallback, useId, useMemo, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { AveragePillLabel, ObsidianReadoutCard, XAxisTick, YAxisTick } from './TelemetryPlotParts';
+import { FloatingChartTooltip } from './TelemetryFloatingTooltip';
+import {
+  AveragePillLabel,
+  TelemetryCrosshairLayer,
+  TelemetryReferenceLine,
+  XAxisTick,
+  YAxisTick,
+} from './TelemetryPlotParts';
 import type { ActiveTelemetryPoint } from './TelemetryPlotParts';
 import { buildSeriesGeometry } from './svgGeometry';
 import type { BuiltPlotSeries, SeriesStats, TelemetryRange } from './telemetryMath';
-import type { TelemetryChartVariant, TelemetryPrimaryColor, TelemetrySecondaryColor } from './telemetryTypes';
+import type {
+  TelemetryChartReferenceLine,
+  TelemetryChartVariant,
+  TelemetryPrimaryColor,
+  TelemetrySecondaryColor,
+} from './telemetryTypes';
 import { useTelemetryPointerScrub } from '@/common/hooks/useTelemetryPointerScrub';
 
 export const DEFAULT_CHART_WIDTH = 640;
@@ -38,6 +50,7 @@ export interface TelemetrySvgPlotProps {
   xAxisTicks: readonly number[];
   stats: SeriesStats | null;
   windowAvg: number;
+  referenceLine?: TelemetryChartReferenceLine;
   displayedPoint: ActiveTelemetryPoint | null;
   isInspecting: boolean;
   onHoverTsChange: (ts: number | null) => void;
@@ -73,9 +86,12 @@ export function TelemetrySvgPlot({
   xAxisTicks,
   stats,
   windowAvg,
+  referenceLine,
   displayedPoint,
   isInspecting,
   onHoverTsChange,
+  primaryLabel,
+  secondaryLabel,
   primaryColor = 'info',
   secondaryColor = 'ok',
   effectiveShowPrimary,
@@ -97,6 +113,7 @@ export function TelemetrySvgPlot({
   const primaryGradId = `wg-tc-primary-${uid}`;
   const secondaryGradId = `wg-tc-secondary-${uid}`;
   const [measuredWidth, setMeasuredWidth] = useState<number | null>(null);
+  const [hoverY, setHoverY] = useState<number | null>(null);
   const isClean = variant === 'clean';
   const { sourcePoints, plotPoints, minTs, maxTs } = builtSeries;
 
@@ -115,6 +132,7 @@ export function TelemetrySvgPlot({
     yAxisWidth,
     rightMargin: PLOT_MARGIN.right,
     onHoverTsChange,
+    onHoverYChange: setHoverY,
   });
 
   const measureHostRef = useCallback(
@@ -186,10 +204,22 @@ export function TelemetrySvgPlot({
   const alignAverageRight = Boolean(
     displayedPoint && maxTs > minTs && displayedPoint.ts < minTs + (maxTs - minTs) * 0.45,
   );
-  const showCrosshair = Boolean(displayedPoint) && (!isClean || isInspecting);
+  const showCrosshair = Boolean(displayedPoint) && isInspecting;
   const showAvgRefLine = Boolean(stats) && (!isClean || !hasSecondaryData);
   const avgY = yScale(windowAvg);
   const crosshairX = displayedPoint ? xScale(displayedPoint.ts) : 0;
+  const tooltipAlignLeft = crosshairX > plotLeft + plotWidth * 0.56;
+  const rawAnchorY =
+    hoverY !== null
+      ? hoverY
+      : displayedPoint && !displayedPoint.inGap && displayedPoint.val !== null && effectiveShowPrimary
+        ? yScale(displayedPoint.val)
+        : displayedPoint && !displayedPoint.inGap && displayedPoint.secVal !== null && effectiveShowSecondary
+          ? yScale(displayedPoint.secVal)
+          : plotTop + plotHeight / 2;
+  const tooltipY = Math.max(0, Math.min(svgHeight, rawAnchorY));
+  const tooltipYAnchorPct = svgHeight > 0 ? Math.max(0, Math.min(100, (tooltipY / svgHeight) * 100)) : 50;
+  const refLineY = referenceLine ? yScale(referenceLine.value) : null;
 
   return (
     <div
@@ -199,26 +229,11 @@ export function TelemetrySvgPlot({
       onKeyDown={(event) => {
         cancelPendingRaf();
         onHoverTsChange(null);
+        setHoverY(null);
         onKeyDown(event);
       }}
       className="relative w-full rounded-md select-none focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
     >
-      {!isClean && displayedPoint ? (
-        <div className="mb-2 flex min-h-[36px] items-center justify-end">
-          <ObsidianReadoutCard
-            point={displayedPoint}
-            range={range}
-            peakLabel={peakLabel}
-            vsAvgLabel={vsAvgLabel}
-            noSampleLabel={noSampleLabel}
-            effectiveShowSecondary={effectiveShowSecondary}
-            valueFormatter={valueFormatter}
-            totalFormatter={totalFormatter}
-            deltaFormatter={deltaFormatter}
-          />
-        </div>
-      ) : null}
-
       <div
         ref={measureHostRef}
         data-testid="telemetry-plot-surface"
@@ -226,9 +241,33 @@ export function TelemetrySvgPlot({
         onPointerMove={handlePointerMove}
         onPointerDown={handlePointerDown}
         onPointerLeave={handlePointerLeave}
-        className="w-full min-w-0 cursor-crosshair touch-pan-y"
+        className="relative w-full min-w-0 cursor-crosshair touch-pan-y"
         style={{ height: `${svgHeight}px` }}
       >
+        {showCrosshair && displayedPoint ? (
+          <FloatingChartTooltip
+            point={displayedPoint}
+            range={range}
+            x={crosshairX}
+            y={tooltipY}
+            yAnchorPct={tooltipYAnchorPct}
+            alignLeft={tooltipAlignLeft}
+            primaryLabel={primaryLabel}
+            secondaryLabel={secondaryLabel}
+            primaryColor={primaryColor}
+            secondaryColor={secondaryColor}
+            hasSecondaryData={hasSecondaryData}
+            effectiveShowPrimary={effectiveShowPrimary}
+            effectiveShowSecondary={effectiveShowSecondary}
+            showDelta={!isClean}
+            peakLabel={peakLabel}
+            vsAvgLabel={vsAvgLabel}
+            noSampleLabel={noSampleLabel}
+            valueFormatter={valueFormatter}
+            totalFormatter={totalFormatter}
+            deltaFormatter={deltaFormatter}
+          />
+        ) : null}
         <svg
           data-testid="telemetry-svg"
           width={chartWidth}
@@ -304,6 +343,17 @@ export function TelemetrySvgPlot({
             />
           ) : null}
 
+          {referenceLine && refLineY !== null ? (
+            <TelemetryReferenceLine
+              plotLeft={plotLeft}
+              plotTop={plotTop}
+              plotWidth={plotWidth}
+              y={refLineY}
+              label={referenceLine.label}
+              tone={referenceLine.tone}
+            />
+          ) : null}
+
           {secondaryGeometry ? (
             <g className="telemetry-secondary-area">
               {secondaryGeometry.areaPath ? (
@@ -373,45 +423,17 @@ export function TelemetrySvgPlot({
           ) : null}
 
           {showCrosshair && displayedPoint ? (
-            <line
-              x1={crosshairX}
-              x2={crosshairX}
-              y1={plotTop}
-              y2={plotBottom}
-              stroke="var(--color-focus-ring)"
-              strokeOpacity={0.55}
-              strokeWidth={1}
-              strokeDasharray="3 3"
-            />
-          ) : null}
-
-          {showCrosshair &&
-          displayedPoint &&
-          !displayedPoint.inGap &&
-          displayedPoint.secVal !== null &&
-          effectiveShowSecondary ? (
-            <circle
-              cx={crosshairX}
-              cy={yScale(displayedPoint.secVal)}
-              r={4}
-              fill="var(--color-canvas)"
-              stroke={secondaryStroke}
-              strokeWidth={2}
-            />
-          ) : null}
-
-          {showCrosshair &&
-          displayedPoint &&
-          !displayedPoint.inGap &&
-          displayedPoint.val !== null &&
-          effectiveShowPrimary ? (
-            <circle
-              cx={crosshairX}
-              cy={yScale(displayedPoint.val)}
-              r={reducedMotion ? 4.5 : 5}
-              fill="var(--color-canvas)"
-              stroke={primaryStroke}
-              strokeWidth={2}
+            <TelemetryCrosshairLayer
+              point={displayedPoint}
+              crosshairX={crosshairX}
+              plotTop={plotTop}
+              plotBottom={plotBottom}
+              primaryStroke={primaryStroke}
+              secondaryStroke={secondaryStroke}
+              effectiveShowPrimary={effectiveShowPrimary}
+              effectiveShowSecondary={effectiveShowSecondary}
+              reducedMotion={reducedMotion}
+              yScale={yScale}
             />
           ) : null}
         </svg>

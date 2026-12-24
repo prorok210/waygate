@@ -42,6 +42,12 @@ export interface TelemetryChartHeadlineDelta {
   formatted: string;
 }
 
+export interface TelemetryChartReferenceLine {
+  value: number;
+  label: string;
+  tone?: 'muted' | 'warn' | 'info';
+}
+
 export interface TelemetryChartProps {
   title: string;
   headingLevel?: 'h2' | 'h3';
@@ -57,6 +63,7 @@ export interface TelemetryChartProps {
   formatAxisTick?: (val: number) => string;
   formatTotal?: (total: number) => string;
   yAxisMax?: number;
+  referenceLine?: TelemetryChartReferenceLine;
   range?: TelemetryRange;
   onRangeChange?: (next: TelemetryRange) => void;
   rangeOptions?: readonly TelemetryRange[];
@@ -78,9 +85,5 @@ export interface TelemetryChartProps {
   onRetry?: () => void;
   emptyTitle?: string;
   emptyDescription?: string;
-  tableToggleLabels?: {
-    showTable: string;
-    showChart: string;
-  };
   className?: string;
 }

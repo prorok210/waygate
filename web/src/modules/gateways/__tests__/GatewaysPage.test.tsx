@@ -135,7 +135,7 @@ describe('GatewaysPage (S07)', () => {
 
     // Every protocol badge renders its own distinct inline SVG icon (no generic fallback Lucide classes)
     const table = screen.getByRole('table');
-    const protocolSvgs = Array.from(table.querySelectorAll('tbody tr td:nth-child(2) svg'));
+    const protocolSvgs = Array.from(table.querySelectorAll('tbody tr td:nth-child(3) svg'));
     expect(protocolSvgs).toHaveLength(7);
     const pathsSignature = protocolSvgs.map((svg) => svg.innerHTML);
     expect(new Set(pathsSignature).size).toBe(7);
@@ -264,8 +264,9 @@ describe('GatewaysPage (S07)', () => {
       }),
     );
     expect(await screen.findByText('Probe Succeeded · gw-vless-1')).toBeInTheDocument();
-    expect(within(table).getByText('Healthy')).toBeInTheDocument();
-    expect(within(table).getByText(/203\.0\.113\.77/)).toBeInTheDocument();
+    const probeOkCell = within(table).getByText(/\d+ ms ✓/);
+    expect(probeOkCell).toBeInTheDocument();
+    expect(probeOkCell).toHaveAttribute('title', expect.stringContaining('203.0.113.77'));
 
     await user.click(probeBtn);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

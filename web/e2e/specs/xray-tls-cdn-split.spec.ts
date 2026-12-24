@@ -152,7 +152,7 @@ test.describe('Xray TLS/CDN Security Modes & XHTTP Split (#260)', () => {
     await expect(page.getByText('TLS 1.3', { exact: true })).toBeVisible();
     await expect(page.getByText('origin-tls.example.com')).toBeVisible();
 
-    await page.getByTestId('node-spec-inbound-details-primary').click();
+    await page.getByTestId('node-spec-inbound-primary').click();
     const detailDrawer = page.getByTestId('node-inbound-detail-drawer');
     await expect(detailDrawer).toBeVisible();
     await expect(detailDrawer.getByText('/etc/ssl/certs/waygate.pem')).toBeVisible();
@@ -180,7 +180,7 @@ test.describe('Xray TLS/CDN Security Modes & XHTTP Split (#260)', () => {
 
     await page.getByRole('button', { name: 'Apply Now' }).click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${primaryNode.id}\\?tab=core`));
-    await page.getByTestId('node-spec-inbound-details-primary').click();
+    await page.getByTestId('node-spec-inbound-primary').click();
     const detailDrawer2 = page.getByTestId('node-inbound-detail-drawer');
     await expect(detailDrawer2).toBeVisible();
     await expect(detailDrawer2.getByText(`Node ${downloadNode.name}`)).toBeVisible();
@@ -270,7 +270,7 @@ test.describe('Xray TLS/CDN Security Modes & XHTTP Split (#260)', () => {
     await page.getByRole('button', { name: 'Apply Now' }).click();
     await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?tab=core`));
     await expect(page.getByText('None (Loopback)')).toBeVisible();
-    await page.getByTestId('node-spec-inbound-details-primary').click();
+    await page.getByTestId('node-spec-inbound-primary').click();
     const loopbackDrawer = page.getByTestId('node-inbound-detail-drawer');
     await expect(loopbackDrawer).toBeVisible();
     await expect(loopbackDrawer.getByText('[::1]:8443')).toBeVisible();

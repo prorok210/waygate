@@ -124,34 +124,40 @@ export function NodeMirrorsCard({ node, onAddMirror, onEditMirror }: NodeMirrors
                   </div>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                <div className="flex flex-nowrap items-center gap-1" onClick={(e) => e.stopPropagation()}>
                   <Button
                     type="button"
-                    variant="secondary"
+                    variant="icon-only"
                     size="sm"
-                    leftIcon={<Probe size={12} />}
+                    className="size-9 p-0 md:size-7"
+                    loading={isBusy}
                     disabled={!mirror.enabled || isBusy}
+                    aria-label={t('mirrors.actions.checkNow')}
+                    title={t('mirrors.actions.checkNow')}
                     onClick={() => actions.checkMirror(mirror)}
                   >
-                    {t('mirrors.actions.checkNow')}
+                    {!isBusy ? <Probe size={14} /> : null}
                   </Button>
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="icon-only"
                     size="sm"
-                    leftIcon={mirror.enabled ? <PauseIcon size={12} /> : <PlayIcon size={12} />}
+                    className="size-9 p-0 md:size-7"
                     disabled={isBusy}
+                    aria-label={mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable')}
+                    title={mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable')}
                     onClick={() => actions.toggleMirror(mirror, !mirror.enabled)}
                   >
-                    {mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable')}
+                    {mirror.enabled ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
                   </Button>
                   <Button
                     type="button"
-                    variant="ghost"
+                    variant="danger-ghost"
                     size="sm"
+                    className="size-9 p-0 md:size-7"
                     disabled={isBusy}
                     aria-label={`${t('mirrors.actions.delete')} ${mirror.domain}`}
-                    className="text-fg-secondary hover:text-crit"
+                    title={t('mirrors.actions.delete')}
                     onClick={() => setDeleteTarget(mirror)}
                   >
                     <Trash size={14} />

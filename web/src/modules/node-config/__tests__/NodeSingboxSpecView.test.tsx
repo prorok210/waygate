@@ -161,7 +161,7 @@ describe('NodeSingboxSpecView unified table & detail drawer', () => {
     expect(specView).toHaveTextContent('Auto (exit nodes)');
     expect(specView).toHaveTextContent('127.0.0.1:10085 · 127.0.0.1:9090');
 
-    await user.click(screen.getByTestId('singbox-spec-inbound-details-hy2-8443'));
+    await user.click(screen.getByTestId('singbox-spec-inbound-hy2-8443'));
     const hyDrawer = await screen.findByTestId('node-singbox-inbound-detail-drawer');
     expect(within(hyDrawer).getByText('20000-20020')).toBeInTheDocument();
     expect(within(hyDrawer).getByText('file:///var/lib/cover-site')).toBeInTheDocument();
@@ -174,7 +174,7 @@ describe('NodeSingboxSpecView unified table & detail drawer', () => {
     );
 
     await user.keyboard('{Escape}');
-    await user.click(screen.getByTestId('singbox-spec-inbound-details-tuic-9443'));
+    await user.click(screen.getByTestId('singbox-spec-inbound-tuic-9443'));
     const tuicDrawer = await screen.findByTestId('node-singbox-inbound-detail-drawer');
     expect(within(tuicDrawer).getByText('bbr')).toBeInTheDocument();
     expect(within(tuicDrawer).getByText('Enabled')).toBeInTheDocument();
@@ -255,14 +255,14 @@ describe('NodeSingboxSpecView unified table & detail drawer', () => {
       within(screen.getByTestId('singbox-spec-inbound-vless-ws-none')).getByText('None (Loopback)'),
     ).toBeInTheDocument();
 
-    await user.click(screen.getByTestId('singbox-spec-inbound-details-vless-ws-none'));
+    await user.click(screen.getByTestId('singbox-spec-inbound-vless-ws-none'));
     const noneDrawer = await screen.findByTestId('node-singbox-inbound-detail-drawer');
     expect(within(noneDrawer).getByText('[::1]:2053')).toBeInTheDocument();
     expect(within(noneDrawer).getByText('cdn.example.com:443')).toBeInTheDocument();
     expect(within(noneDrawer).getByText('/ws')).toBeInTheDocument();
 
     await user.keyboard('{Escape}');
-    await user.click(screen.getByTestId('singbox-spec-inbound-details-anytls-10443'));
+    await user.click(screen.getByTestId('singbox-spec-inbound-anytls-10443'));
     const anytlsDrawer = await screen.findByTestId('node-singbox-inbound-detail-drawer');
     expect(within(anytlsDrawer).getByText('stop=8, 0=30-30')).toBeInTheDocument();
     expect(within(anytlsDrawer).getByText('45s')).toBeInTheDocument();

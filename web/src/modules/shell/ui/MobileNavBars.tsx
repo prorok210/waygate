@@ -9,14 +9,7 @@ import { Drawer, MoonIcon, MoreVertical, SunIcon } from '@/common/ui';
 import { LangSwitcher, useI18n } from '@/i18n';
 import { useDrawerFocusRestore } from '../hooks/useDrawerFocusRestore';
 import { useRouteCloseDrawer } from '../hooks/useRouteCloseDrawer';
-import {
-  MAIN_NAV_GROUPS,
-  MOBILE_QUICK_IDS,
-  NAV_ITEMS,
-  isNavItemActive,
-  isNavItemVisible,
-  shouldShowNavGroupHeader,
-} from '../model/navConfig';
+import { MOBILE_QUICK_IDS, NAV_ITEMS, isNavItemActive, isNavItemVisible } from '../model/navConfig';
 import { NavIcon } from './navIcons';
 import { ShellLiveStatus } from './ShellLiveStatus';
 
@@ -98,56 +91,40 @@ export function MobileNavBars({
           </div>
         }
       >
-        <nav aria-label={t('nav.mobilePrimaryNavigation')} className="flex flex-col gap-4">
-          {[
-            ...MAIN_NAV_GROUPS,
-            { id: 'system' as const, label: 'System', labelKey: 'nav.system' as const },
-          ].map((group, groupIdx) => {
-            const items = NAV_ITEMS.filter((i) => i.group === group.id && isNavItemVisible(i, adminRole));
-            const showHeader = shouldShowNavGroupHeader(group, items);
+        <nav aria-label={t('nav.mobilePrimaryNavigation')} className="flex flex-col gap-1">
+          {NAV_ITEMS.filter((i) => isNavItemVisible(i, adminRole)).map((item) => {
+            const active = isNavItemActive(item, pathname);
+            const label = t(item.labelKey);
+            const showAlertDot = item.id === 'alerts' && activeAlertsCount > 0;
             return (
-              <div key={group.id} className="flex flex-col gap-1">
-                {showHeader ? (
-                  <span className="type-header px-2.5 text-fg-muted">{t(group.labelKey)}</span>
-                ) : groupIdx > 0 ? (
-                  <div aria-hidden="true" className="mx-2.5 mb-1 h-px bg-line-hairline" />
+              <Link
+                key={item.id}
+                {...parseRouterTarget(item.to)}
+                aria-current={active ? 'page' : undefined}
+                onClick={onCloseMobileDrawer}
+                className={cn(
+                  'relative flex min-h-11 items-center gap-3 rounded-md border px-3 text-[0.875rem] font-medium transition-[background-color,border-color,color] duration-150 ease-out',
+                  active
+                    ? 'border-accent-signal/25 bg-accent-tint font-semibold text-fg'
+                    : 'border-transparent text-fg-secondary hover:bg-elevated hover:text-fg',
+                )}
+              >
+                <NavIcon
+                  id={item.iconId}
+                  size={19}
+                  className={cn('shrink-0', active ? 'text-accent-signal' : 'text-fg-secondary')}
+                />
+                <span className="min-w-0 flex-1 truncate">{label}</span>
+                {showAlertDot ? (
+                  <span
+                    data-testid="mobile-drawer-alerts-dot"
+                    aria-hidden="true"
+                    className="mono inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-sm bg-crit-tint px-1.5 text-[0.6875rem] leading-none font-semibold text-crit"
+                  >
+                    {formattedAlertCount}
+                  </span>
                 ) : null}
-                {items.map((item) => {
-                  const active = isNavItemActive(item, pathname);
-                  const label = t(item.labelKey);
-                  const showAlertDot = item.id === 'alerts' && activeAlertsCount > 0;
-                  return (
-                    <Link
-                      key={item.id}
-                      {...parseRouterTarget(item.to)}
-                      aria-current={active ? 'page' : undefined}
-                      onClick={onCloseMobileDrawer}
-                      className={cn(
-                        'relative flex min-h-11 items-center gap-3 rounded-md border px-3 text-[0.875rem] font-medium transition-[background-color,border-color,color] duration-150 ease-out',
-                        active
-                          ? 'border-accent-signal/25 bg-accent-tint font-semibold text-fg'
-                          : 'border-transparent text-fg-secondary hover:bg-elevated hover:text-fg',
-                      )}
-                    >
-                      <NavIcon
-                        id={item.iconId}
-                        size={19}
-                        className={cn('shrink-0', active ? 'text-accent-signal' : 'text-fg-secondary')}
-                      />
-                      <span className="min-w-0 flex-1 truncate">{label}</span>
-                      {showAlertDot ? (
-                        <span
-                          data-testid="mobile-drawer-alerts-dot"
-                          aria-hidden="true"
-                          className="mono inline-flex h-5 min-w-5 shrink-0 items-center justify-center rounded-sm bg-crit-tint px-1.5 text-[0.6875rem] leading-none font-semibold text-crit"
-                        >
-                          {formattedAlertCount}
-                        </span>
-                      ) : null}
-                    </Link>
-                  );
-                })}
-              </div>
+              </Link>
             );
           })}
         </nav>

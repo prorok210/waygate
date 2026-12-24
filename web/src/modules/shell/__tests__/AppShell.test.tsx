@@ -167,11 +167,11 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     expect(NAV_ITEMS.some((item) => item.to === '/cores')).toBe(false);
     expect(NAV_ITEMS.some((item) => item.to === '/ip-lifecycle')).toBe(false);
     expect(NAV_ITEMS.some((item) => item.to === '/providers')).toBe(false);
-    // Single-item groups omit redundant group headers while multi-item groups retain headers
+    // Sidebar renders flat primary navigation without group headers or dividers
     const groupHeadersEn = Array.from(railNav.querySelectorAll('.type-header')).map((el) =>
       el.textContent?.trim(),
     );
-    expect(groupHeadersEn).toEqual(['Infrastructure', 'Users', 'Operations']);
+    expect(groupHeadersEn).toEqual([]);
     expect(within(railNav).getByRole('link', { name: 'Users' })).toHaveAttribute('href', '/users');
     expect(within(railNav).getByRole('link', { name: 'Subscriptions' })).toHaveAttribute(
       'href',
@@ -214,7 +214,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const groupHeadersRu = Array.from(railNav.querySelectorAll('.type-header')).map((el) =>
       el.textContent?.trim(),
     );
-    expect(groupHeadersRu).toEqual(['Инфраструктура', 'Пользователи', 'Операции']);
+    expect(groupHeadersRu).toEqual([]);
   });
 
   it('excludes muted firing alerts from Bell count and renders Muted until badge inside NotificationsDrawer', async () => {
@@ -467,7 +467,7 @@ describe('AppShell, NotificationsDrawer & CommandPalette', () => {
     const mobileHeaders = Array.from(reopened.querySelectorAll('.type-header')).map((el) =>
       el.textContent?.trim(),
     );
-    expect(mobileHeaders).toEqual(['Infrastructure', 'Users', 'Operations', 'System']);
+    expect(mobileHeaders).toEqual([]);
     await user.click(within(reopened).getByRole('button', { name: 'Close navigation' }));
     await waitFor(() => {
       expect(screen.queryByRole('dialog', { name: 'Mobile navigation' })).not.toBeInTheDocument();

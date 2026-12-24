@@ -41,7 +41,7 @@ describe('NodeXraySpecView TLS / None / XHTTP Split read-only cards', () => {
     expect(screen.getByText('TLS 1.3')).toBeInTheDocument();
     expect(screen.getByText('tls.example.com')).toBeInTheDocument();
 
-    await user.click(screen.getByTestId('node-spec-inbound-details-primary'));
+    await user.click(screen.getByTestId('node-spec-inbound-primary'));
     const drawer = await screen.findByTestId('node-inbound-detail-drawer');
     expect(within(drawer).getByText('TLS 1.3')).toBeInTheDocument();
     expect(within(drawer).getByText('/etc/ssl/certs/waygate.pem')).toBeInTheDocument();
@@ -85,7 +85,7 @@ describe('NodeXraySpecView TLS / None / XHTTP Split read-only cards', () => {
 
     expect(screen.getByText('None (Loopback)')).toBeInTheDocument();
 
-    await user.click(screen.getByTestId('node-spec-inbound-details-primary'));
+    await user.click(screen.getByTestId('node-spec-inbound-primary'));
     const drawer = await screen.findByTestId('node-inbound-detail-drawer');
     expect(within(drawer).getByText('[::1]:8443')).toBeInTheDocument();
     expect(within(drawer).getByText('tunnel.example.com:443')).toBeInTheDocument();
@@ -111,7 +111,7 @@ describe('NodeXraySpecView TLS / None / XHTTP Split read-only cards', () => {
     render(wrapper);
 
     expect(screen.getByText('cdn-only.example.com')).toBeInTheDocument();
-    await user.click(screen.getByTestId('node-spec-inbound-details-primary'));
+    await user.click(screen.getByTestId('node-spec-inbound-primary'));
     const drawer = await screen.findByTestId('node-inbound-detail-drawer');
     expect(within(drawer).getAllByText('cdn-only.example.com')).toHaveLength(2);
     expect(within(drawer).queryByText('cdn-only.example.com:8443')).not.toBeInTheDocument();
@@ -212,13 +212,13 @@ describe('NodeXraySpecView TLS / None / XHTTP Split read-only cards', () => {
     expect(screen.getByTestId('node-spec-inbound-cdn-ws')).toBeInTheDocument();
     expect(screen.getByText('Auto (exit nodes)')).toBeInTheDocument();
 
-    await user.click(screen.getByTestId('node-spec-inbound-details-cdn-ws'));
+    await user.click(screen.getByTestId('node-spec-inbound-cdn-ws'));
     const wsDrawer = await screen.findByTestId('node-inbound-detail-drawer');
     expect(within(wsDrawer).getByText('edge.example.com:443')).toBeInTheDocument();
     expect(within(wsDrawer).getByText('/ws')).toBeInTheDocument();
 
     await user.keyboard('{Escape}');
-    await user.click(screen.getByTestId('node-spec-inbound-details-primary'));
+    await user.click(screen.getByTestId('node-spec-inbound-primary'));
     const drawer = await screen.findByTestId('node-inbound-detail-drawer');
     expect(within(drawer).getByText('Self-steal')).toBeInTheDocument();
     expect(within(drawer).getByText('/xhttp')).toBeInTheDocument();

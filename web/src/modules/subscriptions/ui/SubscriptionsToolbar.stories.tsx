@@ -1,4 +1,4 @@
-import { expect, fn, screen } from 'storybook/test';
+import { expect, fn } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import { SubscriptionsToolbar } from './SubscriptionsToolbar';
 
@@ -14,11 +14,9 @@ const meta = preview.meta({
       { value: '2', label: 'boris' },
     ],
     validStatus: '',
-    pageSize: 25,
     onSearchChange: fn(),
     onUserFilterChange: fn(),
     onStatusFilterChange: fn(),
-    onPageSizeChange: fn(),
   },
 });
 
@@ -29,10 +27,6 @@ export const Default = meta.story({
 
     await userEvent.click(canvas.getByRole('button', { name: /^Limited$/ }));
     await expect(args.onStatusFilterChange).toHaveBeenCalledWith('limited');
-
-    await userEvent.click(canvas.getByRole('combobox', { name: 'Subscriptions per page' }));
-    await userEvent.click(await screen.findByRole('option', { name: '100 / page' }));
-    await expect(args.onPageSizeChange).toHaveBeenCalledWith(100);
   },
 });
 
@@ -45,7 +39,6 @@ export const LongUserAndQuery = meta.story({
       { value: '1', label: 'engineering-corporate-account-owner' },
     ],
     validStatus: 'expired',
-    pageSize: 50,
   },
 });
 
@@ -60,7 +53,6 @@ export const RussianLocale = meta.story({
     locale: 'ru',
   },
   play: async ({ canvasElement }) => {
-    await expect(canvasElement.textContent).toContain('25 / стр.');
     await expect(canvasElement.textContent).toContain('Истекла');
   },
 });

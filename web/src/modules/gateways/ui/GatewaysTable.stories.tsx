@@ -72,7 +72,7 @@ export const AllSevenProtocols = meta.story({
   play: async ({ canvasElement }) => {
     const firstRow = canvasElement.querySelector('tbody tr');
     await expect(firstRow).not.toBeNull();
-    await expect(firstRow?.textContent).toContain('Probe');
+    await expect(firstRow?.querySelector('button[aria-label="Probe"]')).not.toBeNull();
     await expect(firstRow?.querySelector('button[aria-label="Delete"]')).not.toBeNull();
     const editButtons = Array.from(firstRow?.querySelectorAll('button') ?? []).filter(
       (btn) => btn.textContent?.trim() === 'Edit' || btn.getAttribute('aria-label') === 'Edit',

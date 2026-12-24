@@ -71,9 +71,12 @@ describe('Core availability model & NodeCoreAvailabilityStrip', () => {
     const buttons = screen.getAllByRole('button');
     expect(buttons).toHaveLength(3);
     fireEvent.focus(buttons[1]!);
-    expect(screen.getByTestId('node-core-availability-readout')).toHaveTextContent('Degraded (60%)');
+    expect(screen.getByTestId('node-core-availability-tooltip')).toHaveTextContent(
+      '60% uptime · partial outage',
+    );
 
     fireEvent.blur(buttons[1]!);
+    expect(screen.queryByTestId('node-core-availability-tooltip')).not.toBeInTheDocument();
     expect(screen.getByTestId('node-core-availability-readout')).toHaveTextContent('1 down');
 
     // Empty buckets returns null without crashing

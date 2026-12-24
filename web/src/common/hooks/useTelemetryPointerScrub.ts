@@ -8,6 +8,7 @@ export interface UseTelemetryPointerScrubOptions {
   yAxisWidth: number;
   rightMargin: number;
   onHoverTsChange: (ts: number | null) => void;
+  onHoverYChange?: (y: number | null) => void;
 }
 
 export function useTelemetryPointerScrub({
@@ -17,11 +18,12 @@ export function useTelemetryPointerScrub({
   yAxisWidth,
   rightMargin,
   onHoverTsChange,
+  onHoverYChange,
 }: UseTelemetryPointerScrubOptions) {
   const hostElRef = useRef<HTMLDivElement | null>(null);
-  const cachedRectRef = useRef<{ left: number; width: number } | null>(null);
+  const cachedRectRef = useRef<{ left: number; top: number; width: number; height: number } | null>(null);
   const rafIdRef = useRef<number | null>(null);
-  const pendingClientXRef = useRef<number | null>(null);
+  const pendingPointerRef = useRef<{ clientX: number; clientY: number } | null>(null);
 
   const refreshCachedRect = useCallback((el: HTMLDivElement | null) => {
     if (!el) {
@@ -29,7 +31,7 @@ export function useTelemetryPointerScrub({
       return null;
     }
     const rect = el.getBoundingClientRect();
-    const cached = { left: rect.left, width: rect.width };
+    const cached = { left: rect.left, top: rect.top, width: rect.width, height: rect.height };
     cachedRectRef.current = cached;
     return cached;
   }, []);
@@ -39,7 +41,7 @@ export function useTelemetryPointerScrub({
       cancelAnimationFrame(rafIdRef.current);
       rafIdRef.current = null;
     }
-    pendingClientXRef.current = null;
+    pendingPointerRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -68,30 +70,31 @@ export function useTelemetryPointerScrub({
     [cancelPendingRaf, refreshCachedRect],
   );
 
-  const emitHoverForClientX = useCallback(
-    (clientX: number, fallbackEl: HTMLDivElement | null) => {
+  const emitHoverForClientPos = useCallback(
+    (clientX: number, clientY: number, fallbackEl: HTMLDivElement | null) => {
       if (sourceCount === 0) return;
-      if (maxTs <= minTs) {
-        onHoverTsChange(minTs);
-        return;
-      }
       const cached =
         cachedRectRef.current && cachedRectRef.current.width > 0
           ? cachedRectRef.current
           : refreshCachedRect(fallbackEl ?? hostElRef.current);
       if (!cached || cached.width <= 0) return;
+      onHoverYChange?.(Math.max(0, Math.min(cached.height, clientY - cached.top)));
+      if (maxTs <= minTs) {
+        onHoverTsChange(minTs);
+        return;
+      }
       const activeLeft = cached.left + yAxisWidth;
       const activeWidth = Math.max(1, cached.width - yAxisWidth - rightMargin);
       const ratio = Math.max(0, Math.min(1, (clientX - activeLeft) / activeWidth));
       onHoverTsChange(minTs + ratio * (maxTs - minTs));
     },
-    [maxTs, minTs, onHoverTsChange, refreshCachedRect, rightMargin, sourceCount, yAxisWidth],
+    [maxTs, minTs, onHoverTsChange, onHoverYChange, refreshCachedRect, rightMargin, sourceCount, yAxisWidth],
   );
 
-  const emitHoverRef = useRef(emitHoverForClientX);
+  const emitHoverRef = useRef(emitHoverForClientPos);
   useEffect(() => {
-    emitHoverRef.current = emitHoverForClientX;
-  }, [emitHoverForClientX]);
+    emitHoverRef.current = emitHoverForClientPos;
+  }, [emitHoverForClientPos]);
 
   const handlePointerEnter = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
@@ -104,33 +107,34 @@ export function useTelemetryPointerScrub({
     (event: PointerEvent<HTMLDivElement>) => {
       cancelPendingRaf();
       refreshCachedRect(event.currentTarget);
-      emitHoverForClientX(event.clientX, event.currentTarget);
+      emitHoverForClientPos(event.clientX, event.clientY, event.currentTarget);
     },
-    [cancelPendingRaf, emitHoverForClientX, refreshCachedRect],
+    [cancelPendingRaf, emitHoverForClientPos, refreshCachedRect],
   );
 
   const handlePointerMove = useCallback(
     (event: PointerEvent<HTMLDivElement>) => {
       if (sourceCount === 0) return;
       const clientX = event.clientX;
+      const clientY = event.clientY;
       const target = event.currentTarget;
       if (typeof requestAnimationFrame === 'undefined') {
-        emitHoverRef.current(clientX, target);
+        emitHoverRef.current(clientX, clientY, target);
         return;
       }
       if (rafIdRef.current === null) {
-        emitHoverRef.current(clientX, target);
+        emitHoverRef.current(clientX, clientY, target);
         rafIdRef.current = requestAnimationFrame(() => {
           rafIdRef.current = null;
-          const latestX = pendingClientXRef.current;
-          pendingClientXRef.current = null;
-          if (latestX !== null) {
-            emitHoverRef.current(latestX, target);
+          const latest = pendingPointerRef.current;
+          pendingPointerRef.current = null;
+          if (latest !== null) {
+            emitHoverRef.current(latest.clientX, latest.clientY, target);
           }
         });
         return;
       }
-      pendingClientXRef.current = clientX;
+      pendingPointerRef.current = { clientX, clientY };
     },
     [sourceCount],
   );
@@ -138,7 +142,8 @@ export function useTelemetryPointerScrub({
   const handlePointerLeave = useCallback(() => {
     cancelPendingRaf();
     onHoverTsChange(null);
-  }, [cancelPendingRaf, onHoverTsChange]);
+    onHoverYChange?.(null);
+  }, [cancelPendingRaf, onHoverTsChange, onHoverYChange]);
 
   return {
     bindHostElement,

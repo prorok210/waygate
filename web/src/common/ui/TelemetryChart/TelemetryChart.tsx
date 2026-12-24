@@ -9,7 +9,6 @@ import { Skeleton } from '../Skeleton';
 import { TelemetryChartHeader } from './TelemetryChartHeader';
 import type { ActiveTelemetryPoint } from './TelemetryPlotParts';
 import { DEFAULT_CHART_WIDTH, TelemetrySvgPlot } from './TelemetrySvgPlot';
-import { TelemetryTable } from './TelemetryTable';
 import {
   buildPlotSeries,
   computeSeriesStats,
@@ -51,6 +50,7 @@ export function TelemetryChart({
   formatAxisTick,
   formatTotal,
   yAxisMax,
+  referenceLine,
   range = '1h',
   onRangeChange,
   rangeOptions = DEFAULT_RANGES,
@@ -72,18 +72,14 @@ export function TelemetryChart({
   onRetry,
   emptyTitle = 'No telemetry points recorded for this window',
   emptyDescription = 'Samples appear once the collector receives live telemetry.',
-  tableToggleLabels = { showTable: 'Table View', showChart: 'Chart View' },
   className,
 }: TelemetryChartProps) {
   const reducedMotion = useReducedMotion();
   const resolvedLabels = useMemo(() => ({ ...DEFAULT_TELEMETRY_CHART_LABELS, ...labels }), [labels]);
   const resolvedAverageLabel = averageLabel ?? resolvedLabels.windowAvg;
 
-  const [showPrimary, setShowPrimary] = useState(true);
-  const [showSecondary, setShowSecondary] = useState(true);
   const [scrubIndex, setScrubIndex] = useState<number | null>(null);
   const [hoverTs, setHoverTs] = useState<number | null>(null);
-  const [showTable, setShowTable] = useState(false);
 
   const builtSeries = useMemo(() => buildPlotSeries(points), [points]);
   const sourcePoints = builtSeries.sourcePoints;
@@ -113,8 +109,8 @@ export function TelemetryChart({
     [secondaryLabel, sourcePoints],
   );
 
-  const effectiveShowPrimary = hasSecondaryData ? showPrimary : true;
-  const effectiveShowSecondary = hasSecondaryData ? showSecondary : false;
+  const effectiveShowPrimary = true;
+  const effectiveShowSecondary = hasSecondaryData;
 
   const primaryValues = useMemo(() => sourcePoints.map((pt) => pt.primary), [sourcePoints]);
   const stats = useMemo(() => computeSeriesStats(primaryValues), [primaryValues]);
@@ -141,6 +137,9 @@ export function TelemetryChart({
     if (windowAvg > maxVal && (variant === 'default' || !hasSecondaryData)) {
       maxVal = windowAvg;
     }
+    if (referenceLine && Number.isFinite(referenceLine.value) && referenceLine.value > maxVal) {
+      maxVal = referenceLine.value;
+    }
     if (yAxisMax !== undefined && Number.isFinite(yAxisMax)) {
       if (yAxisMax === 100) {
         return Math.max(100, Math.ceil(maxVal / 25) * 25);
@@ -153,6 +152,7 @@ export function TelemetryChart({
     effectiveShowPrimary,
     effectiveShowSecondary,
     hasSecondaryData,
+    referenceLine,
     sourcePoints,
     variant,
     windowAvg,
@@ -221,17 +221,6 @@ export function TelemetryChart({
   }, [activePoint, builtSeries, hoverTs, stats, windowAvg]);
 
   const isInspecting = hoverTs !== null || scrubIndex !== null;
-
-  const handleToggleSeries = (which: 'primary' | 'secondary') => {
-    if (!hasSecondaryData) return;
-    if (which === 'primary') {
-      if (showPrimary && !showSecondary) return;
-      setShowPrimary((prev) => !prev);
-    } else {
-      if (showSecondary && !showPrimary) return;
-      setShowSecondary((prev) => !prev);
-    }
-  };
 
   const handlePlotKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     setHoverTs(null);
@@ -303,8 +292,6 @@ export function TelemetryChart({
     ? (next: string) => {
         setScrubIndex(null);
         setHoverTs(null);
-        setShowPrimary(true);
-        setShowSecondary(true);
         onTabChange(next);
       }
     : undefined;
@@ -326,12 +313,9 @@ export function TelemetryChart({
         variant={variant}
         primaryLabel={primaryLabel}
         secondaryLabel={hasSecondaryData ? secondaryLabel : null}
-        primaryColor={primaryColor}
-        secondaryColor={secondaryColor}
         hasSecondaryData={hasSecondaryData}
         effectiveShowPrimary={effectiveShowPrimary}
         effectiveShowSecondary={effectiveShowSecondary}
-        onToggleSeries={handleToggleSeries}
         range={range}
         onRangeChange={onRangeChange}
         rangeOptions={rangeOptions}
@@ -342,12 +326,6 @@ export function TelemetryChart({
         headlineUnit={headlineUnit}
         resolvedHeadlineDelta={resolvedHeadlineDelta}
         resolvedLabels={resolvedLabels}
-        showTable={showTable}
-        onToggleTable={() => {
-          setHoverTs(null);
-          setShowTable((prev) => !prev);
-        }}
-        tableToggleLabels={tableToggleLabels}
         drillTo={drillTo}
         drillLabel={drillLabel}
         hasData={sourcePoints.length > 0}
@@ -355,10 +333,7 @@ export function TelemetryChart({
         error={error}
         stats={stats}
         secondaryStats={secondaryStats}
-        displayedPoint={displayedPoint}
-        isInspecting={isInspecting}
         valueFormatter={valueFormatter}
-        totalFormatter={totalFormatter}
       />
 
       {loading ? (
@@ -380,20 +355,6 @@ export function TelemetryChart({
           <p className="type-table text-fg">{emptyTitle}</p>
           <p className="type-meta text-fg-muted">{emptyDescription}</p>
         </div>
-      ) : showTable ? (
-        <TelemetryTable
-          points={sourcePoints}
-          range={range}
-          primaryLabel={primaryLabel}
-          secondaryLabel={hasSecondaryData ? secondaryLabel : null}
-          averageValue={windowAvg}
-          averageLabel={resolvedAverageLabel}
-          timestampLabel={resolvedLabels.timestampUtc}
-          vsPrefix={resolvedLabels.vsPrefix}
-          formatValue={valueFormatter}
-          formatTotal={formatTotal}
-          formatDelta={deltaFormatter}
-        />
       ) : (
         <TelemetrySvgPlot
           variant={variant}
@@ -407,6 +368,7 @@ export function TelemetryChart({
           xAxisTicks={xAxisTicks}
           stats={stats}
           windowAvg={windowAvg}
+          referenceLine={referenceLine}
           displayedPoint={displayedPoint}
           isInspecting={isInspecting}
           onHoverTsChange={setHoverTs}

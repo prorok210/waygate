@@ -1,6 +1,5 @@
 import { formatBitsPerSec } from '@/common/format';
-import { KPICard, RingGauge, StatusCrit, StatusInfo, StatusMuted, StatusOk, StatusWarn } from '@/common/ui';
-import type { RingGaugeSlice } from '@/common/ui';
+import { KPICard } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { FleetAggregates } from '../model/fleetStatus';
 import type { OverviewTrafficSummary } from '../model/trafficSummary';
@@ -36,43 +35,33 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
         : 100
       : 0;
 
-  const healthSlices: RingGaugeSlice[] = [
+  const nodeBreakdownRows = [
     {
-      id: 'in_sync',
-      label: t('overview.fleetInSync'),
-      value: aggregates.onlineCount,
-      color: 'ok' as const,
-      icon: <StatusOk size={12} />,
-    },
-    {
-      id: 'degraded',
       label: t('overview.fleetDegraded'),
-      value: aggregates.degradedCount,
-      color: 'warn' as const,
-      icon: <StatusWarn size={12} />,
+      value: `${aggregates.degradedCount}`,
+      tone: aggregates.degradedCount > 0 ? ('warn' as const) : ('default' as const),
     },
     {
-      id: 'unreachable',
       label: t('overview.fleetUnreachable'),
-      value: aggregates.unreachableCount,
-      color: 'crit' as const,
-      icon: <StatusCrit size={12} />,
+      value: `${aggregates.unreachableCount}`,
+      tone: aggregates.unreachableCount > 0 ? ('crit' as const) : ('default' as const),
     },
-    {
-      id: 'pending',
-      label: t('overview.fleetPending'),
-      value: aggregates.pendingCount,
-      color: 'info' as const,
-      icon: <StatusInfo size={12} />,
-    },
-    {
-      id: 'disabled',
-      label: t('overview.fleetDisabled'),
-      value: aggregates.disabledCount,
-      color: 'muted' as const,
-      icon: <StatusMuted size={12} />,
-    },
-  ].filter((slice) => slice.value > 0);
+    ...(aggregates.pendingCount > 0
+      ? [
+          {
+            label: t('overview.fleetPending'),
+            value: `${aggregates.pendingCount}`,
+            tone: 'warn' as const,
+          },
+        ]
+      : [
+          {
+            label: t('overview.fleetDisabled'),
+            value: `${aggregates.disabledCount}`,
+            tone: 'default' as const,
+          },
+        ]),
+  ];
 
   const nodesDelta =
     aggregates.enabledCount === 0
@@ -117,20 +106,22 @@ export function OverviewKpiGrid({ aggregates, traffic, subscriptions, alerts }: 
                 ? { tone: 'ok', live: true }
                 : { tone: 'muted', live: false }
           }
-          delta={nodesDelta}
-          footerExtra={
-            aggregates.totalNodes > 0 ? (
-              <RingGauge
-                compact
-                interactive={false}
-                centerValue={aggregates.totalNodes}
-                centerLabel={t('overview.fleetNodesLabel')}
-                slices={healthSlices}
-                size={48}
-                strokeWidth={6}
-              />
-            ) : undefined
+          meter={
+            aggregates.enabledCount > 0
+              ? {
+                  percent: onlineNodePct,
+                  tone:
+                    aggregates.onlineCount === aggregates.enabledCount
+                      ? 'ok'
+                      : aggregates.onlineCount > 0
+                        ? 'warn'
+                        : 'crit',
+                  live: false,
+                }
+              : undefined
           }
+          delta={nodesDelta}
+          breakdownRows={nodeBreakdownRows}
           to="/nodes"
         />
       </div>

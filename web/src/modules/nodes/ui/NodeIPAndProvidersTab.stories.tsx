@@ -80,7 +80,7 @@ export const DefaultBoundNode = meta.story({
   play: async ({ canvasElement }) => {
     const canvas = within(canvasElement);
     await expect(await canvas.findByRole('button', { name: 'Run IP Check' })).toBeEnabled();
-    await expect(canvas.getByRole('button', { name: 'Edit IP' })).toBeEnabled();
+    await expect(canvas.queryByRole('button', { name: 'Edit IP' })).toBeNull();
     await expect(canvas.getByText('Host IP in sync')).toBeVisible();
     await expect(canvas.getByTestId('bound-provider-meta-2')).toHaveTextContent('Zone ID:');
     await expect(canvas.getAllByText('[2001:db8::10]:443').length).toBeGreaterThan(0);

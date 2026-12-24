@@ -26,6 +26,7 @@ import {
   Pencil as LucidePencil,
   Play,
   Plus as LucidePlus,
+  QrCode as LucideQrCode,
   RefreshCw,
   RotateCcw,
   Search as LucideSearch,
@@ -198,4 +199,8 @@ export function SunIcon(props: IconProps) {
 
 export function MoonIcon(props: IconProps) {
   return renderActionIcon(LucideMoon, props);
+}
+
+export function QrCodeIcon(props: IconProps) {
+  return renderActionIcon(LucideQrCode, props);
 }

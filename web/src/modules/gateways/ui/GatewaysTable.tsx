@@ -1,8 +1,12 @@
 import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
+import { cn } from '@/common/cn';
 import { formatHostPort, formatUtcTimestamp } from '@/common/format';
+import { useCopyFeedback } from '@/common/hooks/useCopyFeedback';
 import {
   Button,
+  Check,
+  Copy,
   DataTable,
   EmptyState,
   GatewayHex,
@@ -13,10 +17,12 @@ import {
   Select,
   StatusBadge,
   TextInput,
-  TwoLineEntityCell,
+  Trash,
+  useToast,
 } from '@/common/ui';
 import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
+import { getProtocolToneClass } from '@/modules/nodes';
 import { IngressProtocolBadge } from './IngressProtocolBadge';
 
 const PROTOCOLS: ReadonlyArray<Schemas['UpstreamProtocol']> = [
@@ -28,27 +34,6 @@ const PROTOCOLS: ReadonlyArray<Schemas['UpstreamProtocol']> = [
   'socks',
   'http',
 ];
-
-function DeleteGatewayIcon() {
-  return (
-    <svg
-      width={14}
-      height={14}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <path d="M2.5 4h11" />
-      <path d="M6 4V2.75A.75.75 0 0 1 6.75 2h2.5a.75.75 0 0 1 .75.75V4" />
-      <path d="M4 4l.667 9.25A.75.75 0 0 0 5.415 14h5.17a.75.75 0 0 0 .748-.75L12 4" />
-    </svg>
-  );
-}
 
 export interface GatewaysTableProps {
   gateways: Schemas['GatewayDTO'][];
@@ -90,71 +75,144 @@ export function GatewaysTable({
   canMutate = true,
 }: GatewaysTableProps) {
   const { t } = useI18n();
+  const { toast } = useToast();
+  const { copiedKey, copy } = useCopyFeedback({
+    onSuccess: (label) => toast({ severity: 'success', title: t('common.copied', { label }) }),
+    onError: () => toast({ severity: 'error', title: t('common.copyFailed') }),
+  });
   const tableLabels = useDataTableLabels();
   const isFiltered = protocolFilter !== 'all' || search.trim().length > 0;
+  const copyLabel = t('common.copy');
 
   const columns: DataTableColumn<Schemas['GatewayDTO']>[] = [
     {
       key: 'name',
       header: t('gateways.colGateway'),
       stickyFirst: true,
+      className: 'w-[18%]',
       renderCell: (gw) => (
-        <TwoLineEntityCell
-          title={gw.name}
-          subtitle={formatHostPort(gw.summary?.host, gw.summary?.port) || '—'}
-        />
+        <span translate="no" title={gw.name} className="type-table block truncate font-medium text-fg">
+          {gw.name}
+        </span>
       ),
+    },
+    {
+      key: 'endpoint',
+      header: t('gateways.colEndpoint'),
+      className: 'w-[22%]',
+      renderCell: (gw) => {
+        const endpoint = formatHostPort(gw.summary?.host, gw.summary?.port);
+        if (!endpoint) return <span className="type-mono-sm text-fg-muted">—</span>;
+        const key = `gw-ep-${gw.id}`;
+        const copied = copiedKey === key;
+        return (
+          <button
+            type="button"
+            translate="no"
+            title={`${copyLabel}: ${endpoint}`}
+            aria-label={`${copyLabel} ${endpoint}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              void copy(key, endpoint, endpoint);
+            }}
+            className="waygate-touch-target group type-mono-sm -mx-1 inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-sm px-1 py-0.5 text-left whitespace-nowrap text-fg-secondary tabular-nums transition-colors hover:bg-elevated/70 hover:text-accent-signal focus-visible:text-accent-signal"
+          >
+            <span className="truncate">{endpoint}</span>
+            {copied ? (
+              <Check size={11} className="shrink-0 text-ok" aria-hidden="true" />
+            ) : (
+              <Copy
+                size={11}
+                className="shrink-0 text-fg-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                aria-hidden="true"
+              />
+            )}
+          </button>
+        );
+      },
     },
     {
       key: 'protocol',
       header: t('gateways.colProtocol'),
+      className: 'w-[14%]',
       renderCell: (gw) => <IngressProtocolBadge protocol={gw.protocol} />,
     },
     {
       key: 'transport',
       header: t('gateways.colTransportSecurity'),
-      renderCell: (gw) => (
-        <div className="flex flex-col gap-0.5">
-          <span translate="no" className="type-mono-sm text-fg">
-            {gw.summary?.transport ?? '—'} · {gw.summary?.security ?? 'none'}
-          </span>
-          {gw.summary?.sni ? (
-            <span translate="no" className="type-mono-sm text-fg-muted">
-              {t('gateways.sniPrefix', { sni: gw.summary.sni })}
+      className: 'w-[17%]',
+      renderCell: (gw) => {
+        const transport = (gw.summary?.transport || '').trim();
+        const security = (gw.summary?.security || 'none').trim();
+        return (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {transport ? (
+              <span
+                translate="no"
+                className={cn(
+                  'mono inline-flex h-5 items-center rounded-sm px-1.5 text-[0.75rem] leading-none font-medium whitespace-nowrap',
+                  getProtocolToneClass(transport),
+                )}
+              >
+                <PillLabel>{transport}</PillLabel>
+              </span>
+            ) : (
+              <span className="type-mono-sm text-fg-muted">—</span>
+            )}
+            <span
+              translate="no"
+              className="mono inline-flex h-5 items-center rounded-sm bg-capsule px-1.5 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-secondary"
+            >
+              <PillLabel>{security}</PillLabel>
             </span>
-          ) : null}
-        </div>
-      ),
+          </div>
+        );
+      },
     },
     {
       key: 'probe',
       header: t('gateways.colProbeStatus'),
+      className: 'w-[22%]',
       renderCell: (gw) => {
         const probeErr = gw.last_probe_error || probeErrorsById?.[gw.id] || '';
-        if (gw.last_probe_at === null && !probeErr) {
+        const isProbing = Boolean(probingIds?.has(gw.id));
+        if (isProbing) {
           return (
-            <div className="flex flex-col items-start gap-0.5">
-              <StatusBadge variant="neutral" label={t('gateways.notProbed')} size="sm" />
-              <span className="type-meta text-fg-muted">{t('gateways.notProbedMeta')}</span>
-            </div>
+            <span className="type-meta font-medium whitespace-nowrap text-series-teal">
+              {t('gateways.probing')}
+            </span>
           );
         }
+        if (gw.last_probe_at === null && !probeErr) {
+          return <span className="type-meta whitespace-nowrap text-fg-muted">{t('gateways.notProbed')}</span>;
+        }
         const ok = gw.last_probe_at !== null && gw.last_probe_ok === true;
+        const fullProbeTs = gw.last_probe_at ? formatUtcTimestamp(gw.last_probe_at) : '';
+        const egressIp = (gw.last_probe_egress_ip || '').trim();
+        const hostIp = (gw.summary?.host || '').trim();
+        const tooltipParts = [
+          fullProbeTs || null,
+          egressIp && egressIp !== hostIp ? egressIp : null,
+          !ok && probeErr ? probeErr : null,
+        ].filter(Boolean);
+        if (ok) {
+          return (
+            <span
+              translate="no"
+              title={tooltipParts.join(' · ') || undefined}
+              className="type-mono-sm whitespace-nowrap tabular-nums text-ok"
+            >
+              {gw.last_probe_rtt_ms} {t('common.unitMs')} ✓
+            </span>
+          );
+        }
         return (
-          <div className="flex flex-col items-start gap-1">
-            <StatusBadge
-              variant={ok ? 'up' : 'failed'}
-              label={ok ? t('gateways.healthy') : t('gateways.probeFailed')}
-              size="sm"
-            />
-            {gw.last_probe_at !== null ? (
-              <span translate="no" className="type-mono-sm text-fg-secondary">
-                {gw.last_probe_rtt_ms} {t('common.unitMs')} · {gw.last_probe_egress_ip || '—'} ·{' '}
-                {formatUtcTimestamp(gw.last_probe_at)}
-              </span>
-            ) : null}
-            {!ok && probeErr ? (
-              <span translate="no" title={probeErr} className="type-mono-sm max-w-[260px] truncate text-crit">
+          <div title={tooltipParts.join(' · ') || undefined} className="flex flex-col items-start gap-0.5">
+            <span className="type-meta font-medium whitespace-nowrap text-crit">
+              {t('gateways.probeFailed')}
+            </span>
+            {probeErr ? (
+              <span translate="no" className="type-mono-sm max-w-[220px] truncate text-crit/85">
                 {probeErr}
               </span>
             ) : null}
@@ -169,34 +227,38 @@ export function GatewaysTable({
             header: t('gateways.colActions'),
             align: 'right' as const,
             stickyLast: true,
-            renderCell: (gw: Schemas['GatewayDTO']) => (
-              <div
-                className="inline-flex flex-nowrap items-center justify-end gap-1"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="whitespace-nowrap"
-                  leftIcon={<Probe size={13} />}
-                  loading={Boolean(probingIds?.has(gw.id))}
-                  title={t('gateways.probe')}
-                  onClick={() => onProbe(gw)}
+            className: 'w-[76px] whitespace-nowrap pl-2 last:pr-3',
+            renderCell: (gw: Schemas['GatewayDTO']) => {
+              const isProbing = Boolean(probingIds?.has(gw.id));
+              return (
+                <div
+                  className="inline-flex flex-nowrap items-center justify-end gap-1"
+                  onClick={(e) => e.stopPropagation()}
                 >
-                  {t('gateways.probe')}
-                </Button>
-                <Button
-                  variant="danger-ghost"
-                  size="sm"
-                  className="size-8 p-0"
-                  aria-label={t('gateways.delete')}
-                  title={t('gateways.delete')}
-                  onClick={() => onDelete(gw)}
-                >
-                  <DeleteGatewayIcon />
-                </Button>
-              </div>
-            ),
+                  <Button
+                    variant="icon-only"
+                    size="sm"
+                    className="size-9 p-0 md:size-7"
+                    loading={isProbing}
+                    aria-label={t('gateways.probe')}
+                    title={t('gateways.probe')}
+                    onClick={() => onProbe(gw)}
+                  >
+                    {!isProbing ? <Probe size={14} /> : null}
+                  </Button>
+                  <Button
+                    variant="danger-ghost"
+                    size="sm"
+                    className="size-9 p-0 md:size-7"
+                    aria-label={t('gateways.delete')}
+                    title={t('gateways.delete')}
+                    onClick={() => onDelete(gw)}
+                  >
+                    <Trash size={14} />
+                  </Button>
+                </div>
+              );
+            },
           },
         ]
       : []),
@@ -264,7 +326,7 @@ export function GatewaysTable({
               title={t('gateways.delete')}
               onClick={() => onDelete(gw)}
             >
-              <DeleteGatewayIcon />
+              <Trash size={14} />
             </Button>
           </div>
         ) : null}
@@ -287,6 +349,7 @@ export function GatewaysTable({
       title={t('gateways.tableTitle')}
       columns={columns}
       rows={gateways}
+      tableClassName="min-w-[820px] table-fixed"
       getRowKey={(gw) => gw.id}
       onRowClick={canMutate ? onEdit : undefined}
       labels={tableLabels}

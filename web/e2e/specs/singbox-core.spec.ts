@@ -120,7 +120,7 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await expect(page.getByTestId('node-singbox-spec-view')).toContainText('127.0.0.1:9090');
     await expect(page.getByTestId('singbox-spec-inbound-hy2-8443')).toContainText('20000-20020');
     await expect(page.getByTestId('singbox-spec-inbound-tuic-9443')).toContainText('bbr');
-    await page.getByTestId('singbox-spec-inbound-details-hy2-8443').click();
+    await page.getByTestId('singbox-spec-inbound-hy2-8443').click();
     await expect(page.getByTestId('node-singbox-inbound-detail-drawer')).toBeVisible();
     await expect(page.getByTestId('node-singbox-inbound-detail-drawer')).toContainText('20000-20020');
     await expect(page.getByTestId('node-singbox-inbound-detail-drawer')).toContainText(
