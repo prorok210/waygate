@@ -57,8 +57,8 @@ test.describe('Multi-IP online tracking & SSE live updates', () => {
 
     // Open Subscription Delivery Drawer and confirm both online IPs appear there too.
     await page.getByRole('button', { name: 'Delivery & QR' }).click();
-    const drawer = page.getByRole('dialog');
-    await expect(drawer.getByText('198.51.100.72')).toBeVisible();
-    await expect(drawer.getByText('203.0.113.44')).toBeVisible();
+    const drawerOnlineIps = page.getByRole('dialog').getByRole('region', { name: 'Online IPs' });
+    await expect(drawerOnlineIps.getByText('198.51.100.72')).toBeVisible();
+    await expect(drawerOnlineIps.getByText('203.0.113.44')).toBeVisible();
   });
 });

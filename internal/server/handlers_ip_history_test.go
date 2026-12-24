@@ -94,6 +94,30 @@ func TestSubscriptionAndUserIPHistoryAPI(t *testing.T) {
 	assert.Equal(t, "198.51.100.72", subHist.Items[1].IP)
 	assert.False(t, subHist.Items[1].Online)
 
+	// When both IPs for subPhone are simultaneously active, BOTH history entries must report online=true.
+	tracker.UpdateFromSnapshots([]metrics.NodeSnapshot{
+		{
+			NodeID:    node.ID,
+			Reachable: true,
+			XrayUp:    true,
+			Timestamp: t1.Unix(),
+			UserOnlineIPs: []metrics.UserOnlineIP{
+				{Username: subPhone.XrayEmail, IP: "203.0.113.44", LastSeen: t1.Unix()},
+				{Username: subPhone.XrayEmail, IP: "198.51.100.72", LastSeen: t1.Unix() - 5},
+			},
+		},
+	}, t1.Unix())
+	recSubHistMulti := env.doReq(http.MethodGet, "/api/v1/subscriptions/"+itoa64(subPhone.ID)+"/ip-history?limit=10&offset=0", nil, sess)
+	require.Equal(t, http.StatusOK, recSubHistMulti.Code, "body=%s", recSubHistMulti.Body.String())
+	var subHistMulti struct {
+		Items []SubscriptionIPHistoryEntryDTO `json:"items"`
+		Total int                             `json:"total"`
+	}
+	require.NoError(t, json.Unmarshal(recSubHistMulti.Body.Bytes(), &subHistMulti))
+	require.Len(t, subHistMulti.Items, 2)
+	assert.True(t, subHistMulti.Items[0].Online)
+	assert.True(t, subHistMulti.Items[1].Online)
+
 	// GET /api/v1/users/{id}/ip-history with pagination
 	recUserHist := env.doReq(http.MethodGet, "/api/v1/users/"+itoa64(alice.ID)+"/ip-history?limit=2&offset=0", nil, sess)
 	require.Equal(t, http.StatusOK, recUserHist.Code, "body=%s", recUserHist.Body.String())
