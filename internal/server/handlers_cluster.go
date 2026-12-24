@@ -1306,28 +1306,31 @@ func (s *Server) handleListUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userConnectedIPs := s.resolveUserConnectedIPs(r.Context())
+	userOnlineIPs := s.resolveUserOnlineIPs(r.Context())
 
 	items := make([]UserDTO, 0, len(users))
 	for _, u := range users {
 		dto := userSummaryToDTO(u)
-		if u.Status == topology.UserStatusActive && len(userConnectedIPs) > 0 {
-			dto.ConnectedIP = userConnectedIPs[u.ID]
+		if u.Status == topology.UserStatusActive && len(userOnlineIPs) > 0 {
+			if ips := userOnlineIPs[u.ID]; len(ips) > 0 {
+				dto.ConnectedIP = ips[0]
+				dto.OnlineIPs = ips
+			}
 		}
 		items = append(items, dto)
 	}
 	writePagedList(w, items, total)
 }
 
-func (s *Server) snapshotConnectedIPs() map[string]string {
+func (s *Server) snapshotOnlineIPs() map[string][]string {
 	if s.connectedIPs == nil {
 		return nil
 	}
-	return s.connectedIPs.SnapshotConnectedIPs()
+	return s.connectedIPs.SnapshotOnlineIPs()
 }
 
-func (s *Server) resolveUserConnectedIPs(ctx context.Context) map[int64]string {
-	onlineByEmail := s.snapshotConnectedIPs()
+func (s *Server) resolveUserOnlineIPs(ctx context.Context) map[int64][]string {
+	onlineByEmail := s.snapshotOnlineIPs()
 	if len(onlineByEmail) == 0 {
 		return nil
 	}
@@ -1335,16 +1338,27 @@ func (s *Server) resolveUserConnectedIPs(ctx context.Context) map[int64]string {
 	if err != nil {
 		return nil
 	}
-	byUser := make(map[int64]string)
+	byUser := make(map[int64][]string)
+	seenByUser := make(map[int64]map[string]struct{})
 	for _, sub := range subs {
 		if sub.UserStatus != topology.UserStatusActive {
 			continue
 		}
-		if _, already := byUser[sub.UserID]; already {
+		ips := onlineByEmail[sub.XrayEmail]
+		if len(ips) == 0 {
 			continue
 		}
-		if ip := onlineByEmail[sub.XrayEmail]; ip != "" {
-			byUser[sub.UserID] = ip
+		seen := seenByUser[sub.UserID]
+		if seen == nil {
+			seen = make(map[string]struct{}, len(ips))
+			seenByUser[sub.UserID] = seen
+		}
+		for _, ip := range ips {
+			if _, dup := seen[ip]; dup {
+				continue
+			}
+			seen[ip] = struct{}{}
+			byUser[sub.UserID] = append(byUser[sub.UserID], ip)
 		}
 	}
 	return byUser
@@ -1583,11 +1597,22 @@ func (s *Server) buildUserDetailDTO(ctx context.Context, userID int64) (UserDeta
 	var activeCount int
 	var totalUsed, totalLimit int64
 	var connectedIP string
+	var onlineIPs []string
+	seenIPs := make(map[string]struct{})
 	for i, subRec := range subs {
 		if u.Status == topology.UserStatusActive && subRec.Status == topology.UserStatusActive {
 			activeCount++
-			if connectedIP == "" && i < len(subDTOs) && subDTOs[i].ConnectedIP != "" {
-				connectedIP = subDTOs[i].ConnectedIP
+			if i < len(subDTOs) {
+				if connectedIP == "" && subDTOs[i].ConnectedIP != "" {
+					connectedIP = subDTOs[i].ConnectedIP
+				}
+				for _, ip := range subDTOs[i].OnlineIPs {
+					if _, dup := seenIPs[ip]; dup {
+						continue
+					}
+					seenIPs[ip] = struct{}{}
+					onlineIPs = append(onlineIPs, ip)
+				}
 			}
 		}
 		totalUsed += subRec.TrafficUsedBytes
@@ -1606,6 +1631,7 @@ func (s *Server) buildUserDetailDTO(ctx context.Context, userID int64) (UserDeta
 			TotalTrafficUsedBytes:    totalUsed,
 			TotalTrafficLimitBytes:   totalLimit,
 			ConnectedIP:              connectedIP,
+			OnlineIPs:                onlineIPs,
 			CreatedAt:                u.CreatedAt,
 			UpdatedAt:                u.UpdatedAt,
 		},

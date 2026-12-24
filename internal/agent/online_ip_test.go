@@ -137,17 +137,22 @@ func TestQueryUserOnlineIPsViaGetAllOnlineUsers(t *testing.T) {
 
 	got, err := client.QueryUserOnlineIPs(context.Background(), []string{"fallback@example.com"})
 	require.NoError(t, err)
-	require.Len(t, got, 2)
+	require.Len(t, got, 3)
 	assert.Equal(t, proto.UserOnlineIP{
 		Email:    "alice/phone#c10",
 		IP:       "203.0.113.72",
 		LastSeen: 1710000250,
 	}, got[0])
 	assert.Equal(t, proto.UserOnlineIP{
+		Email:    "alice/phone#c10",
+		IP:       "198.51.100.12",
+		LastSeen: 1710000100,
+	}, got[1])
+	assert.Equal(t, proto.UserOnlineIP{
 		Email:    "bob/laptop",
 		IP:       "2001:db8::42",
 		LastSeen: 1710000050,
-	}, got[1])
+	}, got[2])
 }
 
 func TestQueryUserOnlineIPsFallbackAndUnimplemented(t *testing.T) {

@@ -8648,6 +8648,13 @@ components:
           nullable: true
           description: Latest active client IP observed across the user's active subscriptions, omitted when offline.
           example: "198.51.100.72"
+        online_ips:
+          type: array
+          nullable: true
+          description: Active client IPs observed across the user's active subscriptions ordered most-recent first, omitted when offline.
+          items:
+            type: string
+          example: ["198.51.100.72", "203.0.113.44"]
         created_at:
           type: string
           format: date-time
@@ -8802,6 +8809,13 @@ components:
           nullable: true
           description: Latest active client IP observed for this subscription's Xray email, omitted when offline.
           example: "198.51.100.72"
+        online_ips:
+          type: array
+          nullable: true
+          description: Active client IPs observed for this subscription ordered most-recent first, omitted when offline.
+          items:
+            type: string
+          example: ["198.51.100.72", "203.0.113.44"]
         note:
           type: string
           example: ""

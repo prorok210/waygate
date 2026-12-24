@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { hasDirtyGuardForNode, hasDirtyGuardForScope } from '@/api/dirtyGuards';
+import { hasAnyDirtyGuard, hasDirtyGuardForNode, hasDirtyGuardForScope } from '@/api/dirtyGuards';
 import {
   alertsKeys,
   clusterKeys,
@@ -9,6 +9,7 @@ import {
   mirrorsKeys,
   nodesKeys,
   subscriptionsKeys,
+  usersKeys,
 } from '@/api/queryKeys';
 import { SSEClient, type SSEConnectionState } from '@/api/sseClient';
 import type { Schemas, SSEEventMap, SSEEventType } from '@/api/types';
@@ -148,6 +149,10 @@ export function SSEProvider({
                 },
               );
             }
+          }
+          if (!hasAnyDirtyGuard(['subscription', 'form'])) {
+            coalescer.schedule(usersKeys.root());
+            coalescer.schedule(subscriptionsKeys.all());
           }
         } else if (eventType === 'node_status') {
           const ev = payload as Schemas['SSENodeStatusEvent'];

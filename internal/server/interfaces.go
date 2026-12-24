@@ -194,10 +194,11 @@ type ProviderResolver interface {
 	ResolveProviderConfig(ctx context.Context, kind string, cfg map[string]string) (ipmgmt.Provider, error)
 }
 
-// ConnectedIPProvider supplies the latest active client IP observed per subscription xray_email.
+// ConnectedIPProvider supplies the active client IP(s) observed per subscription xray_email.
 type ConnectedIPProvider interface {
 	ConnectedIPByEmail(xrayEmail string) string
 	SnapshotConnectedIPs() map[string]string
+	SnapshotOnlineIPs() map[string][]string
 }
 
 // TunnelSessionSnapshot describes an active reverse-tunnel session for a node.
