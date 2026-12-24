@@ -9,7 +9,6 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 
 	"github.com/prorok210/waygate/internal/proto"
@@ -108,7 +107,7 @@ func (r *ExecSingboxRunner) processSpec() (CoreProcessSpec, bool) {
 		Args:         []string{"run", "-c", r.configPath},
 		ConfigPath:   r.configPath,
 		WorkDir:      r.workDir,
-		ReloadSignal: syscall.SIGHUP,
+		ReloadSignal: 0, // sing-box uses full process restart; SIGHUP leaves zombie AnyTLS TCP sockets
 	}, true
 }
 
@@ -140,12 +139,10 @@ func (r *ExecSingboxRunner) TestConfig(ctx context.Context, configPath string) e
 	return nil
 }
 
-// Reload gracefully reloads the supervised sing-box process via SIGHUP.
+// Reload performs a full restart of the supervised sing-box process (stop + start, new PID)
+// instead of sending SIGHUP, so the OS closes established AnyTLS TCP sockets cleanly.
 func (r *ExecSingboxRunner) Reload(ctx context.Context) error {
-	if r.supervisor == nil {
-		return fmt.Errorf("%w: singbox supervisor is not configured", ErrCoreUnavailable)
-	}
-	return r.supervisor.Reload(ctx, CoreTypeSingbox)
+	return r.Restart(ctx)
 }
 
 // Restart restarts the supervised sing-box process cleanly.
@@ -356,8 +353,8 @@ func (m *SingboxManager) buildGenericHooks(readinessCheck func(context.Context) 
 		InvalidConfigErr:     ErrInvalidSingboxConfig,
 		ValidateTempPrefix:   "waygate-singbox-validate-",
 		ValidateTempFilename: "config.json",
-		ReloadOnApply:        true,
-		AllowGracefulReload:  true,
+		ReloadOnApply:        false,
+		AllowGracefulReload:  false,
 		EnsureDirsOnApply:    true,
 		ValidateBytes: func(raw []byte) (string, error) {
 			hash, err := validateCoreJSONBytes(raw, ErrInvalidSingboxConfig)
@@ -523,7 +520,8 @@ func (m *SingboxManager) CoreType() string {
 }
 
 // Capabilities returns the runtime capabilities supported by SingboxManager.
-// SupportsGracefulReload is false because sing-box SIGHUP recreates listeners and drops active sessions.
+// SupportsGracefulReload is false because sing-box performs a full process restart (stop + start)
+// rather than SIGHUP reload so old client TCP sockets (e.g. AnyTLS) are closed cleanly.
 func (m *SingboxManager) Capabilities() proto.CoreCapabilities {
 	return proto.CoreCapabilities{
 		SupportsClientTermination: true,
@@ -629,20 +627,21 @@ func (m *SingboxManager) GetConfig(ctx context.Context) (proto.GetCoreConfigResp
 }
 
 // ApplyConfig validates candidate JSON via `sing-box check -c <tmp>`, backs up any existing config
-// to last-good.json, atomically writes config.json, reloads/restarts sing-box, verifies health,
+// to last-good.json, atomically writes config.json, restarts sing-box (stop + start), verifies health,
 // and rolls back to last-good.json on failure.
 func (m *SingboxManager) ApplyConfig(ctx context.Context, req proto.ApplyCoreConfigRequest) (proto.ApplyCoreConfigResponse, error) {
 	return m.engine.ApplyConfig(ctx, req)
 }
 
-// Restart restarts sing-box (or reloads when req.GracefulReload is true and sing-box is active).
+// Restart performs a full process restart of sing-box (stop + start, new PID).
 func (m *SingboxManager) Restart(ctx context.Context, req proto.RestartCoreRequest) (proto.RestartCoreResponse, error) {
 	return m.engine.Restart(ctx, req)
 }
 
-// Reload reloads sing-box via SIGHUP when active, or restarts it if inactive.
+// Reload performs a full process restart of sing-box (stop + start, new PID) instead of sending SIGHUP,
+// so the OS closes established client TCP sockets (e.g. AnyTLS) cleanly.
 func (m *SingboxManager) Reload(ctx context.Context) (proto.RestartCoreResponse, error) {
-	return m.engine.Reload(ctx)
+	return m.engine.Restart(ctx, proto.RestartCoreRequest{})
 }
 
 // Stop stops the managed sing-box process serialized against config/restart locks.
