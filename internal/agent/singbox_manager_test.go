@@ -377,7 +377,7 @@ func TestExecSingboxRunnerApplyAndReloadRestartWithNewPID(t *testing.T) {
 
 	// SIGHUP must never have been delivered to any sing-box process.
 	_, hupErr := os.Stat(hupMarker)
-	assert.ErrorIs(t, hupErr, os.ErrNotExist, "sing-box must never receive SIGHUP")
+	require.ErrorIs(t, hupErr, os.ErrNotExist, "sing-box must never receive SIGHUP")
 
 	rawPIDs, err := os.ReadFile(pidLog)
 	require.NoError(t, err)
