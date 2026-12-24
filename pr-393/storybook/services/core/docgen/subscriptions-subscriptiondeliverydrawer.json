@@ -71,7 +71,7 @@
             "name": "initialSubscription",
             "required": false,
             "type": {
-              "name": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; } | null | undefined"
+              "name": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; } | null | undefined"
             },
             "description": "",
             "defaultValue": null,
@@ -134,7 +134,7 @@
             "name": "onEditSubscription",
             "required": false,
             "type": {
-              "name": "(sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }) => void"
+              "name": "(sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; }) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -199,11 +199,11 @@
           "type": {
             "required": false,
             "name": "other",
-            "value": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; } | null | undefined"
+            "value": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; } | null | undefined"
           },
           "table": {
             "type": {
-              "summary": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; } | null | undefined"
+              "summary": "{ access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; } | null | undefined"
             }
           }
         },
@@ -249,11 +249,11 @@
           "type": {
             "required": false,
             "name": "function",
-            "value": "(sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }) => void"
+            "value": "(sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; }) => void"
           },
           "table": {
             "type": {
-              "summary": "(sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 24 more ...; xray_email: string; }) => void"
+              "summary": "(sub: { access_group_id?: number | null | undefined; access_group_name?: string | undefined; chain_ids: number[]; chains: { chain_id: number; chain_label: string; chain_name: string; client_uuid: string; }[]; ... 25 more ...; xray_email: string; }) => void"
             }
           }
         }
