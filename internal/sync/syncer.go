@@ -540,9 +540,61 @@ func (s *ClusterSyncer) logReconcileError(ctx context.Context, recErr *Reconcile
 func (s *ClusterSyncer) recordNodeTransportError(ctx context.Context, node store.Node, err error) error {
 	sanitized := sanitizeSyncError(err)
 	uErr := s.store.UpdateNodeLastError(ctx, node.ID, sanitized)
+	if uErr == nil {
+		s.nodeState.recordTransportError(node.ID, sanitized)
+	}
 	ver := firstNonEmpty(node.LastCoreVersion, node.LastXrayVersion)
 	s.emitNodeStatusFromModel(ctx, node, false, node.LastSeenAt, ver, sanitized)
 	return uErr
+}
+
+// clearStaleTransportError clears nodes.last_error when a health check succeeds and
+// the currently persisted error matches either a transport error recorded by
+// recordNodeTransportError or a persisted GET /agent/v1/health transport error
+// (e.g. from before a control-plane restart). Real sync/apply errors are never cleared.
+func (s *ClusterSyncer) clearStaleTransportError(ctx context.Context, node store.Node, coreRunning bool, seenAt *time.Time, ver string) {
+	if s == nil || s.store == nil || node.ID <= 0 {
+		return
+	}
+	candidate := s.staleTransportErrorCandidate(node)
+	if candidate == "" {
+		return
+	}
+	cleared, err := s.store.ClearNodeLastErrorIfMatches(ctx, node.ID, candidate)
+	if err != nil {
+		return
+	}
+	s.nodeState.clearTransportError(node.ID, candidate)
+	if cleared {
+		s.emitNodeStatusFromModel(ctx, node, coreRunning, seenAt, ver, "")
+	}
+}
+
+func (s *ClusterSyncer) staleTransportErrorCandidate(node store.Node) string {
+	if s == nil || node.ID <= 0 {
+		return ""
+	}
+	if tracked := s.nodeState.transportError(node.ID); tracked != "" {
+		if node.LastError != "" && node.LastError != tracked {
+			s.nodeState.clearTransportError(node.ID, tracked)
+			return ""
+		}
+		return tracked
+	}
+	if isHealthTransportErrorText(node.LastError) {
+		return node.LastError
+	}
+	return ""
+}
+
+func isHealthTransportErrorText(lastErr string) bool {
+	trimmed := strings.TrimSpace(lastErr)
+	prefix := "proto: agent request GET " + proto.PathHealth
+	if !strings.HasPrefix(trimmed, prefix) {
+		return false
+	}
+	rest := trimmed[len(prefix):]
+	return rest == "" || rest[0] == ':' || rest[0] == ' '
 }
 
 func (s *ClusterSyncer) emitNodeStatusFromModel(ctx context.Context, node store.Node, xrayUp bool, lastSeen *time.Time, xrayVer, lastErr string) {

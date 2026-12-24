@@ -5701,3 +5701,208 @@ func TestMTLSClientFactoryProbeZeroIDDoesNotPreventPeerCertObservation(t *testin
 	assert.NotEmpty(t, observed[1].serialHex)
 	obsMu.Unlock()
 }
+
+func TestIsHealthTransportErrorText(t *testing.T) {
+	cases := []struct {
+		name string
+		msg  string
+		want bool
+	}{
+		{
+			name: "health reverse tunnel offline",
+			msg:  "proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline",
+			want: true,
+		},
+		{
+			name: "health timed out",
+			msg:  "proto: agent request GET /agent/v1/health timed out",
+			want: true,
+		},
+		{
+			name: "health deadline exceeded",
+			msg:  "proto: agent request GET /agent/v1/health: context deadline exceeded",
+			want: true,
+		},
+		{
+			name: "health canceled",
+			msg:  "proto: agent request GET /agent/v1/health: context canceled",
+			want: true,
+		},
+		{
+			name: "apply config transport error is not health error",
+			msg:  "proto: agent request POST /agent/v1/core/apply failed: tunnel: node reverse tunnel is offline",
+			want: false,
+		},
+		{
+			name: "rejected config apply error",
+			msg:  "agent rejected xray config",
+			want: false,
+		},
+		{
+			name: "empty",
+			msg:  "",
+			want: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, isHealthTransportErrorText(tc.msg))
+		})
+	}
+}
+
+func TestClusterSyncer_ClearStaleTransportErrorOnHealthRecovery(t *testing.T) {
+	ctx := context.Background()
+	st := openTestStore(t)
+	box := testCryptoBox(t)
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	exitNode, _ := seedMockClusterNodes(t, st, box)
+
+	healthyResp := &proto.HealthResponse{
+		XrayRunning: true,
+		XrayVersion: "25.2.1",
+		CoreRunning: true,
+		CoreVersion: "25.2.1",
+		ConfigHash:  "cafebabe",
+	}
+	metricsResp := &proto.MetricsResponse{
+		Timestamp: now.Unix(),
+	}
+
+	t.Run("FetchNodeSnapshot clears error recorded by recordNodeTransportError", func(t *testing.T) {
+		factory := NewMockAgentClientFactory(t)
+		client := NewMockAgentClient(t)
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+			return n.ID == exitNode.ID
+		})).Return(client, nil).Once()
+		client.EXPECT().Health(mock.Anything).Return(healthyResp, nil).Once()
+		client.EXPECT().Metrics(mock.Anything).Return(metricsResp, nil).Once()
+
+		var statusUpdates []NodeStatusUpdate
+		syncer, err := NewClusterSyncer(SyncerConfig{
+			Store:         st,
+			Box:           box,
+			ClientFactory: factory,
+			Clock:         clock,
+			OnNodeStatus: func(_ context.Context, update NodeStatusUpdate) {
+				statusUpdates = append(statusUpdates, update)
+			},
+		})
+		require.NoError(t, err)
+
+		require.NoError(t, syncer.recordNodeTransportError(ctx, *exitNode, errors.New("proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline")))
+		got, err := st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline", got.LastError)
+
+		snap, err := syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name})
+		require.NoError(t, err)
+		assert.True(t, snap.Reachable)
+		assert.True(t, snap.CoreRunning)
+
+		got, err = st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Empty(t, got.LastError)
+		require.Len(t, statusUpdates, 2)
+		assert.NotEmpty(t, statusUpdates[0].LastError)
+		assert.False(t, statusUpdates[0].XrayUp)
+		assert.Empty(t, statusUpdates[1].LastError)
+		assert.True(t, statusUpdates[1].XrayUp)
+	})
+
+	t.Run("FetchNodeSnapshot clears persisted health transport error after control-plane restart", func(t *testing.T) {
+		require.NoError(t, st.UpdateNodeLastError(ctx, exitNode.ID, "proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline"))
+
+		factory := NewMockAgentClientFactory(t)
+		client := NewMockAgentClient(t)
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+			return n.ID == exitNode.ID
+		})).Return(client, nil).Once()
+		client.EXPECT().Health(mock.Anything).Return(healthyResp, nil).Once()
+		client.EXPECT().Metrics(mock.Anything).Return(metricsResp, nil).Once()
+
+		// Fresh ClusterSyncer with empty in-memory nodeState simulates a control-plane restart.
+		syncer, err := NewClusterSyncer(SyncerConfig{
+			Store:         st,
+			Box:           box,
+			ClientFactory: factory,
+			Clock:         clock,
+		})
+		require.NoError(t, err)
+
+		_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name})
+		require.NoError(t, err)
+
+		got, err := st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Empty(t, got.LastError)
+	})
+
+	t.Run("fetchNodeHealth clears its own transport error on subsequent success", func(t *testing.T) {
+		factory := NewMockAgentClientFactory(t)
+		client := NewMockAgentClient(t)
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+			return n.ID == exitNode.ID
+		})).Return(client, nil).Twice()
+		client.EXPECT().Health(mock.Anything).Return(nil, errors.New("tunnel: node reverse tunnel is offline")).Once()
+		client.EXPECT().Health(mock.Anything).Return(healthyResp, nil).Once()
+
+		syncer, err := NewClusterSyncer(SyncerConfig{
+			Store:         st,
+			Box:           box,
+			ClientFactory: factory,
+			Clock:         clock,
+		})
+		require.NoError(t, err)
+
+		_, _, err = syncer.getTelemetry().fetchNodeHealth(ctx, *exitNode, "drift")
+		require.Error(t, err)
+		got, err := st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "tunnel: node reverse tunnel is offline", got.LastError)
+
+		_, health, err := syncer.getTelemetry().fetchNodeHealth(ctx, *got, "drift")
+		require.NoError(t, err)
+		require.NotNil(t, health)
+
+		got, err = st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Empty(t, got.LastError)
+	})
+
+	t.Run("real sync/apply error is NOT clobbered even after prior transport error", func(t *testing.T) {
+		factory := NewMockAgentClientFactory(t)
+		client := NewMockAgentClient(t)
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+			return n.ID == exitNode.ID
+		})).Return(client, nil).Twice()
+		client.EXPECT().Health(mock.Anything).Return(healthyResp, nil).Twice()
+		client.EXPECT().Metrics(mock.Anything).Return(metricsResp, nil).Once()
+
+		syncer, err := NewClusterSyncer(SyncerConfig{
+			Store:         st,
+			Box:           box,
+			ClientFactory: factory,
+			Clock:         clock,
+		})
+		require.NoError(t, err)
+
+		// First record a transport error, then overwrite with a real apply error in DB.
+		require.NoError(t, syncer.recordNodeTransportError(ctx, *exitNode, errors.New("temporary dial timeout")))
+		require.NoError(t, st.UpdateNodeLastError(ctx, exitNode.ID, "agent rejected xray config: invalid inbound"))
+
+		_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name})
+		require.NoError(t, err)
+		got, err := st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "agent rejected xray config: invalid inbound", got.LastError)
+
+		_, _, err = syncer.getTelemetry().fetchNodeHealth(ctx, *got, "drift")
+		require.NoError(t, err)
+		got, err = st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "agent rejected xray config: invalid inbound", got.LastError)
+	})
+}

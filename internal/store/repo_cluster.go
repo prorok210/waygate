@@ -697,6 +697,24 @@ func (s *Store) UpdateNodeLastError(ctx context.Context, id int64, lastError str
 	return requireAffected(tag)
 }
 
+// ClearNodeLastErrorIfMatches clears last_error for a node only when its current
+// value still equals expectedLastError, without overwriting administrative or
+// runtime status columns. Returns true if a row was updated.
+func (s *Store) ClearNodeLastErrorIfMatches(ctx context.Context, id int64, expectedLastError string) (bool, error) {
+	if expectedLastError == "" {
+		return false, nil
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE nodes
+		SET last_error = '', updated_at = $1
+		WHERE id = $2 AND last_error = $3`,
+		nowUTC(), id, expectedLastError)
+	if err != nil {
+		return false, mapDBError("store: clear node last error if matches", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 // UpdateNodeRuntimeStatus updates only last_seen_at, last_core_version,
 // last_config_hash, observed_config_hash, and updated_at for a node without touching
 // last_error or administrative configuration columns.

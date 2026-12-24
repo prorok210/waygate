@@ -64,11 +64,12 @@ func (h *syncerHooks) tokenDeactivatedFn() func(token string) {
 // Lock invariant: mu is a leaf lock. Methods never perform I/O, invoke callbacks,
 // or acquire any other lock while holding mu.
 type nodeRuntimeState struct {
-	mu             sync.Mutex
-	tlsCertMgr     *NodeTLSCertManager
-	applied        map[int64]nodeAppliedConfig
-	pendingApplied map[int64]nodeAppliedConfig
-	tlsCertsDirs   map[int64]string
+	mu              sync.Mutex
+	tlsCertMgr      *NodeTLSCertManager
+	applied         map[int64]nodeAppliedConfig
+	pendingApplied  map[int64]nodeAppliedConfig
+	tlsCertsDirs    map[int64]string
+	transportErrors map[int64]string
 }
 
 func (st *nodeRuntimeState) setTLSCertManager(mgr *NodeTLSCertManager) {
@@ -171,6 +172,44 @@ func (st *nodeRuntimeState) clearApplied(nodeID int64) {
 	st.mu.Unlock()
 }
 
+func (st *nodeRuntimeState) recordTransportError(nodeID int64, msg string) {
+	if nodeID <= 0 {
+		return
+	}
+	trimmed := strings.TrimSpace(msg)
+	st.mu.Lock()
+	if trimmed == "" {
+		delete(st.transportErrors, nodeID)
+	} else {
+		if st.transportErrors == nil {
+			st.transportErrors = make(map[int64]string)
+		}
+		st.transportErrors[nodeID] = trimmed
+	}
+	st.mu.Unlock()
+}
+
+func (st *nodeRuntimeState) transportError(nodeID int64) string {
+	if nodeID <= 0 {
+		return ""
+	}
+	st.mu.Lock()
+	msg := st.transportErrors[nodeID]
+	st.mu.Unlock()
+	return msg
+}
+
+func (st *nodeRuntimeState) clearTransportError(nodeID int64, expected string) {
+	if nodeID <= 0 {
+		return
+	}
+	st.mu.Lock()
+	if expected == "" || st.transportErrors[nodeID] == expected {
+		delete(st.transportErrors, nodeID)
+	}
+	st.mu.Unlock()
+}
+
 func (st *nodeRuntimeState) evictNode(nodeID int64) {
 	if nodeID <= 0 {
 		return
@@ -179,6 +218,7 @@ func (st *nodeRuntimeState) evictNode(nodeID int64) {
 	delete(st.applied, nodeID)
 	delete(st.pendingApplied, nodeID)
 	delete(st.tlsCertsDirs, nodeID)
+	delete(st.transportErrors, nodeID)
 	st.mu.Unlock()
 }
 
@@ -193,6 +233,7 @@ func (st *nodeRuntimeState) evictByAddr(addr string) bool {
 		if cfg.agentAddr == trimmed {
 			delete(st.applied, id)
 			delete(st.tlsCertsDirs, id)
+			delete(st.transportErrors, id)
 			evicted = true
 		}
 	}

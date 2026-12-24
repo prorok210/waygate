@@ -842,6 +842,30 @@ func (s *StoreSuite) TestNodeTargetedStatusAndErrorUpdates() {
 	s.Empty(got.LastError)
 	s.Equal("hash-v2", got.LastConfigHash)
 
+	// ClearNodeLastErrorIfMatches clears only when expectedLastError matches exactly.
+	s.Require().NoError(s.store.UpdateNodeLastError(s.ctx, node.ID, "transport timeout"))
+	cleared, err := s.store.ClearNodeLastErrorIfMatches(s.ctx, node.ID, "")
+	s.Require().NoError(err)
+	s.False(cleared)
+	cleared, err = s.store.ClearNodeLastErrorIfMatches(s.ctx, node.ID, "different error")
+	s.Require().NoError(err)
+	s.False(cleared)
+	got, err = s.store.GetNodeByID(s.ctx, node.ID)
+	s.Require().NoError(err)
+	s.Equal("transport timeout", got.LastError)
+
+	cleared, err = s.store.ClearNodeLastErrorIfMatches(s.ctx, node.ID, "transport timeout")
+	s.Require().NoError(err)
+	s.True(cleared)
+	got, err = s.store.GetNodeByID(s.ctx, node.ID)
+	s.Require().NoError(err)
+	s.Empty(got.LastError)
+	s.Equal("hash-v2", got.LastConfigHash)
+
+	cleared, err = s.store.ClearNodeLastErrorIfMatches(s.ctx, 99999, "transport timeout")
+	s.Require().NoError(err)
+	s.False(cleared)
+
 	// UpdateNodeAppliedStatus and UpdateNodeStructuralHash persist last_structural_hash.
 	s.Require().NoError(s.store.UpdateNodeAppliedStatus(s.ctx, node.ID, seenAt.Add(time.Minute), "25.3.0", "hash-v3", "struct-v3", ""))
 	got, err = s.store.GetNodeByID(s.ctx, node.ID)

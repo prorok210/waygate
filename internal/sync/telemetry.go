@@ -115,6 +115,9 @@ func (t *TelemetryFetcher) fetchNodeHealth(ctx context.Context, node store.Node,
 	}
 	s.recordNodeTLSCertsDir(node.ID, health.TLSCertsDir)
 	t.maybePersistNodeInstalledCores(ctx, node, health)
+	now := s.now().UTC()
+	ver := firstNonEmpty(healthCoreVersion(health), node.LastCoreVersion, node.LastXrayVersion)
+	s.clearStaleTransportError(ctx, node, healthCoreRunning(health, normalizeNodeCoreType(node.CoreType)), &now, ver)
 	return client, health, nil
 }
 
@@ -363,6 +366,7 @@ func (t *TelemetryFetcher) buildAndPersistNodeSnapshot(
 		DetectedIPSource:    detSource,
 		HasDetectedIPs:      hasDetected,
 	})
+	s.clearStaleTransportError(ctx, *node, coreRunning, &now, ver)
 
 	traffic, activeUsers, trafficSnap, onlineIPs, err := t.collectSnapshotTrafficAndOnlineIPs(
 		ctx, node.ID, coreUnconfigured, coreRunning, spec, health, mresp, now, ts,
