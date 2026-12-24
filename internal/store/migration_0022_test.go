@@ -20,7 +20,7 @@ func TestMigration0022EventWebhooks(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 23, ver)
+	assert.Equal(t, 24, ver)
 
 	key, err := crypto.GenerateKey()
 	require.NoError(t, err)

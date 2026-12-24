@@ -1273,6 +1273,19 @@ func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 	h.do(env, http.MethodGet, "/api/v1/subscriptions/"+sidStr+"/devices", nil, sess, http.StatusOK)
 	h.do(env, http.MethodDelete, "/api/v1/subscriptions/"+sidStr+"/devices/"+strconv.FormatInt(devRes.Device.ID, 10), nil, sess, http.StatusOK)
 
+	// GET /api/v1/subscriptions/{id}/ip-history and /api/v1/users/{id}/ip-history
+	_, err = env.st.RecordSubscriptionIPObservations(context.Background(), []store.SubscriptionIPObservation{
+		{
+			XrayEmail:  subForDev.XrayEmail,
+			IP:         "198.51.100.72",
+			NodeID:     0,
+			ObservedAt: env.currentTime(),
+		},
+	})
+	require.NoError(t, err)
+	h.do(env, http.MethodGet, "/api/v1/subscriptions/"+sidStr+"/ip-history?limit=10&offset=0", nil, sess, http.StatusOK)
+	h.do(env, http.MethodGet, "/api/v1/users/"+uidStr+"/ip-history?limit=10&offset=0", nil, sess, http.StatusOK)
+
 	// DELETE /api/v1/access-groups/{id}
 	h.do(env, http.MethodDelete, "/api/v1/access-groups/"+agIDStr, nil, sess, http.StatusOK)
 

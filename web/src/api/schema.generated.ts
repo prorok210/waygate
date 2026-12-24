@@ -2340,6 +2340,26 @@ export type paths = {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/subscriptions/{id}/ip-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List persisted client IP history for a subscription
+         * @description Returns paginated client IP history entries observed for a subscription, ordered by most recently seen first. Requires `viewer+` (PAT scope: `read:subscriptions`).
+         */
+        get: operations["listSubscriptionIPHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/subscriptions/{id}/rotate-token": {
         parameters: {
             query?: never;
@@ -2520,6 +2540,26 @@ export type paths = {
          * @description Updates user account metadata or status. Disabling a user immediately removes all of their subscriptions from live Xray nodes and blocks subscription endpoints fail-closed.
          */
         patch: operations["updateUser"];
+        trace?: never;
+    };
+    "/api/v1/users/{id}/ip-history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List persisted client IP history across a user's subscriptions
+         * @description Returns paginated client IP history entries observed across all subscriptions owned by the user, ordered by most recently seen first. Requires `viewer+` (PAT scope: `read:users`).
+         */
+        get: operations["listUserIPHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/v1/webhooks": {
@@ -6461,6 +6501,29 @@ export type components = {
             singbox: string;
             /** @example https://sub.example.com/sub/example-sub-token?format=vless */
             vless: string;
+        };
+        SubscriptionIPHistoryEntryDTO: {
+            /** Format: date-time */
+            first_seen_at: string;
+            /** Format: int64 */
+            id: number;
+            /** @example 198.51.100.72 */
+            ip: string;
+            /** Format: int64 */
+            last_node_id?: number | null;
+            last_node_name?: string;
+            /** Format: date-time */
+            last_seen_at: string;
+            online: boolean;
+            /** Format: int64 */
+            seen_count: number;
+            /** Format: int64 */
+            subscription_id: number;
+            subscription_name: string;
+        };
+        SubscriptionIPHistoryListResponse: {
+            items: components["schemas"]["SubscriptionIPHistoryEntryDTO"][];
+            total: number;
         };
         SubscriptionListResponse: {
             items: components["schemas"]["SubscriptionDTO"][];
@@ -11477,6 +11540,36 @@ export interface operations {
             500: components["responses"]["InternalError"];
         };
     };
+    listSubscriptionIPHistory: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Positive numeric VPN subscription ID. */
+                id: components["parameters"]["SubscriptionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated IP history entries for the subscription. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionIPHistoryListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     rotateSubscriptionToken: {
         parameters: {
             query?: never;
@@ -11795,6 +11888,36 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
             413: components["responses"]["PayloadTooLarge"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listUserIPHistory: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                /** @description Positive numeric VPN user ID. */
+                id: components["parameters"]["UserId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Paginated IP history entries across the user's subscriptions. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SubscriptionIPHistoryListResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
         };
     };

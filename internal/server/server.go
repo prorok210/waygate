@@ -576,6 +576,7 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 
 	s.handleRoute(m, "/api/v1/users", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeUsers)
 	s.handleRoute(m, "/api/v1/users/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeUserByID)
+	s.handleRoute(m, "/api/v1/users/{id}/ip-history", readOnly, s.routeUserIPHistory)
 	s.handleRoute(m, "/api/v1/subscriptions", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeSubscriptions)
 	s.handleRoute(m, "/api/v1/subscriptions/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeSubscriptionByID)
 	s.handleRoute(m, "/api/v1/subscriptions/{id}/rotate-token", opPost, s.routeSubscriptionRotateToken)
@@ -583,6 +584,7 @@ func (s *Server) registerClusterRoutes(m *http.ServeMux) {
 	s.handleRoute(m, "/api/v1/subscriptions/bulk", opPost, s.routeSubscriptionsBulk)
 	s.handleRoute(m, "/api/v1/subscriptions/{id}/devices", readOnly, s.routeSubscriptionDevices)
 	s.handleRoute(m, "/api/v1/subscriptions/{id}/devices/{deviceId}", opDelete, s.routeSubscriptionDeviceByID)
+	s.handleRoute(m, "/api/v1/subscriptions/{id}/ip-history", readOnly, s.routeSubscriptionIPHistory)
 	s.handleRoute(m, "/api/v1/access-groups", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPost: auth.RoleOperator}, s.routeAccessGroups)
 	s.handleRoute(m, "/api/v1/access-groups/{id}", routePolicy{http.MethodGet: auth.RoleViewer, http.MethodPatch: auth.RoleOperator, http.MethodDelete: auth.RoleOperator}, s.routeAccessGroupByID)
 
