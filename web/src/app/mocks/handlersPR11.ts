@@ -17,6 +17,13 @@ let devicesState: Record<number, Schemas['SubscriptionDeviceDTO'][]> =
   structuredClone(MOCK_SUBSCRIPTION_DEVICES);
 let nextGroupId = 10;
 
+function parseMockIpHistoryPagination(requestUrl: string): { limit: number; offset: number } {
+  const url = new URL(requestUrl);
+  const limit = Math.min(200, Math.max(1, Number.parseInt(url.searchParams.get('limit') ?? '50', 10) || 50));
+  const offset = Math.max(0, Number.parseInt(url.searchParams.get('offset') ?? '0', 10) || 0);
+  return { limit, offset };
+}
+
 const MOCK_IP_HISTORY_BY_SUB: Record<number, Schemas['SubscriptionIPHistoryEntryDTO'][]> = {
   1: [
     {
@@ -152,12 +159,7 @@ export const pr11Handlers = [
     const id = parseMockId(params.id);
     const sub = MOCK_SUBSCRIPTIONS.find((s) => s.id === id);
     if (!sub) return mockNotFound('subscription');
-    const url = new URL(request.url);
-    const limit = Math.min(
-      200,
-      Math.max(1, Number.parseInt(url.searchParams.get('limit') ?? '50', 10) || 50),
-    );
-    const offset = Math.max(0, Number.parseInt(url.searchParams.get('offset') ?? '0', 10) || 0);
+    const { limit, offset } = parseMockIpHistoryPagination(request.url);
     const all = MOCK_IP_HISTORY_BY_SUB[id] ?? [];
     return HttpResponse.json({ items: all.slice(offset, offset + limit), total: all.length });
   }),
@@ -165,12 +167,7 @@ export const pr11Handlers = [
     const id = parseMockId(params.id);
     const user = MOCK_USERS.find((u) => u.id === id);
     if (!user) return mockNotFound('user');
-    const url = new URL(request.url);
-    const limit = Math.min(
-      200,
-      Math.max(1, Number.parseInt(url.searchParams.get('limit') ?? '50', 10) || 50),
-    );
-    const offset = Math.max(0, Number.parseInt(url.searchParams.get('offset') ?? '0', 10) || 0);
+    const { limit, offset } = parseMockIpHistoryPagination(request.url);
     const subIds = new Set(MOCK_SUBSCRIPTIONS.filter((s) => s.user_id === id).map((s) => s.id));
     const all = Object.entries(MOCK_IP_HISTORY_BY_SUB)
       .filter(([subId]) => subIds.has(Number(subId)))

@@ -12,6 +12,7 @@ export { useAccessGroups } from './hooks/useAccessGroups';
 export { useSubscriptionDelivery } from './hooks/useSubscriptionDelivery';
 export type { DeliveryFormatTab, UseSubscriptionDeliveryOptions } from './hooks/useSubscriptionDelivery';
 export { useSubscriptionDevices } from './hooks/useSubscriptionDevices';
+export { IP_HISTORY_PAGE_SIZE, usePaginatedIpHistory } from './hooks/usePaginatedIpHistory';
 export { useSubscriptionIpHistory } from './hooks/useSubscriptionIpHistory';
 export { useSubscriptionForm } from './hooks/useSubscriptionForm';
 export type { UseSubscriptionFormOptions } from './hooks/useSubscriptionForm';

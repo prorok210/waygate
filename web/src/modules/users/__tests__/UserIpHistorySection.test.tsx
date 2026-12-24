@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '@/i18n';
+import { createUser } from '@/test/testUtils';
 import { usersApi } from '../api/users.queries';
 import { UserIpHistorySection } from '../ui/UserIpHistorySection';
 
@@ -109,10 +110,11 @@ describe('UserIpHistorySection', () => {
         ],
       });
 
+    const user = createUser();
     renderSection(1);
     expect(await screen.findByText('198.51.100.42')).toBeInTheDocument();
     const loadMoreBtn = screen.getByRole('button', { name: 'Load more' });
-    loadMoreBtn.click();
+    await user.click(loadMoreBtn);
     expect(await screen.findByText('203.0.113.19')).toBeInTheDocument();
     expect(spy).toHaveBeenCalledTimes(2);
   });

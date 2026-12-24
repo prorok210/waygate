@@ -116,16 +116,18 @@ func (r *ipHistoryRecorder) CollectDue(snapshots []metrics.NodeSnapshot, now tim
 		}
 	}
 
-	nextActive := make(map[ipHistoryThrottleKey]struct{}, len(best))
+	keptActive := make(map[ipHistoryThrottleKey]struct{}, len(best))
 	if len(best) == 0 {
-		r.activePrev = nextActive
+		r.activePrev = keptActive
 		return nil
 	}
 
 	due := make([]store.SubscriptionIPObservation, 0, len(best))
 	for key, obs := range best {
-		nextActive[key] = struct{}{}
 		_, wasActive := r.activePrev[key]
+		if wasActive {
+			keptActive[key] = struct{}{}
+		}
 		prev, flushedBefore := r.seen[key]
 		if !flushedBefore || !wasActive || prev.lastNodeID != obs.NodeID {
 			obs.Heartbeat = false
@@ -137,7 +139,7 @@ func (r *ipHistoryRecorder) CollectDue(snapshots []metrics.NodeSnapshot, now tim
 			due = append(due, obs)
 		}
 	}
-	r.activePrev = nextActive
+	r.activePrev = keptActive
 	return due
 }
 
@@ -147,11 +149,16 @@ func (r *ipHistoryRecorder) MarkFlushed(observations []store.SubscriptionIPObser
 	}
 	nowUTC := now.UTC()
 	r.mu.Lock()
+	if r.activePrev == nil {
+		r.activePrev = make(map[ipHistoryThrottleKey]struct{}, len(observations))
+	}
 	for _, obs := range observations {
-		r.seen[ipHistoryThrottleKey{email: obs.XrayEmail, ip: obs.IP}] = ipHistoryThrottleEntry{
+		key := ipHistoryThrottleKey{email: obs.XrayEmail, ip: obs.IP}
+		r.seen[key] = ipHistoryThrottleEntry{
 			lastFlushedAt: nowUTC,
 			lastNodeID:    obs.NodeID,
 		}
+		r.activePrev[key] = struct{}{}
 	}
 	r.mu.Unlock()
 }

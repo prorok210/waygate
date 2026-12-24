@@ -80,4 +80,14 @@ func TestIPHistoryRecorderThrottlesAndTracksNodeTransitions(t *testing.T) {
 	dueReconnect := rec.CollectDue(snapsNode3Later, t0.Add(130*time.Second))
 	require.Len(t, dueReconnect, 1)
 	assert.False(t, dueReconnect[0].Heartbeat, "reconnecting after absence must be a new sighting")
+
+	// Simulate transient DB write failure (MarkFlushed skipped): the next poll cycle MUST retry
+	// the reconnect as a new sighting (Heartbeat=false) rather than dropping it.
+	dueRetry := rec.CollectDue(snapsNode3Later, t0.Add(140*time.Second))
+	require.Len(t, dueRetry, 1)
+	assert.False(t, dueRetry[0].Heartbeat, "unflushed reconnect must retry as a sighting on next cycle")
+
+	// Once persisted via MarkFlushed, subsequent polls within flushInterval are throttled.
+	rec.MarkFlushed(dueRetry, t0.Add(140*time.Second))
+	assert.Empty(t, rec.CollectDue(snapsNode3Later, t0.Add(150*time.Second)))
 }

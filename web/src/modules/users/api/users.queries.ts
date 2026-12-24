@@ -58,9 +58,4 @@ export const usersQueries = {
       queryKey: usersKeys.detail(id),
       queryFn: ({ signal }) => usersApi.get(id, { signal }),
     }),
-  ipHistory: (id: number, params?: IPHistoryListParams) =>
-    queryOptions({
-      queryKey: usersKeys.ipHistory(id, params),
-      queryFn: ({ signal }) => usersApi.ipHistory(id, params, { signal }),
-    }),
 };

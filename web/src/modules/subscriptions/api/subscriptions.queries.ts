@@ -80,9 +80,4 @@ export const subscriptionsQueries = {
       queryKey: subscriptionsKeys.links(id),
       queryFn: ({ signal }) => subscriptionsApi.links(id, { signal }),
     }),
-  ipHistory: (id: number, params?: IPHistoryListParams) =>
-    queryOptions({
-      queryKey: subscriptionsKeys.ipHistory(id, params),
-      queryFn: ({ signal }) => subscriptionsApi.ipHistory(id, params, { signal }),
-    }),
 };
