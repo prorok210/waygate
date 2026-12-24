@@ -1,0 +1,516 @@
+{
+  "components": {
+    "nodes-nodepkirevokedialog": {
+      "id": "nodes-nodepkirevokedialog",
+      "path": "./src/modules/nodes/ui/NodePkiRevokeDialog.stories.tsx",
+      "name": "NodePkiRevokeDialog",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "NodePkiRevokeDialog",
+        "exportName": "NodePkiRevokeDialog",
+        "filePath": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx",
+        "props": {
+          "open": {
+            "name": "open",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodePkiRevokeDialogProps",
+              "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodePkiRevokeDialogProps",
+                "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+              }
+            ]
+          },
+          "onOpenChange": {
+            "name": "onOpenChange",
+            "required": true,
+            "type": {
+              "name": "(open: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodePkiRevokeDialogProps",
+              "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodePkiRevokeDialogProps",
+                "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+              }
+            ]
+          },
+          "node": {
+            "name": "node",
+            "required": true,
+            "type": {
+              "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodePkiRevokeDialogProps",
+              "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodePkiRevokeDialogProps",
+                "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+              }
+            ]
+          },
+          "mtlsCert": {
+            "name": "mtlsCert",
+            "required": false,
+            "type": {
+              "name": "{ days_left?: number | undefined; not_after?: string | undefined; not_before?: string | undefined; serial?: string | undefined; status: \"expired\" | \"valid\" | \"unavailable\" | \"expiring_soon\"; subject_cn?: string | undefined; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodePkiRevokeDialogProps",
+              "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodePkiRevokeDialogProps",
+                "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+              }
+            ]
+          },
+          "reason": {
+            "name": "reason",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodePkiRevokeDialogProps",
+              "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodePkiRevokeDialogProps",
+                "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+              }
+            ]
+          },
+          "onReasonChange": {
+            "name": "onReasonChange",
+            "required": true,
+            "type": {
+              "name": "(value: string) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodePkiRevokeDialogProps",
+              "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodePkiRevokeDialogProps",
+                "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+              }
+            ]
+          },
+          "manualSerial": {
+            "name": "manualSerial",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodePkiRevokeDialogProps",
+              "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodePkiRevokeDialogProps",
+                "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+              }
+            ]
+          },
+          "onManualSerialChange": {
+            "name": "onManualSerialChange",
+            "required": true,
+            "type": {
+              "name": "(value: string) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodePkiRevokeDialogProps",
+              "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodePkiRevokeDialogProps",
+                "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+              }
+            ]
+          },
+          "error": {
+            "name": "error",
+            "required": true,
+            "type": {
+              "name": "string | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodePkiRevokeDialogProps",
+              "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodePkiRevokeDialogProps",
+                "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+              }
+            ]
+          },
+          "result": {
+            "name": "result",
+            "required": true,
+            "type": {
+              "name": "{ node_id: number; ok: boolean; revoked_at: string; serial_hex: string; sessions_closed: number; } | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodePkiRevokeDialogProps",
+              "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodePkiRevokeDialogProps",
+                "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+              }
+            ]
+          },
+          "isPending": {
+            "name": "isPending",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodePkiRevokeDialogProps",
+              "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodePkiRevokeDialogProps",
+                "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+              }
+            ]
+          },
+          "onConfirm": {
+            "name": "onConfirm",
+            "required": true,
+            "type": {
+              "name": "(hasKnownSerial: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodePkiRevokeDialogProps",
+              "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodePkiRevokeDialogProps",
+                "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+              }
+            ]
+          },
+          "onCreateJoinToken": {
+            "name": "onCreateJoinToken",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodePkiRevokeDialogProps",
+              "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodePkiRevokeDialogProps",
+                "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+              }
+            ]
+          },
+          "isGeneratingJoinToken": {
+            "name": "isGeneratingJoinToken",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "NodePkiRevokeDialogProps",
+              "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodePkiRevokeDialogProps",
+                "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+              }
+            ]
+          },
+          "reenrollError": {
+            "name": "reenrollError",
+            "required": false,
+            "type": {
+              "name": "string | null | undefined"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "null"
+            },
+            "parent": {
+              "name": "NodePkiRevokeDialogProps",
+              "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodePkiRevokeDialogProps",
+                "fileName": "src/modules/nodes/ui/NodePkiRevokeDialog.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "open": {
+          "name": "open",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onOpenChange": {
+          "name": "onOpenChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(open: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(open: boolean) => void"
+            }
+          }
+        },
+        "node": {
+          "name": "node",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }"
+            }
+          }
+        },
+        "mtlsCert": {
+          "name": "mtlsCert",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ days_left?: number | undefined; not_after?: string | undefined; not_before?: string | undefined; serial?: string | undefined; status: \"expired\" | \"valid\" | \"unavailable\" | \"expiring_soon\"; subject_cn?: string | undefined; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ days_left?: number | undefined; not_after?: string | undefined; not_before?: string | undefined; serial?: string | undefined; status: \"expired\" | \"valid\" | \"unavailable\" | \"expiring_soon\"; subject_cn?: string | undefined; }"
+            }
+          }
+        },
+        "reason": {
+          "name": "reason",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "onReasonChange": {
+          "name": "onReasonChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(value: string) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(value: string) => void"
+            }
+          }
+        },
+        "manualSerial": {
+          "name": "manualSerial",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "onManualSerialChange": {
+          "name": "onManualSerialChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(value: string) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(value: string) => void"
+            }
+          }
+        },
+        "error": {
+          "name": "error",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "string | null"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null"
+            }
+          }
+        },
+        "result": {
+          "name": "result",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ node_id: number; ok: boolean; revoked_at: string; serial_hex: string; sessions_closed: number; } | null"
+          },
+          "table": {
+            "type": {
+              "summary": "{ node_id: number; ok: boolean; revoked_at: string; serial_hex: string; sessions_closed: number; } | null"
+            }
+          }
+        },
+        "isPending": {
+          "name": "isPending",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onConfirm": {
+          "name": "onConfirm",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(hasKnownSerial: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(hasKnownSerial: boolean) => void"
+            }
+          }
+        },
+        "onCreateJoinToken": {
+          "name": "onCreateJoinToken",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "isGeneratingJoinToken": {
+          "name": "isGeneratingJoinToken",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "reenrollError": {
+          "name": "reenrollError",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "string | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "string | null | undefined"
+            }
+          }
+        }
+      }
+    }
+  }
+}
