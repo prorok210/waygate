@@ -809,6 +809,9 @@ func (s *Server) handleCumulativeMetrics(
 		s.writeEmptyTrafficMetrics(w, sys, sanitized)
 		return
 	}
+	if cm.OnlineIPError != nil {
+		s.errorLog.Printf("metrics: online IP collect failed: %s", SanitizeError(cm.OnlineIPError))
+	}
 	if !cm.Supported {
 		var statsMode string
 		if wantsBuildTags(r) {
@@ -878,6 +881,9 @@ func (s *Server) writeCommittedMetrics(
 	sys proto.SystemMetrics,
 	tm TrafficMetrics,
 ) {
+	if tm.OnlineIPError != nil {
+		s.errorLog.Printf("metrics: online IP collect failed: %s", SanitizeError(tm.OnlineIPError))
+	}
 	userTraffic := tm.UserTraffic
 	if userTraffic == nil {
 		userTraffic = []proto.UserTrafficDelta{}

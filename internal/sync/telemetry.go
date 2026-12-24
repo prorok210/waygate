@@ -667,32 +667,53 @@ func extractUserTrafficDeltas(entries []proto.UserTrafficDelta) ([]metrics.Traff
 	return traffic, len(activeSet)
 }
 
+const maxOnlineIPsPerSubscription = 16
+
 func extractUserOnlineIPs(entries []proto.UserOnlineIP, fallbackTS int64) []metrics.UserOnlineIP {
 	if len(entries) == 0 {
 		return nil
 	}
-	byEmail := make(map[string]metrics.UserOnlineIP, len(entries))
+	type userIPKey struct {
+		username string
+		ip       string
+	}
+	byKey := make(map[userIPKey]metrics.UserOnlineIP, len(entries))
 	for _, item := range entries {
 		norm, ok := normalizeUserOnlineIP(item, fallbackTS)
 		if !ok {
 			continue
 		}
-		prev, exists := byEmail[norm.Username]
-		if !exists || norm.LastSeen > prev.LastSeen || (norm.LastSeen == prev.LastSeen && norm.IP < prev.IP) {
-			byEmail[norm.Username] = norm
+		key := userIPKey{username: norm.Username, ip: norm.IP}
+		prev, exists := byKey[key]
+		if !exists || norm.LastSeen > prev.LastSeen {
+			byKey[key] = norm
 		}
 	}
-	if len(byEmail) == 0 {
+	if len(byKey) == 0 {
 		return nil
 	}
-	emails := make([]string, 0, len(byEmail))
-	for email := range byEmail {
+	grouped := make(map[string][]metrics.UserOnlineIP)
+	for _, item := range byKey {
+		grouped[item.Username] = append(grouped[item.Username], item)
+	}
+	emails := make([]string, 0, len(grouped))
+	for email := range grouped {
 		emails = append(emails, email)
 	}
 	sort.Strings(emails)
-	out := make([]metrics.UserOnlineIP, 0, len(emails))
+	out := make([]metrics.UserOnlineIP, 0, len(byKey))
 	for _, email := range emails {
-		out = append(out, byEmail[email])
+		list := grouped[email]
+		sort.Slice(list, func(i, j int) bool {
+			if list[i].LastSeen != list[j].LastSeen {
+				return list[i].LastSeen > list[j].LastSeen
+			}
+			return list[i].IP < list[j].IP
+		})
+		if len(list) > maxOnlineIPsPerSubscription {
+			list = list[:maxOnlineIPsPerSubscription]
+		}
+		out = append(out, list...)
 	}
 	return out
 }

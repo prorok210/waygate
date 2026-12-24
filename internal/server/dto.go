@@ -494,6 +494,7 @@ type UserDTO struct {
 	TotalTrafficUsedBytes    int64     `json:"total_traffic_used_bytes"`
 	TotalTrafficLimitBytes   int64     `json:"total_traffic_limit_bytes"`
 	ConnectedIP              string    `json:"connected_ip,omitempty"`
+	OnlineIPs                []string  `json:"online_ips,omitempty"`
 	CreatedAt                time.Time `json:"created_at"`
 	UpdatedAt                time.Time `json:"updated_at"`
 }
@@ -540,6 +541,7 @@ type SubscriptionDTO struct {
 	EffectiveChainIDs    []int64                `json:"effective_chain_ids"`
 	Chains               []SubscriptionChainDTO `json:"chains"`
 	ConnectedIP          string                 `json:"connected_ip,omitempty"`
+	OnlineIPs            []string               `json:"online_ips,omitempty"`
 	Note                 string                 `json:"note"`
 	CreatedAt            time.Time              `json:"created_at"`
 	UpdatedAt            time.Time              `json:"updated_at"`

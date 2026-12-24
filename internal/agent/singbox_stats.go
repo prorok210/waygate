@@ -524,6 +524,7 @@ type clashConnectionItem struct {
 	Start    string `json:"start"`
 	Upload   int64  `json:"upload"`
 	Download int64  `json:"download"`
+	Rule     string `json:"rule"`
 	Metadata struct {
 		SourceIP string `json:"sourceIP"`
 		AuthUser string `json:"authUser"`
@@ -592,6 +593,9 @@ func parseClashConnectionSamples(conns []clashConnectionItem, fallbackTS int64) 
 		if email == "" {
 			email = strings.TrimSpace(conn.Metadata.User)
 		}
+		if email == "" {
+			email = parseClashRuleAuthUser(conn.Rule)
+		}
 		if email == "" || isProtectedUserEmail(email) || validateEmail(email) != nil {
 			continue
 		}
@@ -630,35 +634,72 @@ func parseClashConnectionLastSeen(rawStart string, fallbackTS int64) int64 {
 	return lastSeen
 }
 
+// parseClashRuleAuthUser extracts a single-user auth_user=<email> token from
+// sing-box's clash_api /connections rule string (e.g.
+// "inbound=client-in-anytls-443 auth_user=alice/main#c1 => route(bal-n7)").
+// Upstream sing-box omits metadata.user/authUser from /connections JSON, so
+// per-user auth_user routing rules carry user attribution in the matched rule.
+func parseClashRuleAuthUser(rawRule string) string {
+	rule := strings.TrimSpace(rawRule)
+	if rule == "" {
+		return ""
+	}
+	if left, _, ok := strings.Cut(rule, "=>"); ok {
+		rule = left
+	}
+	for field := range strings.FieldsSeq(rule) {
+		val, ok := strings.CutPrefix(field, "auth_user=")
+		if !ok {
+			continue
+		}
+		val = strings.TrimSpace(val)
+		// Multi-user lists render as "auth_user=[u1 u2]" and cannot attribute a single user.
+		if val == "" || strings.HasPrefix(val, "[") {
+			return ""
+		}
+		return val
+	}
+	return ""
+}
+
 func aggregateClashOnlineIPsFromSamples(samples []ClashConnectionSample) []proto.UserOnlineIP {
 	if len(samples) == 0 {
 		return nil
 	}
-	byEmail := make(map[string]proto.UserOnlineIP)
+	type emailIPKey struct {
+		email string
+		ip    string
+	}
+	byKey := make(map[emailIPKey]proto.UserOnlineIP, len(samples))
 	for _, s := range samples {
-		if s.SourceIP == "" {
+		if s.Email == "" || s.SourceIP == "" {
 			continue
 		}
-		prev, exists := byEmail[s.Email]
-		if !exists || s.LastSeen > prev.LastSeen || (s.LastSeen == prev.LastSeen && s.SourceIP < prev.IP) {
-			byEmail[s.Email] = proto.UserOnlineIP{
+		key := emailIPKey{email: s.Email, ip: s.SourceIP}
+		prev, exists := byKey[key]
+		if !exists || s.LastSeen > prev.LastSeen {
+			byKey[key] = proto.UserOnlineIP{
 				Email:    s.Email,
 				IP:       s.SourceIP,
 				LastSeen: s.LastSeen,
 			}
 		}
 	}
-	if len(byEmail) == 0 {
+	if len(byKey) == 0 {
 		return nil
 	}
-	emails := make([]string, 0, len(byEmail))
-	for email := range byEmail {
+	grouped := make(map[string][]proto.UserOnlineIP)
+	for _, entry := range byKey {
+		grouped[entry.Email] = append(grouped[entry.Email], entry)
+	}
+	emails := make([]string, 0, len(grouped))
+	for email := range grouped {
 		emails = append(emails, email)
 	}
 	sort.Strings(emails)
-	out := make([]proto.UserOnlineIP, 0, len(emails))
+	out := make([]proto.UserOnlineIP, 0, len(byKey))
 	for _, email := range emails {
-		out = append(out, byEmail[email])
+		out = append(out, sortAndBoundOnlineIPs(grouped[email], maxOnlineIPsPerUser)...)
 	}
 	return out
 }
