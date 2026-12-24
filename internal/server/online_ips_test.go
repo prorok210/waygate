@@ -52,10 +52,15 @@ func TestConnectedIPTrackerSnapshotLifecycle(t *testing.T) {
 	assert.Equal(t, "2001:db8::55", tracker.ConnectedIPByEmail("carol/work"))
 	assert.Empty(t, tracker.ConnectedIPByEmail("bob/laptop"))
 	assert.Empty(t, tracker.ConnectedIPByEmail("ghost/sub"))
-	assert.Equal(t, map[string][]string{
-		"alice/main": {"203.0.113.44", "198.51.100.72"},
-		"carol/work": {"2001:db8::55"},
-	}, tracker.SnapshotOnlineIPs())
+	assert.Equal(t, map[string][]ObservedOnlineIP{
+		"alice/main": {
+			{IP: "203.0.113.44", LastSeen: 1710000200},
+			{IP: "198.51.100.72", LastSeen: 1710000100},
+		},
+		"carol/work": {
+			{IP: "2001:db8::55", LastSeen: 1710000150},
+		},
+	}, tracker.SnapshotObservedOnlineIPs())
 
 	// When the next cycle reports nodes offline / Xray down, stale entries clear immediately.
 	tracker.UpdateFromSnapshots([]metrics.NodeSnapshot{
@@ -64,7 +69,7 @@ func TestConnectedIPTrackerSnapshotLifecycle(t *testing.T) {
 	}, 1710000400)
 	assert.Empty(t, tracker.ConnectedIPByEmail("alice/main"))
 	assert.Nil(t, tracker.SnapshotConnectedIPs())
-	assert.Nil(t, tracker.SnapshotOnlineIPs())
+	assert.Nil(t, tracker.SnapshotObservedOnlineIPs())
 }
 
 func TestUsersAndSubscriptionsConnectedIPAPI(t *testing.T) {

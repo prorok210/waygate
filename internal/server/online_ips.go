@@ -95,25 +95,6 @@ func (t *ConnectedIPTracker) SnapshotConnectedIPs() map[string]string {
 	return out
 }
 
-// SnapshotOnlineIPs returns a deep copy of all currently active xray_email -> ordered IP list mappings.
-func (t *ConnectedIPTracker) SnapshotOnlineIPs() map[string][]string {
-	if t == nil {
-		return nil
-	}
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	if len(t.byEmail) == 0 {
-		return nil
-	}
-	out := make(map[string][]string, len(t.byEmail))
-	for email, ips := range t.byEmail {
-		if len(ips) > 0 {
-			out[email] = observedIPStrings(ips)
-		}
-	}
-	return out
-}
-
 // SnapshotObservedOnlineIPs returns a deep copy of active xray_email -> ordered ObservedOnlineIP mappings.
 func (t *ConnectedIPTracker) SnapshotObservedOnlineIPs() map[string][]ObservedOnlineIP {
 	if t == nil {
