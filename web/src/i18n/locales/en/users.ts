@@ -87,6 +87,7 @@ export const usersEn = {
     ipHistoryOnline: 'Online',
     ipHistorySeenCount: 'Seen {{count}}×',
     ipHistoryTimestamps: 'Last {{last}} · First {{first}}',
+    ipHistoryLoadMore: 'Load more',
     ownedSubscriptions: 'Owned Subscriptions',
     noOwnedSubsTitle: 'No subscriptions for this user',
     noOwnedSubsDesc:

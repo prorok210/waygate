@@ -107,17 +107,47 @@ func TestSubscriptionAndUserIPHistoryAPI(t *testing.T) {
 	assert.Equal(t, "phone", userHist.Items[0].SubscriptionName)
 	assert.Equal(t, "laptop", userHist.Items[1].SubscriptionName)
 
-	// 404 on unknown user/subscription, 400 on invalid pagination
+	// 404 on unknown user/subscription, 400 on invalid IDs & pagination bounds, 405 on POST, 401 unauthenticated.
+	recUnauthSub := env.doReq(http.MethodGet, "/api/v1/subscriptions/"+itoa64(subPhone.ID)+"/ip-history", nil, nil)
+	assert.Equal(t, http.StatusUnauthorized, recUnauthSub.Code)
+
+	recUnauthUser := env.doReq(http.MethodGet, "/api/v1/users/"+itoa64(alice.ID)+"/ip-history", nil, nil)
+	assert.Equal(t, http.StatusUnauthorized, recUnauthUser.Code)
+
 	recNotFoundSub := env.doReq(http.MethodGet, "/api/v1/subscriptions/999999/ip-history", nil, sess)
 	assert.Equal(t, http.StatusNotFound, recNotFoundSub.Code)
 
 	recNotFoundUser := env.doReq(http.MethodGet, "/api/v1/users/999999/ip-history", nil, sess)
 	assert.Equal(t, http.StatusNotFound, recNotFoundUser.Code)
 
-	recBadOffset := env.doReq(http.MethodGet, "/api/v1/users/"+itoa64(alice.ID)+"/ip-history?offset=-1", nil, sess)
-	assert.Equal(t, http.StatusBadRequest, recBadOffset.Code)
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodGet, "/api/v1/subscriptions/abc/ip-history", nil, sess).Code)
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodGet, "/api/v1/users/0/ip-history", nil, sess).Code)
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodGet, "/api/v1/users/"+itoa64(alice.ID)+"/ip-history?offset=-1", nil, sess).Code)
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodGet, "/api/v1/users/"+itoa64(alice.ID)+"/ip-history?limit=0", nil, sess).Code)
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodGet, "/api/v1/users/"+itoa64(alice.ID)+"/ip-history?limit=201", nil, sess).Code)
+	assert.Equal(t, http.StatusBadRequest, env.doReq(http.MethodGet, "/api/v1/subscriptions/"+itoa64(subPhone.ID)+"/ip-history?limit=bad", nil, sess).Code)
 
-	// PAT scope enforcement check
-	assert.Equal(t, auth.ScopeReadSubscriptions, patRouteScopes["/api/v1/subscriptions/{id}/ip-history"][http.MethodGet])
-	assert.Equal(t, auth.ScopeReadUsers, patRouteScopes["/api/v1/users/{id}/ip-history"][http.MethodGet])
+	assert.Equal(t, http.StatusMethodNotAllowed, env.doReq(http.MethodPost, "/api/v1/subscriptions/"+itoa64(subPhone.ID)+"/ip-history", nil, sess).Code)
+	assert.Equal(t, http.StatusMethodNotAllowed, env.doReq(http.MethodPost, "/api/v1/users/"+itoa64(alice.ID)+"/ip-history", nil, sess).Code)
+
+	// HTTP-level PAT scope enforcement: valid scope succeeds (200), wrong scope is forbidden (403).
+	rawSubPAT, _, err := env.srv.Auth().CreateAPIToken(ctx, auth.CreateAPITokenParams{
+		AdminID: env.adminID,
+		Actor:   "admin",
+		Name:    "ip-hist-sub-read",
+		Scopes:  []string{auth.ScopeReadSubscriptions},
+	})
+	require.NoError(t, err)
+	rawUserPAT, _, err := env.srv.Auth().CreateAPIToken(ctx, auth.CreateAPITokenParams{
+		AdminID: env.adminID,
+		Actor:   "admin",
+		Name:    "ip-hist-user-read",
+		Scopes:  []string{auth.ScopeReadUsers},
+	})
+	require.NoError(t, err)
+
+	assert.Equal(t, http.StatusOK, env.doBearer(http.MethodGet, "/api/v1/subscriptions/"+itoa64(subPhone.ID)+"/ip-history", rawSubPAT, nil).Code)
+	assert.Equal(t, http.StatusForbidden, env.doBearer(http.MethodGet, "/api/v1/users/"+itoa64(alice.ID)+"/ip-history", rawSubPAT, nil).Code)
+	assert.Equal(t, http.StatusOK, env.doBearer(http.MethodGet, "/api/v1/users/"+itoa64(alice.ID)+"/ip-history", rawUserPAT, nil).Code)
+	assert.Equal(t, http.StatusForbidden, env.doBearer(http.MethodGet, "/api/v1/subscriptions/"+itoa64(subPhone.ID)+"/ip-history", rawUserPAT, nil).Code)
 }

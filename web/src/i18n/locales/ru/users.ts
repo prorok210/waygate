@@ -92,6 +92,7 @@ export const usersRu = {
     ipHistoryOnline: 'Онлайн',
     ipHistorySeenCount: 'Виден {{count}}×',
     ipHistoryTimestamps: 'Последний {{last}} · Первый {{first}}',
+    ipHistoryLoadMore: 'Показать ещё',
     ownedSubscriptions: 'Подписки пользователя',
     noOwnedSubsTitle: 'У пользователя нет подписок',
     noOwnedSubsDesc: 'Создайте подписку для {{username}}, чтобы получить ссылки доставки и QR-коды.',

@@ -21,44 +21,11 @@ type SubscriptionIPHistoryEntryDTO struct {
 	Online           bool      `json:"online"`
 }
 
-type multiOnlineIPSnapshotter interface {
-	SnapshotOnlineIPs() map[string][]string
-}
-
-func (s *Server) snapshotOnlineIPSetByEmail() map[string]map[string]struct{} {
+func (s *Server) snapshotOnlineIPByEmail() map[string]string {
 	if s.connectedIPs == nil {
 		return nil
 	}
-	if multi, ok := s.connectedIPs.(multiOnlineIPSnapshotter); ok {
-		raw := multi.SnapshotOnlineIPs()
-		if len(raw) == 0 {
-			return nil
-		}
-		out := make(map[string]map[string]struct{}, len(raw))
-		for email, ips := range raw {
-			if len(ips) == 0 {
-				continue
-			}
-			set := make(map[string]struct{}, len(ips))
-			for _, ip := range ips {
-				set[ip] = struct{}{}
-			}
-			out[email] = set
-		}
-		return out
-	}
-	raw := s.connectedIPs.SnapshotConnectedIPs()
-	if len(raw) == 0 {
-		return nil
-	}
-	out := make(map[string]map[string]struct{}, len(raw))
-	for email, ip := range raw {
-		if ip == "" {
-			continue
-		}
-		out[email] = map[string]struct{}{ip: {}}
-	}
-	return out
+	return s.connectedIPs.SnapshotConnectedIPs()
 }
 
 func (s *Server) routeSubscriptionIPHistory(w http.ResponseWriter, r *http.Request) {
@@ -137,13 +104,10 @@ func parseIPHistoryPagination(w http.ResponseWriter, r *http.Request) (int, int,
 }
 
 func (s *Server) mapIPHistoryDTOs(entries []store.SubscriptionIPHistoryEntry) []SubscriptionIPHistoryEntryDTO {
-	onlineByEmail := s.snapshotOnlineIPSetByEmail()
+	onlineByEmail := s.snapshotOnlineIPByEmail()
 	items := make([]SubscriptionIPHistoryEntryDTO, 0, len(entries))
 	for _, e := range entries {
-		online := false
-		if ipSet := onlineByEmail[e.XrayEmail]; len(ipSet) > 0 {
-			_, online = ipSet[e.IP]
-		}
+		online := onlineByEmail[e.XrayEmail] == e.IP && e.IP != ""
 		items = append(items, SubscriptionIPHistoryEntryDTO{
 			ID:               e.ID,
 			SubscriptionID:   e.SubscriptionID,

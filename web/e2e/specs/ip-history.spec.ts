@@ -7,7 +7,7 @@ test.describe('Persisted subscription IP history log', () => {
     await resetState();
   });
 
-  test('persists observed client IPs across disconnect and displays them in UserDetailPage and SubscriptionDeliveryDrawer', async ({
+  test('displays live Online IP history and preserves it after disconnect in UserDetailPage and SubscriptionDeliveryDrawer', async ({
     api,
     harness,
     mockAgent,
@@ -36,20 +36,39 @@ test.describe('Persisted subscription IP history log', () => {
       userOnlineIps: [{ email: sub.xray_email, ip: '198.51.100.72', last_seen: nowSec }],
     });
 
-    // Wait for waygated collector cycle to persist the observation.
+    // Wait for waygated collector cycle to persist the live observation.
     await expect
       .poll(
         async () => {
           const hist = await api.get<Schemas['SubscriptionIPHistoryListResponse']>(
             `/api/v1/subscriptions/${sub.id}/ip-history`,
           );
-          return hist.items.map((item) => item.ip);
+          return hist.items[0]?.online === true && hist.items[0]?.ip === '198.51.100.72';
         },
         { timeout: 20_000, intervals: [400, 800, 1_000] },
       )
-      .toContain('198.51.100.72');
+      .toBe(true);
 
-    // Clear live online IPs (client disconnects) -> persisted history must survive!
+    // 1. Verify live Online badge, IP, subscription name, node name, and timestamps while connected.
+    await page.context().addCookies(api.toPlaywrightCookies());
+    await page.goto(`${harness.baseURL}/users/${user.id}`);
+
+    const userHistory = page.getByTestId('user-ip-history');
+    await expect(userHistory).toBeVisible();
+    await expect(userHistory.getByText('198.51.100.72')).toBeVisible();
+    await expect(userHistory.getByText('Online')).toBeVisible();
+    await expect(userHistory.getByText('phone')).toBeVisible();
+    await expect(userHistory.getByText(node.name)).toBeVisible();
+    await expect(userHistory.getByText(/Last .+ · First .+/)).toBeVisible();
+
+    await page.getByRole('button', { name: 'Delivery & QR' }).click();
+    const subHistory = page.getByTestId('subscription-ip-history');
+    await expect(subHistory).toBeVisible();
+    await expect(subHistory.getByText('198.51.100.72')).toBeVisible();
+    await expect(subHistory.getByText('Online')).toBeVisible();
+    await expect(subHistory.getByText(/Last .+ · First .+/)).toBeVisible();
+
+    // 2. Clear live online IPs (client disconnects) -> history persists offline without Online badge.
     await mockAgent.setOptions({ userOnlineIps: [] });
     await expect
       .poll(
@@ -57,23 +76,14 @@ test.describe('Persisted subscription IP history log', () => {
           const hist = await api.get<Schemas['SubscriptionIPHistoryListResponse']>(
             `/api/v1/subscriptions/${sub.id}/ip-history`,
           );
-          return hist.items[0]?.online ?? true;
+          return hist.items[0]?.online === false && hist.items[0]?.ip === '198.51.100.72';
         },
         { timeout: 20_000, intervals: [400, 800, 1_000] },
       )
-      .toBe(false);
+      .toBe(true);
 
-    await page.context().addCookies(api.toPlaywrightCookies());
-    await page.goto(`${harness.baseURL}/users/${user.id}`);
-
-    const userHistory = page.getByTestId('user-ip-history');
-    await expect(userHistory).toBeVisible();
+    await page.reload();
     await expect(userHistory.getByText('198.51.100.72')).toBeVisible();
-    await expect(userHistory.getByText(node.name)).toBeVisible();
-
-    await page.getByRole('button', { name: 'Delivery & QR' }).click();
-    const subHistory = page.getByTestId('subscription-ip-history');
-    await expect(subHistory).toBeVisible();
-    await expect(subHistory.getByText('198.51.100.72')).toBeVisible();
+    await expect(userHistory.getByText('Online')).toHaveCount(0);
   });
 });

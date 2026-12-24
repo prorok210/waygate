@@ -222,6 +222,7 @@ export const subscriptionsRu = {
     ipHistoryNodeLabel: 'Узел: {{node}}',
     ipHistorySeenCount: 'Виден {{count}}×',
     ipHistoryTimestamps: 'Последний {{last}} · Первый {{first}}',
+    ipHistoryLoadMore: 'Показать ещё',
   },
   accessGroups: {
     tabLabel: 'Группы доступа',

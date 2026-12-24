@@ -32,12 +32,13 @@ func TestIPHistoryRecorderThrottlesAndTracksNodeTransitions(t *testing.T) {
 	assert.Equal(t, "alice/phone", due[0].XrayEmail)
 	assert.Equal(t, "198.51.100.72", due[0].IP)
 	assert.Equal(t, int64(2), due[0].NodeID)
+	assert.False(t, due[0].Heartbeat, "first sighting must increment seen_count")
 	rec.MarkFlushed(due, t0)
 
 	// Within throttle interval on same node -> skipped.
 	assert.Empty(t, rec.CollectDue(snaps, t0.Add(30*time.Second)))
 
-	// Switching to a different node flushes immediately even inside the interval.
+	// Switching to a different node flushes immediately as a new sighting.
 	snapsNode3 := []metrics.NodeSnapshot{
 		{
 			NodeID:    3,
@@ -45,16 +46,38 @@ func TestIPHistoryRecorderThrottlesAndTracksNodeTransitions(t *testing.T) {
 			XrayUp:    true,
 			Timestamp: t0.Add(35 * time.Second).Unix(),
 			UserOnlineIPs: []metrics.UserOnlineIP{
-				{Username: "alice/phone#c1", IP: "198.51.100.72", LastSeen: t0.Add(35 * time.Second).Unix()},
+				{Username: "alice/phone#c1", IP: "198.51.100.72", LastSeen: t0.Unix()},
 			},
 		},
 	}
 	dueNode3 := rec.CollectDue(snapsNode3, t0.Add(35*time.Second))
 	require.Len(t, dueNode3, 1)
 	assert.Equal(t, int64(3), dueNode3[0].NodeID)
+	assert.False(t, dueNode3[0].Heartbeat)
+	assert.True(t, dueNode3[0].ObservedAt.Equal(t0.Add(35*time.Second)), "static sing-box conn.Start must advance to poll timestamp")
 	rec.MarkFlushed(dueNode3, t0.Add(35*time.Second))
 
-	// After flush interval elapses -> due again.
-	dueLater := rec.CollectDue(snapsNode3, t0.Add(100*time.Second))
+	// Continuous session after flush interval elapses -> heartbeat refresh (does NOT inflate seen_count).
+	snapsNode3Later := []metrics.NodeSnapshot{
+		{
+			NodeID:    3,
+			Reachable: true,
+			XrayUp:    true,
+			Timestamp: t0.Add(100 * time.Second).Unix(),
+			UserOnlineIPs: []metrics.UserOnlineIP{
+				{Username: "alice/phone#c1", IP: "198.51.100.72", LastSeen: t0.Unix()},
+			},
+		},
+	}
+	dueLater := rec.CollectDue(snapsNode3Later, t0.Add(100*time.Second))
 	require.Len(t, dueLater, 1)
+	assert.True(t, dueLater[0].Heartbeat, "continuous active session refresh must be a heartbeat")
+	assert.True(t, dueLater[0].ObservedAt.Equal(t0.Add(100*time.Second)))
+	rec.MarkFlushed(dueLater, t0.Add(100*time.Second))
+
+	// Disconnect cycle followed by reconnect -> treated as a new sighting (Heartbeat=false).
+	assert.Empty(t, rec.CollectDue(nil, t0.Add(115*time.Second)))
+	dueReconnect := rec.CollectDue(snapsNode3Later, t0.Add(130*time.Second))
+	require.Len(t, dueReconnect, 1)
+	assert.False(t, dueReconnect[0].Heartbeat, "reconnecting after absence must be a new sighting")
 }

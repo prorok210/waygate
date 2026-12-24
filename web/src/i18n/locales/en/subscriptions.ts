@@ -216,6 +216,7 @@ export const subscriptionsEn = {
     ipHistoryNodeLabel: 'Node: {{node}}',
     ipHistorySeenCount: 'Seen {{count}}×',
     ipHistoryTimestamps: 'Last {{last}} · First {{first}}',
+    ipHistoryLoadMore: 'Load more',
   },
   accessGroups: {
     tabLabel: 'Access Groups',

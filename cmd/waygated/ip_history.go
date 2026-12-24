@@ -29,12 +29,15 @@ type ipHistoryThrottleEntry struct {
 }
 
 // ipHistoryRecorder throttles repeated sightings of the same (subscription, IP, node)
-// pair before flushing batched upserts to PostgreSQL.
+// pair before flushing batched upserts to PostgreSQL. Continuous active sessions send
+// throttled Heartbeat refreshes (advancing last_seen_at without inflating seen_count),
+// while newly observed sessions or node transitions flush immediately as new sightings.
 type ipHistoryRecorder struct {
 	mu            sync.Mutex
 	flushInterval time.Duration
 	throttleTTL   time.Duration
 	seen          map[ipHistoryThrottleKey]ipHistoryThrottleEntry
+	activePrev    map[ipHistoryThrottleKey]struct{}
 }
 
 func newIPHistoryRecorder(flushInterval time.Duration) *ipHistoryRecorder {
@@ -45,6 +48,7 @@ func newIPHistoryRecorder(flushInterval time.Duration) *ipHistoryRecorder {
 		flushInterval: flushInterval,
 		throttleTTL:   max(defaultIPHistoryThrottleTTL, 5*flushInterval),
 		seen:          make(map[ipHistoryThrottleKey]ipHistoryThrottleEntry),
+		activePrev:    make(map[ipHistoryThrottleKey]struct{}),
 	}
 }
 
@@ -60,9 +64,9 @@ func collectObservedSnapshotIPs(snapshots []metrics.NodeSnapshot, nowUTC time.Ti
 }
 
 func mergeObservedSnapshotIPs(best map[ipHistoryThrottleKey]store.SubscriptionIPObservation, snap metrics.NodeSnapshot, nowUnix int64) {
-	fallbackTS := snap.Timestamp
-	if fallbackTS <= 0 {
-		fallbackTS = nowUnix
+	pollTS := snap.Timestamp
+	if pollTS <= 0 {
+		pollTS = nowUnix
 	}
 	for _, entry := range snap.UserOnlineIPs {
 		email := normalizeObservedSubscriptionEmail(entry.Username)
@@ -77,10 +81,10 @@ func mergeObservedSnapshotIPs(best map[ipHistoryThrottleKey]store.SubscriptionIP
 		if addr.IsLoopback() || addr.IsUnspecified() {
 			continue
 		}
-		ts := entry.LastSeen
-		if ts <= 0 {
-			ts = fallbackTS
-		}
+		// Use the later of entry.LastSeen and pollTS: sing-box clash_api reports
+		// static connection start time, so using pollTS keeps last_seen_at current
+		// for long-lived active sessions.
+		ts := max(entry.LastSeen, pollTS)
 		obs := store.SubscriptionIPObservation{
 			XrayEmail:  email,
 			IP:         addr.String(),
@@ -96,7 +100,7 @@ func mergeObservedSnapshotIPs(best map[ipHistoryThrottleKey]store.SubscriptionIP
 }
 
 func (r *ipHistoryRecorder) CollectDue(snapshots []metrics.NodeSnapshot, now time.Time) []store.SubscriptionIPObservation {
-	if r == nil || len(snapshots) == 0 {
+	if r == nil {
 		return nil
 	}
 	nowUTC := now.UTC()
@@ -112,17 +116,28 @@ func (r *ipHistoryRecorder) CollectDue(snapshots []metrics.NodeSnapshot, now tim
 		}
 	}
 
+	nextActive := make(map[ipHistoryThrottleKey]struct{}, len(best))
 	if len(best) == 0 {
+		r.activePrev = nextActive
 		return nil
 	}
 
 	due := make([]store.SubscriptionIPObservation, 0, len(best))
 	for key, obs := range best {
-		prev, exists := r.seen[key]
-		if !exists || prev.lastNodeID != obs.NodeID || nowUTC.Sub(prev.lastFlushedAt) >= r.flushInterval {
+		nextActive[key] = struct{}{}
+		_, wasActive := r.activePrev[key]
+		prev, flushedBefore := r.seen[key]
+		if !flushedBefore || !wasActive || prev.lastNodeID != obs.NodeID {
+			obs.Heartbeat = false
+			due = append(due, obs)
+			continue
+		}
+		if nowUTC.Sub(prev.lastFlushedAt) >= r.flushInterval {
+			obs.Heartbeat = true
 			due = append(due, obs)
 		}
 	}
+	r.activePrev = nextActive
 	return due
 }
 

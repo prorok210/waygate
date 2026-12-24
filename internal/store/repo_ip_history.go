@@ -11,11 +11,14 @@ import (
 )
 
 // SubscriptionIPObservation represents a single observed client IP sighting for a subscription xray_email.
+// When Heartbeat is true, an existing (subscription, ip) row refreshes last_seen_at / last_node_id
+// without incrementing seen_count.
 type SubscriptionIPObservation struct {
 	XrayEmail  string
 	IP         string
 	NodeID     int64
 	ObservedAt time.Time
+	Heartbeat  bool
 }
 
 // SubscriptionIPHistoryEntry represents a persisted per-subscription client IP history record.
@@ -72,7 +75,7 @@ func scanSubscriptionIPHistory(scanner pgx.Row) (SubscriptionIPHistoryEntry, err
 	return e, nil
 }
 
-func deduplicateIPObservations(observations []SubscriptionIPObservation) []SubscriptionIPObservation {
+func deduplicateIPObservations(observations []SubscriptionIPObservation) (sightings, heartbeats []SubscriptionIPObservation) {
 	type obsKey struct {
 		email string
 		ip    string
@@ -100,41 +103,52 @@ func deduplicateIPObservations(observations []SubscriptionIPObservation) []Subsc
 			IP:         addr.String(),
 			NodeID:     obs.NodeID,
 			ObservedAt: ts,
+			Heartbeat:  obs.Heartbeat,
 		}
 		key := obsKey{email: norm.XrayEmail, ip: norm.IP}
 		prev, exists := dedup[key]
-		if !exists || norm.ObservedAt.After(prev.ObservedAt) || (norm.ObservedAt.Equal(prev.ObservedAt) && norm.NodeID > prev.NodeID) {
+		if !exists {
 			dedup[key] = norm
+			continue
+		}
+		// A non-heartbeat sighting takes precedence over a heartbeat in the same batch.
+		if !norm.Heartbeat {
+			prev.Heartbeat = false
+		}
+		if norm.ObservedAt.After(prev.ObservedAt) || (norm.ObservedAt.Equal(prev.ObservedAt) && norm.NodeID > prev.NodeID) {
+			prev.ObservedAt = norm.ObservedAt
+			prev.NodeID = norm.NodeID
+		}
+		dedup[key] = prev
+	}
+	for _, obs := range dedup {
+		if obs.Heartbeat {
+			heartbeats = append(heartbeats, obs)
+		} else {
+			sightings = append(sightings, obs)
 		}
 	}
-	out := make([]SubscriptionIPObservation, 0, len(dedup))
-	for _, obs := range dedup {
-		out = append(out, obs)
-	}
-	return out
+	return sightings, heartbeats
 }
 
-// RecordSubscriptionIPObservations upserts a batch of observed client IP sightings
-// in a single UNNEST SQL statement. Unknown subscriptions are ignored cleanly, and
-// missing/deleted node IDs degrade to NULL last_node_id without failing the batch.
-func (s *Store) RecordSubscriptionIPObservations(ctx context.Context, observations []SubscriptionIPObservation) (int64, error) {
-	if len(observations) == 0 {
+func (s *Store) upsertIPObservationBatch(ctx context.Context, batch []SubscriptionIPObservation, incrementSeen bool) (int64, error) {
+	if len(batch) == 0 {
 		return 0, nil
 	}
-	dedup := deduplicateIPObservations(observations)
-	if len(dedup) == 0 {
-		return 0, nil
-	}
-
-	emails := make([]string, len(dedup))
-	ips := make([]string, len(dedup))
-	nodeIDs := make([]int64, len(dedup))
-	observedAt := make([]time.Time, len(dedup))
-	for i, obs := range dedup {
+	emails := make([]string, len(batch))
+	ips := make([]string, len(batch))
+	nodeIDs := make([]int64, len(batch))
+	observedAt := make([]time.Time, len(batch))
+	for i, obs := range batch {
 		emails[i] = obs.XrayEmail
 		ips[i] = obs.IP
 		nodeIDs[i] = obs.NodeID
 		observedAt[i] = obs.ObservedAt
+	}
+
+	seenUpdate := "subscription_ip_history.seen_count"
+	if incrementSeen {
+		seenUpdate = "subscription_ip_history.seen_count + 1"
 	}
 
 	tag, err := s.pool.Exec(ctx, `
@@ -160,7 +174,7 @@ func (s *Store) RecordSubscriptionIPObservations(ctx context.Context, observatio
 		            THEN EXCLUDED.last_node_id
 		        ELSE subscription_ip_history.last_node_id
 		    END,
-		    seen_count = subscription_ip_history.seen_count + 1`,
+		    seen_count = `+seenUpdate,
 		emails, ips, nodeIDs, observedAt,
 	)
 	if err != nil {
@@ -169,45 +183,46 @@ func (s *Store) RecordSubscriptionIPObservations(ctx context.Context, observatio
 	return tag.RowsAffected(), nil
 }
 
-// ListSubscriptionIPHistory returns paginated IP history entries for one subscription,
-// ordered by most recently seen first, along with the total matching count.
-func (s *Store) ListSubscriptionIPHistory(ctx context.Context, subID int64, limit, offset int) ([]SubscriptionIPHistoryEntry, int, error) {
-	if subID <= 0 {
-		return nil, 0, fmt.Errorf("%w: subscription_id must be > 0", ErrInvalidInput)
+// RecordSubscriptionIPObservations upserts a batch of observed client IP sightings
+// using batched UNNEST SQL statements. Unknown subscriptions are ignored cleanly, and
+// missing/deleted node IDs degrade to NULL last_node_id without failing the batch.
+func (s *Store) RecordSubscriptionIPObservations(ctx context.Context, observations []SubscriptionIPObservation) (int64, error) {
+	if len(observations) == 0 {
+		return 0, nil
 	}
+	sightings, heartbeats := deduplicateIPObservations(observations)
+	var total int64
+	if len(sightings) > 0 {
+		n, err := s.upsertIPObservationBatch(ctx, sightings, true)
+		if err != nil {
+			return total, err
+		}
+		total += n
+	}
+	if len(heartbeats) > 0 {
+		n, err := s.upsertIPObservationBatch(ctx, heartbeats, false)
+		if err != nil {
+			return total, err
+		}
+		total += n
+	}
+	return total, nil
+}
+
+func (s *Store) listIPHistoryByScope(ctx context.Context, op, countSQL, listSQL string, scopeID int64, limit, offset int) ([]SubscriptionIPHistoryEntry, int, error) {
 	limit, offset = normalizeIPHistoryPage(limit, offset)
 
 	var total int
-	if err := s.pool.QueryRow(ctx,
-		`SELECT COUNT(*)::int FROM subscription_ip_history WHERE subscription_id = $1`,
-		subID,
-	).Scan(&total); err != nil {
-		return nil, 0, mapDBError("store: count subscription ip history", err)
+	if err := s.pool.QueryRow(ctx, countSQL, scopeID).Scan(&total); err != nil {
+		return nil, 0, mapDBError("store: count "+op, err)
 	}
 	if total == 0 || offset >= total {
 		return []SubscriptionIPHistoryEntry{}, total, nil
 	}
 
-	rows, err := s.pool.Query(ctx, `
-		SELECT
-			h.id,
-			h.subscription_id,
-			s.name,
-			s.xray_email,
-			h.ip,
-			h.last_node_id,
-			COALESCE(n.name, ''),
-			h.first_seen_at,
-			h.last_seen_at,
-			h.seen_count
-		FROM subscription_ip_history h
-		JOIN subscriptions s ON s.id = h.subscription_id
-		LEFT JOIN nodes n ON n.id = h.last_node_id
-		WHERE h.subscription_id = $1
-		ORDER BY h.last_seen_at DESC, h.id DESC
-		LIMIT $2 OFFSET $3`, subID, limit, offset)
+	rows, err := s.pool.Query(ctx, listSQL, scopeID, limit, offset)
 	if err != nil {
-		return nil, 0, mapDBError("store: list subscription ip history", err)
+		return nil, 0, mapDBError("store: list "+op, err)
 	}
 	defer rows.Close()
 
@@ -215,14 +230,47 @@ func (s *Store) ListSubscriptionIPHistory(ctx context.Context, subID int64, limi
 	for rows.Next() {
 		entry, scanErr := scanSubscriptionIPHistory(rows)
 		if scanErr != nil {
-			return nil, 0, fmt.Errorf("store: scan subscription ip history: %w", scanErr)
+			return nil, 0, fmt.Errorf("store: scan %s: %w", op, scanErr)
 		}
 		items = append(items, entry)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, 0, fmt.Errorf("store: iterate subscription ip history: %w", err)
+		return nil, 0, fmt.Errorf("store: iterate %s: %w", op, err)
 	}
 	return items, total, nil
+}
+
+const subscriptionIPHistorySelectFrom = `
+	SELECT
+		h.id,
+		h.subscription_id,
+		s.name,
+		s.xray_email,
+		h.ip,
+		h.last_node_id,
+		COALESCE(n.name, ''),
+		h.first_seen_at,
+		h.last_seen_at,
+		h.seen_count
+	FROM subscription_ip_history h
+	JOIN subscriptions s ON s.id = h.subscription_id
+	LEFT JOIN nodes n ON n.id = h.last_node_id`
+
+// ListSubscriptionIPHistory returns paginated IP history entries for one subscription,
+// ordered by most recently seen first, along with the total matching count.
+func (s *Store) ListSubscriptionIPHistory(ctx context.Context, subID int64, limit, offset int) ([]SubscriptionIPHistoryEntry, int, error) {
+	if subID <= 0 {
+		return nil, 0, fmt.Errorf("%w: subscription_id must be > 0", ErrInvalidInput)
+	}
+	return s.listIPHistoryByScope(
+		ctx,
+		"subscription ip history",
+		`SELECT COUNT(*)::int FROM subscription_ip_history WHERE subscription_id = $1`,
+		subscriptionIPHistorySelectFrom+` WHERE h.subscription_id = $1 ORDER BY h.last_seen_at DESC, h.id DESC LIMIT $2 OFFSET $3`,
+		subID,
+		limit,
+		offset,
+	)
 }
 
 // ListUserIPHistory returns paginated IP history entries across all subscriptions belonging
@@ -231,57 +279,15 @@ func (s *Store) ListUserIPHistory(ctx context.Context, userID int64, limit, offs
 	if userID <= 0 {
 		return nil, 0, fmt.Errorf("%w: user_id must be > 0", ErrInvalidInput)
 	}
-	limit, offset = normalizeIPHistoryPage(limit, offset)
-
-	var total int
-	if err := s.pool.QueryRow(ctx, `
-		SELECT COUNT(*)::int
-		FROM subscription_ip_history h
-		JOIN subscriptions s ON s.id = h.subscription_id
-		WHERE s.user_id = $1`,
+	return s.listIPHistoryByScope(
+		ctx,
+		"user ip history",
+		`SELECT COUNT(*)::int FROM subscription_ip_history h JOIN subscriptions s ON s.id = h.subscription_id WHERE s.user_id = $1`,
+		subscriptionIPHistorySelectFrom+` WHERE s.user_id = $1 ORDER BY h.last_seen_at DESC, h.id DESC LIMIT $2 OFFSET $3`,
 		userID,
-	).Scan(&total); err != nil {
-		return nil, 0, mapDBError("store: count user ip history", err)
-	}
-	if total == 0 || offset >= total {
-		return []SubscriptionIPHistoryEntry{}, total, nil
-	}
-
-	rows, err := s.pool.Query(ctx, `
-		SELECT
-			h.id,
-			h.subscription_id,
-			s.name,
-			s.xray_email,
-			h.ip,
-			h.last_node_id,
-			COALESCE(n.name, ''),
-			h.first_seen_at,
-			h.last_seen_at,
-			h.seen_count
-		FROM subscription_ip_history h
-		JOIN subscriptions s ON s.id = h.subscription_id
-		LEFT JOIN nodes n ON n.id = h.last_node_id
-		WHERE s.user_id = $1
-		ORDER BY h.last_seen_at DESC, h.id DESC
-		LIMIT $2 OFFSET $3`, userID, limit, offset)
-	if err != nil {
-		return nil, 0, mapDBError("store: list user ip history", err)
-	}
-	defer rows.Close()
-
-	items := make([]SubscriptionIPHistoryEntry, 0, min(limit, total-offset))
-	for rows.Next() {
-		entry, scanErr := scanSubscriptionIPHistory(rows)
-		if scanErr != nil {
-			return nil, 0, fmt.Errorf("store: scan user ip history: %w", scanErr)
-		}
-		items = append(items, entry)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, 0, fmt.Errorf("store: iterate user ip history: %w", err)
-	}
-	return items, total, nil
+		limit,
+		offset,
+	)
 }
 
 // PruneSubscriptionIPHistory removes IP history entries whose last_seen_at is older

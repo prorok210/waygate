@@ -22,6 +22,8 @@ export { AccessGroupFormDrawer } from './ui/AccessGroupFormDrawer';
 export { AccessGroupsTab } from './ui/AccessGroupsTab';
 export { SubscriptionsBulkBar } from './ui/SubscriptionsBulkBar';
 export { SubscriptionDevicesSection } from './ui/SubscriptionDevicesSection';
+export { IpHistoryList } from './ui/IpHistoryList';
+export type { IpHistoryListLabels, IpHistoryListProps } from './ui/IpHistoryList';
 export { SubscriptionIpHistorySection } from './ui/SubscriptionIpHistorySection';
 export type { SubscriptionIpHistorySectionProps } from './ui/SubscriptionIpHistorySection';
 export { useSubscriptionColumns } from './ui/useSubscriptionColumns';

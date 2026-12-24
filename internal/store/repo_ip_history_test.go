@@ -76,6 +76,14 @@ func TestSubscriptionIPHistoryLifecycleAndPruning(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(1), affected)
 
+	// Heartbeat refresh on node2 at t2+1m -> advances last_seen_at WITHOUT incrementing seen_count.
+	t3 := t2.Add(time.Minute)
+	affected, err = st.RecordSubscriptionIPObservations(ctx, []SubscriptionIPObservation{
+		{XrayEmail: "alice/phone", IP: "198.51.100.72", NodeID: node2.ID, ObservedAt: t3, Heartbeat: true},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, int64(1), affected)
+
 	// ListSubscriptionIPHistory for phone: ordered by last_seen_at DESC.
 	phoneItems, phoneTotal, err := st.ListSubscriptionIPHistory(ctx, subPhone.ID, 10, 0)
 	require.NoError(t, err)
@@ -84,7 +92,7 @@ func TestSubscriptionIPHistoryLifecycleAndPruning(t *testing.T) {
 	assert.Equal(t, "198.51.100.72", phoneItems[0].IP)
 	assert.Equal(t, int64(2), phoneItems[0].SeenCount)
 	assert.True(t, phoneItems[0].FirstSeenAt.Equal(t0))
-	assert.True(t, phoneItems[0].LastSeenAt.Equal(t2))
+	assert.True(t, phoneItems[0].LastSeenAt.Equal(t3))
 	require.NotNil(t, phoneItems[0].LastNodeID)
 	assert.Equal(t, node2.ID, *phoneItems[0].LastNodeID)
 	assert.Equal(t, "edge-xr-2", phoneItems[0].LastNodeName)

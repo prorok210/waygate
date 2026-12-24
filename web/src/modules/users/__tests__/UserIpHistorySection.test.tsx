@@ -70,4 +70,50 @@ describe('UserIpHistorySection', () => {
       await screen.findByText('No historical client IP addresses recorded for this user yet.'),
     ).toBeInTheDocument();
   });
+
+  it('loads additional pages when total exceeds loaded items', async () => {
+    const spy = vi
+      .spyOn(usersApi, 'ipHistory')
+      .mockResolvedValueOnce({
+        total: 2,
+        items: [
+          {
+            id: 1,
+            subscription_id: 11,
+            subscription_name: 'phone',
+            ip: '198.51.100.42',
+            last_node_id: 2,
+            last_node_name: 'edge-sb-1',
+            first_seen_at: '2026-12-20T10:00:00Z',
+            last_seen_at: '2026-12-24T12:00:00Z',
+            seen_count: 1,
+            online: true,
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        total: 2,
+        items: [
+          {
+            id: 2,
+            subscription_id: 12,
+            subscription_name: 'laptop',
+            ip: '203.0.113.19',
+            last_node_id: 3,
+            last_node_name: 'edge-xr-1',
+            first_seen_at: '2026-12-18T08:00:00Z',
+            last_seen_at: '2026-12-22T09:00:00Z',
+            seen_count: 1,
+            online: false,
+          },
+        ],
+      });
+
+    renderSection(1);
+    expect(await screen.findByText('198.51.100.42')).toBeInTheDocument();
+    const loadMoreBtn = screen.getByRole('button', { name: 'Load more' });
+    loadMoreBtn.click();
+    expect(await screen.findByText('203.0.113.19')).toBeInTheDocument();
+    expect(spy).toHaveBeenCalledTimes(2);
+  });
 });
