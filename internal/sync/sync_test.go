@@ -5862,13 +5862,13 @@ func TestClusterSyncer_ClearStaleTransportErrorOnHealthRecovery(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		_, _, err = syncer.getTelemetry().fetchNodeHealth(ctx, *exitNode, "drift")
+		_, _, err = syncer.getTelemetry().fetchNodeHealth(ctx, *exitNode, healthFetchOpDrift)
 		require.Error(t, err)
 		got, err := st.GetNodeByID(ctx, exitNode.ID)
 		require.NoError(t, err)
 		assert.Equal(t, "tunnel: node reverse tunnel is offline", got.LastError)
 
-		_, health, err := syncer.getTelemetry().fetchNodeHealth(ctx, *got, "drift")
+		_, health, err := syncer.getTelemetry().fetchNodeHealth(ctx, *got, healthFetchOpDrift)
 		require.NoError(t, err)
 		require.NotNil(t, health)
 
@@ -5882,9 +5882,9 @@ func TestClusterSyncer_ClearStaleTransportErrorOnHealthRecovery(t *testing.T) {
 		client := NewMockAgentClient(t)
 		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
 			return n.ID == exitNode.ID
-		})).Return(client, nil).Times(4)
-		client.EXPECT().Health(mock.Anything).Return(healthyResp, nil).Times(3)
-		client.EXPECT().Metrics(mock.Anything).Return(metricsResp, nil).Times(2)
+		})).Return(client, nil).Times(3)
+		client.EXPECT().Health(mock.Anything).Return(healthyResp, nil).Twice()
+		client.EXPECT().Metrics(mock.Anything).Return(metricsResp, nil).Once()
 		client.EXPECT().ApplyConfig(mock.Anything, mock.Anything).Return(nil, errors.New("proto: agent request POST /agent/v1/config/apply failed: tunnel: node reverse tunnel is offline")).Once()
 
 		syncer, err := NewClusterSyncer(SyncerConfig{
@@ -5909,19 +5909,56 @@ func TestClusterSyncer_ClearStaleTransportErrorOnHealthRecovery(t *testing.T) {
 		require.NoError(t, err)
 		assert.Contains(t, got.LastError, "POST /agent/v1/config/apply", "health tick must not wipe real SyncNode apply transport error")
 
-		// 2. Reconcile-scoped fetchNodeHealth failure (even with GET /agent/v1/health error text) must NOT be cleared.
-		require.NoError(t, syncer.recordNodeTransportError(ctx, *exitNode, errors.New("proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline")))
-		_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name})
-		require.NoError(t, err)
-		got, err = st.GetNodeByID(ctx, exitNode.ID)
-		require.NoError(t, err)
-		assert.Equal(t, "proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline", got.LastError)
+		// 2. Reconcile- and runtime_info-scoped fetchNodeHealth failures must NOT be cleared,
+		// even after a simulated control-plane restart (empty in-memory nodeState).
+		reconcileFactory := NewMockAgentClientFactory(t)
+		reconcileClient := NewMockAgentClient(t)
+		reconcileFactory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+			return n.ID == exitNode.ID
+		})).Return(reconcileClient, nil).Times(3)
+		reconcileClient.EXPECT().Health(mock.Anything).Return(nil, errors.New("proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline")).Twice()
+		reconcileClient.EXPECT().Health(mock.Anything).Return(healthyResp, nil).Once()
+		reconcileClient.EXPECT().Metrics(mock.Anything).Return(metricsResp, nil).Once()
 
-		_, _, err = syncer.getTelemetry().fetchNodeHealth(ctx, *got, "drift")
+		reconcileSyncer, err := NewClusterSyncer(SyncerConfig{
+			Store:         st,
+			Box:           box,
+			ClientFactory: reconcileFactory,
+			Clock:         clock,
+		})
+		require.NoError(t, err)
+
+		_, _, err = reconcileSyncer.getTelemetry().fetchNodeHealth(ctx, *exitNode, healthFetchOpRuntimeInfo)
+		require.Error(t, err)
+		got, err = st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "sync: runtime_info: proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline", got.LastError)
+
+		_, _, err = reconcileSyncer.getTelemetry().fetchNodeHealth(ctx, *exitNode, healthFetchOpReconcile)
+		require.Error(t, err)
+		got, err = st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "sync: reconcile: proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline", got.LastError)
+
+		// Fresh ClusterSyncer (empty nodeState, simulating CP restart) must still NOT clear the reconcile error.
+		restartedSyncer, err := NewClusterSyncer(SyncerConfig{
+			Store:         st,
+			Box:           box,
+			ClientFactory: reconcileFactory,
+			Clock:         clock,
+		})
+		require.NoError(t, err)
+		_, err = restartedSyncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name})
 		require.NoError(t, err)
 		got, err = st.GetNodeByID(ctx, exitNode.ID)
 		require.NoError(t, err)
-		assert.Equal(t, "proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline", got.LastError)
+		assert.Equal(t, "sync: reconcile: proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline", got.LastError)
+
+		_, _, err = syncer.getTelemetry().fetchNodeHealth(ctx, *got, healthFetchOpDrift)
+		require.NoError(t, err)
+		got, err = st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "sync: reconcile: proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline", got.LastError)
 	})
 
 	t.Run("FetchNodeSnapshot does not clear newer error recorded while Health RPC is in flight", func(t *testing.T) {

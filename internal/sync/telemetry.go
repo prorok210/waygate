@@ -66,6 +66,14 @@ func needsSingboxBuildTagsPrime(node store.Node) bool {
 	return normalizeNodeCoreType(node.CoreType) == core.CoreTypeSingbox && singboxBuildTagsFromNode(node) == nil
 }
 
+type healthFetchOp string
+
+const (
+	healthFetchOpDrift       healthFetchOp = "drift"
+	healthFetchOpReconcile   healthFetchOp = "reconcile"
+	healthFetchOpRuntimeInfo healthFetchOp = "runtime_info"
+)
+
 func (t *TelemetryFetcher) primeNodeRuntimeInfo(ctx context.Context, node store.Node) (store.Node, bool, error) {
 	s := t.syncer
 	if s == nil || node.ID <= 0 || s.clientFactory == nil {
@@ -76,7 +84,7 @@ func (t *TelemetryFetcher) primeNodeRuntimeInfo(ctx context.Context, node store.
 	if !needCerts && !needTags {
 		return node, false, nil
 	}
-	_, health, herr := t.fetchNodeHealth(ctx, node, "runtime_info")
+	_, health, herr := t.fetchNodeHealth(ctx, node, healthFetchOpRuntimeInfo)
 	if herr != nil {
 		return node, false, herr
 	}
@@ -93,12 +101,14 @@ func (t *TelemetryFetcher) primeNodeRuntimeInfo(ctx context.Context, node store.
 	return updated, changed, nil
 }
 
-func (t *TelemetryFetcher) fetchNodeHealth(ctx context.Context, node store.Node, op string) (AgentClient, *proto.HealthResponse, error) {
+func (t *TelemetryFetcher) fetchNodeHealth(ctx context.Context, node store.Node, op healthFetchOp) (AgentClient, *proto.HealthResponse, error) {
 	s := t.syncer
 	staleCand := s.captureStaleHealthErrorCandidate(node)
-	recordErr := s.recordNodeHealthTransportError
-	if op == "reconcile" {
-		recordErr = s.recordNodeTransportError
+	recordErr := func(rctx context.Context, rnode store.Node, rerr error) error {
+		if op == healthFetchOpDrift {
+			return s.recordNodeHealthTransportError(rctx, rnode, rerr)
+		}
+		return s.recordNodeTransportError(rctx, rnode, fmt.Errorf("sync: %s: %w", op, rerr))
 	}
 	client, err := s.clientFactory.ClientForNode(node)
 	if err != nil {

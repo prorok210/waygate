@@ -67,7 +67,7 @@ func (r *Reconciler) reconcileTopoNodeWithSnapshotLocked(ctx context.Context, lo
 		return snap, warn, mutated, err
 	}
 
-	client, health, err := s.getTelemetry().fetchNodeHealth(ctx, item.node, "reconcile")
+	client, health, err := s.getTelemetry().fetchNodeHealth(ctx, item.node, healthFetchOpReconcile)
 	if err != nil {
 		return nil, "", false, err
 	}
@@ -162,7 +162,6 @@ func (r *Reconciler) reconcileHealthyTopoNodeLocked(
 
 func (r *Reconciler) recordAppliedItem(item renderedNodeConfig, fullHash string) {
 	s := r.syncer
-	s.nodeState.clearTrackedError(item.node.ID)
 	s.recordAppliedConfig(item.node.ID, nodeAppliedConfig{
 		agentAddr:       nodeEndpointKey(item.node),
 		fullHash:        fullHash,
@@ -847,7 +846,7 @@ func (r *Reconciler) ReconcileDrift(ctx context.Context) error {
 
 func (r *Reconciler) reconcileNodeDriftLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) error {
 	s := r.syncer
-	client, health, err := s.getTelemetry().fetchNodeHealth(ctx, item.node, "drift")
+	client, health, err := s.getTelemetry().fetchNodeHealth(ctx, item.node, healthFetchOpDrift)
 	if err != nil {
 		return err
 	}
@@ -1183,11 +1182,23 @@ func (r *Reconciler) pushItemWithClient(ctx context.Context, client AgentClient,
 	}
 
 	r.recordAppliedItem(item, expectedHash)
+	if err := r.persistAppliedItemStatus(ctx, item, now, ver, expectedHash, respErr); err != nil {
+		return ver, expectedHash, true, err
+	}
+	return ver, expectedHash, true, nil
+}
 
+func (r *Reconciler) persistAppliedItemStatus(
+	ctx context.Context,
+	item renderedNodeConfig,
+	now time.Time,
+	ver, expectedHash, respErr string,
+) error {
+	s := r.syncer
 	warnErr := sanitizeSyncText(respErr)
 	if err := s.store.UpdateNodeAppliedStatus(ctx, item.node.ID, now, ver, expectedHash, item.structuralHash, warnErr); err != nil {
 		wrapped := fmt.Errorf("sync: persist status for node %q: %w", item.node.Name, err)
-		return ver, expectedHash, true, &ReconcileError{
+		return &ReconcileError{
 			NodeID:   item.node.ID,
 			NodeName: item.node.Name,
 			Stage:    ReconcileStageApply,
@@ -1195,8 +1206,9 @@ func (r *Reconciler) pushItemWithClient(ctx context.Context, client AgentClient,
 			Err:      wrapped,
 		}
 	}
+	s.syncTrackedAppliedError(item.node.ID, warnErr)
 	s.emitNodeStatusFromModel(ctx, item.node, true, &now, ver, warnErr)
-	return ver, expectedHash, true, nil
+	return nil
 }
 
 func (r *Reconciler) recordRejectedApplyStatus(ctx context.Context, node store.Node, now time.Time, ver, observedHash, errMsg string) {

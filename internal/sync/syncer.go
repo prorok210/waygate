@@ -554,6 +554,14 @@ func (s *ClusterSyncer) setNodeLastError(ctx context.Context, nodeID int64, msg 
 	return err
 }
 
+func (s *ClusterSyncer) syncTrackedAppliedError(nodeID int64, persistedLastErr string) {
+	if persistedLastErr != "" && !isHealthTransportErrorText(persistedLastErr) {
+		s.nodeState.recordSyncError(nodeID, persistedLastErr)
+		return
+	}
+	s.nodeState.clearTrackedError(nodeID)
+}
+
 // recordNodeTransportError records a sync/apply/restart transport failure on a node without
 // fabricating a fresh last_seen_at timestamp or overwriting concurrent admin config columns.
 // Errors recorded here are tagged as sync errors so periodic health checks never clear them.
