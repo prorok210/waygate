@@ -95,21 +95,26 @@ func (t *TelemetryFetcher) primeNodeRuntimeInfo(ctx context.Context, node store.
 
 func (t *TelemetryFetcher) fetchNodeHealth(ctx context.Context, node store.Node, op string) (AgentClient, *proto.HealthResponse, error) {
 	s := t.syncer
+	staleCand := s.captureStaleHealthErrorCandidate(node)
+	recordErr := s.recordNodeHealthTransportError
+	if op == "reconcile" {
+		recordErr = s.recordNodeTransportError
+	}
 	client, err := s.clientFactory.ClientForNode(node)
 	if err != nil {
-		_ = s.recordNodeTransportError(ctx, node, err)
+		_ = recordErr(ctx, node, err)
 		return nil, nil, newNodeApplyError(node, ConciseTransportReason(err), err)
 	}
 	if client == nil {
 		nerr := fmt.Errorf("sync: %s client factory returned nil client for node %q", op, node.Name)
-		_ = s.recordNodeTransportError(ctx, node, nerr)
+		_ = recordErr(ctx, node, nerr)
 		return nil, nil, newNodeApplyError(node, SanitizeReconcileText(nerr.Error()), nerr)
 	}
 	healthCtx, cancelHealth := s.withAgentTimeout(ctx)
 	health, err := client.Health(healthCtx)
 	cancelHealth()
 	if err != nil {
-		_ = s.recordNodeTransportError(ctx, node, err)
+		_ = recordErr(ctx, node, err)
 		wrapped := fmt.Errorf("sync: %s health check node %q: %w", op, node.Name, err)
 		return nil, nil, newNodeApplyError(node, ConciseTransportReason(err), wrapped)
 	}
@@ -117,7 +122,7 @@ func (t *TelemetryFetcher) fetchNodeHealth(ctx context.Context, node store.Node,
 	t.maybePersistNodeInstalledCores(ctx, node, health)
 	now := s.now().UTC()
 	ver := firstNonEmpty(healthCoreVersion(health), node.LastCoreVersion, node.LastXrayVersion)
-	s.clearStaleTransportError(ctx, node, healthCoreRunning(health, normalizeNodeCoreType(node.CoreType)), &now, ver)
+	s.clearStaleHealthError(ctx, node, staleCand, healthCoreRunning(health, normalizeNodeCoreType(node.CoreType)), &now, ver)
 	return client, health, nil
 }
 
@@ -304,6 +309,7 @@ func (t *TelemetryFetcher) FetchNodeSnapshot(ctx context.Context, target metrics
 		}
 	}
 
+	staleCand := s.captureStaleHealthErrorCandidate(*node)
 	health, mresp, err := t.fetchAgentHealthAndMetrics(ctx, node, client)
 	if err != nil {
 		return metrics.NodeSnapshot{}, err
@@ -315,7 +321,7 @@ func (t *TelemetryFetcher) FetchNodeSnapshot(ctx context.Context, target metrics
 		ts = now.Unix()
 	}
 
-	return t.buildAndPersistNodeSnapshot(ctx, node, client, coreType, spec, health, mresp, now, ts)
+	return t.buildAndPersistNodeSnapshot(ctx, node, client, coreType, spec, health, mresp, staleCand, now, ts)
 }
 
 func snapshotCoreRuntimeMeta(
@@ -341,6 +347,7 @@ func (t *TelemetryFetcher) buildAndPersistNodeSnapshot(
 	spec core.CoreSpec,
 	health *proto.HealthResponse,
 	mresp *proto.MetricsResponse,
+	staleCand staleHealthError,
 	now time.Time,
 	ts int64,
 ) (metrics.NodeSnapshot, error) {
@@ -366,7 +373,7 @@ func (t *TelemetryFetcher) buildAndPersistNodeSnapshot(
 		DetectedIPSource:    detSource,
 		HasDetectedIPs:      hasDetected,
 	})
-	s.clearStaleTransportError(ctx, *node, coreRunning, &now, ver)
+	s.clearStaleHealthError(ctx, *node, staleCand, coreRunning, &now, ver)
 
 	traffic, activeUsers, trafficSnap, onlineIPs, err := t.collectSnapshotTrafficAndOnlineIPs(
 		ctx, node.ID, coreUnconfigured, coreRunning, spec, health, mresp, now, ts,

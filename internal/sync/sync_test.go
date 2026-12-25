@@ -5729,6 +5729,11 @@ func TestIsHealthTransportErrorText(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "health decode error",
+			msg:  "proto: decode GET /agent/v1/health response: unexpected EOF",
+			want: true,
+		},
+		{
 			name: "apply config transport error is not health error",
 			msg:  "proto: agent request POST /agent/v1/core/apply failed: tunnel: node reverse tunnel is offline",
 			want: false,
@@ -5771,7 +5776,7 @@ func TestClusterSyncer_ClearStaleTransportErrorOnHealthRecovery(t *testing.T) {
 		Timestamp: now.Unix(),
 	}
 
-	t.Run("FetchNodeSnapshot clears error recorded by recordNodeTransportError", func(t *testing.T) {
+	t.Run("FetchNodeSnapshot clears error recorded by recordNodeHealthTransportError", func(t *testing.T) {
 		factory := NewMockAgentClientFactory(t)
 		client := NewMockAgentClient(t)
 		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
@@ -5792,7 +5797,7 @@ func TestClusterSyncer_ClearStaleTransportErrorOnHealthRecovery(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		require.NoError(t, syncer.recordNodeTransportError(ctx, *exitNode, errors.New("proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline")))
+		require.NoError(t, syncer.recordNodeHealthTransportError(ctx, *exitNode, errors.New("proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline")))
 		got, err := st.GetNodeByID(ctx, exitNode.ID)
 		require.NoError(t, err)
 		assert.Equal(t, "proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline", got.LastError)
@@ -5877,9 +5882,10 @@ func TestClusterSyncer_ClearStaleTransportErrorOnHealthRecovery(t *testing.T) {
 		client := NewMockAgentClient(t)
 		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
 			return n.ID == exitNode.ID
-		})).Return(client, nil).Twice()
-		client.EXPECT().Health(mock.Anything).Return(healthyResp, nil).Twice()
-		client.EXPECT().Metrics(mock.Anything).Return(metricsResp, nil).Once()
+		})).Return(client, nil).Times(4)
+		client.EXPECT().Health(mock.Anything).Return(healthyResp, nil).Times(3)
+		client.EXPECT().Metrics(mock.Anything).Return(metricsResp, nil).Times(2)
+		client.EXPECT().ApplyConfig(mock.Anything, mock.Anything).Return(nil, errors.New("proto: agent request POST /agent/v1/config/apply failed: tunnel: node reverse tunnel is offline")).Once()
 
 		syncer, err := NewClusterSyncer(SyncerConfig{
 			Store:         st,
@@ -5889,20 +5895,66 @@ func TestClusterSyncer_ClearStaleTransportErrorOnHealthRecovery(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		// First record a transport error, then overwrite with a real apply error in DB.
-		require.NoError(t, syncer.recordNodeTransportError(ctx, *exitNode, errors.New("temporary dial timeout")))
-		require.NoError(t, st.UpdateNodeLastError(ctx, exitNode.ID, "agent rejected xray config: invalid inbound"))
+		// 1. Real failing SyncNode (hits recordNodeTransportError inside reconciler) must NOT be cleared on health recovery.
+		require.NoError(t, syncer.recordNodeHealthTransportError(ctx, *exitNode, errors.New("proto: agent request GET /agent/v1/health failed: temporary timeout")))
+		_, err = syncer.SyncNode(ctx, exitNode.ID)
+		require.Error(t, err)
+		got, err := st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Contains(t, got.LastError, "POST /agent/v1/config/apply")
 
 		_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name})
 		require.NoError(t, err)
-		got, err := st.GetNodeByID(ctx, exitNode.ID)
+		got, err = st.GetNodeByID(ctx, exitNode.ID)
 		require.NoError(t, err)
-		assert.Equal(t, "agent rejected xray config: invalid inbound", got.LastError)
+		assert.Contains(t, got.LastError, "POST /agent/v1/config/apply", "health tick must not wipe real SyncNode apply transport error")
+
+		// 2. Reconcile-scoped fetchNodeHealth failure (even with GET /agent/v1/health error text) must NOT be cleared.
+		require.NoError(t, syncer.recordNodeTransportError(ctx, *exitNode, errors.New("proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline")))
+		_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name})
+		require.NoError(t, err)
+		got, err = st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline", got.LastError)
 
 		_, _, err = syncer.getTelemetry().fetchNodeHealth(ctx, *got, "drift")
 		require.NoError(t, err)
 		got, err = st.GetNodeByID(ctx, exitNode.ID)
 		require.NoError(t, err)
-		assert.Equal(t, "agent rejected xray config: invalid inbound", got.LastError)
+		assert.Equal(t, "proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline", got.LastError)
+	})
+
+	t.Run("FetchNodeSnapshot does not clear newer error recorded while Health RPC is in flight", func(t *testing.T) {
+		require.NoError(t, st.UpdateNodeLastError(ctx, exitNode.ID, ""))
+
+		factory := NewMockAgentClientFactory(t)
+		client := NewMockAgentClient(t)
+		var syncer *ClusterSyncer
+
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+			return n.ID == exitNode.ID
+		})).Return(client, nil).Once()
+		client.EXPECT().Health(mock.Anything).RunAndReturn(func(hctx context.Context) (*proto.HealthResponse, error) {
+			// Concurrent health error recorded while this Health RPC is in flight must not be cleared by this snapshot.
+			require.NoError(t, syncer.recordNodeHealthTransportError(hctx, *exitNode, errors.New("concurrent tunnel drop")))
+			return healthyResp, nil
+		}).Once()
+		client.EXPECT().Metrics(mock.Anything).Return(metricsResp, nil).Once()
+
+		var err error
+		syncer, err = NewClusterSyncer(SyncerConfig{
+			Store:         st,
+			Box:           box,
+			ClientFactory: factory,
+			Clock:         clock,
+		})
+		require.NoError(t, err)
+
+		_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name})
+		require.NoError(t, err)
+
+		got, err := st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "concurrent tunnel drop", got.LastError)
 	})
 }
