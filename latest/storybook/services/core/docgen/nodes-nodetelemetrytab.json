@@ -29,6 +29,25 @@
               }
             ]
           },
+          "hostInfo": {
+            "name": "hostInfo",
+            "required": false,
+            "type": {
+              "name": "{ arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; detected_ipv4?: string | undefined; detected_ipv6?: string | undefined; ... 11 more ...; uptime_sec: number; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeTelemetryTabProps",
+              "fileName": "src/modules/nodes/ui/NodeTelemetryTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeTelemetryTabProps",
+                "fileName": "src/modules/nodes/ui/NodeTelemetryTab.tsx"
+              }
+            ]
+          },
           "points": {
             "name": "points",
             "required": true,
@@ -177,6 +196,20 @@
           "table": {
             "type": {
               "summary": "{ chains: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }[]; ... 5 more ...; xray_status: { ...; }; }"
+            }
+          }
+        },
+        "hostInfo": {
+          "name": "hostInfo",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; detected_ipv4?: string | undefined; detected_ipv6?: string | undefined; ... 11 more ...; uptime_sec: number; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ arch: string; connections: { tcp: number; tcp_time_wait?: number | undefined; total: number; udp: number; }; cpu: { cores: number; model: string; }; detected_ipv4?: string | undefined; detected_ipv6?: string | undefined; ... 11 more ...; uptime_sec: number; }"
             }
           }
         },

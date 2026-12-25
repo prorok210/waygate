@@ -9,7 +9,7 @@
         "users-userstoolbar--default": {
           "id": "users-userstoolbar--default",
           "name": "Default",
-          "snippet": "const Default = () => (\n  <UsersToolbar\n    searchText=\"\"\n    statusFilter=\"\"\n    pageSize={25}\n    onSearchChange={fn()}\n    onStatusFilterChange={fn()}\n    onPageSizeChange={fn()}\n  />\n);",
+          "snippet": "const Default = () => (\n  <UsersToolbar\n    searchText=\"\"\n    statusFilter=\"\"\n    onSearchChange={fn()}\n    onStatusFilterChange={fn()}\n  />\n);",
           "template": [
             "const Default = () => (\n  <UsersToolbar",
             {
@@ -26,12 +26,6 @@
             },
             {
               "kind": "attr",
-              "arg": "pageSize",
-              "text": "\n    pageSize={25}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onSearchChange",
               "text": "\n    onSearchChange={fn()}",
               "space": "\n    "
@@ -43,21 +37,13 @@
               "space": "\n    "
             },
             {
-              "kind": "attr",
-              "arg": "onPageSizeChange",
-              "text": "\n    onPageSizeChange={fn()}",
-              "space": "\n    "
-            },
-            {
               "kind": "attrs",
               "spread": true,
               "except": [
                 "searchText",
                 "statusFilter",
-                "pageSize",
                 "onSearchChange",
-                "onStatusFilterChange",
-                "onPageSizeChange"
+                "onStatusFilterChange"
               ],
               "separator": "\n    ",
               "text": "",
@@ -69,7 +55,7 @@
         "users-userstoolbar--active-filter-and-long-query": {
           "id": "users-userstoolbar--active-filter-and-long-query",
           "name": "Active Filter And Long Query",
-          "snippet": "const ActiveFilterAndLongQuery = () => (\n  <UsersToolbar\n    searchText=\"engineering-corporate-user-long-display-name-filter@example.com\"\n    statusFilter=\"active\"\n    pageSize={100}\n    onSearchChange={fn()}\n    onStatusFilterChange={fn()}\n    onPageSizeChange={fn()}\n  />\n);",
+          "snippet": "const ActiveFilterAndLongQuery = () => (\n  <UsersToolbar\n    searchText=\"engineering-corporate-user-long-display-name-filter@example.com\"\n    statusFilter=\"active\"\n    onSearchChange={fn()}\n    onStatusFilterChange={fn()}\n  />\n);",
           "template": [
             "const ActiveFilterAndLongQuery = () => (\n  <UsersToolbar",
             {
@@ -86,12 +72,6 @@
             },
             {
               "kind": "attr",
-              "arg": "pageSize",
-              "text": "\n    pageSize={100}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onSearchChange",
               "text": "\n    onSearchChange={fn()}",
               "space": "\n    "
@@ -103,21 +83,13 @@
               "space": "\n    "
             },
             {
-              "kind": "attr",
-              "arg": "onPageSizeChange",
-              "text": "\n    onPageSizeChange={fn()}",
-              "space": "\n    "
-            },
-            {
               "kind": "attrs",
               "spread": true,
               "except": [
                 "searchText",
                 "statusFilter",
-                "pageSize",
                 "onSearchChange",
-                "onStatusFilterChange",
-                "onPageSizeChange"
+                "onStatusFilterChange"
               ],
               "separator": "\n    ",
               "text": "",
@@ -129,7 +101,7 @@
         "users-userstoolbar--mobile-viewport": {
           "id": "users-userstoolbar--mobile-viewport",
           "name": "Mobile Viewport",
-          "snippet": "const MobileViewport = () => (\n  <UsersToolbar\n    searchText=\"\"\n    statusFilter=\"\"\n    pageSize={25}\n    onSearchChange={fn()}\n    onStatusFilterChange={fn()}\n    onPageSizeChange={fn()}\n  />\n);",
+          "snippet": "const MobileViewport = () => (\n  <UsersToolbar\n    searchText=\"\"\n    statusFilter=\"\"\n    onSearchChange={fn()}\n    onStatusFilterChange={fn()}\n  />\n);",
           "template": [
             "const MobileViewport = () => (\n  <UsersToolbar",
             {
@@ -146,12 +118,6 @@
             },
             {
               "kind": "attr",
-              "arg": "pageSize",
-              "text": "\n    pageSize={25}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onSearchChange",
               "text": "\n    onSearchChange={fn()}",
               "space": "\n    "
@@ -163,21 +129,13 @@
               "space": "\n    "
             },
             {
-              "kind": "attr",
-              "arg": "onPageSizeChange",
-              "text": "\n    onPageSizeChange={fn()}",
-              "space": "\n    "
-            },
-            {
               "kind": "attrs",
               "spread": true,
               "except": [
                 "searchText",
                 "statusFilter",
-                "pageSize",
                 "onSearchChange",
-                "onStatusFilterChange",
-                "onPageSizeChange"
+                "onStatusFilterChange"
               ],
               "separator": "\n    ",
               "text": "",
@@ -189,7 +147,7 @@
         "users-userstoolbar--russian-locale": {
           "id": "users-userstoolbar--russian-locale",
           "name": "Russian Locale",
-          "snippet": "const RussianLocale = () => (\n  <UsersToolbar\n    searchText=\"\"\n    statusFilter=\"\"\n    pageSize={25}\n    onSearchChange={fn()}\n    onStatusFilterChange={fn()}\n    onPageSizeChange={fn()}\n  />\n);",
+          "snippet": "const RussianLocale = () => (\n  <UsersToolbar\n    searchText=\"\"\n    statusFilter=\"\"\n    onSearchChange={fn()}\n    onStatusFilterChange={fn()}\n  />\n);",
           "template": [
             "const RussianLocale = () => (\n  <UsersToolbar",
             {
@@ -206,12 +164,6 @@
             },
             {
               "kind": "attr",
-              "arg": "pageSize",
-              "text": "\n    pageSize={25}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onSearchChange",
               "text": "\n    onSearchChange={fn()}",
               "space": "\n    "
@@ -223,21 +175,13 @@
               "space": "\n    "
             },
             {
-              "kind": "attr",
-              "arg": "onPageSizeChange",
-              "text": "\n    onPageSizeChange={fn()}",
-              "space": "\n    "
-            },
-            {
               "kind": "attrs",
               "spread": true,
               "except": [
                 "searchText",
                 "statusFilter",
-                "pageSize",
                 "onSearchChange",
-                "onStatusFilterChange",
-                "onPageSizeChange"
+                "onStatusFilterChange"
               ],
               "separator": "\n    ",
               "text": "",

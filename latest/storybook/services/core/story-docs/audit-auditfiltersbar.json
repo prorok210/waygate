@@ -9,7 +9,7 @@
         "audit-auditfiltersbar--default-all": {
           "id": "audit-auditfiltersbar--default-all",
           "name": "Default All",
-          "snippet": "const DefaultAll = () => (\n  <AuditFiltersBar\n    draftActor=\"\"\n    draftAction=\"\"\n    draftTargetKind=\"\"\n    draftTargetId=\"\"\n    pageSize={50}\n    isFiltered={false}\n    onDraftActorChange={fn()}\n    onDraftActionChange={fn()}\n    onDraftTargetKindChange={fn()}\n    onDraftTargetIdChange={fn()}\n    onPageSizeChange={fn()}\n    onApply={fn((e) => e.preventDefault())}\n    onClear={fn()}\n  />\n);",
+          "snippet": "const DefaultAll = () => (\n  <AuditFiltersBar\n    draftActor=\"\"\n    draftAction=\"\"\n    draftTargetKind=\"\"\n    draftTargetId=\"\"\n    isFiltered={false}\n    onDraftActorChange={fn()}\n    onDraftActionChange={fn()}\n    onDraftTargetKindChange={fn()}\n    onDraftTargetIdChange={fn()}\n    onApply={fn((e) => e.preventDefault())}\n    onClear={fn()}\n  />\n);",
           "template": [
             "const DefaultAll = () => (\n  <AuditFiltersBar",
             {
@@ -34,12 +34,6 @@
               "kind": "attr",
               "arg": "draftTargetId",
               "text": "\n    draftTargetId=\"\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "pageSize",
-              "text": "\n    pageSize={50}",
               "space": "\n    "
             },
             {
@@ -74,12 +68,6 @@
             },
             {
               "kind": "attr",
-              "arg": "onPageSizeChange",
-              "text": "\n    onPageSizeChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onApply",
               "text": "\n    onApply={fn((e) => e.preventDefault())}",
               "space": "\n    "
@@ -98,13 +86,11 @@
                 "draftAction",
                 "draftTargetKind",
                 "draftTargetId",
-                "pageSize",
                 "isFiltered",
                 "onDraftActorChange",
                 "onDraftActionChange",
                 "onDraftTargetKindChange",
                 "onDraftTargetIdChange",
-                "onPageSizeChange",
                 "onApply",
                 "onClear"
               ],
@@ -118,7 +104,7 @@
         "audit-auditfiltersbar--active-selection": {
           "id": "audit-auditfiltersbar--active-selection",
           "name": "Active Selection",
-          "snippet": "const ActiveSelection = () => (\n  <AuditFiltersBar\n    draftActor=\"admin-ops\"\n    draftAction=\"node.update\"\n    draftTargetKind=\"node\"\n    draftTargetId=\"1\"\n    pageSize={50}\n    isFiltered\n    onDraftActorChange={fn()}\n    onDraftActionChange={fn()}\n    onDraftTargetKindChange={fn()}\n    onDraftTargetIdChange={fn()}\n    onPageSizeChange={fn()}\n    onApply={fn((e) => e.preventDefault())}\n    onClear={fn()}\n  />\n);",
+          "snippet": "const ActiveSelection = () => (\n  <AuditFiltersBar\n    draftActor=\"admin-ops\"\n    draftAction=\"node.update\"\n    draftTargetKind=\"node\"\n    draftTargetId=\"1\"\n    isFiltered\n    onDraftActorChange={fn()}\n    onDraftActionChange={fn()}\n    onDraftTargetKindChange={fn()}\n    onDraftTargetIdChange={fn()}\n    onApply={fn((e) => e.preventDefault())}\n    onClear={fn()}\n  />\n);",
           "template": [
             "const ActiveSelection = () => (\n  <AuditFiltersBar",
             {
@@ -143,12 +129,6 @@
               "kind": "attr",
               "arg": "draftTargetId",
               "text": "\n    draftTargetId=\"1\"",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
-              "arg": "pageSize",
-              "text": "\n    pageSize={50}",
               "space": "\n    "
             },
             {
@@ -183,12 +163,6 @@
             },
             {
               "kind": "attr",
-              "arg": "onPageSizeChange",
-              "text": "\n    onPageSizeChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onApply",
               "text": "\n    onApply={fn((e) => e.preventDefault())}",
               "space": "\n    "
@@ -207,13 +181,11 @@
                 "draftAction",
                 "draftTargetKind",
                 "draftTargetId",
-                "pageSize",
                 "isFiltered",
                 "onDraftActorChange",
                 "onDraftActionChange",
                 "onDraftTargetKindChange",
                 "onDraftTargetIdChange",
-                "onPageSizeChange",
                 "onApply",
                 "onClear"
               ],
@@ -227,7 +199,7 @@
         "audit-auditfiltersbar--russian-locale": {
           "id": "audit-auditfiltersbar--russian-locale",
           "name": "Russian Locale",
-          "snippet": "const RussianLocale = () => (\n  <AuditFiltersBar\n    draftActor=\"\"\n    draftAction=\"\"\n    draftTargetKind=\"\"\n    draftTargetId=\"\"\n    pageSize={50}\n    isFiltered={false}\n    onDraftActorChange={fn()}\n    onDraftActionChange={fn()}\n    onDraftTargetKindChange={fn()}\n    onDraftTargetIdChange={fn()}\n    onPageSizeChange={fn()}\n    onApply={fn((e) => e.preventDefault())}\n    onClear={fn()}\n  />\n);",
+          "snippet": "const RussianLocale = () => (\n  <AuditFiltersBar\n    draftActor=\"\"\n    draftAction=\"\"\n    draftTargetKind=\"\"\n    draftTargetId=\"\"\n    isFiltered={false}\n    onDraftActorChange={fn()}\n    onDraftActionChange={fn()}\n    onDraftTargetKindChange={fn()}\n    onDraftTargetIdChange={fn()}\n    onApply={fn((e) => e.preventDefault())}\n    onClear={fn()}\n  />\n);",
           "template": [
             "const RussianLocale = () => (\n  <AuditFiltersBar",
             {
@@ -256,12 +228,6 @@
             },
             {
               "kind": "attr",
-              "arg": "pageSize",
-              "text": "\n    pageSize={50}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "isFiltered",
               "text": "\n    isFiltered={false}",
               "space": "\n    "
@@ -292,12 +258,6 @@
             },
             {
               "kind": "attr",
-              "arg": "onPageSizeChange",
-              "text": "\n    onPageSizeChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onApply",
               "text": "\n    onApply={fn((e) => e.preventDefault())}",
               "space": "\n    "
@@ -316,13 +276,11 @@
                 "draftAction",
                 "draftTargetKind",
                 "draftTargetId",
-                "pageSize",
                 "isFiltered",
                 "onDraftActorChange",
                 "onDraftActionChange",
                 "onDraftTargetKindChange",
                 "onDraftTargetIdChange",
-                "onPageSizeChange",
                 "onApply",
                 "onClear"
               ],
@@ -336,7 +294,7 @@
         "audit-auditfiltersbar--mobile-viewport": {
           "id": "audit-auditfiltersbar--mobile-viewport",
           "name": "Mobile Viewport",
-          "snippet": "const MobileViewport = () => (\n  <AuditFiltersBar\n    draftActor=\"\"\n    draftAction=\"\"\n    draftTargetKind=\"\"\n    draftTargetId=\"\"\n    pageSize={50}\n    isFiltered={false}\n    onDraftActorChange={fn()}\n    onDraftActionChange={fn()}\n    onDraftTargetKindChange={fn()}\n    onDraftTargetIdChange={fn()}\n    onPageSizeChange={fn()}\n    onApply={fn((e) => e.preventDefault())}\n    onClear={fn()}\n  />\n);",
+          "snippet": "const MobileViewport = () => (\n  <AuditFiltersBar\n    draftActor=\"\"\n    draftAction=\"\"\n    draftTargetKind=\"\"\n    draftTargetId=\"\"\n    isFiltered={false}\n    onDraftActorChange={fn()}\n    onDraftActionChange={fn()}\n    onDraftTargetKindChange={fn()}\n    onDraftTargetIdChange={fn()}\n    onApply={fn((e) => e.preventDefault())}\n    onClear={fn()}\n  />\n);",
           "template": [
             "const MobileViewport = () => (\n  <AuditFiltersBar",
             {
@@ -365,12 +323,6 @@
             },
             {
               "kind": "attr",
-              "arg": "pageSize",
-              "text": "\n    pageSize={50}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "isFiltered",
               "text": "\n    isFiltered={false}",
               "space": "\n    "
@@ -401,12 +353,6 @@
             },
             {
               "kind": "attr",
-              "arg": "onPageSizeChange",
-              "text": "\n    onPageSizeChange={fn()}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onApply",
               "text": "\n    onApply={fn((e) => e.preventDefault())}",
               "space": "\n    "
@@ -425,13 +371,11 @@
                 "draftAction",
                 "draftTargetKind",
                 "draftTargetId",
-                "pageSize",
                 "isFiltered",
                 "onDraftActorChange",
                 "onDraftActionChange",
                 "onDraftTargetKindChange",
                 "onDraftTargetIdChange",
-                "onPageSizeChange",
                 "onApply",
                 "onClear"
               ],

@@ -107,25 +107,6 @@
               }
             ]
           },
-          "pageSize": {
-            "name": "pageSize",
-            "required": true,
-            "type": {
-              "name": "number"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "SubscriptionsToolbarProps",
-              "fileName": "src/modules/subscriptions/ui/SubscriptionsToolbar.tsx"
-            },
-            "declarations": [
-              {
-                "name": "SubscriptionsToolbarProps",
-                "fileName": "src/modules/subscriptions/ui/SubscriptionsToolbar.tsx"
-              }
-            ]
-          },
           "onSearchChange": {
             "name": "onSearchChange",
             "required": true,
@@ -169,25 +150,6 @@
             "required": true,
             "type": {
               "name": "(val: SubscriptionStatusFilter) => void"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "SubscriptionsToolbarProps",
-              "fileName": "src/modules/subscriptions/ui/SubscriptionsToolbar.tsx"
-            },
-            "declarations": [
-              {
-                "name": "SubscriptionsToolbarProps",
-                "fileName": "src/modules/subscriptions/ui/SubscriptionsToolbar.tsx"
-              }
-            ]
-          },
-          "onPageSizeChange": {
-            "name": "onPageSizeChange",
-            "required": true,
-            "type": {
-              "name": "(nextSize: number) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -270,19 +232,6 @@
             }
           }
         },
-        "pageSize": {
-          "name": "pageSize",
-          "description": "",
-          "type": {
-            "required": true,
-            "name": "number"
-          },
-          "table": {
-            "type": {
-              "summary": "number"
-            }
-          }
-        },
         "onSearchChange": {
           "name": "onSearchChange",
           "description": "",
@@ -322,20 +271,6 @@
           "table": {
             "type": {
               "summary": "(val: SubscriptionStatusFilter) => void"
-            }
-          }
-        },
-        "onPageSizeChange": {
-          "name": "onPageSizeChange",
-          "description": "",
-          "type": {
-            "required": true,
-            "name": "function",
-            "value": "(nextSize: number) => void"
-          },
-          "table": {
-            "type": {
-              "summary": "(nextSize: number) => void"
             }
           }
         }

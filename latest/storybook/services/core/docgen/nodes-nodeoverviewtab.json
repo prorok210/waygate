@@ -187,46 +187,6 @@
               }
             ]
           },
-          "canRevokeCert": {
-            "name": "canRevokeCert",
-            "required": false,
-            "type": {
-              "name": "boolean"
-            },
-            "description": "",
-            "defaultValue": {
-              "value": "false"
-            },
-            "parent": {
-              "name": "NodeOverviewTabProps",
-              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
-            },
-            "declarations": [
-              {
-                "name": "NodeOverviewTabProps",
-                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
-              }
-            ]
-          },
-          "onRevokeCert": {
-            "name": "onRevokeCert",
-            "required": false,
-            "type": {
-              "name": "() => void"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "NodeOverviewTabProps",
-              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
-            },
-            "declarations": [
-              {
-                "name": "NodeOverviewTabProps",
-                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
-              }
-            ]
-          },
           "canMutate": {
             "name": "canMutate",
             "required": false,
@@ -369,36 +329,6 @@
         },
         "onRefreshHostInfo": {
           "name": "onRefreshHostInfo",
-          "description": "",
-          "type": {
-            "required": false,
-            "name": "function",
-            "value": "() => void"
-          },
-          "table": {
-            "type": {
-              "summary": "() => void"
-            }
-          }
-        },
-        "canRevokeCert": {
-          "name": "canRevokeCert",
-          "description": "",
-          "type": {
-            "required": false,
-            "name": "boolean"
-          },
-          "table": {
-            "type": {
-              "summary": "boolean"
-            },
-            "defaultValue": {
-              "summary": "false"
-            }
-          }
-        },
-        "onRevokeCert": {
-          "name": "onRevokeCert",
           "description": "",
           "type": {
             "required": false,

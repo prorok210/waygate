@@ -119,6 +119,36 @@
               }
             ]
           },
+          "size": {
+            "name": "size",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"sm\" | \"md\"",
+              "value": [
+                {
+                  "value": "\"sm\""
+                },
+                {
+                  "value": "\"md\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'md'"
+            },
+            "parent": {
+              "name": "TabsProps",
+              "fileName": "src/common/ui/Tabs.tsx"
+            },
+            "declarations": [
+              {
+                "name": "TabsProps",
+                "fileName": "src/common/ui/Tabs.tsx"
+              }
+            ]
+          },
           "aria-label": {
             "name": "aria-label",
             "required": false,
@@ -274,6 +304,27 @@
             },
             "defaultValue": {
               "summary": "'pill'"
+            }
+          }
+        },
+        "size": {
+          "name": "size",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"sm\" | \"md\"",
+            "name": "enum",
+            "value": [
+              "sm",
+              "md"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"sm\" | \"md\""
+            },
+            "defaultValue": {
+              "summary": "'md'"
             }
           }
         },

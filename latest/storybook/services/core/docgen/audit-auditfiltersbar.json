@@ -86,37 +86,6 @@
               }
             ]
           },
-          "pageSize": {
-            "name": "pageSize",
-            "required": true,
-            "type": {
-              "name": "enum",
-              "raw": "50 | 100 | 250",
-              "value": [
-                {
-                  "value": "50"
-                },
-                {
-                  "value": "100"
-                },
-                {
-                  "value": "250"
-                }
-              ]
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "AuditFiltersBarProps",
-              "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
-            },
-            "declarations": [
-              {
-                "name": "AuditFiltersBarProps",
-                "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
-              }
-            ]
-          },
           "isFiltered": {
             "name": "isFiltered",
             "required": false,
@@ -262,25 +231,6 @@
               }
             ]
           },
-          "onPageSizeChange": {
-            "name": "onPageSizeChange",
-            "required": true,
-            "type": {
-              "name": "(nextSize: 50 | 100 | 250) => void"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "AuditFiltersBarProps",
-              "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
-            },
-            "declarations": [
-              {
-                "name": "AuditFiltersBarProps",
-                "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
-              }
-            ]
-          },
           "onApply": {
             "name": "onApply",
             "required": true,
@@ -371,25 +321,6 @@
           "table": {
             "type": {
               "summary": "string"
-            }
-          }
-        },
-        "pageSize": {
-          "name": "pageSize",
-          "description": "",
-          "type": {
-            "required": true,
-            "raw": "50 | 100 | 250",
-            "name": "enum",
-            "value": [
-              50,
-              100,
-              250
-            ]
-          },
-          "table": {
-            "type": {
-              "summary": "50 | 100 | 250"
             }
           }
         },
@@ -502,20 +433,6 @@
           "table": {
             "type": {
               "summary": "(value: string) => void"
-            }
-          }
-        },
-        "onPageSizeChange": {
-          "name": "onPageSizeChange",
-          "description": "",
-          "type": {
-            "required": true,
-            "name": "function",
-            "value": "(nextSize: 50 | 100 | 250) => void"
-          },
-          "table": {
-            "type": {
-              "summary": "(nextSize: 50 | 100 | 250) => void"
             }
           }
         },

@@ -803,7 +803,7 @@
         "ui-telemetrychart--russian-locale": {
           "id": "ui-telemetrychart--russian-locale",
           "name": "Russian Locale",
-          "snippet": "const RussianLocale = () => (\n  <TelemetryChart\n    title=\"Трафик кластера\"\n    points={Array.from({ length: 18 }, (_, i) => ({\n      ts: BASE_UNIX - (17 - i) * 180,\n      primary: Math.round((85 + Math.sin(i * 0.5) * 42 + i * 2.5) * 1_000_000),\n      secondary: Math.round((62 + Math.cos(i * 0.4) * 28 + i * 1.8) * 1_000_000),\n    }))}\n    primaryLabel=\"Входящий RX\"\n    secondaryLabel=\"Исходящий TX\"\n    unit=\"bps\"\n    yAxisMax={niceDecimalMax(160_000_000)}\n    formatValue={formatThroughputBitsPerSec}\n    formatAxisTick={(v: number) => formatThroughputAxisTick(v, throughputYMax)}\n    labels={{\n      peak: 'Пик',\n      vsAvg: 'к сред.',\n      vsPrefix: 'к',\n      noSample: 'Нет данных',\n      timestampUtc: 'Время (UTC)',\n      telemetryError: 'ОШИБКА ТЕЛЕМЕТРИИ',\n      retry: 'Повторить',\n      windowAvg: 'Среднее за окно',\n    }}\n    tableToggleLabels={{ showTable: 'Таблица', showChart: 'График' }}\n    onRangeChange={fn()}\n  />\n);",
+          "snippet": "const RussianLocale = () => (\n  <TelemetryChart\n    title=\"Трафик кластера\"\n    points={Array.from({ length: 18 }, (_, i) => ({\n      ts: BASE_UNIX - (17 - i) * 180,\n      primary: Math.round((85 + Math.sin(i * 0.5) * 42 + i * 2.5) * 1_000_000),\n      secondary: Math.round((62 + Math.cos(i * 0.4) * 28 + i * 1.8) * 1_000_000),\n    }))}\n    primaryLabel=\"Входящий RX\"\n    secondaryLabel=\"Исходящий TX\"\n    unit=\"bps\"\n    yAxisMax={niceDecimalMax(160_000_000)}\n    formatValue={formatThroughputBitsPerSec}\n    formatAxisTick={(v: number) => formatThroughputAxisTick(v, throughputYMax)}\n    labels={{\n      peak: 'Пик',\n      vsAvg: 'к сред.',\n      vsPrefix: 'к',\n      noSample: 'Нет данных',\n      timestampUtc: 'Время (UTC)',\n      telemetryError: 'ОШИБКА ТЕЛЕМЕТРИИ',\n      retry: 'Повторить',\n      windowAvg: 'Среднее за окно',\n    }}\n    onRangeChange={fn()}\n  />\n);",
           "template": [
             "const RussianLocale = () => (\n  <TelemetryChart",
             {
@@ -862,12 +862,6 @@
             },
             {
               "kind": "attr",
-              "arg": "tableToggleLabels",
-              "text": "\n    tableToggleLabels={{ showTable: 'Таблица', showChart: 'График' }}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onRangeChange",
               "text": "\n    onRangeChange={fn()}",
               "space": "\n    "
@@ -885,7 +879,6 @@
                 "formatValue",
                 "formatAxisTick",
                 "labels",
-                "tableToggleLabels",
                 "onRangeChange"
               ],
               "separator": "\n    ",

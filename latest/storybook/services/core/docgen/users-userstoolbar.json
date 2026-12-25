@@ -60,25 +60,6 @@
               }
             ]
           },
-          "pageSize": {
-            "name": "pageSize",
-            "required": true,
-            "type": {
-              "name": "number"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "UsersToolbarProps",
-              "fileName": "src/modules/users/ui/UsersToolbar.tsx"
-            },
-            "declarations": [
-              {
-                "name": "UsersToolbarProps",
-                "fileName": "src/modules/users/ui/UsersToolbar.tsx"
-              }
-            ]
-          },
           "onSearchChange": {
             "name": "onSearchChange",
             "required": true,
@@ -103,25 +84,6 @@
             "required": true,
             "type": {
               "name": "(val: UserStatusFilter) => void"
-            },
-            "description": "",
-            "defaultValue": null,
-            "parent": {
-              "name": "UsersToolbarProps",
-              "fileName": "src/modules/users/ui/UsersToolbar.tsx"
-            },
-            "declarations": [
-              {
-                "name": "UsersToolbarProps",
-                "fileName": "src/modules/users/ui/UsersToolbar.tsx"
-              }
-            ]
-          },
-          "onPageSizeChange": {
-            "name": "onPageSizeChange",
-            "required": true,
-            "type": {
-              "name": "(nextSize: number) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -171,19 +133,6 @@
             }
           }
         },
-        "pageSize": {
-          "name": "pageSize",
-          "description": "",
-          "type": {
-            "required": true,
-            "name": "number"
-          },
-          "table": {
-            "type": {
-              "summary": "number"
-            }
-          }
-        },
         "onSearchChange": {
           "name": "onSearchChange",
           "description": "",
@@ -209,20 +158,6 @@
           "table": {
             "type": {
               "summary": "(val: UserStatusFilter) => void"
-            }
-          }
-        },
-        "onPageSizeChange": {
-          "name": "onPageSizeChange",
-          "description": "",
-          "type": {
-            "required": true,
-            "name": "function",
-            "value": "(nextSize: number) => void"
-          },
-          "table": {
-            "type": {
-              "summary": "(nextSize: number) => void"
             }
           }
         }

@@ -326,6 +326,25 @@
               }
             ]
           },
+          "referenceLine": {
+            "name": "referenceLine",
+            "required": false,
+            "type": {
+              "name": "TelemetryChartReferenceLine"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TelemetryChartProps",
+              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+            },
+            "declarations": [
+              {
+                "name": "TelemetryChartProps",
+                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
+              }
+            ]
+          },
           "range": {
             "name": "range",
             "required": false,
@@ -790,27 +809,6 @@
               }
             ]
           },
-          "tableToggleLabels": {
-            "name": "tableToggleLabels",
-            "required": false,
-            "type": {
-              "name": "{ showTable: string; showChart: string; }"
-            },
-            "description": "",
-            "defaultValue": {
-              "value": "{ showTable: 'Table View', showChart: 'Chart View' }"
-            },
-            "parent": {
-              "name": "TelemetryChartProps",
-              "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
-            },
-            "declarations": [
-              {
-                "name": "TelemetryChartProps",
-                "fileName": "src/common/ui/TelemetryChart/telemetryTypes.ts"
-              }
-            ]
-          },
           "className": {
             "name": "className",
             "required": false,
@@ -1050,6 +1048,20 @@
           "table": {
             "type": {
               "summary": "number"
+            }
+          }
+        },
+        "referenceLine": {
+          "name": "referenceLine",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "TelemetryChartReferenceLine"
+          },
+          "table": {
+            "type": {
+              "summary": "TelemetryChartReferenceLine"
             }
           }
         },
@@ -1384,24 +1396,6 @@
             },
             "defaultValue": {
               "summary": "'Samples appear once the collector receives live telemetry.'"
-            }
-          }
-        },
-        "tableToggleLabels": {
-          "name": "tableToggleLabels",
-          "description": "",
-          "type": {
-            "required": false,
-            "name": "other",
-            "value": "{ showTable: string; showChart: string; }"
-          },
-          "table": {
-            "type": {
-              "summary": "{ showTable: string; showChart: string; }"
-            },
-            "defaultValue": {
-              "summary": "object",
-              "detail": "{\n  showTable: 'Table View',\n  showChart: 'Chart View'\n}"
             }
           }
         },

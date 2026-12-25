@@ -9,7 +9,7 @@
         "subscriptions-subscriptionstoolbar--default": {
           "id": "subscriptions-subscriptionstoolbar--default",
           "name": "Default",
-          "snippet": "const Default = () => (\n  <SubscriptionsToolbar\n    searchText=\"\"\n    selectedUserId={undefined}\n    userFilterOptions={[\n      { value: '', label: 'All users' },\n      { value: '1', label: 'alice' },\n      { value: '2', label: 'boris' },\n    ]}\n    validStatus=\"\"\n    pageSize={25}\n    onSearchChange={fn()}\n    onUserFilterChange={fn()}\n    onStatusFilterChange={fn()}\n    onPageSizeChange={fn()}\n  />\n);",
+          "snippet": "const Default = () => (\n  <SubscriptionsToolbar\n    searchText=\"\"\n    selectedUserId={undefined}\n    userFilterOptions={[\n      { value: '', label: 'All users' },\n      { value: '1', label: 'alice' },\n      { value: '2', label: 'boris' },\n    ]}\n    validStatus=\"\"\n    onSearchChange={fn()}\n    onUserFilterChange={fn()}\n    onStatusFilterChange={fn()}\n  />\n);",
           "template": [
             "const Default = () => (\n  <SubscriptionsToolbar",
             {
@@ -38,12 +38,6 @@
             },
             {
               "kind": "attr",
-              "arg": "pageSize",
-              "text": "\n    pageSize={25}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onSearchChange",
               "text": "\n    onSearchChange={fn()}",
               "space": "\n    "
@@ -61,12 +55,6 @@
               "space": "\n    "
             },
             {
-              "kind": "attr",
-              "arg": "onPageSizeChange",
-              "text": "\n    onPageSizeChange={fn()}",
-              "space": "\n    "
-            },
-            {
               "kind": "attrs",
               "spread": true,
               "except": [
@@ -74,11 +62,9 @@
                 "selectedUserId",
                 "userFilterOptions",
                 "validStatus",
-                "pageSize",
                 "onSearchChange",
                 "onUserFilterChange",
-                "onStatusFilterChange",
-                "onPageSizeChange"
+                "onStatusFilterChange"
               ],
               "separator": "\n    ",
               "text": "",
@@ -90,7 +76,7 @@
         "subscriptions-subscriptionstoolbar--long-user-and-query": {
           "id": "subscriptions-subscriptionstoolbar--long-user-and-query",
           "name": "Long User And Query",
-          "snippet": "const LongUserAndQuery = () => (\n  <SubscriptionsToolbar\n    searchText=\"long-device-subscription-profile-name-for-overflow-check\"\n    selectedUserId={1}\n    userFilterOptions={[\n      { value: '', label: 'All users' },\n      { value: '1', label: 'engineering-corporate-account-owner' },\n    ]}\n    validStatus=\"expired\"\n    pageSize={50}\n    onSearchChange={fn()}\n    onUserFilterChange={fn()}\n    onStatusFilterChange={fn()}\n    onPageSizeChange={fn()}\n  />\n);",
+          "snippet": "const LongUserAndQuery = () => (\n  <SubscriptionsToolbar\n    searchText=\"long-device-subscription-profile-name-for-overflow-check\"\n    selectedUserId={1}\n    userFilterOptions={[\n      { value: '', label: 'All users' },\n      { value: '1', label: 'engineering-corporate-account-owner' },\n    ]}\n    validStatus=\"expired\"\n    onSearchChange={fn()}\n    onUserFilterChange={fn()}\n    onStatusFilterChange={fn()}\n  />\n);",
           "template": [
             "const LongUserAndQuery = () => (\n  <SubscriptionsToolbar",
             {
@@ -119,12 +105,6 @@
             },
             {
               "kind": "attr",
-              "arg": "pageSize",
-              "text": "\n    pageSize={50}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onSearchChange",
               "text": "\n    onSearchChange={fn()}",
               "space": "\n    "
@@ -142,12 +122,6 @@
               "space": "\n    "
             },
             {
-              "kind": "attr",
-              "arg": "onPageSizeChange",
-              "text": "\n    onPageSizeChange={fn()}",
-              "space": "\n    "
-            },
-            {
               "kind": "attrs",
               "spread": true,
               "except": [
@@ -155,11 +129,9 @@
                 "selectedUserId",
                 "userFilterOptions",
                 "validStatus",
-                "pageSize",
                 "onSearchChange",
                 "onUserFilterChange",
-                "onStatusFilterChange",
-                "onPageSizeChange"
+                "onStatusFilterChange"
               ],
               "separator": "\n    ",
               "text": "",
@@ -171,7 +143,7 @@
         "subscriptions-subscriptionstoolbar--mobile-viewport": {
           "id": "subscriptions-subscriptionstoolbar--mobile-viewport",
           "name": "Mobile Viewport",
-          "snippet": "const MobileViewport = () => (\n  <SubscriptionsToolbar\n    searchText=\"\"\n    selectedUserId={undefined}\n    userFilterOptions={[\n      { value: '', label: 'All users' },\n      { value: '1', label: 'alice' },\n      { value: '2', label: 'boris' },\n    ]}\n    validStatus=\"\"\n    pageSize={25}\n    onSearchChange={fn()}\n    onUserFilterChange={fn()}\n    onStatusFilterChange={fn()}\n    onPageSizeChange={fn()}\n  />\n);",
+          "snippet": "const MobileViewport = () => (\n  <SubscriptionsToolbar\n    searchText=\"\"\n    selectedUserId={undefined}\n    userFilterOptions={[\n      { value: '', label: 'All users' },\n      { value: '1', label: 'alice' },\n      { value: '2', label: 'boris' },\n    ]}\n    validStatus=\"\"\n    onSearchChange={fn()}\n    onUserFilterChange={fn()}\n    onStatusFilterChange={fn()}\n  />\n);",
           "template": [
             "const MobileViewport = () => (\n  <SubscriptionsToolbar",
             {
@@ -200,12 +172,6 @@
             },
             {
               "kind": "attr",
-              "arg": "pageSize",
-              "text": "\n    pageSize={25}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onSearchChange",
               "text": "\n    onSearchChange={fn()}",
               "space": "\n    "
@@ -223,12 +189,6 @@
               "space": "\n    "
             },
             {
-              "kind": "attr",
-              "arg": "onPageSizeChange",
-              "text": "\n    onPageSizeChange={fn()}",
-              "space": "\n    "
-            },
-            {
               "kind": "attrs",
               "spread": true,
               "except": [
@@ -236,11 +196,9 @@
                 "selectedUserId",
                 "userFilterOptions",
                 "validStatus",
-                "pageSize",
                 "onSearchChange",
                 "onUserFilterChange",
-                "onStatusFilterChange",
-                "onPageSizeChange"
+                "onStatusFilterChange"
               ],
               "separator": "\n    ",
               "text": "",
@@ -252,7 +210,7 @@
         "subscriptions-subscriptionstoolbar--russian-locale": {
           "id": "subscriptions-subscriptionstoolbar--russian-locale",
           "name": "Russian Locale",
-          "snippet": "const RussianLocale = () => (\n  <SubscriptionsToolbar\n    searchText=\"\"\n    selectedUserId={undefined}\n    userFilterOptions={[\n      { value: '', label: 'All users' },\n      { value: '1', label: 'alice' },\n      { value: '2', label: 'boris' },\n    ]}\n    validStatus=\"\"\n    pageSize={25}\n    onSearchChange={fn()}\n    onUserFilterChange={fn()}\n    onStatusFilterChange={fn()}\n    onPageSizeChange={fn()}\n  />\n);",
+          "snippet": "const RussianLocale = () => (\n  <SubscriptionsToolbar\n    searchText=\"\"\n    selectedUserId={undefined}\n    userFilterOptions={[\n      { value: '', label: 'All users' },\n      { value: '1', label: 'alice' },\n      { value: '2', label: 'boris' },\n    ]}\n    validStatus=\"\"\n    onSearchChange={fn()}\n    onUserFilterChange={fn()}\n    onStatusFilterChange={fn()}\n  />\n);",
           "template": [
             "const RussianLocale = () => (\n  <SubscriptionsToolbar",
             {
@@ -281,12 +239,6 @@
             },
             {
               "kind": "attr",
-              "arg": "pageSize",
-              "text": "\n    pageSize={25}",
-              "space": "\n    "
-            },
-            {
-              "kind": "attr",
               "arg": "onSearchChange",
               "text": "\n    onSearchChange={fn()}",
               "space": "\n    "
@@ -304,12 +256,6 @@
               "space": "\n    "
             },
             {
-              "kind": "attr",
-              "arg": "onPageSizeChange",
-              "text": "\n    onPageSizeChange={fn()}",
-              "space": "\n    "
-            },
-            {
               "kind": "attrs",
               "spread": true,
               "except": [
@@ -317,11 +263,9 @@
                 "selectedUserId",
                 "userFilterOptions",
                 "validStatus",
-                "pageSize",
                 "onSearchChange",
                 "onUserFilterChange",
-                "onStatusFilterChange",
-                "onPageSizeChange"
+                "onStatusFilterChange"
               ],
               "separator": "\n    ",
               "text": "",
