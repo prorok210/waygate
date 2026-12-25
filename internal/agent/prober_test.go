@@ -232,6 +232,7 @@ func (l *socksProbeLauncher) Start(_ context.Context, configPath string, socksAd
 }
 
 func TestProberIsolatedSOCKS5AndCleanup(t *testing.T) {
+	t.Parallel()
 	// Local target HTTP server returning a valid RFC 5737 egress IP.
 	targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -331,6 +332,7 @@ func TestProberIsolatedSOCKS5AndCleanup(t *testing.T) {
 }
 
 func TestProberValidationAndURLGuard(t *testing.T) {
+	t.Parallel()
 	prober, err := NewProber(ProberConfig{
 		Launcher:        &socksProbeLauncher{},
 		DefaultProbeURL: "https://example.com/ip",
@@ -508,6 +510,7 @@ func TestProberValidationAndURLGuard(t *testing.T) {
 }
 
 func TestBuildIsolatedProbeConfigPrivateIPBlockRule(t *testing.T) {
+	t.Parallel()
 	outbound := map[string]any{
 		"protocol": "socks",
 		"settings": map[string]any{
@@ -600,6 +603,7 @@ func TestBuildIsolatedProbeConfigPrivateIPBlockRule(t *testing.T) {
 }
 
 func TestMkdirTemp0700CreatesPrivateLeafAndRejectsSymlinkBase(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 
 	// Creating a probe temp dir inside a 0755 base dir succeeds and creates a 0700 leaf dir.
@@ -632,6 +636,7 @@ func TestMkdirTemp0700CreatesPrivateLeafAndRejectsSymlinkBase(t *testing.T) {
 }
 
 func TestBuildIsolatedProbeConfigWireGuardNoKernelTun(t *testing.T) {
+	t.Parallel()
 	// Omitting noKernelTun or passing false / alternate-case key must enforce noKernelTun: true
 	// without mutating the caller's map.
 	cases := []struct {
@@ -706,6 +711,7 @@ func (l *captureProbeLauncher) Start(_ context.Context, configPath string, _ str
 }
 
 func TestProberDNSResolutionAndIPPinning(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("rejects_private_mixed_and_failed_dns_before_launch", func(t *testing.T) {
@@ -871,6 +877,7 @@ func TestProberDNSResolutionAndIPPinning(t *testing.T) {
 }
 
 func TestInjectProbeDialerProxyAndChainedConfig(t *testing.T) {
+	t.Parallel()
 	t.Run("injectProbeDialerProxy_handles_absent_null_sockopt_and_mixed_case", func(t *testing.T) {
 		// Absent streamSettings (e.g., socks/shadowsocks/wireguard/http).
 		socksOut := map[string]any{"protocol": "socks", "settings": map[string]any{}}
@@ -995,6 +1002,7 @@ func TestInjectProbeDialerProxyAndChainedConfig(t *testing.T) {
 }
 
 func TestProberDialerChainE2EAndSecurity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("e2e_socks5_probe_through_dialer_chain_json", func(t *testing.T) {

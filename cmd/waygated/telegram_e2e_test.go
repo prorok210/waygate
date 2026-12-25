@@ -257,6 +257,7 @@ func (m *tgInteractiveMockServer) Calls() []tgInteractiveAPIRecord {
 }
 
 func TestTelegramBotReadOnlyAndAlertMuteE2E(t *testing.T) {
+	t.Parallel()
 	baseDir := t.TempDir()
 	dataDir := filepath.Join(baseDir, "data")
 	subPrefix := "sub-tg-e2e"

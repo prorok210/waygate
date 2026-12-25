@@ -36,6 +36,7 @@ func (a *getCoreConfigOverrideAgent) GetCoreConfig(ctx context.Context) (*proto.
 }
 
 func TestReconcileUpstreamPeersWavesRollbackOnPartialWaveFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -103,6 +104,7 @@ func TestReconcileUpstreamPeersWavesRollbackOnPartialWaveFailure(t *testing.T) {
 }
 
 func TestReconcileUpstreamPeersWavesReportsRollbackFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -169,6 +171,7 @@ func TestReconcileUpstreamPeersWavesReportsRollbackFailure(t *testing.T) {
 }
 
 func TestSnapshotNodeDeployConfigWarnsOnGetCoreConfigFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -275,6 +278,7 @@ func TestSnapshotNodeDeployConfigWarnsOnGetCoreConfigFailure(t *testing.T) {
 }
 
 func TestFetchDeployedNodeConfigWarnsOnGetCoreConfigFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)

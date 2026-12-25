@@ -23,6 +23,7 @@ import (
 )
 
 func TestListNodeCoreReleasesFilteringArchAndCaching(t *testing.T) {
+	t.Parallel()
 	syncer, _, fakeClient, node := newTestCoreInstallerSyncer(t, nil)
 
 	xrayLatestSHA := strings.Repeat("a", 64)
@@ -197,6 +198,7 @@ func TestListNodeCoreReleasesFilteringArchAndCaching(t *testing.T) {
 }
 
 func TestInstallNodeCoreAutoResolvesOfficialSHA256WhenOmitted(t *testing.T) {
+	t.Parallel()
 	syncer, _, fakeClient, node := newTestCoreInstallerSyncer(t, nil)
 	officialSHA := strings.Repeat("f", 64)
 
@@ -256,6 +258,7 @@ func TestInstallNodeCoreAutoResolvesOfficialSHA256WhenOmitted(t *testing.T) {
 }
 
 func TestValidateCPReleasesRedirectAllowlist(t *testing.T) {
+	t.Parallel()
 	mustURL := func(raw string) *url.URL {
 		u, err := url.Parse(raw)
 		require.NoError(t, err)
@@ -270,6 +273,7 @@ func TestValidateCPReleasesRedirectAllowlist(t *testing.T) {
 }
 
 func TestListNodeCoreReleasesAllowsLargeSingboxCatalog(t *testing.T) {
+	t.Parallel()
 	syncer, _, _, node := newTestCoreInstallerSyncer(t, nil)
 	wantSHA := strings.Repeat("a", 64)
 	var servedBytes atomic.Int64
@@ -395,6 +399,7 @@ func TestListNodeCoreReleasesAllowsLargeSingboxCatalog(t *testing.T) {
 }
 
 func TestListNodeCoreReleasesRejectsOversizedResponse(t *testing.T) {
+	t.Parallel()
 	t.Run("content-length exceeds limit", func(t *testing.T) {
 		syncer, _, _, node := newTestCoreInstallerSyncer(t, nil)
 		ghSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -445,6 +450,7 @@ func TestListNodeCoreReleasesRejectsOversizedResponse(t *testing.T) {
 }
 
 func TestReadCoreReleasesResponseBoundaries(t *testing.T) {
+	t.Parallel()
 	const limit int64 = 128
 
 	t.Run("exact limit succeeds", func(t *testing.T) {

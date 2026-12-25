@@ -16,6 +16,7 @@ import (
 )
 
 func TestSPAHandler_CompressionNegotiationAndCaching(t *testing.T) {
+	t.Parallel()
 	largeJS := strings.Repeat("export function waygateSamplePayload() { return 'compressed-asset'; }\n", 20)
 	largeHTML := "<!doctype html><html><head><title>Waygate</title></head><body>" + strings.Repeat("<div>Waygate SPA</div>", 25) + "</body></html>"
 	fakeBrJS := []byte("fake-brotli-payload")

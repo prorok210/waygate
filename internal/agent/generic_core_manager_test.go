@@ -91,6 +91,7 @@ func (r *stubGenericRunner) Version(_ context.Context) (string, error) {
 }
 
 func TestGenericCoreManagerApplyRollbackAndReloadSemantics(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "core")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	cfgPath := filepath.Join(dir, "config.cfg")
@@ -186,6 +187,7 @@ func TestGenericCoreManagerApplyRollbackAndReloadSemantics(t *testing.T) {
 }
 
 func TestGenericCoreManagerHandlesConfigOver4MiB(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "large-core")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	cfgPath := filepath.Join(dir, "config.json")

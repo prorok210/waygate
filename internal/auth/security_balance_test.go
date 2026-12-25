@@ -43,9 +43,7 @@ func TestRecoveryCodesRemainingAndAtomicRegenerate(t *testing.T) {
 	require.NoError(t, err)
 
 	ctx := context.Background()
-	pwd := newTestPassword(t)
-	adm, err := mgr.CreateAdmin(ctx, "rc-admin", pwd)
-	require.NoError(t, err)
+	adm, pwd := seedCachedAuthAdmin(t, baseStore, "rc-admin", now)
 
 	rem, err := mgr.GetRecoveryCodesRemaining(ctx, adm.ID)
 	require.NoError(t, err)
@@ -121,9 +119,7 @@ func TestSlidingSessionTTLAndThrottledTouchAndMaxCap(t *testing.T) {
 	require.NoError(t, err)
 
 	ctx := context.Background()
-	pwd := newTestPassword(t)
-	adm, err := mgr.CreateAdmin(ctx, "slide-admin", pwd)
-	require.NoError(t, err)
+	adm, pwd := seedCachedAuthAdmin(t, st, "slide-admin", now)
 
 	loginRes, err := mgr.Login(ctx, "slide-admin", pwd, "198.51.100.20")
 	require.NoError(t, err)
@@ -168,10 +164,7 @@ func TestStepUpBackoffCurveAndClearStepUp(t *testing.T) {
 	now := time.Date(2026, 8, 3, 9, 0, 0, 0, time.UTC)
 	mgr, st := newTestManager(t, &now)
 	ctx := context.Background()
-	pwd := newTestPassword(t)
-
-	adm, err := mgr.CreateAdmin(ctx, "backoff-admin", pwd)
-	require.NoError(t, err)
+	adm, pwd := seedCachedAuthAdmin(t, st, "backoff-admin", now)
 	setup, err := mgr.BeginTOTPSetup(ctx, adm.ID)
 	require.NoError(t, err)
 	totpCode, err := GenerateTOTPCode(setup.Secret, now)
@@ -228,10 +221,7 @@ func TestStepUpBackoffFourthFailureAndCrossSessionTOTPBackoff(t *testing.T) {
 	now := time.Date(2026, 8, 5, 9, 0, 0, 0, time.UTC)
 	mgr, st := newTestManager(t, &now)
 	ctx := context.Background()
-	pwd := newTestPassword(t)
-
-	adm, err := mgr.CreateAdmin(ctx, "cross-backoff-admin", pwd)
-	require.NoError(t, err)
+	adm, pwd := seedCachedAuthAdmin(t, st, "cross-backoff-admin", now)
 	setup, err := mgr.BeginTOTPSetup(ctx, adm.ID)
 	require.NoError(t, err)
 	totpCode, err := GenerateTOTPCode(setup.Secret, now)
@@ -328,10 +318,7 @@ func TestScopedAPITokenLifecycleCIDRAndStrictBearerNoFallback(t *testing.T) {
 	now := time.Date(2026, 8, 4, 15, 0, 0, 0, time.UTC)
 	mgr, st := newTestManager(t, &now)
 	ctx := context.Background()
-	pwd := newTestPassword(t)
-
-	adm, err := mgr.CreateAdmin(ctx, "pat-owner", pwd)
-	require.NoError(t, err)
+	adm, pwd := seedCachedAuthAdmin(t, st, "pat-owner", now)
 	loginRes, err := mgr.Login(ctx, "pat-owner", pwd, "198.51.100.40")
 	require.NoError(t, err)
 

@@ -74,6 +74,7 @@ func makeTestPKIBundle(t *testing.T) testPKIBundle {
 }
 
 func TestValidateListenAddr(t *testing.T) {
+	t.Parallel()
 	allowed := []string{
 		"127.0.0.1:9223",
 		"[::1]:9223",
@@ -169,6 +170,7 @@ func TestValidateListenAddr(t *testing.T) {
 }
 
 func TestServerWildcardBindLiveMTLS(t *testing.T) {
+	t.Parallel()
 	bundle := makeTestPKIBundle(t)
 	runner := &mockXrayRunner{running: true, version: "25.1.1"}
 	stateDir := filepath.Join(t.TempDir(), "state")
@@ -211,6 +213,7 @@ func TestServerWildcardBindLiveMTLS(t *testing.T) {
 }
 
 func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
+	t.Parallel()
 	bundle := makeTestPKIBundle(t)
 
 	runner := &mockXrayRunner{running: true, version: "25.1.1"}
@@ -541,6 +544,7 @@ func TestServerMTLSAllEndpointsAndSecurity(t *testing.T) {
 }
 
 func TestSanitizeTextRedactsSecretsAndStackTraces(t *testing.T) {
+	t.Parallel()
 	pemMarker := "-----BEGIN " + "PRIVATE KEY-----"
 	gotPEM := SanitizeText("failed to read "+pemMarker+" secret", 100)
 	assert.Equal(t, "failed to read [redacted]", gotPEM)
@@ -589,6 +593,7 @@ func (r *inspectableMockXrayRunner) SetInstanceID(id string) {
 }
 
 func TestServerMetricsMonotonicDeltaErrorAndFailedWrite(t *testing.T) {
+	t.Parallel()
 	bundle := makeTestPKIBundle(t)
 	now := time.Date(2026, 11, 26, 10, 0, 0, 0, time.UTC)
 
@@ -751,6 +756,7 @@ func TestServerMetricsMonotonicDeltaErrorAndFailedWrite(t *testing.T) {
 }
 
 func TestServerMetricsStoppedXrayAndNoRestartPreservesTrafficBaseline(t *testing.T) {
+	t.Parallel()
 	bundle := makeTestPKIBundle(t)
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 
@@ -916,6 +922,7 @@ func (f failingHostInfoCollector) Collect(context.Context) (proto.HostInfoRespon
 }
 
 func TestServerHostInfoSanitizedError(t *testing.T) {
+	t.Parallel()
 	bundle := makeTestPKIBundle(t)
 	runner := &mockXrayRunner{running: true, version: "25.2.0"}
 	xrayMgr, err := NewXrayManager(XrayManagerConfig{
@@ -970,6 +977,7 @@ func (b *blockingRestartRunner) Restart(ctx context.Context) error {
 }
 
 func TestServerSyncUsersSerializesWithApplyConfig(t *testing.T) {
+	t.Parallel()
 	bundle := makeTestPKIBundle(t)
 	runner := &blockingRestartRunner{
 		mockXrayRunner: mockXrayRunner{running: true, version: "25.2.0"},
@@ -1069,6 +1077,7 @@ func TestServerSyncUsersSerializesWithApplyConfig(t *testing.T) {
 }
 
 func TestServerMultiCoreXrayAndHAProxyEndpoints(t *testing.T) {
+	t.Parallel()
 	bundle := makeTestPKIBundle(t)
 	now := time.Date(2026, 11, 30, 1, 0, 0, 0, time.UTC)
 
@@ -1394,6 +1403,7 @@ func TestServerHealthIncludeHostIPs(t *testing.T) {
 }
 
 func TestServerGzipLimitsUsersHashAndCloseConnections(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "sb")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	sbRunner := &singboxStatsTestRunner{running: true, version: "1.11.4", buildTags: SingboxBuildTags{Known: true, HasClashAPI: true}}

@@ -17,6 +17,7 @@ import (
 )
 
 func TestPendingChangesCacheHitInvalidationAndMutationIsolation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -102,6 +103,7 @@ func TestPendingChangesCacheHitInvalidationAndMutationIsolation(t *testing.T) {
 }
 
 func TestPendingChangesSingleflightCoalescesConcurrentColdComputes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -171,6 +173,7 @@ func TestPendingChangesSingleflightCoalescesConcurrentColdComputes(t *testing.T)
 }
 
 func TestPendingChangesInFlightInvalidationDoesNotStoreStaleEntry(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -231,6 +234,7 @@ func TestPendingChangesInFlightInvalidationDoesNotStoreStaleEntry(t *testing.T) 
 }
 
 func TestValidateClusterSnapshotInTxIsStructuralOnlyAndFailClosed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)

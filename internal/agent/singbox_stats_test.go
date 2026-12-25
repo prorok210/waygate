@@ -943,6 +943,7 @@ func TestSingboxClashWebSocketStreamShortLivedReconnectAndClose(t *testing.T) {
 }
 
 func TestSingboxClashHTTPFallbackWhenWSUnavailable(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Upgrade") == "websocket" {
 			http.Error(w, "ws disabled", http.StatusNotFound)
@@ -992,6 +993,7 @@ func TestSingboxClashHTTPFallbackWhenWSUnavailable(t *testing.T) {
 }
 
 func TestClashConnectionIDStalenessOverflowEpochAnd404(t *testing.T) {
+	t.Parallel()
 	// 1. Strict allowlist on clash connection IDs.
 	for _, bad := range []string{"", ".", "..", "a..b", "../evil", "a/b", "a b", "a?b", "a#b", "héllo", strings.Repeat("a", 129)} {
 		assert.False(t, isSafeClashConnectionID(bad), "expected unsafe id %q", bad)

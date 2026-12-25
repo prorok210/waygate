@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -31,8 +32,25 @@ type migration struct {
 	sql     string
 }
 
+var (
+	embeddedMigrationsOnce sync.Once
+	embeddedMigrations     []migration
+	embeddedMigrationsErr  error
+)
+
+const (
+	testBootstrapBatchSize    = 4
+	testBootstrapSchemaPrefix = "wg_test_"
+)
+
 func loadEmbeddedMigrations() ([]migration, error) {
-	return loadMigrationsFromFS(migrationsFS, "migrations")
+	embeddedMigrationsOnce.Do(func() {
+		embeddedMigrations, embeddedMigrationsErr = loadMigrationsFromFS(migrationsFS, "migrations")
+	})
+	if embeddedMigrationsErr != nil {
+		return nil, embeddedMigrationsErr
+	}
+	return embeddedMigrations, nil
 }
 
 func loadMigrationsFromFS(fsys fs.FS, dir string) ([]migration, error) {
@@ -191,6 +209,113 @@ func (s *Store) Migrate(ctx context.Context) error {
 		}
 	}
 	return s.seedDefaultAlertRulesOnConn(ctx, conn)
+}
+
+// OpenBootstrappedForTest opens a Store against a fresh empty isolated test schema
+// (current_schema() must start with "wg_test_") and applies all embedded migrations
+// plus built-in alert rule seeds in small batched transactions to stay well within
+// PostgreSQL's default max_locks_per_transaction=64. It fails closed if the schema
+// is not a wg_test_* schema or if schema_migrations already exists.
+func OpenBootstrappedForTest(ctx context.Context, opts OpenOptions) (*Store, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	pool, err := openPool(ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+
+	s := &Store{pool: pool}
+	if err := s.bootstrapFreshSchemaBatched(ctx); err != nil {
+		pool.Close()
+		return nil, err
+	}
+	return s, nil
+}
+
+func (s *Store) bootstrapFreshSchemaBatched(ctx context.Context) error {
+	migs, err := loadEmbeddedMigrations()
+	if err != nil {
+		return err
+	}
+
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("store: acquire bootstrap connection: %w", err)
+	}
+	defer conn.Release()
+
+	var schemaName string
+	if err := conn.QueryRow(ctx, `SELECT current_schema()`).Scan(&schemaName); err != nil {
+		return fmt.Errorf("store: inspect current_schema for test bootstrap: %w", err)
+	}
+	if !strings.HasPrefix(schemaName, testBootstrapSchemaPrefix) {
+		return fmt.Errorf("%w: OpenBootstrappedForTest requires a %s* schema, got %q", ErrInvalidInput, testBootstrapSchemaPrefix, schemaName)
+	}
+
+	appliedAt := nowUTC()
+	for start := 0; start < len(migs); start += testBootstrapBatchSize {
+		end := min(start+testBootstrapBatchSize, len(migs))
+		isFirst := start == 0
+		isLast := end == len(migs)
+		if err := applyBootstrapBatch(ctx, conn, migs[start:end], appliedAt, isFirst, isLast); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func applyBootstrapBatch(
+	ctx context.Context,
+	conn *pgxpool.Conn,
+	batch []migration,
+	appliedAt time.Time,
+	isFirst bool,
+	isLast bool,
+) error {
+	tx, err := conn.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("store: begin test schema bootstrap batch: %w", err)
+	}
+	committed := false
+	defer func() {
+		if !committed {
+			_ = tx.Rollback(ctx)
+		}
+	}()
+
+	if isFirst {
+		// Fail closed if schema_migrations already exists (not a fresh empty test schema).
+		if _, err := tx.Exec(ctx, `CREATE TABLE schema_migrations (
+			version INTEGER PRIMARY KEY,
+			applied_at TIMESTAMPTZ NOT NULL
+		)`); err != nil {
+			return fmt.Errorf("store: create schema_migrations in fresh test schema: %w", err)
+		}
+	}
+
+	for _, m := range batch {
+		if _, err := tx.Exec(ctx, m.sql); err != nil {
+			return fmt.Errorf("store: bootstrap migration %d (%s): %w", m.version, m.name, err)
+		}
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO schema_migrations(version, applied_at) VALUES($1, $2)`,
+			m.version, appliedAt,
+		); err != nil {
+			return fmt.Errorf("store: record bootstrap migration %d (%s): %w", m.version, m.name, err)
+		}
+	}
+
+	if isLast {
+		if err := seedDefaultAlertRulesOnTx(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("store: commit test schema bootstrap batch: %w", err)
+	}
+	committed = true
+	return nil
 }
 
 func (s *Store) verifySchemaCurrent(ctx context.Context) error {

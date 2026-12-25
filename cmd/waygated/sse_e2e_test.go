@@ -357,6 +357,7 @@ func TestAppSSEEndToEndAndFastShutdown(t *testing.T) {
 }
 
 func TestAppSSECollectorNaNInfAndGRPCSecretSanitization(t *testing.T) {
+	t.Parallel()
 	baseDir := t.TempDir()
 	dataDir := filepath.Join(baseDir, "data")
 	cfgPath := writeTestConfigFile(t, baseDir, map[string]any{

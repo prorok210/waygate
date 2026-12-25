@@ -52,12 +52,11 @@ type StoreSuite struct {
 func (s *StoreSuite) SetupTest() {
 	s.ctx = context.Background()
 	s.dsn = newTestSchemaDSN(s.T())
-	st, err := Open(s.ctx, OpenOptions{
+	st, err := OpenBootstrappedForTest(s.ctx, OpenOptions{
 		DSN:            s.dsn,
 		MaxConns:       4,
 		MinConns:       0,
 		ConnectTimeout: 10 * time.Second,
-		AutoMigrate:    true,
 	})
 	s.Require().NoError(err)
 	s.store = st
@@ -75,6 +74,7 @@ func TestStoreSuite(t *testing.T) {
 }
 
 func TestOpenValidationPoolAndDatabaseInfo(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	// Reject empty, NUL-containing, and malformed DSNs without echoing secrets.
@@ -107,7 +107,68 @@ func TestOpenValidationPoolAndDatabaseInfo(t *testing.T) {
 	assert.Equal(t, "degraded", degraded.Status)
 }
 
+func TestOpenBootstrappedForTestParityAndFailClosed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+
+	stdDSN := newTestSchemaDSN(t)
+	stdStore, err := Open(ctx, OpenOptions{DSN: stdDSN, MaxConns: 2, AutoMigrate: true})
+	require.NoError(t, err)
+	defer func() { _ = stdStore.Close() }()
+
+	fastDSN := newTestSchemaDSN(t)
+	fastStore, err := OpenBootstrappedForTest(ctx, OpenOptions{DSN: fastDSN, MaxConns: 2})
+	require.NoError(t, err)
+	defer func() { _ = fastStore.Close() }()
+
+	stdVer, err := stdStore.SchemaVersion(ctx)
+	require.NoError(t, err)
+	fastVer, err := fastStore.SchemaVersion(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, stdVer, fastVer)
+
+	listTables := func(st *Store) []string {
+		rows, qerr := st.pool.Query(ctx, `SELECT tablename FROM pg_tables WHERE schemaname = current_schema() ORDER BY tablename`)
+		require.NoError(t, qerr)
+		defer rows.Close()
+		var out []string
+		for rows.Next() {
+			var name string
+			require.NoError(t, rows.Scan(&name))
+			out = append(out, name)
+		}
+		require.NoError(t, rows.Err())
+		return out
+	}
+	assert.Equal(t, listTables(stdStore), listTables(fastStore))
+
+	stdRules, err := stdStore.ListAlertRules(ctx, false)
+	require.NoError(t, err)
+	fastRules, err := fastStore.ListAlertRules(ctx, false)
+	require.NoError(t, err)
+	require.Len(t, fastRules, len(stdRules))
+	for i := range stdRules {
+		assert.Equal(t, stdRules[i].BuiltinKey, fastRules[i].BuiltinKey)
+		assert.Equal(t, stdRules[i].Metric, fastRules[i].Metric)
+		assert.InDelta(t, stdRules[i].Threshold, fastRules[i].Threshold, 1e-9)
+	}
+
+	// Reopening the bootstrapped schema with AutoMigrate=false must pass verifySchemaCurrent.
+	reopened, err := Open(ctx, OpenOptions{DSN: fastDSN, MaxConns: 2, AutoMigrate: false})
+	require.NoError(t, err)
+	require.NoError(t, reopened.Close())
+
+	// Calling OpenBootstrappedForTest on an already-migrated schema must fail closed.
+	_, err = OpenBootstrappedForTest(ctx, OpenOptions{DSN: fastDSN, MaxConns: 2})
+	require.Error(t, err)
+
+	// Calling OpenBootstrappedForTest on a non-wg_test_ schema (e.g. public) must fail closed.
+	_, err = OpenBootstrappedForTest(ctx, OpenOptions{DSN: testBaseDSN(t), MaxConns: 2})
+	require.ErrorIs(t, err, ErrInvalidInput)
+}
+
 func TestMigrationsSchemaAllTablesReopenAutoMigrateAndConcurrency(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dsn := newTestSchemaDSN(t)
 
@@ -936,6 +997,7 @@ func (s *StoreSuite) TestListAllIPChecksAndLatestIndexPlan() {
 }
 
 func TestConcurrentReadsAndWritesUnderPostgresPool(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	s := openTestStore(t)
@@ -1743,6 +1805,7 @@ func (s *StoreSuite) TestChangeAdminPasswordAndRotateSessionAtomicity() {
 }
 
 func TestEmbeddedSQLMigrationsDiscoveryOrderingAndValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	// Verify embedded migrations are discovered in strict ascending order.
@@ -2314,6 +2377,7 @@ func (s *StoreSuite) TestNodeDetectedIPAutoFillAndDriftPreservation() {
 }
 
 func TestMigration0009UpgradeFromLegacyVMProviders(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dsn := newTestSchemaDSN(t)
 

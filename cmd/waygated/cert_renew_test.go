@@ -82,6 +82,7 @@ func seedReverseNodeForRenew(t *testing.T, app *App, name, agentID, serialHex st
 }
 
 func TestHandleTunnelCertRenewHardening(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 	app := setupCertRenewTestApp(t, now)
 	ctx := context.Background()
@@ -193,6 +194,7 @@ func TestHandleTunnelCertRenewHardening(t *testing.T) {
 }
 
 func TestTunnelCertLedgerSupersedeAndAutoRevokeOldSerial(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 	app := setupCertRenewTestApp(t, now)
 	ctx := context.Background()

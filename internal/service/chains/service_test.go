@@ -206,6 +206,7 @@ func newTestSyncerAndAdapters(t *testing.T, factory clustersync.AgentClientFacto
 }
 
 func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("explicit ApplyPendingChanges pushes reverse topo and keeps failed hop pending for retry", func(t *testing.T) {
@@ -386,6 +387,7 @@ func TestCreateChainMultiHopRollbackReconcilesEarlierHops(t *testing.T) {
 }
 
 func TestConcurrentReconcilesSerializedAcrossAdapters(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	factory := &scriptedAgentFactory{
 		applyFn: func(_ context.Context, _ store.Node, _ *proto.ApplyConfigRequest, _ int) error {
@@ -448,6 +450,7 @@ func TestConcurrentReconcilesSerializedAcrossAdapters(t *testing.T) {
 }
 
 func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("UpdateGateway reads prev after lock on reconcile failure", func(t *testing.T) {
@@ -667,6 +670,7 @@ func TestUpdateGatewayAndChainPreLockTOCTOU(t *testing.T) {
 }
 
 func TestUpdateGatewayReconcilesAndRollsBackChainHops(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	factory := &scriptedAgentFactory{}
 	st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
@@ -726,6 +730,7 @@ func TestUpdateGatewayReconcilesAndRollsBackChainHops(t *testing.T) {
 }
 
 func TestPrepareAndValidateChainPolymorphicAndImmutability(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	factory := &scriptedAgentFactory{}
 	st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
@@ -799,6 +804,7 @@ func TestPrepareAndValidateChainPolymorphicAndImmutability(t *testing.T) {
 }
 
 func TestProbeChainStepwisePolymorphicAndFailureIsolation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("Node -> Gw1 -> Gw2 -> Node B -> egress Gw3", func(t *testing.T) {
@@ -1028,6 +1034,7 @@ func TestProbeChainStepwisePolymorphicAndFailureIsolation(t *testing.T) {
 }
 
 func TestProbeChainWG0TCPModeAndCompatibility(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	var (
@@ -1153,6 +1160,7 @@ func TestProbeChainWG0TCPModeAndCompatibility(t *testing.T) {
 }
 
 func TestIPv6TransitSenderValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	factory := &scriptedAgentFactory{}
 	st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
@@ -1249,6 +1257,7 @@ func TestIPv6TransitSenderValidation(t *testing.T) {
 }
 
 func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	factory := &scriptedAgentFactory{}
 	st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
@@ -1393,6 +1402,7 @@ func TestUpdateChainReallocatesCollidingClientUUIDs(t *testing.T) {
 }
 
 func TestChainAdapterDetachedSyncAndAuditOnCanceledCallerContext(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	factory := &scriptedAgentFactory{}
 	st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
@@ -1464,6 +1474,7 @@ func TestChainAdapterDetachedSyncAndAuditOnCanceledCallerContext(t *testing.T) {
 }
 
 func TestChainServiceAdapterBehindSNIMuxEntryPortValidationAndReconcile(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	factory := &scriptedAgentFactory{}
 	st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
@@ -1533,6 +1544,7 @@ func TestChainServiceAdapterBehindSNIMuxEntryPortValidationAndReconcile(t *testi
 }
 
 func TestGatewayServiceAdapterProbeRawGatewayDryRun(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	factory := &scriptedAgentFactory{}
 	st, box, gwSvc, _ := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
@@ -1715,6 +1727,7 @@ func TestResolveTransitProbeTargetAnyTLSSingbox(t *testing.T) {
 }
 
 func TestChainAndGatewayValidateBeforeCommitNeverPersistsInvalidState(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	factory := &scriptedAgentFactory{}
 	st, box, gwSvc, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})
@@ -2006,6 +2019,7 @@ func (f *applyChangesTLSCapableFactory) ClientForNode(node store.Node) (clusters
 }
 
 func TestApplyClusterChangesPreIssuesTLSOnceOutsideReconcileMu(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := storetest.Open(t)
 
@@ -2108,6 +2122,7 @@ func TestApplyClusterChangesPreIssuesTLSOnceOutsideReconcileMu(t *testing.T) {
 }
 
 func TestChainAndGatewayMutationsResolveDNSOutsideWithTopologyTx(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	factory := &scriptedAgentFactory{}
 	reconcileMu := &sync.Mutex{}
@@ -2214,6 +2229,7 @@ func TestChainAndGatewayMutationsResolveDNSOutsideWithTopologyTx(t *testing.T) {
 }
 
 func TestChainMutationRetriesOnceOnDNSCacheMissAndFailsClosedOnSSRF(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	factory := &scriptedAgentFactory{}
 	reconcileMu := &sync.Mutex{}
@@ -2314,6 +2330,7 @@ func TestChainMutationRetriesOnceOnDNSCacheMissAndFailsClosedOnSSRF(t *testing.T
 }
 
 func TestValidateCandidateChainGraphAllowsRawModeHAProxyPeerWithCustomL4Rules(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	factory := &scriptedAgentFactory{}
 	st, box, _, chSvc := newTestSyncerAndAdapters(t, factory, &sync.Mutex{})

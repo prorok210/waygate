@@ -33,6 +33,7 @@ func (f *fakeDeviceTracker) CheckAndRecordDevice(_ context.Context, _, hwidHash,
 }
 
 func TestExtendedSubscriptionHeadersAndSafety(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
 	t.Run("emits extended headers with base64 announcement and anti-leak flags", func(t *testing.T) {
@@ -167,6 +168,7 @@ func (f *fakeHWIDModeTracker) GetHWIDMode(_ context.Context, _ string) (string, 
 }
 
 func TestHWIDEnforceModeRejectsMissingHWIDOnConfigFormats(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	prov := &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}
@@ -270,6 +272,7 @@ func (f *fakeHWIDModeOnlyProvider) GetHWIDMode(_ context.Context, _ string) (str
 }
 
 func TestHWIDDeviceEnforcementAndHashing(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	rawHWID := "iphone-secret-hardware-id-12345"

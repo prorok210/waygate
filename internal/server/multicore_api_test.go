@@ -22,6 +22,7 @@ import (
 )
 
 func TestListCoresAndMultiCoreNodeCRUDAndChainConflict(t *testing.T) {
+	t.Parallel()
 	nc := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
@@ -143,6 +144,7 @@ func TestListCoresAndMultiCoreNodeCRUDAndChainConflict(t *testing.T) {
 }
 
 func TestNodeConfigEndpointsAndRevealSecretsAudit(t *testing.T) {
+	t.Parallel()
 	nc := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
@@ -193,7 +195,7 @@ func TestNodeConfigEndpointsAndRevealSecretsAudit(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, unsteppedRec.Code)
 	assert.Contains(t, unsteppedRec.Body.String(), "step_up_required")
 
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 	nc.EXPECT().GetNodeConfig(mock.Anything, created.ID, true).Return(&clustersync.NodeConfigSnapshot{
 		NodeID:         created.ID,
 		CoreType:       core.CoreTypeXray,
@@ -294,6 +296,7 @@ func TestNodeConfigEndpointsAndRevealSecretsAudit(t *testing.T) {
 }
 
 func TestCoreSettingsGetUpdateAndValidation(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 
@@ -352,6 +355,7 @@ func TestCoreSettingsGetUpdateAndValidation(t *testing.T) {
 }
 
 func TestPatchNodeSNICollisionWithPeerChainReturns409(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 	ctx := context.Background()
@@ -459,6 +463,7 @@ func TestPatchNodeSNICollisionWithPeerChainReturns409(t *testing.T) {
 }
 
 func TestXrayTLSCDNAndXHTTPSplitConfigAndPreviewAPI(t *testing.T) {
+	t.Parallel()
 	nc := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
@@ -567,6 +572,7 @@ func TestXrayTLSCDNAndXHTTPSplitConfigAndPreviewAPI(t *testing.T) {
 }
 
 func TestSingboxNodeCRUDAndChainAPI(t *testing.T) {
+	t.Parallel()
 	nc := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc

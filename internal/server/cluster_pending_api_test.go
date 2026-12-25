@@ -24,6 +24,7 @@ import (
 )
 
 func TestClusterPendingAndApplyEndpoints(t *testing.T) {
+	t.Parallel()
 	t.Run("unauthenticated and nil NodeController handling", func(t *testing.T) {
 		env := newTestEnv(t) // s.nodes == nil
 		sess := env.fastLogin(t)
@@ -247,6 +248,7 @@ func TestClusterPendingAndApplyEndpoints(t *testing.T) {
 }
 
 func TestTopologyChangedCallbackOnNonStructuralNodePatchAndGatewayFallback(t *testing.T) {
+	t.Parallel()
 	var topoInvalidations atomic.Int32
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.OnTopologyChanged = func() {
@@ -333,6 +335,7 @@ drainLoop:
 }
 
 func TestPatchNodeFallbackGraphAllowsRawModeHAProxyPeerWithCustomL4Rules(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t) // s.nodes == nil -> exercises Server.validateCandidateClusterGraph
 	sess := env.fastLogin(t)
 	ctx := context.Background()

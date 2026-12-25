@@ -3,7 +3,7 @@
 FROM --platform=$BUILDPLATFORM node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f AS web-builder
 WORKDIR /src/web
 COPY web/package.json web/package-lock.json ./
-RUN npm ci
+RUN --mount=type=cache,target=/root/.npm npm ci
 COPY web/ ./
 RUN npm run build
 
@@ -15,12 +15,14 @@ ARG COMMIT=none
 ARG BUILD_DATE=unknown
 WORKDIR /src
 COPY go.mod go.sum ./
-RUN go mod download
+RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY web/embed.go web/embed_stub.go ./web/
 COPY --from=web-builder /src/web/dist ./web/dist
-RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
+RUN --mount=type=cache,target=/go/pkg/mod \
+    --mount=type=cache,target=/root/.cache/go-build \
+    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build \
     -trimpath \
     -tags embedweb \
     -ldflags "-s -w -X github.com/prorok210/waygate/internal/version.Version=${VERSION} -X github.com/prorok210/waygate/internal/version.Commit=${COMMIT} -X github.com/prorok210/waygate/internal/version.BuildDate=${BUILD_DATE}" \

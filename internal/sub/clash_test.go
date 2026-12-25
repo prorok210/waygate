@@ -13,6 +13,7 @@ import (
 )
 
 func TestRenderClash_ValidStructureAndIPv6Quoting(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 
@@ -49,6 +50,7 @@ func TestRenderClash_ValidStructureAndIPv6Quoting(t *testing.T) {
 }
 
 func TestRenderClash_ZeroYAMLInjectionViaLabelsAndSNIs(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
 	maliciousLabels := []string{
@@ -110,6 +112,7 @@ func TestRenderClash_ZeroYAMLInjectionViaLabelsAndSNIs(t *testing.T) {
 }
 
 func TestRenderClash_InactiveAndEmpty(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
 	pEmpty := sampleActiveProfile(now)
@@ -126,6 +129,7 @@ func TestRenderClash_InactiveAndEmpty(t *testing.T) {
 }
 
 func TestRenderClash_VisionAndTCPTransport(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.Endpoints[0].Transport = TransportVision
@@ -158,6 +162,7 @@ func TestRenderClash_VisionAndTCPTransport(t *testing.T) {
 }
 
 func TestRenderClash_DefaultAndExplicitFingerprint(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.Endpoints = []Endpoint{
@@ -203,6 +208,7 @@ func TestRenderClash_DefaultAndExplicitFingerprint(t *testing.T) {
 }
 
 func TestRenderClash_DNSResilienceAndFakeIP(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 
@@ -243,6 +249,7 @@ func TestRenderClash_DNSResilienceAndFakeIP(t *testing.T) {
 }
 
 func TestRenderClash_XHTTPOptsAndXMux(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.Endpoints = []Endpoint{
@@ -336,6 +343,7 @@ func TestRenderClash_XHTTPOptsAndXMux(t *testing.T) {
 }
 
 func TestRenderClash_WSGRPCAndHTTPTransports(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.Endpoints = []Endpoint{
@@ -705,6 +713,7 @@ func parseYAMLScalar(raw string) (string, error) {
 }
 
 func TestRenderClash_FullClientExtraHTTPUpgradeSecurityAndTemplates(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	noGRPC := true
 	p := sampleActiveProfile(now)

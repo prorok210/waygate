@@ -168,6 +168,7 @@ func openSyncTLSTestStore(t *testing.T) (*store.Store, *crypto.Box) {
 }
 
 func TestNodeTLSCertManagerPreApplySyncRenewAndBackoff(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, box := openSyncTLSTestStore(t)
 
@@ -290,6 +291,7 @@ func TestNodeTLSCertManagerPreApplySyncRenewAndBackoff(t *testing.T) {
 }
 
 func TestNodeTLSCertManagerTLSALPN01AndMissingProviderError(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, box := openSyncTLSTestStore(t)
 
@@ -362,6 +364,7 @@ func (f *fakeZoneListerDNSProvider) ListZones(_ context.Context) ([]ipmgmt.DNSZo
 }
 
 func TestNodeTLSCertZoneOwnershipValidationAndALPNPreconditions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, box := openSyncTLSTestStore(t)
 
@@ -499,6 +502,7 @@ func TestNodeTLSCertZoneOwnershipValidationAndALPNPreconditions(t *testing.T) {
 }
 
 func TestColdSyncerUsesHealthTLSCertsDirBeforeRendering(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, box := openSyncTLSTestStore(t)
 
@@ -607,6 +611,7 @@ func TestColdSyncerUsesHealthTLSCertsDirBeforeRendering(t *testing.T) {
 }
 
 func TestTLSALPN01RejectedWhenProxyCoreOwnsPort443(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := storetest.Open(t)
 	box, err := crypto.NewBox(bytes.Repeat([]byte{0x44}, crypto.KeySize))
@@ -731,6 +736,7 @@ func (b *blockingTLSCertACMEIssuer) Issue(ctx context.Context, req certs.IssueRe
 }
 
 func TestACMEIssuanceRunsOutsideSyncMuAndSurvivesShortAgentTimeout(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := storetest.Open(t)
 	box, err := crypto.NewBox(bytes.Repeat([]byte{0x55}, crypto.KeySize))
@@ -839,6 +845,7 @@ func TestACMEIssuanceRunsOutsideSyncMuAndSurvivesShortAgentTimeout(t *testing.T)
 }
 
 func TestUpdateNodeConfigDisableDuringACMEAbortsFailClosed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := storetest.Open(t)
 	box, err := crypto.NewBox(bytes.Repeat([]byte{0x66}, crypto.KeySize))

@@ -64,6 +64,7 @@ func (a *rollbackRecordingCoreAgent) ApplyCoreConfig(ctx context.Context, req *p
 }
 
 func TestDAGWaveRollbackMultiWaveSuccess(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -114,6 +115,7 @@ func TestDAGWaveRollbackMultiWaveSuccess(t *testing.T) {
 }
 
 func TestDAGWaveRollbackReverseOrderOnWave2Failure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -207,6 +209,7 @@ func TestDAGWaveRollbackReverseOrderOnWave2Failure(t *testing.T) {
 }
 
 func TestDAGWaveRollbackSurfacesRollbackFailureAlongsidePrimaryError(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -287,6 +290,7 @@ func TestDAGWaveRollbackSurfacesRollbackFailureAlongsidePrimaryError(t *testing.
 }
 
 func TestDAGWaveRollbackRevertsSiblingNodeInFailingWaveAndClearsAppliedNodes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -365,6 +369,7 @@ func TestDAGWaveRollbackRevertsSiblingNodeInFailingWaveAndClearsAppliedNodes(t *
 }
 
 func TestDAGWaveRollbackRunsWithBoundedContextAfterParentCancel(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -434,6 +439,7 @@ func TestDAGWaveRollbackRunsWithBoundedContextAfterParentCancel(t *testing.T) {
 }
 
 func TestDAGWaveRollbackSiblingCompletesWhenPeerHangsAndEarlierWaveGetsFreshBudget(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -544,6 +550,7 @@ func TestDAGWaveRollbackSiblingCompletesWhenPeerHangsAndEarlierWaveGetsFreshBudg
 }
 
 func TestDAGWaveRollbackTriggersOnPostApplyHashMismatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)

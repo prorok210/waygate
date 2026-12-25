@@ -185,6 +185,7 @@ func buildTestXrayZip(t *testing.T, scriptContent string) []byte {
 }
 
 func TestValidateCoreInstallRequestFailClosed(t *testing.T) {
+	t.Parallel()
 	validSHA := strings.Repeat("a", 64)
 	validURL := "https://github.com/XTLS/Xray-core/releases/download/v25.5.1/Xray-linux-64.zip"
 
@@ -316,6 +317,7 @@ func TestValidateCoreInstallRequestFailClosed(t *testing.T) {
 }
 
 func TestInstallNodeCoreDirectArchDerivationAndAgentErrors(t *testing.T) {
+	t.Parallel()
 	var (
 		mu      sync.Mutex
 		updates []NodeStatusUpdate
@@ -395,6 +397,7 @@ func TestInstallNodeCoreDirectArchDerivationAndAgentErrors(t *testing.T) {
 }
 
 func TestInstallNodeCoreProxyViaCPVerificationCleanupAndMagicBytes(t *testing.T) {
+	t.Parallel()
 	zipPayload := buildTestXrayZip(t, "#!/bin/sh\necho Xray 25.5.1\n")
 	zipSHA := sha256HexBytes(zipPayload)
 
@@ -490,6 +493,7 @@ func TestInstallNodeCoreProxyViaCPVerificationCleanupAndMagicBytes(t *testing.T)
 }
 
 func TestCPDownloadSSRFAndRedirectProtection(t *testing.T) {
+	t.Parallel()
 	syncer, _, _, _ := newTestCoreInstallerSyncer(t, nil)
 
 	// SSRF dialer blocks loopback, private, link-local, CGNAT, multicast, ULA, NAT64, non-443 port, and private DNS resolutions.
@@ -554,6 +558,7 @@ func TestCPDownloadSSRFAndRedirectProtection(t *testing.T) {
 }
 
 func TestGetNodeCoreInstallStatusRefreshesRuntimeAndDeduplicatesSSE(t *testing.T) {
+	t.Parallel()
 	var (
 		mu      sync.Mutex
 		updates []NodeStatusUpdate
@@ -618,6 +623,7 @@ func (s e2eStubHostInfo) Collect(context.Context) (proto.HostInfoResponse, error
 }
 
 func TestClusterSyncerCoreInstallProxyViaCPAndDirectEndToEndMTLS(t *testing.T) {
+	t.Parallel()
 	rawTmp := t.TempDir()
 	tmp, err := filepath.EvalSymlinks(rawTmp)
 	require.NoError(t, err)

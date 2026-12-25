@@ -21,6 +21,7 @@ import (
 )
 
 func TestReconcileFailedDiagnosticsAndLoggingAcrossEndpoints(t *testing.T) {
+	t.Parallel()
 	mockChains := NewMockChainService(t)
 	mockGW := NewMockGatewayService(t)
 
@@ -298,6 +299,7 @@ func TestReconcileFailedDiagnosticsAndLoggingAcrossEndpoints(t *testing.T) {
 }
 
 func TestOpenAPIContract_ReconcileFailed502Diagnostics(t *testing.T) {
+	t.Parallel()
 	doc := loadAndValidateOpenAPISpec(t)
 	h := newContractHarness(t, doc)
 

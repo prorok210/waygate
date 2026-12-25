@@ -74,6 +74,7 @@ func sampleConfigV2() []byte {
 }
 
 func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "xray-state")
 	cfgPath := filepath.Join(dir, "config.json")
 	lastGoodPath := filepath.Join(dir, "last-good.json")
@@ -267,6 +268,7 @@ func TestXrayManagerApplyValidateAndRollback(t *testing.T) {
 }
 
 func TestXrayManagerValidateConfigAndReloadAndLiveInterfaces(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "state")
 	runner := &mockXrayRunner{running: true, version: "25.4.0"}
 	mockGRPC := &mockGRPCClient{
@@ -341,6 +343,7 @@ func TestXrayManagerValidateConfigAndReloadAndLiveInterfaces(t *testing.T) {
 }
 
 func TestXrayManagerSymlinkRejection(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	realTarget := filepath.Join(base, "real.json")
 	require.NoError(t, os.WriteFile(realTarget, sampleConfigV1(), 0o600))
@@ -385,6 +388,7 @@ func TestXrayManagerSymlinkRejection(t *testing.T) {
 }
 
 func TestXrayManagerRestartAndExecRunnerValidation(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "state")
 	runner := &mockXrayRunner{running: true, version: "25.2.0"}
 	mgr, err := NewXrayManager(XrayManagerConfig{
@@ -414,6 +418,7 @@ func TestXrayManagerRestartAndExecRunnerValidation(t *testing.T) {
 }
 
 func TestXrayManagerRestartResyncsUserSyncer(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "state")
 	cfgPath := filepath.Join(dir, "config.json")
 	runner := &mockXrayRunner{running: true, version: "25.2.0"}
@@ -492,6 +497,7 @@ func TestXrayManagerRestartResyncsUserSyncer(t *testing.T) {
 }
 
 func TestXrayManagerRejectsInsecureDirAndConfigPermissions(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	runner := &mockXrayRunner{running: true, version: "25.2.0"}
 
@@ -533,6 +539,7 @@ func TestXrayManagerRejectsInsecureDirAndConfigPermissions(t *testing.T) {
 }
 
 func TestXrayManagerStrictPermissionsAndSecurity(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	runner := &mockXrayRunner{running: true, version: "25.2.0"}
 	ctx := context.Background()
@@ -614,6 +621,7 @@ func TestXrayManagerStrictPermissionsAndSecurity(t *testing.T) {
 }
 
 func TestXrayManagerApplyConfigNoRestart(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "xray-norestart")
 	cfgPath := filepath.Join(dir, "config.json")
 	lastGoodPath := filepath.Join(dir, "last-good.json")
@@ -712,6 +720,7 @@ func TestXrayManagerApplyConfigNoRestart(t *testing.T) {
 }
 
 func TestBuildRandomTempPathPreservesExtension(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 
 	pJSON, err := buildRandomTempPath(dir, "config.json")
@@ -731,6 +740,7 @@ func TestBuildRandomTempPathPreservesExtension(t *testing.T) {
 }
 
 func TestXrayManagerReadinessGateAndRollbackOnGRPCFailure(t *testing.T) {
+	t.Parallel()
 	t.Run("ApplyConfig waits for ReadinessCheck before succeeding", func(t *testing.T) {
 		dir := filepath.Join(t.TempDir(), "state")
 		cfgPath := filepath.Join(dir, "config.json")
@@ -890,6 +900,7 @@ func TestXrayManagerReadinessGateAndRollbackOnGRPCFailure(t *testing.T) {
 }
 
 func TestXrayManagerAndGRPCSupportPayloadsOver4MiB(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "xray-large")
 	cfgPath := filepath.Join(dir, "config.json")
 	runner := &mockXrayRunner{running: true, version: "25.4.0"}

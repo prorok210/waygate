@@ -23,6 +23,7 @@ import (
 )
 
 func TestChainServicePreferTransitValidationAndHonestDegradedProbe(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -238,6 +239,7 @@ func TestChainServicePreferTransitValidationAndHonestDegradedProbe(t *testing.T)
 }
 
 func TestLiveCollectorSnapshotSurfacesTransitDegradedInTelegramProviders(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -379,6 +381,7 @@ func (c *preferCoreAgentClient) RestartCore(ctx context.Context, _ *proto.Restar
 }
 
 func TestChainServiceRejectsHop0TransitFamilyOnCreateAndUpdate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 

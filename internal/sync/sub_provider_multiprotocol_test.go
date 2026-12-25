@@ -13,6 +13,7 @@ import (
 )
 
 func TestBuildSubEndpointsFromXray_SingboxMultiprotocol(t *testing.T) {
+	t.Parallel()
 	nodeConfigs := []topology.NodeConfig{
 		{
 			ID:         10,

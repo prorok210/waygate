@@ -121,6 +121,7 @@ func (f *l4TestAgentFactory) ClientForNode(n store.Node) (clustersync.AgentClien
 func int64PtrVal(v int64) *int64 { return &v }
 
 func TestChainAdapterL4MultiCoreValidationAndProbing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	haClient := &l4TestAgentClient{coreType: core.CoreTypeHAProxy}
 	xrayClient := &l4TestAgentClient{coreType: core.CoreTypeXray}
@@ -218,6 +219,7 @@ func TestChainAdapterL4MultiCoreValidationAndProbing(t *testing.T) {
 }
 
 func TestSettingsWiringToSubProviderAndClusterSyncer(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 

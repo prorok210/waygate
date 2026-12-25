@@ -18,6 +18,7 @@ import (
 )
 
 func TestUniversalNodesValidationAndChainConflicts(t *testing.T) {
+	t.Parallel()
 	mockNC := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = mockNC
@@ -125,6 +126,7 @@ func TestUniversalNodesValidationAndChainConflicts(t *testing.T) {
 }
 
 func TestGatewaysCRUDConflictAndSecretRedaction(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 	ctx := context.Background()
@@ -180,6 +182,7 @@ func TestGatewaysCRUDConflictAndSecretRedaction(t *testing.T) {
 }
 
 func TestSubscriptionChainBindingUUIDAllocation(t *testing.T) {
+	t.Parallel()
 	liveSyncNC := &mockLiveSyncNodeController{MockNodeController: NewMockNodeController(t)}
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = liveSyncNC
@@ -292,6 +295,7 @@ func TestSubscriptionChainBindingUUIDAllocation(t *testing.T) {
 }
 
 func TestPolymorphicChainsAPIValidationAndGatewayConflict(t *testing.T) {
+	t.Parallel()
 	mockChains := NewMockChainService(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Chains = mockChains
@@ -513,6 +517,7 @@ func TestPolymorphicChainsAPIValidationAndGatewayConflict(t *testing.T) {
 }
 
 func TestChainWriteHandlersUseDetachedContextPostCommit(t *testing.T) {
+	t.Parallel()
 	mockChains := NewMockChainService(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Chains = mockChains
@@ -553,6 +558,7 @@ func TestChainWriteHandlersUseDetachedContextPostCommit(t *testing.T) {
 }
 
 func TestPreferTransitFamilyAPIAndNodeIPRemovalConflict(t *testing.T) {
+	t.Parallel()
 	mockChains := NewMockChainService(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Chains = mockChains
@@ -676,6 +682,7 @@ func TestPreferTransitFamilyAPIAndNodeIPRemovalConflict(t *testing.T) {
 }
 
 func TestMetricsSummarySurfacesLiveTransitDegraded(t *testing.T) {
+	t.Parallel()
 	var targetNodeID int64
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.LatestNodeSnapshot = func(nodeID int64) (metrics.NodeSnapshot, bool) {
@@ -717,6 +724,7 @@ func TestMetricsSummarySurfacesLiveTransitDegraded(t *testing.T) {
 }
 
 func TestChainHop0TransitFamilyValidation(t *testing.T) {
+	t.Parallel()
 	mockChains := NewMockChainService(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Chains = mockChains
@@ -837,6 +845,7 @@ func TestChainHop0TransitFamilyValidation(t *testing.T) {
 }
 
 func TestGatewaysSSRFAndUnsupportedSchemeValidation(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 
@@ -863,6 +872,7 @@ func TestGatewaysSSRFAndUnsupportedSchemeValidation(t *testing.T) {
 }
 
 func TestSubscriptionAPIInputValidationAndNotFound(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 	ctx := context.Background()

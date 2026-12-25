@@ -48,6 +48,7 @@ func (f *failingReconcilerAgentFactory) ClientForNode(node store.Node) (clusters
 }
 
 func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmpDir := t.TempDir()
 	st := openTestStore(t)
@@ -300,6 +301,7 @@ func TestGatewayAndChainAdaptersReconcileRollback(t *testing.T) {
 }
 
 func TestDeleteLastChainOneToZeroUniversalNode(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmpDir := t.TempDir()
 	st := openTestStore(t)

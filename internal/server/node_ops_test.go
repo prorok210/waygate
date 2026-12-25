@@ -22,6 +22,7 @@ import (
 )
 
 func TestNodeProviderBindingsCreatePatchAndValidation(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 
@@ -274,6 +275,7 @@ func TestNodeProviderBindingsCreatePatchAndValidation(t *testing.T) {
 }
 
 func TestNodeHostInfoEndpoint(t *testing.T) {
+	t.Parallel()
 	// Unwired NodeController -> 503.
 	envUnwired := newTestEnv(t)
 	sessUnwired := envUnwired.fastLogin(t)
@@ -332,6 +334,7 @@ func TestNodeHostInfoEndpoint(t *testing.T) {
 }
 
 func TestNodeDetailEndpointLiveCapabilitiesCertsAndHostIPDrift(t *testing.T) {
+	t.Parallel()
 	pkiDir := filepath.Join(t.TempDir(), "pki")
 	reg := ipmgmt.NewRegistry()
 
@@ -539,6 +542,7 @@ func TestNodeDetailEndpointLiveCapabilitiesCertsAndHostIPDrift(t *testing.T) {
 }
 
 func TestCreateNodeJoinTokenPresetsValidation(t *testing.T) {
+	t.Parallel()
 	pkiDir := filepath.Join(t.TempDir(), "pki")
 	require.NoError(t, pki.EnsureDir(pkiDir))
 	ca, err := pki.InitCA()
@@ -608,6 +612,7 @@ func TestCreateNodeJoinTokenPresetsValidation(t *testing.T) {
 }
 
 func TestNodeDNSSyncEndpointValidationAndErrors(t *testing.T) {
+	t.Parallel()
 	// Unwired IPService -> 503.
 	envUnwired := newTestEnv(t)
 	sessUnwired := envUnwired.fastLogin(t)
@@ -687,6 +692,7 @@ func TestNodeDNSSyncEndpointValidationAndErrors(t *testing.T) {
 }
 
 func TestFormatJoinCommandsAndShellSingleQuote(t *testing.T) {
+	t.Parallel()
 	caFP := strings.Repeat("a", 64)
 
 	assert.Equal(t, "''", shellSingleQuote(""))
@@ -719,6 +725,7 @@ func TestFormatJoinCommandsAndShellSingleQuote(t *testing.T) {
 }
 
 func TestCreateNodeJoinTokenReturnsOneLinerAndManualCommands(t *testing.T) {
+	t.Parallel()
 	pkiDir := filepath.Join(t.TempDir(), "pki")
 	require.NoError(t, pki.EnsureDir(pkiDir))
 	ca, err := pki.InitCA()

@@ -14,6 +14,7 @@ import (
 )
 
 func TestClientInboundsPreviewDryRunGuardsAndUpstreamHAProxyApply(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -150,6 +151,7 @@ func TestClientInboundsPreviewDryRunGuardsAndUpstreamHAProxyApply(t *testing.T) 
 }
 
 func TestResolveNodeProbeTargetsAndActiveInboundsCheck(t *testing.T) {
+	t.Parallel()
 	node := store.Node{
 		ID:             10,
 		Name:           "xray-probe",
@@ -181,6 +183,7 @@ func TestResolveNodeProbeTargetsAndActiveInboundsCheck(t *testing.T) {
 }
 
 func TestDisableXrayPrimaryInboundPreviewAndConflict(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)

@@ -19,6 +19,7 @@ import (
 )
 
 func TestProbeChainWithOptionsDetectsPayloadStallAndFailover(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	key := make([]byte, 32)

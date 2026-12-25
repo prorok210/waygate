@@ -11,6 +11,7 @@ import (
 )
 
 func TestExtractUserOnlineIPsNormalizesChainEmailsAndFiltersInvalid(t *testing.T) {
+	t.Parallel()
 	got := extractUserOnlineIPs([]proto.UserOnlineIP{
 		{Email: "egress-exit1", IP: "198.51.100.1", LastSeen: 1000},
 		{Email: "transit-v4", IP: "198.51.100.2", LastSeen: 1000},

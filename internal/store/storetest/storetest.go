@@ -65,18 +65,23 @@ func NewSchemaDSN(t testing.TB) string {
 	return withSearchPath(baseDSN, schema)
 }
 
-// Open creates an isolated schema, opens a migrated *store.Store against it,
-// and registers cleanup for both the pool and schema.
+// Bound concurrent DDL bootstraps per test binary to keep PostgreSQL's shared lock
+// table well below default max_locks_per_transaction=64 under parallel test packages.
+var bootstrapSem = make(chan struct{}, 4)
+
+// Open creates an isolated schema, opens a migrated *store.Store against it
+// using batched-transaction bootstrap, and registers cleanup for both the pool and schema.
 func Open(t testing.TB) *store.Store {
 	t.Helper()
 	dsn := NewSchemaDSN(t)
-	st, err := store.Open(context.Background(), store.OpenOptions{
+	bootstrapSem <- struct{}{}
+	st, err := store.OpenBootstrappedForTest(context.Background(), store.OpenOptions{
 		DSN:            dsn,
 		MaxConns:       4,
 		MinConns:       0,
 		ConnectTimeout: 10 * time.Second,
-		AutoMigrate:    true,
 	})
+	<-bootstrapSem
 	if err != nil {
 		t.Fatalf("storetest: open store: %v", err)
 	}

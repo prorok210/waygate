@@ -23,6 +23,7 @@ import (
 )
 
 func TestSanitizeReconcileText(t *testing.T) {
+	t.Parallel()
 	pemHeader := "-----BEGIN " + "PRIVATE KEY-----"
 
 	t.Run("preserves concise benign diagnostics and normalizes control chars", func(t *testing.T) {
@@ -160,6 +161,7 @@ func TestSanitizeReconcileText(t *testing.T) {
 }
 
 func TestClassifyAgentApplyStageAndConciseReason(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		respErr    string
@@ -241,6 +243,7 @@ func TestClassifyAgentApplyStageAndConciseReason(t *testing.T) {
 }
 
 func TestReconcileError_RedactsInErrorAndLogValue(t *testing.T) {
+	t.Parallel()
 	secret := "Bearer top-secret-bearer-token-999"
 	recErr := &ReconcileError{
 		NodeID:   7,
@@ -269,6 +272,7 @@ func TestReconcileError_RedactsInErrorAndLogValue(t *testing.T) {
 }
 
 func TestReconcileCluster_StructuredLoggingAndErrorDiagnostics(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := storetest.Open(t)
 
@@ -430,6 +434,7 @@ func TestReconcileCluster_StructuredLoggingAndErrorDiagnostics(t *testing.T) {
 }
 
 func TestReconcileCluster_PrePushValidationErrorPreservesNodeAndSentinel(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := storetest.Open(t)
 
@@ -486,6 +491,7 @@ func TestReconcileCluster_PrePushValidationErrorPreservesNodeAndSentinel(t *test
 }
 
 func TestReconcileCluster_DBAndDecryptErrorsUseStaticReasonAndLogDetails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("database read failure uses static reason and logs server-side detail", func(t *testing.T) {

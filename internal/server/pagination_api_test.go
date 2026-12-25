@@ -12,6 +12,7 @@ import (
 )
 
 func TestUsersAndSubscriptionsPaginationAndSearchAPI(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	_, sess := createAdminSessionWithRole(t, env, "pag-admin", "TestPass#12345", auth.RoleOwner)
 

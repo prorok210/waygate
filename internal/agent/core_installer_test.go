@@ -162,6 +162,7 @@ func (s *testSwapCtx) RestartXrayOnly(_ context.Context) error {
 }
 
 func TestCoreInstallerURLDownloadBinaryAndZip(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	coresDir := filepath.Join(base, "cores")
 	xrayCfg := filepath.Join(base, "xray", "config.json")
@@ -264,6 +265,7 @@ func TestCoreInstallerURLDownloadBinaryAndZip(t *testing.T) {
 }
 
 func TestCoreInstallerValidationURLAllowlistSSRFAndRedirects(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	coresDir := filepath.Join(base, "cores")
 	validSHA := strings.Repeat("a", 64)
@@ -422,6 +424,7 @@ func TestCoreInstallerValidationURLAllowlistSSRFAndRedirects(t *testing.T) {
 }
 
 func TestCoreInstallerZipSlipAndMaliciousArchives(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	bin := buildFakeXrayBinary("25.4.0", false, false, "ok")
 
@@ -492,6 +495,7 @@ func TestCoreInstallerZipSlipAndMaliciousArchives(t *testing.T) {
 }
 
 func TestCoreInstallerPreSwapTestFailureDoesNotSwap(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	coresDir := filepath.Join(base, "cores")
 	xrayCfg := filepath.Join(base, "xray", "config.json")
@@ -554,6 +558,7 @@ func TestCoreInstallerPreSwapTestFailureDoesNotSwap(t *testing.T) {
 }
 
 func TestCoreInstallerPostRestartRollbackAndReinstall(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	coresDir := filepath.Join(base, "cores")
 
@@ -660,6 +665,7 @@ func TestCoreInstallerPostRestartRollbackAndReinstall(t *testing.T) {
 }
 
 func TestCoreInstallerFreshInstallRollbackRemovesCurrentSymlink(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	coresDir := filepath.Join(base, "cores")
 
@@ -691,6 +697,7 @@ func TestCoreInstallerFreshInstallRollbackRemovesCurrentSymlink(t *testing.T) {
 }
 
 func TestCoreInstallerSymlinkParentRejectedFailClosed(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	realDir := filepath.Join(base, "real-cores")
 	require.NoError(t, os.MkdirAll(realDir, 0o700))
@@ -734,6 +741,7 @@ func TestCoreInstallerSymlinkParentRejectedFailClosed(t *testing.T) {
 }
 
 func TestServerCoreInstallEndToEndMTLSUploadConcurrent409AndManagedResolution(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	coresDir := filepath.Join(base, "cores")
 	statePath := filepath.Join(base, "state", "state.json")
@@ -923,6 +931,7 @@ func TestServerCoreInstallEndToEndMTLSUploadConcurrent409AndManagedResolution(t 
 }
 
 func TestServerWithoutCoreInstallerReturns409AndFalseCapability(t *testing.T) {
+	t.Parallel()
 	pkiBundle := makeTestPKIBundle(t)
 	srvTLS, cliTLS := pkiBundle.serverTLS, pkiBundle.clientTLS
 	srv, err := NewServer(ServerConfig{
@@ -956,6 +965,7 @@ func TestServerWithoutCoreInstallerReturns409AndFalseCapability(t *testing.T) {
 }
 
 func TestCoreInstallerURLDownloadSHA256MismatchAndBadUploadHeaders(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	coresDir := filepath.Join(base, "cores")
 
@@ -1017,6 +1027,7 @@ func TestCoreInstallerURLDownloadSHA256MismatchAndBadUploadHeaders(t *testing.T)
 }
 
 func TestCoreInstallerRollbackFailureReportsFailedState(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	coresDir := filepath.Join(base, "cores")
 
@@ -1057,6 +1068,7 @@ func TestCoreInstallerRollbackFailureReportsFailedState(t *testing.T) {
 }
 
 func TestCoreControllerStateDirStrict0700(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	base := t.TempDir()
 

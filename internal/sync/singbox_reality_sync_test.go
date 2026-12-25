@@ -15,6 +15,7 @@ import (
 )
 
 func TestSingboxNodeRealityFieldsSnapshotPreviewValidateAndPersist(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, box := openSyncTLSTestStore(t)
 

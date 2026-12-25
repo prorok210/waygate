@@ -18,6 +18,7 @@ import (
 )
 
 func TestPreferTransitHonestDegradedAndAlerts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -114,6 +115,7 @@ func TestPreferTransitHonestDegradedAndAlerts(t *testing.T) {
 }
 
 func TestPreferL4HAProxyProbeTargetBuildsFallback(t *testing.T) {
+	t.Parallel()
 	ha := store.Node{
 		ID: 1, Name: "ha-1", CoreType: core.CoreTypeHAProxy,
 		PublicIPv4: "192.0.2.10", PublicIPv6: "2001:db8::10", Enabled: true,

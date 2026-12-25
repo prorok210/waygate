@@ -28,6 +28,7 @@ func (s *payloadProbeChainStub) ProbeChainWithOptions(_ context.Context, _ strin
 }
 
 func TestRouteChainProbePayloadOptionsAndValidation(t *testing.T) {
+	t.Parallel()
 	mockChains := NewMockChainService(t)
 	stub := &payloadProbeChainStub{MockChainService: mockChains}
 	env := newTestEnv(t, func(cfg *Config) {

@@ -10,6 +10,7 @@ import (
 )
 
 func TestSubscriptionIPHistoryLifecycleAndPruning(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	ctx := context.Background()
 

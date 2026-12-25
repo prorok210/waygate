@@ -10,6 +10,7 @@ import (
 )
 
 func TestMergeEffectiveSubscriptionChains_DeterministicAndDirectPrecedence(t *testing.T) {
+	t.Parallel()
 	gid := int64(7)
 	subs := []store.Subscription{
 		{ID: 1, AccessGroupID: &gid, VLESSUUID: "11111111-1111-4111-8111-111111111111"},

@@ -25,6 +25,7 @@ import (
 )
 
 func TestLoginSingleIPTwentyFailuresDoNotLockOutOtherIP(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.TrustProxyClient = true
 		cfg.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("10.250.0.0/24")}
@@ -67,6 +68,7 @@ func TestLoginSingleIPTwentyFailuresDoNotLockOutOtherIP(t *testing.T) {
 }
 
 func TestRawConfigPolicyOnResetAndPatchAndDeadGetNodePolicyRemoved(t *testing.T) {
+	t.Parallel()
 	mockNodes := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.AllowUnsafeRawConfig = true
@@ -150,6 +152,7 @@ func TestRawConfigPolicyOnResetAndPatchAndDeadGetNodePolicyRemoved(t *testing.T)
 }
 
 func TestOutboundEndpointRateLimitsWithRetryAfter(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.RateLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 100, Window: time.Minute, Now: cfg.Now})
 	})
@@ -233,6 +236,7 @@ func TestRuntimeSettingsUpdatesRedactSubPrefix(t *testing.T) {
 }
 
 func TestLoginGlobalIPsTTLAndEvictionProtection(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.RateLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 10000, Window: time.Minute, Now: cfg.Now})
 		cfg.LoginGlobalBackoff = auth.NewAccountBackoff(auth.AccountBackoffConfig{
@@ -269,6 +273,7 @@ func TestLoginGlobalIPsTTLAndEvictionProtection(t *testing.T) {
 }
 
 func TestHandlePutAndDeleteNodeRawConfigPolicy(t *testing.T) {
+	t.Parallel()
 	mockNodes := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.AllowUnsafeRawConfig = true

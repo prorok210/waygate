@@ -453,6 +453,7 @@ func startRealMTLSAgent(
 }
 
 func TestNormalizeAgentAddrAndMTLSFactoryFromFiles(t *testing.T) {
+	t.Parallel()
 	allowed := map[string][2]string{
 		"127.0.0.1:9223":                       {"https://127.0.0.1:9223", "127.0.0.1"},
 		"[::1]:9223":                           {"https://[::1]:9223", "::1"},
@@ -546,6 +547,7 @@ func TestNormalizeAgentAddrAndMTLSFactoryFromFiles(t *testing.T) {
 }
 
 func TestMTLSClientFactoryDNSSANVerification(t *testing.T) {
+	t.Parallel()
 	ca, err := pki.InitCA()
 	require.NoError(t, err)
 	cliCert, err := pki.IssueClientCert(ca)
@@ -597,6 +599,7 @@ func TestMTLSClientFactoryDNSSANVerification(t *testing.T) {
 }
 
 func TestClusterSyncerEndToEndMTLS(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -1084,6 +1087,7 @@ func TestClusterSyncerEndToEndMTLS(t *testing.T) {
 }
 
 func TestReconcileClusterFailClosedOnExitFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -1175,6 +1179,7 @@ func TestReconcileClusterFailClosedOnExitFailure(t *testing.T) {
 }
 
 func TestQuotaResetStrategiesWeekMonthAndNone(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -1282,6 +1287,7 @@ func TestQuotaResetStrategiesWeekMonthAndNone(t *testing.T) {
 }
 
 func TestFailClosedSecretErrorsAndSubProviderStatuses(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -1381,6 +1387,7 @@ func TestFailClosedSecretErrorsAndSubProviderStatuses(t *testing.T) {
 }
 
 func TestEvaluateIPHealthyIgnoresRetiredIPsAfterRotation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -1497,6 +1504,7 @@ func seedSyncIPTestNode(t *testing.T, st *store.Store, box *crypto.Box, name, ag
 }
 
 func TestEvaluateIPHealthyMultiPortAndTransitions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -1653,6 +1661,7 @@ func TestEvaluateIPHealthyMultiPortAndTransitions(t *testing.T) {
 }
 
 func TestEvaluateIPHealthyCustomEntryPortAndExitSNIMux(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -1743,6 +1752,7 @@ func (s *stubIPHealthStore) ListIPChecks(context.Context, int64, int) ([]store.I
 }
 
 func TestEvaluateIPHealthyStoreErrorsAndTieBreaking(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	node := &store.Node{
 		ID:         7,
@@ -1820,6 +1830,7 @@ func (noopSampleStore) ListSamples(context.Context, int64, int64, int64) ([]metr
 func (noopSampleStore) DeleteSamplesBefore(context.Context, int64) (int64, error) { return 0, nil }
 
 func TestCollectorWithClusterSyncerResetsLimitedAndExpiresIdleOnZeroTraffic(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -1908,6 +1919,7 @@ func TestCollectorWithClusterSyncerResetsLimitedAndExpiresIdleOnZeroTraffic(t *t
 }
 
 func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -2039,6 +2051,7 @@ func TestRestartNodeSerializesAndResyncsLiveUsers(t *testing.T) {
 }
 
 func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -2201,6 +2214,7 @@ func TestReconcileDriftDetectsConfigHashAndRuntimeDrift(t *testing.T) {
 }
 
 func TestSyncerResolveIPsDNSValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -2335,6 +2349,7 @@ func TestSyncerResolveIPsDNSValidation(t *testing.T) {
 }
 
 func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -2441,6 +2456,7 @@ func TestQuotaReloadPreservesConcurrentAdminDisabled(t *testing.T) {
 }
 
 func TestNodeStatusTargetedUpdatesAndLiveSyncErrorRecovery(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -2522,6 +2538,7 @@ func TestNodeStatusTargetedUpdatesAndLiveSyncErrorRecovery(t *testing.T) {
 }
 
 func TestMTLSClientFactoryParsedCertEvictResetAndReload(t *testing.T) {
+	t.Parallel()
 	dir1 := filepath.Join(t.TempDir(), "pki1")
 	dir2 := filepath.Join(t.TempDir(), "pki2")
 
@@ -2643,6 +2660,7 @@ func (s *alertCaptureStore) ResolveAlertEvent(_ context.Context, eventID int64, 
 }
 
 func TestFetchNodeSnapshotStoppedXrayKeepsHostTelemetryAndOnlyFiresXrayDown(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -2749,6 +2767,7 @@ func TestFetchNodeSnapshotStoppedXrayKeepsHostTelemetryAndOnlyFiresXrayDown(t *t
 }
 
 func TestReconcileDriftNoRestartOnUserOnlyChangesAndFullRestartOnStructuralOrDown(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -3089,6 +3108,7 @@ func startLocalTLS13Listener(t *testing.T, ca *pki.CA, sni string) string {
 }
 
 func TestStructuralHashChainRoutingAndVisionPropagation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -3432,6 +3452,7 @@ func TestStructuralHashChainRoutingAndVisionPropagation(t *testing.T) {
 }
 
 func TestActiveChainTransitProbeAndAlertEngine(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -3635,6 +3656,7 @@ func TestActiveChainTransitProbeAndAlertEngine(t *testing.T) {
 }
 
 func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -3815,6 +3837,7 @@ func TestMTLSClientFactoryReloaderGenerationRefreshAndCertExpiryDays(t *testing.
 }
 
 func TestSyncUsersLive_MultiChainRoutingAndRestartFreePrimary(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -4089,6 +4112,7 @@ func (m *mockTransitProbeClient) ProbeTransit(ctx context.Context, req proto.Pro
 }
 
 func TestTransitTargetProbes_ConcurrentDualStackCancelAndBudget(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -4232,6 +4256,7 @@ func (f *transitStubFactory) ClientForNode(store.Node) (AgentClient, error) {
 }
 
 func TestProbeTransitEdgeWithModeAndOldAgentCompat(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -4332,6 +4357,7 @@ func seedMockClusterNodes(t *testing.T, st *store.Store, box *crypto.Box) (*stor
 }
 
 func TestClusterSyncerMock_ReconcileClusterOrderingAndFailClosed(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 26, 20, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
 
@@ -4482,6 +4508,7 @@ func TestClusterSyncerMock_ReconcileClusterOrderingAndFailClosed(t *testing.T) {
 }
 
 func TestClusterSyncerMock_FetchNodeSnapshotAndProbeUpstream(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -4596,6 +4623,7 @@ func TestClusterSyncerMock_FetchNodeSnapshotAndProbeUpstream(t *testing.T) {
 }
 
 func TestClusterSyncerMock_RestartNodeAndSyncUsersLive(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -4718,6 +4746,7 @@ func createTestUserSub(t *testing.T, st *store.Store, subSpec *store.Subscriptio
 }
 
 func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -4947,6 +4976,7 @@ func TestThreeEntityModelAndDynamicSubProvider(t *testing.T) {
 }
 
 func TestIsLiveClientInboundTag(t *testing.T) {
+	t.Parallel()
 	for _, liveTag := range []string{
 		"client",
 		"client-v4",
@@ -4978,6 +5008,7 @@ func TestIsLiveClientInboundTag(t *testing.T) {
 }
 
 func TestClusterSyncerGetNodeHostInfo(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -5052,6 +5083,7 @@ func TestClusterSyncerGetNodeHostInfo(t *testing.T) {
 }
 
 func TestClusterSyncerGetNodeHostInfoDoesNotBlockOnSyncMu(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -5162,6 +5194,7 @@ func TestClusterSyncerGetNodeHostInfoDoesNotBlockOnSyncMu(t *testing.T) {
 }
 
 func TestClientTransportFlipRestartNodeAndSyncUsersLiveApplyFullConfig(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -5304,6 +5337,7 @@ func TestClientTransportFlipRestartNodeAndSyncUsersLiveApplyFullConfig(t *testin
 }
 
 func TestTransitTransportFlipStructuralDriftUpdatesTargetAndSender(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -5618,6 +5652,7 @@ func TestResolveNodeProbeTargetsWithCustomRegistry(t *testing.T) {
 }
 
 func TestMTLSClientFactoryProbeZeroIDDoesNotPreventPeerCertObservation(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "pki")
 	ca, err := pki.InitCA()
 	require.NoError(t, err)

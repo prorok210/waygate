@@ -12,6 +12,7 @@ import (
 )
 
 func TestRotateEncryptionKeyAcrossAllTablesAndAADBinding(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	ctx := context.Background()
 
@@ -233,6 +234,7 @@ func TestRotateEncryptionKeyAcrossAllTablesAndAADBinding(t *testing.T) {
 }
 
 func TestAtomicInsertWithSealRollback(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	ctx := context.Background()
 	boom := errors.New("seal failed")

@@ -1,6 +1,7 @@
 .PHONY: help docs-check web-install web-build web-check web-e2e test-db-up test-db-down test test-embedweb lint lint-embedweb generate generate-check coverage build-go build build-linux gitleaks check hooks clean
 
 GO ?= go
+GOLANGCI_LINT ?= $(GO) tool -modfile=tools/go.mod golangci-lint
 NPM ?= npm
 DOCKER ?= docker
 GOARCH ?= amd64
@@ -81,14 +82,14 @@ test-embedweb: ## Run go vet and targeted race tests with -tags embedweb (requir
 	run_embed_test ./cmd/waygated '^TestWaygatedEndToEndJourney$$'
 
 lint: ## Run golangci-lint across Go packages (plus embedweb when web/dist exists)
-	$(GO) tool -modfile=tools/go.mod golangci-lint run ./...
+	$(GOLANGCI_LINT) run ./...
 	@if [ -f web/dist/index.html ]; then \
 		$(MAKE) lint-embedweb; \
 	fi
 
 lint-embedweb: ## Run golangci-lint with -tags embedweb on affected packages (requires web/dist)
 	@test -f web/dist/index.html || { echo "web/dist/index.html is missing; run 'make web-build' first" >&2; exit 1; }
-	$(GO) tool -modfile=tools/go.mod golangci-lint run --build-tags embedweb $(EMBEDWEB_PKGS)
+	$(GOLANGCI_LINT) run --build-tags embedweb $(EMBEDWEB_PKGS)
 
 generate: ## Generate test mocks with mockery
 	$(GO) tool -modfile=tools/go.mod mockery

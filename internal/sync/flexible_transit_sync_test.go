@@ -77,6 +77,7 @@ func TestBuildHopProbeTargetRespectsFlexibleTransitAndCDN(t *testing.T) {
 }
 
 func TestUpdateNodeConfigPropagatesFlexibleTransitToUpstreamPeers(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)

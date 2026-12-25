@@ -23,6 +23,7 @@ import (
 )
 
 func TestOnlineIPWireCodecsRoundTrip(t *testing.T) {
+	t.Parallel()
 	reqBytes := encodeGetStatsRequest(xrayGetStatsRequest{
 		Name:  "user>>>alice/main>>>online",
 		Reset: false,
@@ -94,6 +95,7 @@ func startFakeStatsGRPCServer(
 }
 
 func TestQueryUserOnlineIPsViaGetAllOnlineUsers(t *testing.T) {
+	t.Parallel()
 	client := startFakeStatsGRPCServer(
 		t,
 		func() ([]string, error) {
@@ -158,6 +160,7 @@ func TestQueryUserOnlineIPsViaGetAllOnlineUsers(t *testing.T) {
 }
 
 func TestQueryUserOnlineIPsFallbackAndUnimplemented(t *testing.T) {
+	t.Parallel()
 	// 1. GetAllOnlineUsers returns Unimplemented -> falls back cleanly to fallbackEmails.
 	fallbackClient := startFakeStatsGRPCServer(
 		t,
@@ -231,6 +234,7 @@ func (m *onlineCapableMockGRPC) QueryUserOnlineIPs(_ context.Context, fallbackEm
 }
 
 func TestServerMetricsIncludesOnlineIPsAndFailsSafe(t *testing.T) {
+	t.Parallel()
 	bundle := makeTestPKIBundle(t)
 	now := time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC)
 
@@ -307,6 +311,7 @@ func TestServerMetricsIncludesOnlineIPsAndFailsSafe(t *testing.T) {
 }
 
 func TestQueryUserOnlineIPsNo512CapAndParallel(t *testing.T) {
+	t.Parallel()
 	const totalUsers = 600
 	var (
 		inFlight atomic.Int32

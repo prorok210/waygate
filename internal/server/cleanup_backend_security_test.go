@@ -23,6 +23,7 @@ import (
 )
 
 func TestStandbyWriteFenceBlocksMutationsAllowsReads(t *testing.T) {
+	t.Parallel()
 	var leader atomic.Bool
 	leader.Store(true)
 
@@ -98,6 +99,7 @@ func TestShouldInvalidateMirrorOnPatchIncludesHWIDFields(t *testing.T) {
 }
 
 func TestMirrorSubProxyPerNodeRateLimitIgnoresSpoofedXFF(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	ctx := context.Background()
 
@@ -147,6 +149,7 @@ func TestMirrorSubProxyPerNodeRateLimitIgnoresSpoofedXFF(t *testing.T) {
 }
 
 func TestHandleTOTPBackoffAlertDeduplicatesEventsAndWebhooks(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 23, 19, 15, 0, 0, time.UTC)
 	var logBuf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
@@ -203,6 +206,7 @@ func TestHandleTOTPBackoffAlertDeduplicatesEventsAndWebhooks(t *testing.T) {
 }
 
 func TestSSESessionReverifyAndMaxTTLEnforcement(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 23, 19, 30, 0, 0, time.UTC)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Now = func() time.Time { return now }
@@ -278,6 +282,7 @@ func TestSSESessionReverifyAndMaxTTLEnforcement(t *testing.T) {
 }
 
 func TestResolvePatchRealityKeyFailsClosedOnDecryptError(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	node := &store.Node{
 		ID:                   99,

@@ -31,6 +31,7 @@ func (r *trackingProviderResolver) ResolveProviderConfig(context.Context, string
 }
 
 func TestHigh01ProviderBaseURLChangeRequiresFreshToken(t *testing.T) {
+	t.Parallel()
 	reg := ipmgmt.NewRegistry()
 
 	resolver := &trackingProviderResolver{
@@ -45,7 +46,7 @@ func TestHigh01ProviderBaseURLChangeRequiresFreshToken(t *testing.T) {
 		}
 	})
 	sess := env.fastLogin(t)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 
 	// 1. Provider created with default base_url.
 	createDefault := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
@@ -134,6 +135,7 @@ func TestHigh01ProviderBaseURLChangeRequiresFreshToken(t *testing.T) {
 }
 
 func TestHigh01TelegramAPIBaseURLChangeRequiresFreshToken(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.AllowedCustomAPIOrigins = []string{
 			"https://tg-proxy-a.example.com",
@@ -141,7 +143,7 @@ func TestHigh01TelegramAPIBaseURLChangeRequiresFreshToken(t *testing.T) {
 		}
 	})
 	sess := env.fastLogin(t)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 
 	// Configure initial Telegram with default api_base_url and stored bot_token.
 	recInit := env.doReq(http.MethodPut, "/api/v1/settings/telegram", map[string]any{

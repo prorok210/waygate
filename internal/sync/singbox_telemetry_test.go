@@ -254,6 +254,7 @@ func assertSingboxExperimentalStatsUsers(t *testing.T, rawCfg string) []string {
 }
 
 func TestSingboxCumulativeTrafficQuotasAndOnlineIPs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -448,6 +449,7 @@ func TestSingboxCumulativeTrafficQuotasAndOnlineIPs(t *testing.T) {
 }
 
 func TestSingboxOfficialBuildWithoutV2RayAPI(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)

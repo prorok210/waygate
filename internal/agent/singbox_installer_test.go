@@ -62,6 +62,7 @@ func buildTarGzWithEntry(t *testing.T, name string, data []byte, typeflag byte) 
 }
 
 func TestCoreInstallerSingboxTarGzSwapAndRollback(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "work")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	coresDir := filepath.Join(dir, "cores")
@@ -167,6 +168,7 @@ func writeTempBytes(t *testing.T, dir, name string, data []byte) string {
 }
 
 func TestCoreControllerSingboxActivationAndInstalledCores(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "work")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	runner := &fakeSingboxRunner{version: "1.11.4", running: false}

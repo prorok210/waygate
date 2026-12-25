@@ -12,6 +12,7 @@ import (
 )
 
 func TestResolveRoutingProfileGatewaysSkipsUnboundProfiles(t *testing.T) {
+	t.Parallel()
 	syncer := &ClusterSyncer{}
 
 	// Unbound enabled Xray profile referencing a nonexistent gateway must NOT fail cluster sync.

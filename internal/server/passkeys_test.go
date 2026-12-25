@@ -800,6 +800,7 @@ func registerTestPasskey(t *testing.T, env *testEnv, sess *clientSession, pwd, l
 }
 
 func TestPasskeysLoginCloneAndPostResolutionBackoff(t *testing.T) {
+	t.Parallel()
 	env := newPasskeyTestEnv(t, func(cfg *Config) {
 		cfg.LoginBackoff = auth.NewAccountBackoff(auth.AccountBackoffConfig{
 			Threshold: 2,
@@ -889,6 +890,7 @@ func TestPasskeysLoginCloneAndPostResolutionBackoff(t *testing.T) {
 }
 
 func TestPasskeysStepUpChallengeAndMalformedBackoff(t *testing.T) {
+	t.Parallel()
 	env := newPasskeyTestEnv(t)
 	pwd := "StrongPass#123456"
 

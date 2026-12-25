@@ -77,6 +77,7 @@ func (r *stoppableMockHAProxyRunner) Stop(_ context.Context) error {
 }
 
 func TestNoneCoreManagerOperationsFailClosed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mgr := NewNoneCoreManager()
 
@@ -125,6 +126,7 @@ func TestNoneCoreManagerOperationsFailClosed(t *testing.T) {
 }
 
 func TestExecRunnersSupervisorDelegation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	xRunner, err := NewExecXrayRunner(ExecXrayRunnerConfig{
 		XrayBin: "/usr/local/bin/xray",
@@ -160,6 +162,7 @@ func TestExecRunnersSupervisorDelegation(t *testing.T) {
 }
 
 func TestCoreControllerTransitionsPersistenceAndRollback(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	base := t.TempDir()
 	statePath := filepath.Join(base, "state", "state.json")
@@ -296,6 +299,7 @@ func TestCoreControllerTransitionsPersistenceAndRollback(t *testing.T) {
 }
 
 func TestCoreControllerFailureAndSymlinkRejection(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	base := t.TempDir()
 	statePath := filepath.Join(base, "state", "state.json")
@@ -373,6 +377,7 @@ func TestCoreControllerFailureAndSymlinkRejection(t *testing.T) {
 }
 
 func TestCoreControllerConcurrentRaceSafety(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	base := t.TempDir()
 	xRunner := &stoppableMockXrayRunner{mockXrayRunner: mockXrayRunner{running: true, version: "25.4.0"}}
@@ -414,6 +419,7 @@ func TestCoreControllerConcurrentRaceSafety(t *testing.T) {
 }
 
 func TestServerAgentFirstNoneModeAndCoreSwitchOverMTLS(t *testing.T) {
+	t.Parallel()
 	bundle := makeTestPKIBundle(t)
 	now := time.Date(2026, 12, 4, 21, 0, 0, 0, time.UTC)
 
@@ -635,6 +641,7 @@ func (r *blockingStopXrayRunner) Stop(ctx context.Context) error {
 }
 
 func TestLegacyXrayEndpointsConcurrentCoreSwitchReturns409(t *testing.T) {
+	t.Parallel()
 	bundle := makeTestPKIBundle(t)
 
 	cases := []struct {
@@ -778,6 +785,7 @@ func (c *toctouSyncMismatchCore) SyncUsers(_ context.Context, _ proto.SyncUsersR
 }
 
 func TestCoreControllerStartRuntimeReattachBootAndStoppedFlag(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	base := t.TempDir()
 	require.NoError(t, os.Chmod(base, 0o700))
@@ -883,6 +891,7 @@ func TestCoreControllerStartRuntimeReattachBootAndStoppedFlag(t *testing.T) {
 }
 
 func TestCoreControllerProbeCacheAndSingboxSingleExec(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tmp := t.TempDir()
 	require.NoError(t, os.Chmod(tmp, 0o700))

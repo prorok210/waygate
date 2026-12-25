@@ -49,6 +49,7 @@ func (a *orderedCoreAgent) ApplyCoreConfig(ctx context.Context, req *proto.Apply
 }
 
 func TestPendingChangesMixedCoresValidateAndApplyFlow(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -263,6 +264,7 @@ func TestPendingChangesMixedCoresValidateAndApplyFlow(t *testing.T) {
 }
 
 func TestPendingChangesPartialFailureRetryAndColdBootUserOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -371,6 +373,7 @@ func TestPendingChangesPartialFailureRetryAndColdBootUserOnly(t *testing.T) {
 }
 
 func TestReconcileDriftDoesNotApplyPendingEditsOnCrashRecovery(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -406,6 +409,7 @@ func TestReconcileDriftDoesNotApplyPendingEditsOnCrashRecovery(t *testing.T) {
 }
 
 func TestPendingChangesSkipsUnconfiguredNewlySwitchedXrayNode(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -434,6 +438,7 @@ func TestPendingChangesSkipsUnconfiguredNewlySwitchedXrayNode(t *testing.T) {
 }
 
 func TestApplyPendingChangesSkipsUnconfiguredNodeAndHandlesColdBootUserOnlyAndMigratedRows(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -606,6 +611,7 @@ func TestDNSResolveCacheTTLAndNonBlockingLookup(t *testing.T) {
 }
 
 func TestPendingChangesDoesNotBlockOnSyncMuOrSlowDNS(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -680,6 +686,7 @@ func TestPendingChangesDoesNotBlockOnSyncMuOrSlowDNS(t *testing.T) {
 }
 
 func TestPendingChangesConsumesCachedDNSAndHandlesIPv6ExternalDest(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -774,6 +781,7 @@ func TestPendingChangesConsumesCachedDNSAndHandlesIPv6ExternalDest(t *testing.T)
 }
 
 func TestApplyPendingChangesReturnsFullPerNodeReportAndAggregatedErrors(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -863,6 +871,7 @@ func TestApplyPendingChangesReturnsFullPerNodeReportAndAggregatedErrors(t *testi
 }
 
 func TestValidateClusterSnapshotInTxFailsClosedOnDNSCacheMiss(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -936,6 +945,7 @@ func TestValidateClusterSnapshotInTxFailsClosedOnDNSCacheMiss(t *testing.T) {
 }
 
 func TestReconcileNodeDriftCurrentTickDetectionAndCrashedDriftedCorePush(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -1045,6 +1055,7 @@ func TestReconcileNodeDriftCurrentTickDetectionAndCrashedDriftedCorePush(t *test
 }
 
 func TestApplyPendingChangesExcludesNonPendingNodesFromFailedAndSkipped(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)

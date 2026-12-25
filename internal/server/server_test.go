@@ -161,6 +161,31 @@ func (e *testEnv) stepUp(t *testing.T, sess *clientSession) {
 	require.False(t, resp.StepUpExpiresAt.IsZero())
 }
 
+// fastStepUp sets step_up_expires_at directly on the session row in PostgreSQL,
+// avoiding redundant 64 MiB Argon2id password derivations in non-auth CRUD tests
+// while still exercising real session lookup, CSRF, RBAC, and requireStepUp middleware.
+func (e *testEnv) fastStepUp(t *testing.T, sess *clientSession) {
+	t.Helper()
+	require.NotNil(t, sess, "fastStepUp requires non-nil session")
+	var rawToken string
+	for _, c := range sess.cookies {
+		if c.Name == auth.SessionCookieName {
+			rawToken = c.Value
+			break
+		}
+	}
+	require.NotEmpty(t, rawToken, "fastStepUp: session cookie not found")
+	ctx := context.Background()
+	dbSess, err := e.st.GetSessionByTokenHash(ctx, auth.HashToken(rawToken))
+	require.NoError(t, err, "fastStepUp: lookup session")
+	require.NoError(t, e.st.SetSessionStepUpExpiresAt(
+		ctx,
+		dbSess.ID,
+		dbSess.AdminID,
+		e.currentTime().Add(auth.DefaultStepUpGraceWindow),
+	), "fastStepUp: set step_up_expires_at")
+}
+
 type clientSession struct {
 	cookies []*http.Cookie
 	csrf    string
@@ -358,6 +383,7 @@ func TestValidateAdminListenAddr(t *testing.T) {
 }
 
 func TestAuthTOTPCSRFRateLimitAndStrictJSON(t *testing.T) {
+	t.Parallel()
 	var env *testEnv
 	env = newTestEnv(t, func(cfg *Config) {
 		cfg.RateLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{
@@ -569,6 +595,7 @@ func TestAuthTOTPCSRFRateLimitAndStrictJSON(t *testing.T) {
 }
 
 func TestNodesUsersAndSubscriptionsAPI(t *testing.T) {
+	t.Parallel()
 	// First check nil NodeController fails closed with 503.
 	envNil := newTestEnv(t)
 	sessNil := envNil.fastLogin(t)
@@ -829,6 +856,7 @@ func setupStoreBackedMockIP(t *testing.T, st *store.Store) *MockIPService {
 }
 
 func TestMetricsAlertsGatewaysAndIPManagementAPI(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 	ctx := context.Background()
@@ -931,7 +959,7 @@ func TestMetricsAlertsGatewaysAndIPManagementAPI(t *testing.T) {
 	require.Equal(t, http.StatusOK, env.doReq(http.MethodDelete, "/api/v1/gateways/"+gwIDStr, nil, sess).Code)
 
 	// 4. Providers: fail-closed ipmgmt validation rejects SSRF base_url, CR/LF token, traversal, and unknown keys.
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 	badTokenSecret := "tok-secret\r\nX-Injected: 1"
 	for _, badProv := range []map[string]any{
 		{"name": "cf-ssrf-meta", "kind": "cloudflare", "config": map[string]string{"api_token": "validtok123", "zone_id": "zone001", "base_url": "https://169.254.169.254"}},
@@ -986,6 +1014,7 @@ func TestMetricsAlertsGatewaysAndIPManagementAPI(t *testing.T) {
 }
 
 func TestIPServiceErrorStatusMapping(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 	ctx := context.Background()
@@ -1021,6 +1050,7 @@ func TestIPServiceErrorStatusMapping(t *testing.T) {
 }
 
 func TestSPAFallbackVsAPI404(t *testing.T) {
+	t.Parallel()
 	mockFS := fstest.MapFS{
 		"index.html":    {Data: []byte("<!doctype html><html><body>Waygate SPA</body></html>")},
 		"assets/app.js": {Data: []byte("console.log('waygate');")},
@@ -1111,6 +1141,7 @@ func TestSPAFallbackVsAPI404(t *testing.T) {
 }
 
 func TestSecureCookiesPolicyAndTrustedProxy(t *testing.T) {
+	t.Parallel()
 	// Invalid SecureCookies policy fails closed in server.New.
 	st := openTestStore(t)
 	if _, err := New(Config{Store: st, SecureCookies: "lax"}); err == nil {
@@ -1311,6 +1342,7 @@ func TestSecureCookiesPolicyAndTrustedProxy(t *testing.T) {
 }
 
 func TestTOTPEnableDisableRateLimitAndSessionRevocation(t *testing.T) {
+	t.Parallel()
 	var env *testEnv
 	env = newTestEnv(t, func(cfg *Config) {
 		cfg.RateLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{
@@ -1395,6 +1427,7 @@ func TestTOTPEnableDisableRateLimitAndSessionRevocation(t *testing.T) {
 }
 
 func TestAuthEndpointsRequireJSONContentType(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.login(t)
 
@@ -1450,6 +1483,7 @@ func TestAuthEndpointsRequireJSONContentType(t *testing.T) {
 }
 
 func TestValidateAgentAddrStrictLiteralIP(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 
@@ -1542,6 +1576,7 @@ func (m *mockLiveSyncNodeController) SyncUsersLive(ctx context.Context) error {
 }
 
 func TestUserMutationsTriggerLiveUserSync(t *testing.T) {
+	t.Parallel()
 	nc := &mockLiveSyncNodeController{MockNodeController: NewMockNodeController(t)}
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
@@ -1664,6 +1699,7 @@ func (m *mockListerOnlyMetricStore) ListMetricSamples(_ context.Context, _ int64
 }
 
 func TestMetricsSummaryUsesGetLatestMetricSampleFastPath(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 	ctx := context.Background()
@@ -1758,6 +1794,7 @@ func TestWriteUpstreamErrorNoRawLeak(t *testing.T) {
 }
 
 func TestAuthBusyMapsTo503WithRetryAfter(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 
 	key := make([]byte, crypto.KeySize)
@@ -1891,6 +1928,7 @@ func TestAuthBusyMapsTo503WithRetryAfter(t *testing.T) {
 }
 
 func TestTOTPSetupIncludesQRSVGAndNilSafe(t *testing.T) {
+	t.Parallel()
 	// 1. Default subPreviewer renders inline <svg QR code in TOTPSetupResponse.
 	env := newTestEnv(t)
 	sess := env.login(t)
@@ -1920,6 +1958,7 @@ func TestTOTPSetupIncludesQRSVGAndNilSafe(t *testing.T) {
 }
 
 func TestChainLabelCyrillicRuneValidation(t *testing.T) {
+	t.Parallel()
 	mockCh := NewMockChainService(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Chains = mockCh
@@ -1977,6 +2016,7 @@ func TestChainLabelCyrillicRuneValidation(t *testing.T) {
 }
 
 func TestServerResolveIPsSSRFValidation(t *testing.T) {
+	t.Parallel()
 	dnsTable := map[string][]netip.Addr{
 		"loopback.example.com": {netip.MustParseAddr("127.0.0.1")},
 		"imds.example.com":     {netip.MustParseAddr("169.254.169.254")},
@@ -2041,6 +2081,7 @@ func TestServerResolveIPsSSRFValidation(t *testing.T) {
 }
 
 func TestPatchUserReevaluatesQuotaExpiryAndTriggersLiveSync(t *testing.T) {
+	t.Parallel()
 	nc := &mockLiveSyncNodeController{MockNodeController: NewMockNodeController(t)}
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
@@ -2133,6 +2174,7 @@ func (m *mockEvictingNodeController) EvictNodeClient(addr string) {
 }
 
 func TestNodeUpdateAndDeleteEvictCachedClient(t *testing.T) {
+	t.Parallel()
 	nc := &mockEvictingNodeController{MockNodeController: NewMockNodeController(t)}
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
@@ -2167,6 +2209,7 @@ func TestNodeUpdateAndDeleteEvictCachedClient(t *testing.T) {
 }
 
 func TestRouteIPChecksMultiNodeSortedAndFiltered(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 	ctx := context.Background()
@@ -2208,6 +2251,7 @@ func TestRouteIPChecksMultiNodeSortedAndFiltered(t *testing.T) {
 }
 
 func TestNodePatchDisableAndDeleteResetMonitorTargets(t *testing.T) {
+	t.Parallel()
 	type resetCall struct {
 		nodeID int64
 		ip     string
@@ -2335,6 +2379,7 @@ func (e *testEnv) loginAs(t *testing.T, username, password, userAgent string) *c
 }
 
 func TestAuthSessionsManagementAndIsolation(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 
 	// Unauthenticated requests fail closed.
@@ -2523,6 +2568,7 @@ func TestAuthSessionsManagementAndIsolation(t *testing.T) {
 }
 
 func TestAuthChangePasswordWithoutAndWithTOTP(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	s1 := env.loginAs(t, "admin", env.adminPwd, "Device-1")
 	sOther := env.loginAs(t, "admin", env.adminPwd, "Device-2")
@@ -2816,6 +2862,7 @@ func TestAuthChangePasswordWithoutAndWithTOTP(t *testing.T) {
 }
 
 func TestNodesRealityKeygenTransportAndTargetExit(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 
@@ -3031,6 +3078,7 @@ func TestNodesRealityKeygenTransportAndTargetExit(t *testing.T) {
 }
 
 func TestAlertRuleCertExpiryDaysMetric(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 
@@ -3063,6 +3111,7 @@ func TestAlertRuleCertExpiryDaysMetric(t *testing.T) {
 }
 
 func TestNotifyTestEndpoint(t *testing.T) {
+	t.Parallel()
 	// 1. Nil notifier -> 503 service_unavailable.
 	envNil := newTestEnv(t)
 	sessNil := envNil.fastLogin(t)
@@ -3123,6 +3172,7 @@ func TestNotifyTestEndpoint(t *testing.T) {
 }
 
 func TestReadyEndpoint(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 
 	// Public readiness probe requires no session cookie and returns 200 ready when PostgreSQL is reachable.
@@ -3153,6 +3203,7 @@ func TestReadyEndpoint(t *testing.T) {
 }
 
 func TestSystemDatabaseEndpoint(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 
@@ -3195,6 +3246,7 @@ func TestSystemDatabaseEndpoint(t *testing.T) {
 }
 
 func TestNodeRealityKeyValidation(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 
@@ -3322,6 +3374,7 @@ func TestNodeRealityKeyValidation(t *testing.T) {
 }
 
 func TestWaveEThreeEntityAdminsGatewaysProvidersAndSettings(t *testing.T) {
+	t.Parallel()
 	tplHTML := "<!DOCTYPE html><html><head><title>{{.Title}}</title></head><body>{{if .IsActive}}{{.SubscriptionURL}}{{else}}{{.InactiveNotice}}{{end}}</body></html>"
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.SubPageTemplateHTML = tplHTML
@@ -3378,7 +3431,7 @@ func TestWaveEThreeEntityAdminsGatewaysProvidersAndSettings(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, env.doReq(http.MethodPatch, "/api/v1/gateways/99999", map[string]any{"name": "Missing"}, sess).Code)
 
 	// 3. ProviderDTO.category, public_config, removed VM kinds rejection, and GET /api/v1/providers?category=dns.
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 	for _, removedKind := range []string{"manual", "hetzner", "sprintbox", "webdock"} {
 		require.Equal(t, http.StatusBadRequest, env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 			"name": "vm-" + removedKind,
@@ -3656,6 +3709,7 @@ func TestWaveEThreeEntityAdminsGatewaysProvidersAndSettings(t *testing.T) {
 }
 
 func TestProvidersCatalogFlow(t *testing.T) {
+	t.Parallel()
 	reg := ipmgmt.NewRegistry()
 
 	env := newTestEnv(t, func(cfg *Config) {
@@ -3687,7 +3741,7 @@ func TestProvidersCatalogFlow(t *testing.T) {
 	assert.Equal(t, "cloudflare", dnsCat.Items[0].Kind)
 
 	// Unknown or removed kinds fail closed with 400.
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 	for _, kind := range []string{"hetzner", "sprintbox", "webdock", "manual", "no-such-plugin"} {
 		unknownRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 			"name": "unknown-prov-" + kind,
@@ -3698,6 +3752,7 @@ func TestProvidersCatalogFlow(t *testing.T) {
 }
 
 func TestUTF8RuneCountValidationBoundaries(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 
@@ -3927,6 +3982,7 @@ func TestUTF8RuneCountValidationBoundaries(t *testing.T) {
 }
 
 func TestGatewaysVMessSkipCertVerifyValidation(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 
@@ -3981,6 +4037,7 @@ func TestGatewaysVMessSkipCertVerifyValidation(t *testing.T) {
 }
 
 func TestAlertRulesBuiltinProtectionAndEventsFiltering(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 	ctx := context.Background()
@@ -4120,6 +4177,7 @@ func TestAlertRulesBuiltinProtectionAndEventsFiltering(t *testing.T) {
 }
 
 func TestAlertMutesEndpointsLifecycleAndValidation(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 	ctx := context.Background()
@@ -4254,6 +4312,7 @@ func TestAlertMutesEndpointsLifecycleAndValidation(t *testing.T) {
 }
 
 func TestSecurityWebhookEndpointAuthSanitizationRateLimitAndMutes(t *testing.T) {
+	t.Parallel()
 	// 1. Disabled by default -> status shows enabled=false with zero secrets; POST returns 503.
 	disabledEnv := newTestEnv(t)
 	disabledSess := disabledEnv.fastLogin(t)
@@ -4466,6 +4525,7 @@ func ptrTime(t time.Time) *time.Time {
 }
 
 func TestPatchNodeStructuralChangeTriggersSync(t *testing.T) {
+	t.Parallel()
 	nc := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
@@ -4556,6 +4616,7 @@ func TestPatchNodeStructuralChangeTriggersSync(t *testing.T) {
 }
 
 func TestHandlePatchNodeRejectsClearingIPv6UsedAsSenderHop(t *testing.T) {
+	t.Parallel()
 	nc := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
@@ -4714,6 +4775,7 @@ func TestInternalErrorWritersLogServerSideWithoutLeakingHTTPBody(t *testing.T) {
 }
 
 func TestDetachedSyncAndAuditOnCancelledRequestContext(t *testing.T) {
+	t.Parallel()
 	assertDetachedBoundedCtx := func(t *testing.T, ctx context.Context, wantMaxTimeout time.Duration) {
 		t.Helper()
 		require.NoError(t, ctx.Err(), "detached context must not inherit caller cancellation")
@@ -4862,6 +4924,7 @@ func TestDetachedSyncAndAuditOnCancelledRequestContext(t *testing.T) {
 }
 
 func TestGeneralSettingsSubMirrorURLsAndTrustedProxies(t *testing.T) {
+	t.Parallel()
 	t.Run("sub_mirror_urls CRUD, validation, preview mirrors, and audit", func(t *testing.T) {
 		env := newTestEnv(t, func(cfg *Config) {
 			cfg.SubBaseURL = "https://198.51.100.10"
@@ -5041,6 +5104,7 @@ func (r testHTTPProviderResolver) ResolveProviderConfig(ctx context.Context, kin
 }
 
 func TestProviderPatchAndConnectionTest(t *testing.T) {
+	t.Parallel()
 	t.Run("patch_validation_and_error_cases", testProviderPatchValidationAndErrors)
 	t.Run("patch_secret_preservation_and_audit", testProviderPatchSecretPreservationAndAudit)
 	t.Run("test_endpoint_all_providers_and_scrubbing", testProviderTestEndpointsAndScrubbing)
@@ -5049,7 +5113,7 @@ func TestProviderPatchAndConnectionTest(t *testing.T) {
 func testProviderPatchValidationAndErrors(t *testing.T) {
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 
 	// Seed a Cloudflare provider and a second Cloudflare provider for conflict tests.
 	cfRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
@@ -5124,7 +5188,7 @@ func testProviderPatchSecretPreservationAndAudit(t *testing.T) {
 		}
 	})
 	sess := env.fastLogin(t)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 
 	secretOne := "cf-secret-alpha-001"
 	secretTwo := "cf-secret-beta-002"
@@ -5239,7 +5303,7 @@ func testProviderTestEndpointsAndScrubbing(t *testing.T) {
 		}
 	})
 	sess := env.fastLogin(t)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 
 	// Candidate tests for Cloudflare DNS.
 	assertCandidateTest := func(body map[string]any, wantOK bool, hintSubstr string, secrets ...string) {
@@ -5327,6 +5391,7 @@ func (c staticDescriptorCatalog) NewProvider(kind string, cfg map[string]string,
 }
 
 func TestProviderPartialMergeValidationAndPublicConfig(t *testing.T) {
+	t.Parallel()
 	var seenAuthHeader, seenPath string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seenAuthHeader = r.Header.Get("Authorization")
@@ -5356,7 +5421,7 @@ func TestProviderPartialMergeValidationAndPublicConfig(t *testing.T) {
 		}
 	})
 	sess := env.fastLogin(t)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 
 	// 1. Create trims values and omits empty optional keys from configured_keys, while rejecting unknown empty keys.
 	cfToken := "cf-test-tok"
@@ -5590,6 +5655,7 @@ func (r staticFailingResolver) ResolveProviderConfig(context.Context, string, ma
 }
 
 func TestProviderTestLegacyTrimmedSecretAndPathScrubbing(t *testing.T) {
+	t.Parallel()
 	reg := ipmgmt.NewRegistry()
 	trimmedTok := "cf-pad-tok"
 	paddedTok := "  " + trimmedTok + "  "
@@ -5603,7 +5669,7 @@ func TestProviderTestLegacyTrimmedSecretAndPathScrubbing(t *testing.T) {
 		}
 	})
 	sess := env.fastLogin(t)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 
 	rawCfg, err := json.Marshal(map[string]string{
 		"api_token": paddedTok,
@@ -5713,7 +5779,7 @@ func TestProviderAutoNameSequence(t *testing.T) {
 	const cfTok = "cf-zones-tok"
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 
 	firstRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"kind":   "cloudflare",
@@ -5770,7 +5836,7 @@ func TestProviderListZones(t *testing.T) {
 		}
 	})
 	sess := env.fastLogin(t)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 
 	savedRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"kind":   "cloudflare",
@@ -5834,7 +5900,7 @@ func TestProviderConnectionStatusPersistenceAndReset(t *testing.T) {
 		}
 	})
 	sess := env.fastLogin(t)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 
 	createRec := env.doReq(http.MethodPost, "/api/v1/providers", map[string]any{
 		"name":   "cf-persist",
@@ -5919,6 +5985,7 @@ func TestProviderConnectionStatusPersistenceAndReset(t *testing.T) {
 }
 
 func TestAuthTOTPForgedChallengeAndReplayHTTP(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 
@@ -5986,6 +6053,7 @@ func TestAuthTOTPForgedChallengeAndReplayHTTP(t *testing.T) {
 }
 
 func TestAuditLogPaginationBounds(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 

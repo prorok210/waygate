@@ -16,6 +16,7 @@ import (
 )
 
 func TestHandler_RateLimitInvalidOptionsFailClosed(t *testing.T) {
+	t.Parallel()
 	prov := &stubProvider{}
 	for _, tc := range []struct {
 		maxPerMin int
@@ -32,6 +33,7 @@ func TestHandler_RateLimitInvalidOptionsFailClosed(t *testing.T) {
 }
 
 func TestHandler_RateLimitEnforcedWithoutHittingProviderAndHealthzExempt(t *testing.T) {
+	t.Parallel()
 	cur := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	var mu sync.Mutex
 	clock := func() time.Time {
@@ -100,6 +102,7 @@ func TestHandler_RateLimitEnforcedWithoutHittingProviderAndHealthzExempt(t *test
 }
 
 func TestHandler_RateLimitIPv6Prefix64Bucketing(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	prov := &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}
@@ -134,6 +137,7 @@ func TestHandler_RateLimitIPv6Prefix64Bucketing(t *testing.T) {
 }
 
 func TestHandler_RateLimitTrustProxyLoopbackOnly(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	prov := &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}
@@ -432,6 +436,7 @@ func TestHandler_RateLimitTrustProxyLoopbackOnly(t *testing.T) {
 }
 
 func TestSubRateLimiter_BoundedEvictionProtectsThrottledBuckets(t *testing.T) {
+	t.Parallel()
 	cur := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return cur }
 
@@ -469,6 +474,7 @@ func TestSubRateLimiter_BoundedEvictionProtectsThrottledBuckets(t *testing.T) {
 }
 
 func TestSubRateLimiter_ConcurrentRaceFree(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	const maxEntries = 16
 	rl := newSubRateLimiter(60, 5, maxEntries, func() time.Time { return now })
@@ -503,6 +509,7 @@ func TestSubRateLimiter_ConcurrentRaceFree(t *testing.T) {
 }
 
 func TestHandler_DefaultRateLimitActiveOutOfTheBox(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	prov := &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}
@@ -527,6 +534,7 @@ func TestHandler_DefaultRateLimitActiveOutOfTheBox(t *testing.T) {
 }
 
 func TestHandler_RateLimitTrustedProxiesMirrorCIDR(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	prov := &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}

@@ -203,6 +203,7 @@ func startRestartableAgentOnTLS(
 }
 
 func TestCumulativeTrafficZeroDowntimeAgentRestartsActiveUsersAndXrayEpochs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -359,6 +360,7 @@ func TestCumulativeTrafficZeroDowntimeAgentRestartsActiveUsersAndXrayEpochs(t *t
 }
 
 func TestRollingUpgradeLegacyToCumulativeAndMixedClusterWithShutdownFlush(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -592,6 +594,7 @@ func TestRollingUpgradeLegacyToCumulativeAndMixedClusterWithShutdownFlush(t *tes
 }
 
 func TestCumulativeTrafficNetworkFailureRetryAndFreshNodeStopRace(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)

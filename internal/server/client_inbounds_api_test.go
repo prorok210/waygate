@@ -19,6 +19,7 @@ import (
 )
 
 func TestNodeClientInboundsDTOAndChainInboundTagAPI(t *testing.T) {
+	t.Parallel()
 	nc := NewMockNodeController(t)
 	cs := NewMockChainService(t)
 	env := newTestEnv(t, func(cfg *Config) {
@@ -151,6 +152,7 @@ func TestNodeClientInboundsDTOAndChainInboundTagAPI(t *testing.T) {
 }
 
 func TestAllocateSubscriptionBindingsBucketsByTerminatingInbound(t *testing.T) {
+	t.Parallel()
 	haID := int64(1)
 	xrID := int64(2)
 	nodeByID := map[int64]store.Node{
@@ -182,6 +184,7 @@ func TestAllocateSubscriptionBindingsBucketsByTerminatingInbound(t *testing.T) {
 }
 
 func TestPatchNodeBlocksCoreSwitchOnDisabledMultiHopNamedInboundAndMirrorPortCollision(t *testing.T) {
+	t.Parallel()
 	nc := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
@@ -262,6 +265,7 @@ func TestPatchNodeBlocksCoreSwitchOnDisabledMultiHopNamedInboundAndMirrorPortCol
 }
 
 func TestDisableXrayPrimaryInboundGuardsAndDTO(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 	ctx := context.Background()

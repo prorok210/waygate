@@ -22,6 +22,7 @@ import (
 )
 
 func TestAgentFirstNodeCRUDProbeAndCoreSwitchAPI(t *testing.T) {
+	t.Parallel()
 	nc := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
@@ -240,6 +241,7 @@ func TestAgentFirstNodeCRUDProbeAndCoreSwitchAPI(t *testing.T) {
 }
 
 func TestPatchCoreTypeWithoutNodeControllerPreservesOfflineUnitTests(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t) // s.nodes == nil
 	sess := env.fastLogin(t)
 
@@ -279,6 +281,7 @@ func TestPatchCoreTypeWithoutNodeControllerPreservesOfflineUnitTests(t *testing.
 }
 
 func TestPatchNodeCoreSwitchPrevalidationAndRollbackOnUpdateFailure(t *testing.T) {
+	t.Parallel()
 	nc := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
@@ -359,6 +362,7 @@ func TestPatchNodeCoreSwitchPrevalidationAndRollbackOnUpdateFailure(t *testing.T
 }
 
 func TestNodeCoreSwitchRoutingProfileConflict(t *testing.T) {
+	t.Parallel()
 	nc := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc

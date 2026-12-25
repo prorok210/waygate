@@ -29,6 +29,7 @@ func issueTestDomainCertPair(t *testing.T, domain string) (string, string) {
 }
 
 func TestTLSCertStoreSyncPrunePermissionsAndSecurity(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	certsDir := filepath.Join(base, "tls-certs")
 
@@ -158,6 +159,7 @@ func (m *mockReloadCoreManager) Reload(_ context.Context) (proto.RestartCoreResp
 }
 
 func TestServerSyncTLSCertsEndpointAndReloadBehavior(t *testing.T) {
+	t.Parallel()
 	certsDir := filepath.Join(t.TempDir(), "tls-certs")
 	coreMgr := &mockReloadCoreManager{
 		coreType:    CoreTypeXray,
@@ -226,6 +228,7 @@ func TestServerSyncTLSCertsEndpointAndReloadBehavior(t *testing.T) {
 }
 
 func TestServerSyncTLSCertsGracefulReloadOnSingbox(t *testing.T) {
+	t.Parallel()
 	certsDir := filepath.Join(t.TempDir(), "tls-certs")
 	coreMgr := &mockReloadCoreManager{
 		coreType: CoreTypeSingbox,

@@ -16,6 +16,7 @@ import (
 )
 
 func TestGRPCWireCodecRoundTrip(t *testing.T) {
+	t.Parallel()
 	// AddUser AlterInbound round-trip.
 	user := proto.XrayUser{
 		UUID:  "00000000-0000-4000-8000-000000000001",
@@ -76,6 +77,7 @@ func TestGRPCWireCodecRoundTrip(t *testing.T) {
 }
 
 func TestXrayGRPCClientRealLocalServerRoundTrip(t *testing.T) {
+	t.Parallel()
 	// Reject non-loopback targets fail-closed.
 	for _, bad := range []string{"0.0.0.0:10085", "10.250.0.1:10085", "203.0.113.10:10085", "example.com:10085"} {
 		_, err := NewXrayGRPCClient(bad)
@@ -198,6 +200,7 @@ func (m *mockGRPCClient) QueryUserTraffic(_ context.Context, reset bool) ([]prot
 }
 
 func TestUserSyncerDiffAndTransitProtection(t *testing.T) {
+	t.Parallel()
 	mock := &mockGRPCClient{}
 	syncer, err := NewUserSyncer(mock)
 	require.NoError(t, err)
@@ -389,6 +392,7 @@ func (m *statefulMockGRPCClient) QueryUserTraffic(_ context.Context, _ bool) ([]
 }
 
 func TestUserSyncerIdempotentResponsesAndExternalRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	alice := proto.XrayUser{UUID: "00000000-0000-4000-8000-000000000001", Email: "alice@example.com", Flow: "xtls-rprx-vision"}
 	aliceRevoked := proto.XrayUser{UUID: "00000000-0000-4000-8000-000000000099", Email: "alice@example.com", Flow: ""}
@@ -556,6 +560,7 @@ func TestUserSyncerIdempotentResponsesAndExternalRestart(t *testing.T) {
 }
 
 func TestTrafficDeltaTrackerMonotonicRestartAndTwoPhaseCommit(t *testing.T) {
+	t.Parallel()
 	tracker := NewTrafficDeltaTracker()
 
 	// 1. Initial cumulative snapshot; before Commit, repeated Prepare must return identical deltas.
@@ -641,6 +646,7 @@ func TestTrafficDeltaTrackerMonotonicRestartAndTwoPhaseCommit(t *testing.T) {
 }
 
 func TestXrayGRPCClientRetriesTransientUnavailable(t *testing.T) {
+	t.Parallel()
 	var (
 		alterCalls atomic.Int32
 		queryCalls atomic.Int32

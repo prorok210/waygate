@@ -133,6 +133,7 @@ func newTestCumulativeSysMetrics(t *testing.T, clock func() time.Time) *SysMetri
 }
 
 func TestServerMetricsCumulativeAndLegacyBidirectionalCompatibility(t *testing.T) {
+	t.Parallel()
 	runner := &bracketTestRunner{
 		running:     true,
 		instanceIDs: []string{"inv-1:1001:555"},
@@ -218,6 +219,7 @@ func TestServerMetricsCumulativeAndLegacyBidirectionalCompatibility(t *testing.T
 }
 
 func TestXrayManagerCollectCumulativeTrafficEdgeCases(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("mid-query external xray restart is rejected to prevent double billing", func(t *testing.T) {

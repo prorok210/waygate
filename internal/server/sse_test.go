@@ -538,7 +538,6 @@ func TestEventsStreamDisconnectNoGoroutineLeak(t *testing.T) {
 }
 
 func TestEventsStreamStalledTCPReaderTimesOutAndShutdownFast(t *testing.T) {
-	t.Parallel()
 
 	hub := NewSSEHub(SSEHubConfig{
 		MaxClients:        4,

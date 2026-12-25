@@ -43,6 +43,7 @@ func (s *stubProvider) GetProfileByToken(_ context.Context, subToken string) (*P
 }
 
 func TestValidatePrefix_FailClosed(t *testing.T) {
+	t.Parallel()
 	valid := map[string]string{
 		"s":                "s",
 		"/s":               "s",
@@ -100,6 +101,7 @@ func TestValidatePrefix_FailClosed(t *testing.T) {
 }
 
 func TestHandler_FormatSelectionMatrix(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	prov := &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}
@@ -351,6 +353,7 @@ func TestHandler_FormatSelectionMatrix(t *testing.T) {
 }
 
 func TestHandler_StatusEnforcementAllFormats(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	past := now.Add(-time.Hour)
 
@@ -403,6 +406,7 @@ func TestHandler_StatusEnforcementAllFormats(t *testing.T) {
 }
 
 func TestHandler_IsolationSecurityAndNoLeaks(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	prov := &stubProvider{profiles: map[string]*Profile{p.SubToken: p}}
@@ -605,6 +609,7 @@ func TestHandler_IsolationSecurityAndNoLeaks(t *testing.T) {
 }
 
 func TestHandler_ConcurrentAccessRaceFree(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.SubscriptionURL = ""
@@ -632,6 +637,7 @@ func TestHandler_ConcurrentAccessRaceFree(t *testing.T) {
 }
 
 func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
 	xhttpProf := sampleActiveProfile(now)
@@ -821,6 +827,7 @@ func TestHandler_SingBoxXHTTPWarningAndStrictMode(t *testing.T) {
 }
 
 func TestResolveFormatForProfile(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	xhttpProf := sampleActiveProfile(now)
 
@@ -870,6 +877,7 @@ func TestResolveFormatForProfile(t *testing.T) {
 }
 
 func TestHandler_RefusesUntrustedHostWhenBaseURLUnconfigured(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.SubscriptionURL = ""
@@ -1033,6 +1041,7 @@ func TestHandler_RejectsSSEStreamRoute(t *testing.T) {
 }
 
 func TestHandler_FormatXrayClientJSON(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	pInactive := sampleActiveProfile(now)
@@ -1071,6 +1080,7 @@ func TestHandler_FormatXrayClientJSON(t *testing.T) {
 }
 
 func TestHandler_MirrorsHTMLJSONAndProxyPreselection(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.SubscriptionURL = ""

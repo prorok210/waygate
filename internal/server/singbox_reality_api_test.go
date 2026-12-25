@@ -14,6 +14,7 @@ import (
 )
 
 func TestSingboxCoreSpecAndPatchRealitySync(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 

@@ -12,6 +12,7 @@ import (
 )
 
 func TestReverseNodeCRUDAndAgentIDLookup(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 
 	ctx := context.Background()
@@ -55,6 +56,7 @@ func TestReverseNodeCRUDAndAgentIDLookup(t *testing.T) {
 }
 
 func TestNodeJoinTokenLifecycleAndConcurrentAtomicConsume(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 
 	ctx := context.Background()
@@ -146,6 +148,7 @@ func TestNodeJoinTokenLifecycleAndConcurrentAtomicConsume(t *testing.T) {
 }
 
 func TestNodeJoinTokenPresetsAndDNSBinding(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 
 	ctx := context.Background()

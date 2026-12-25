@@ -121,6 +121,7 @@ func newAsyncMirrorTestFixture(
 }
 
 func TestMirrorManager_AsyncCreateAndPatchReturnImmediatelyAndNotifyTransitions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	createEntered := make(chan struct{}, 1)
 	createRelease := make(chan struct{})
@@ -238,6 +239,7 @@ func TestMirrorManager_AsyncCreateAndPatchReturnImmediatelyAndNotifyTransitions(
 }
 
 func TestMirrorManager_ConcurrentPatchCancelsSupersededProvisioning(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	firstEntered := make(chan struct{}, 1)
 	firstCanceled := make(chan struct{}, 1)
@@ -309,6 +311,7 @@ func TestMirrorManager_ConcurrentPatchCancelsSupersededProvisioning(t *testing.T
 }
 
 func TestMirrorManager_ConcurrentDeleteCancelsProvisioningAndPreventsStaleWrite(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	entered := make(chan struct{}, 1)
 	canceled := make(chan struct{}, 1)
@@ -360,6 +363,7 @@ func TestMirrorManager_ConcurrentDeleteCancelsProvisioningAndPreventsStaleWrite(
 }
 
 func TestMirrorManager_ConcurrentRenewCancelsProvisioningAndSerializes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	firstEntered := make(chan struct{}, 1)
 	firstCanceled := make(chan struct{}, 1)
@@ -422,6 +426,7 @@ func TestMirrorManager_ConcurrentRenewCancelsProvisioningAndSerializes(t *testin
 }
 
 func TestMirrorManager_PatchDisableCancelsProvisioningAndKeepsDisabled(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	entered := make(chan struct{}, 1)
 	canceled := make(chan struct{}, 1)
@@ -479,6 +484,7 @@ func TestMirrorManager_PatchDisableCancelsProvisioningAndKeepsDisabled(t *testin
 }
 
 func TestMirrorManager_CloseCancelsInFlightProvisioningCleanly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	entered := make(chan struct{}, 1)
 	canceled := make(chan struct{}, 1)
@@ -540,6 +546,7 @@ func TestMirrorManager_CloseCancelsInFlightProvisioningCleanly(t *testing.T) {
 }
 
 func TestMirrorManager_AutoDNSFailureWithValidCertTransitionsToErrorAndNotifies(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fix := newAsyncMirrorTestFixture(t, []string{"autodns-err.example.com", "autodns-dis.example.com"}, nil)
 	fix.cfDNS.mu.Lock()
@@ -603,6 +610,7 @@ func TestMirrorManager_AutoDNSFailureWithValidCertTransitionsToErrorAndNotifies(
 }
 
 func TestMirrorManager_HealthHelpersSkipInFlightAndDisabledMirrors(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	entered := make(chan struct{}, 1)
 	release := make(chan struct{})
@@ -682,6 +690,7 @@ func TestMirrorManager_HealthHelpersSkipInFlightAndDisabledMirrors(t *testing.T)
 }
 
 func TestDeleteMirrorOrderErrorPropagationAndMapCleanup(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	fix := newAsyncMirrorTestFixture(t, []string{"del-order.example.com"}, nil)
 

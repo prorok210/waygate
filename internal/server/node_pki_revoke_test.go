@@ -47,6 +47,7 @@ func (f *fakeTunnelRevoker) CloseNodeOrSerial(nodeID int64, serialHex string) in
 }
 
 func TestNodePKIRevokeEndpointRBACStepUpAndLiveDrop(t *testing.T) {
+	t.Parallel()
 	tunnelStub := &fakeTunnelRevoker{
 		snaps: map[int64]TunnelSessionSnapshot{},
 	}

@@ -141,6 +141,7 @@ func (f *scaleStaticFactory) ClientForNode(node store.Node) (AgentClient, error)
 }
 
 func TestSingboxQuotaRevocationKicksConnectionsAndEmitsPending(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -254,6 +255,7 @@ func TestSingboxQuotaRevocationKicksConnectionsAndEmitsPending(t *testing.T) {
 }
 
 func TestMultiChainXrayQuotaRevocationRemovesUserAndEmitsPending(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -414,6 +416,7 @@ func TestMultiChainXrayQuotaRevocationRemovesUserAndEmitsPending(t *testing.T) {
 }
 
 func TestDriftSkipsSyncUsersWhenUsersHashMatches(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -505,6 +508,7 @@ func (stubSampleStore) ListSamples(context.Context, int64, int64, int64) ([]metr
 func (stubSampleStore) DeleteSamplesBefore(context.Context, int64) (int64, error) { return 0, nil }
 
 func TestCollectorRunDecouplesTransitProbeFromMetricsPoll(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -580,6 +584,7 @@ func TestCollectorRunDecouplesTransitProbeFromMetricsPoll(t *testing.T) {
 }
 
 func TestMTLSClientFactoryEvictCancelsActiveRPCAndSupportsLargeGzip(t *testing.T) {
+	t.Parallel()
 	ca, err := pki.InitCA()
 	require.NoError(t, err)
 	srvCert, err := pki.IssueNodeCert(ca, "node-1", []netip.Addr{netip.MustParseAddr("127.0.0.1")}, nil)
@@ -707,6 +712,7 @@ func (d staticTunnelDialer) DialContext(ctx context.Context, _ int64) (net.Conn,
 }
 
 func TestHybridClientFactoryTunnelScaleCloseUsersHashAndEvict(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "sb-tunnel")
 	require.NoError(t, os.Mkdir(dir, 0o700))
 	sbMgr, err := agent.NewSingboxManager(agent.SingboxManagerConfig{
@@ -808,6 +814,7 @@ func TestHybridClientFactoryTunnelScaleCloseUsersHashAndEvict(t *testing.T) {
 }
 
 func TestSingboxAutoReloadDisableCancelsTimersAndCloseRaceSafe(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
 	syncer, err := NewClusterSyncer(SyncerConfig{
@@ -839,6 +846,7 @@ func TestSingboxAutoReloadDisableCancelsTimersAndCloseRaceSafe(t *testing.T) {
 }
 
 func TestNonLiveRevocationSkipsHAProxyScopesSingboxAndMultiChainReload(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -995,6 +1003,7 @@ func TestNonLiveRevocationSkipsHAProxyScopesSingboxAndMultiChainReload(t *testin
 }
 
 func TestMultiChainXrayConcurrentTransportChangePreservesPendingError(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -1128,6 +1137,7 @@ func TestMultiChainXrayConcurrentTransportChangePreservesPendingError(t *testing
 }
 
 func TestSyncUsersLiveConvergedSingboxWithExpiredUserNoChurn(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)

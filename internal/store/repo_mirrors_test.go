@@ -33,6 +33,7 @@ func createTestReverseNode(t *testing.T, s *Store, name string) *Node {
 }
 
 func TestMirrorsCRUDConstraintsCascadeAndLimit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := openTestStore(t)
 
@@ -167,6 +168,7 @@ func TestMirrorsCRUDConstraintsCascadeAndLimit(t *testing.T) {
 }
 
 func TestMirrorsACMEAccountsTablePresentAndSchemaConstraints(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := openTestStore(t)
 	node := createTestReverseNode(t, s, "rev-check-node")
@@ -216,6 +218,7 @@ func TestMirrorsACMEAccountsTablePresentAndSchemaConstraints(t *testing.T) {
 }
 
 func TestMirrorsACMEAccountsCRUDAndAutoDNSFields(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := openTestStore(t)
 	node := createTestReverseNode(t, s, "rev-autodns-node")

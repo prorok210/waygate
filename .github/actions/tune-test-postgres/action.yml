@@ -1,0 +1,22 @@
+name: Tune ephemeral test PostgreSQL
+description: Apply non-durable runtime tuning to the ephemeral postgres:17-alpine service container for faster CI tests.
+
+runs:
+  using: composite
+  steps:
+    - name: Tune ephemeral test PostgreSQL
+      shell: bash
+      run: |
+        set -euo pipefail
+        pg_cid="$(docker ps -q --filter ancestor=postgres:17-alpine | head -n 1)"
+        if [ -z "${pg_cid}" ]; then
+          echo "tune-test-postgres: no running postgres:17-alpine container found" >&2
+          exit 1
+        fi
+        docker exec "${pg_cid}" psql -v ON_ERROR_STOP=1 -U waygate -d waygate_test \
+          -c "ALTER SYSTEM SET fsync = 'off';" \
+          -c "ALTER SYSTEM SET full_page_writes = 'off';" \
+          -c "ALTER SYSTEM SET synchronous_commit = 'off';" \
+          -c "ALTER SYSTEM SET min_wal_size = '64MB';" \
+          -c "ALTER SYSTEM SET max_wal_size = '256MB';" \
+          -c "SELECT pg_reload_conf();"

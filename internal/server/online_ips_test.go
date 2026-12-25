@@ -12,6 +12,7 @@ import (
 )
 
 func TestConnectedIPTrackerSnapshotLifecycle(t *testing.T) {
+	t.Parallel()
 	tracker := NewConnectedIPTracker()
 	assert.Empty(t, tracker.ConnectedIPByEmail("alice/main"))
 	assert.Nil(t, tracker.SnapshotConnectedIPs())
@@ -73,6 +74,7 @@ func TestConnectedIPTrackerSnapshotLifecycle(t *testing.T) {
 }
 
 func TestUsersAndSubscriptionsConnectedIPAPI(t *testing.T) {
+	t.Parallel()
 	tracker := NewConnectedIPTracker()
 	env := newTestEnv(t, func(c *Config) {
 		c.ConnectedIPs = tracker

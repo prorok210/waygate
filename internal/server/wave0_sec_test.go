@@ -23,6 +23,7 @@ import (
 )
 
 func TestStepUpGraceWindowExpiryRecoveryCodeAndSingleAuditRecord(t *testing.T) {
+	t.Parallel()
 	nc := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
@@ -174,6 +175,7 @@ func TestStepUpGraceWindowExpiryRecoveryCodeAndSingleAuditRecord(t *testing.T) {
 }
 
 func TestRawConfigDisabledByDefaultAndStepUpWhenOptedIn(t *testing.T) {
+	t.Parallel()
 	// 1. Default AllowUnsafeRawConfig=false blocks every raw config entry point.
 	nc := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
@@ -273,6 +275,7 @@ func TestRawConfigDisabledByDefaultAndStepUpWhenOptedIn(t *testing.T) {
 }
 
 func TestMirrorSubProxyDisabledNodeRejectedFailClosed(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	ctx := context.Background()
 

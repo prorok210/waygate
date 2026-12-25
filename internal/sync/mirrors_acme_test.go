@@ -181,6 +181,7 @@ func (f *fakeACMEIssuer) Issue(ctx context.Context, req certs.IssueRequest) (*ce
 }
 
 func TestMirrorManager_ACMEDNS01ALPN01AutoDNSAndRenewalBackoff(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 	revNode := createMirrorTestNode(t, st, "rev-acme-1", store.NodeConnectionModeReverse)
@@ -399,6 +400,7 @@ func TestMirrorManager_ACMEDNS01ALPN01AutoDNSAndRenewalBackoff(t *testing.T) {
 }
 
 func TestMirrorMultiZonePropagationPreflightAndCloudflareProxyOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 	revNode := createMirrorTestNode(t, st, "rev-multizone-1", store.NodeConnectionModeReverse)
@@ -550,6 +552,7 @@ func TestMirrorMultiZonePropagationPreflightAndCloudflareProxyOnly(t *testing.T)
 }
 
 func TestMirrorManager_PreservesReadableACMEAuthorizationAndEmailURLErrors(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 	revNode := createMirrorTestNode(t, st, "rev-acme-err-1", store.NodeConnectionModeReverse)
@@ -633,6 +636,7 @@ func TestMirrorManager_PreservesReadableACMEAuthorizationAndEmailURLErrors(t *te
 }
 
 func TestMirrorManager_ACMEIssueContextDeadlineAndTimeoutPersistence(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 	revNode := createMirrorTestNode(t, st, "rev-acme-timeout", store.NodeConnectionModeReverse)
@@ -749,6 +753,7 @@ func TestMirrorManager_ACMEIssueContextDeadlineAndTimeoutPersistence(t *testing.
 }
 
 func TestMirrorManager_HealthLoopIndependentFromSlowRenewalLoopAndNodeDeleteEvictsMaps(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 	revNode := createMirrorTestNode(t, st, "rev-split-loops", store.NodeConnectionModeReverse)

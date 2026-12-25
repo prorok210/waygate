@@ -80,6 +80,7 @@ func startTestTLSServer(t *testing.T, minVer, maxVer uint16) (string, *atomic.Va
 }
 
 func TestActiveTransitProberSuccessFailureAndValidation(t *testing.T) {
+	t.Parallel()
 	tls13Addr, seenSNI := startTestTLSServer(t, tls.VersionTLS13, tls.VersionTLS13)
 	tls12OnlyAddr, _ := startTestTLSServer(t, tls.VersionTLS12, tls.VersionTLS12)
 
@@ -228,6 +229,7 @@ func TestActiveTransitProberSuccessFailureAndValidation(t *testing.T) {
 }
 
 func TestServerProbeTransitAndHealthCertExpiry(t *testing.T) {
+	t.Parallel()
 	bundle := makeTestPKIBundle(t)
 	runner := &mockXrayRunner{running: true, version: "25.2.0"}
 	xrayMgr, err := NewXrayManager(XrayManagerConfig{
@@ -312,6 +314,7 @@ func TestServerProbeTransitAndHealthCertExpiry(t *testing.T) {
 }
 
 func TestActiveTransitProber_TimeoutSecNotTruncatedByDefaultDialer(t *testing.T) {
+	t.Parallel()
 	// 1. Default dialer must leave Timeout at 0 so probeCtx governs the entire dial+TLS timeout (up to 10s).
 	d := defaultTransitDialer()
 	require.NotNil(t, d)
@@ -592,6 +595,7 @@ func (l *prematureExitLauncher) Start(_ context.Context, _ string, _ string) (Pr
 }
 
 func TestActiveTransitProberDialerAssistedAndValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tls13Addr, seenSNI := startTestTLSServer(t, tls.VersionTLS13, tls.VersionTLS13)
 	tls12OnlyAddr, _ := startTestTLSServer(t, tls.VersionTLS12, tls.VersionTLS12)
@@ -912,6 +916,7 @@ func TestActiveTransitProberDialerAssistedAndValidation(t *testing.T) {
 }
 
 func TestServerProbeTransitDialerHTTPMapping(t *testing.T) {
+	t.Parallel()
 	bundle := makeTestPKIBundle(t)
 	runner := &mockXrayRunner{running: true, version: "25.2.0"}
 	xrayMgr, err := NewXrayManager(XrayManagerConfig{
@@ -1001,6 +1006,7 @@ func TestServerProbeTransitDialerHTTPMapping(t *testing.T) {
 }
 
 func TestActiveTransitProberTCPModeAndSSRF(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	// Start a plain TCP listener (accepts connection, never sends TLS).
@@ -1286,6 +1292,7 @@ func TestActiveTransitProberTCPModeAndSSRF(t *testing.T) {
 }
 
 func TestActiveTransitProberTargetHostSSRFAndALPN(t *testing.T) {
+	t.Parallel()
 	tls13Addr, seenSNI := startTestTLSServer(t, tls.VersionTLS13, tls.VersionTLS13)
 
 	var dialedAddr string
