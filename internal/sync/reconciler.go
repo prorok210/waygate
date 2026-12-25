@@ -67,7 +67,7 @@ func (r *Reconciler) reconcileTopoNodeWithSnapshotLocked(ctx context.Context, lo
 		return snap, warn, mutated, err
 	}
 
-	client, health, err := s.getTelemetry().fetchNodeHealth(ctx, item.node, "reconcile")
+	client, health, err := s.getTelemetry().fetchNodeHealth(ctx, item.node, healthFetchOpReconcile)
 	if err != nil {
 		return nil, "", false, err
 	}
@@ -621,7 +621,7 @@ func (r *Reconciler) handleMultiChainXrayUserSyncLocked(
 	if len(revokedEmails) > 0 {
 		msg = "pending apply required to remove revoked users after transport change"
 	}
-	_ = s.store.UpdateNodeLastError(ctx, node.ID, msg)
+	_ = s.setNodeLastError(ctx, node.ID, msg)
 	s.emitNodeStatusFromModel(ctx, node, true, node.LastSeenAt, firstNonEmpty(node.LastCoreVersion, node.LastXrayVersion), msg)
 	return nil
 }
@@ -811,14 +811,14 @@ func (r *Reconciler) pushNodeUsersLiveLocked(ctx context.Context, loaded *loaded
 
 	if len(resp.Errors) > 0 {
 		joined := sanitizeSyncText(strings.Join(resp.Errors, "; "))
-		_ = s.store.UpdateNodeLastError(ctx, node.ID, joined)
+		_ = s.setNodeLastError(ctx, node.ID, joined)
 		s.emitNodeStatusFromModel(ctx, node, true, node.LastSeenAt, node.LastXrayVersion, joined)
 		wrapped := fmt.Errorf("sync: live user sync partial errors on node %q: %s", node.Name, joined)
 		return newNodeApplyError(node, joined, wrapped)
 	}
 
 	if clearErrorOnSuccess {
-		_ = s.store.UpdateNodeLastError(ctx, node.ID, "")
+		_ = s.setNodeLastError(ctx, node.ID, "")
 		if node.LastError != "" {
 			s.emitNodeStatusFromModel(ctx, node, true, node.LastSeenAt, node.LastXrayVersion, "")
 		}
@@ -846,7 +846,7 @@ func (r *Reconciler) ReconcileDrift(ctx context.Context) error {
 
 func (r *Reconciler) reconcileNodeDriftLocked(ctx context.Context, loaded *loadedCluster, item renderedNodeConfig) error {
 	s := r.syncer
-	client, health, err := s.getTelemetry().fetchNodeHealth(ctx, item.node, "drift")
+	client, health, err := s.getTelemetry().fetchNodeHealth(ctx, item.node, healthFetchOpDrift)
 	if err != nil {
 		return err
 	}
@@ -948,7 +948,7 @@ func (r *Reconciler) recoverStoppedCoreLocked(
 		if msg == "" {
 			msg = fmt.Sprintf("%s restart reported failure", spec.Type)
 		}
-		_ = s.store.UpdateNodeLastError(ctx, item.node.ID, msg)
+		_ = s.setNodeLastError(ctx, item.node.ID, msg)
 		s.emitNodeStatusFromModel(ctx, item.node, false, &now, recVer, msg)
 		return fmt.Errorf("%w: node %q: %s", ErrRestartFailed, item.node.Name, msg)
 	}
@@ -959,7 +959,7 @@ func (r *Reconciler) recoverStoppedCoreLocked(
 		ObservedConfigHash: firstNonEmpty(healthHash, item.node.ObservedConfigHash),
 		CoreRunning:        true,
 	})
-	_ = s.store.UpdateNodeLastError(ctx, item.node.ID, "")
+	_ = s.setNodeLastError(ctx, item.node.ID, "")
 	if !hashDrifted {
 		r.markNodeConverged(ctx, item, &proto.HealthResponse{CoreVersion: recVer, ConfigHash: healthHash}, firstNonEmpty(healthHash, item.hash))
 	}
@@ -1036,7 +1036,7 @@ func (r *Reconciler) persistAndResyncAfterRestartLocked(
 			ObservedConfigHash: node.ObservedConfigHash,
 			CoreRunning:        false,
 		})
-		_ = s.store.UpdateNodeLastError(ctx, node.ID, msg)
+		_ = s.setNodeLastError(ctx, node.ID, msg)
 		s.emitNodeStatusFromModel(ctx, node, false, &now, ver, msg)
 		return ver, fmt.Errorf("%w: node %q: %s", ErrRestartFailed, node.Name, msg)
 	}
@@ -1050,7 +1050,7 @@ func (r *Reconciler) persistAndResyncAfterRestartLocked(
 	}); err != nil {
 		return ver, fmt.Errorf("sync: update node %q runtime status after restart: %w", node.Name, err)
 	}
-	if err := s.store.UpdateNodeLastError(ctx, node.ID, ""); err != nil {
+	if err := s.setNodeLastError(ctx, node.ID, ""); err != nil {
 		return ver, fmt.Errorf("sync: clear node %q error after restart: %w", node.Name, err)
 	}
 	s.emitNodeStatusFromModel(ctx, node, true, &now, ver, "")
@@ -1182,11 +1182,23 @@ func (r *Reconciler) pushItemWithClient(ctx context.Context, client AgentClient,
 	}
 
 	r.recordAppliedItem(item, expectedHash)
+	if err := r.persistAppliedItemStatus(ctx, item, now, ver, expectedHash, respErr); err != nil {
+		return ver, expectedHash, true, err
+	}
+	return ver, expectedHash, true, nil
+}
 
+func (r *Reconciler) persistAppliedItemStatus(
+	ctx context.Context,
+	item renderedNodeConfig,
+	now time.Time,
+	ver, expectedHash, respErr string,
+) error {
+	s := r.syncer
 	warnErr := sanitizeSyncText(respErr)
 	if err := s.store.UpdateNodeAppliedStatus(ctx, item.node.ID, now, ver, expectedHash, item.structuralHash, warnErr); err != nil {
 		wrapped := fmt.Errorf("sync: persist status for node %q: %w", item.node.Name, err)
-		return ver, expectedHash, true, &ReconcileError{
+		return &ReconcileError{
 			NodeID:   item.node.ID,
 			NodeName: item.node.Name,
 			Stage:    ReconcileStageApply,
@@ -1194,8 +1206,9 @@ func (r *Reconciler) pushItemWithClient(ctx context.Context, client AgentClient,
 			Err:      wrapped,
 		}
 	}
+	s.syncTrackedAppliedError(item.node.ID, warnErr)
 	s.emitNodeStatusFromModel(ctx, item.node, true, &now, ver, warnErr)
-	return ver, expectedHash, true, nil
+	return nil
 }
 
 func (r *Reconciler) recordRejectedApplyStatus(ctx context.Context, node store.Node, now time.Time, ver, observedHash, errMsg string) {
@@ -1207,7 +1220,7 @@ func (r *Reconciler) recordRejectedApplyStatus(ctx context.Context, node store.N
 		ObservedConfigHash: observedHash,
 		CoreRunning:        node.CoreRunning,
 	})
-	_ = s.store.UpdateNodeLastError(ctx, node.ID, errMsg)
+	_ = s.setNodeLastError(ctx, node.ID, errMsg)
 }
 
 func (r *Reconciler) ensureNodeTLSCertsBeforeApply(ctx context.Context, node store.Node) error {
