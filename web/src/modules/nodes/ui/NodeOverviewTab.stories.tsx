@@ -78,10 +78,3 @@ export const RussianLocale = meta.story({
     locale: 'ru',
   },
 });
-
-export const OwnerCanRevokeCertificate = meta.story({
-  args: {
-    canRevokeCert: true,
-    onRevokeCert: fn(),
-  },
-});

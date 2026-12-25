@@ -75,21 +75,21 @@ export function UserRowActions({ user, layout, onAddSubscription, onEdit, onDele
   }
 
   return (
-    <div className="flex flex-nowrap items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()}>
+    <div className="flex flex-nowrap items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
       <Button
-        variant="ghost"
+        variant="icon-only"
         size="sm"
-        className="size-8 p-0 text-fg-secondary hover:text-accent-signal"
+        className="size-9 p-0 text-fg-secondary hover:text-accent-signal md:size-7"
         aria-label={t('users.addSubscriptionRow')}
         title={t('users.addSubscriptionRow')}
         onClick={() => onAddSubscription(user.id)}
       >
-        <Plus size={15} />
+        <Plus size={14} />
       </Button>
       <Button
-        variant="ghost"
+        variant="icon-only"
         size="sm"
-        className="size-8 p-0"
+        className="size-9 p-0 md:size-7"
         aria-label={t('common.edit')}
         title={t('common.edit')}
         onClick={() => onEdit(user)}
@@ -99,7 +99,7 @@ export function UserRowActions({ user, layout, onAddSubscription, onEdit, onDele
       <Button
         variant="danger-ghost"
         size="sm"
-        className="size-8 p-0"
+        className="size-9 p-0 md:size-7"
         aria-label={t('common.delete')}
         title={t('common.delete')}
         onClick={() => onDelete(user)}

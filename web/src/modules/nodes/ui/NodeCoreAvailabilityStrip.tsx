@@ -55,7 +55,8 @@ export function NodeCoreAvailabilityStrip({
   error = null,
 }: NodeCoreAvailabilityStripProps) {
   const { t } = useI18n();
-  const [activeIndex, setActiveIndex] = useState<number | null>(null);
+  const [hoveredIndex, setHoveredIndex] = useState<number | null>(null);
+  const [pinnedIndex, setPinnedIndex] = useState<number | null>(null);
 
   if (loading) {
     return (
@@ -69,16 +70,18 @@ export function NodeCoreAvailabilityStrip({
     return null;
   }
 
+  const activeIndex = hoveredIndex ?? pinnedIndex;
   const activeBucket =
     activeIndex !== null && activeIndex >= 0 && activeIndex < buckets.length ? buckets[activeIndex]! : null;
 
   const firstTs = buckets[0]!.ts;
   const lastTs = buckets[buckets.length - 1]!.ts;
 
-  const stateLabel = (state: CoreAvailabilityState): string => {
-    if (state === 'up') return t('nodes.overview.coreAvailabilityStateUp');
-    if (state === 'degraded') return t('nodes.overview.coreAvailabilityStateDegraded');
-    return t('nodes.overview.coreAvailabilityStateDown');
+  const bucketDetail = (bucket: CoreAvailabilityBucket): string => {
+    const pct = formatBucketPct(bucket.pct);
+    if (bucket.state === 'up') return t('nodes.overview.coreAvailabilityBucketUp', { pct });
+    if (bucket.state === 'degraded') return t('nodes.overview.coreAvailabilityBucketDegraded', { pct });
+    return t('nodes.overview.coreAvailabilityBucketDown', { pct });
   };
 
   const incidentParts: string[] = [];
@@ -90,6 +93,9 @@ export function NodeCoreAvailabilityStrip({
   if (summary.downCount > 0) {
     incidentParts.push(t('nodes.overview.coreAvailabilityDownIntervals', { count: summary.downCount }));
   }
+
+  const anchorPct = activeIndex !== null ? ((activeIndex + 0.5) / buckets.length) * 100 : 50;
+  const tooltipAlign = anchorPct < 20 ? 'left' : anchorPct > 80 ? 'right' : 'center';
 
   return (
     <section
@@ -111,18 +117,9 @@ export function NodeCoreAvailabilityStrip({
 
         <div
           data-testid="node-core-availability-readout"
-          aria-live="polite"
           className="type-mono-sm num flex items-center gap-1.5 text-fg-muted"
         >
-          {activeBucket ? (
-            <>
-              <span>{formatChartTooltipTimestamp(activeBucket.ts, range)}</span>
-              <span aria-hidden="true">·</span>
-              <span className={cn('font-medium', STATE_TEXT_CLASS[activeBucket.state])}>
-                {`${stateLabel(activeBucket.state)} (${formatBucketPct(activeBucket.pct)})`}
-              </span>
-            </>
-          ) : incidentParts.length > 0 ? (
+          {incidentParts.length > 0 ? (
             <span className={summary.downCount > 0 ? 'text-crit' : 'text-warn'}>
               {incidentParts.join(' · ')}
             </span>
@@ -132,32 +129,67 @@ export function NodeCoreAvailabilityStrip({
         </div>
       </div>
 
-      <div
-        role="group"
-        aria-label={t('nodes.overview.coreAvailabilityTitle')}
-        onPointerLeave={() => setActiveIndex(null)}
-        className="flex h-4 w-full items-stretch gap-0.5 overflow-hidden rounded-sm"
-      >
-        {buckets.map((bucket, idx) => {
-          const isHovered = activeIndex === idx;
-          const isDimmed = activeIndex !== null && !isHovered;
-          const label = `${formatChartTooltipTimestamp(bucket.ts, range)}: ${stateLabel(bucket.state)} (${formatBucketPct(bucket.pct)})`;
-          return (
-            <button
-              key={bucket.ts}
-              type="button"
-              aria-label={label}
-              onPointerEnter={() => setActiveIndex(idx)}
-              onFocus={() => setActiveIndex(idx)}
-              onBlur={() => setActiveIndex(null)}
-              className={cn(
-                'h-full flex-1 cursor-pointer transition-opacity duration-100 focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2',
-                isHovered ? STATE_BAR_CLASS[bucket.state].active : STATE_BAR_CLASS[bucket.state].idle,
-                isDimmed ? 'opacity-45' : 'opacity-100',
-              )}
-            />
-          );
-        })}
+      <div className="relative">
+        {activeBucket ? (
+          <div
+            data-testid="node-core-availability-tooltip"
+            role="status"
+            aria-live="polite"
+            style={{
+              left: `${anchorPct}%`,
+              transform:
+                tooltipAlign === 'left'
+                  ? 'translateX(0%)'
+                  : tooltipAlign === 'right'
+                    ? 'translateX(-100%)'
+                    : 'translateX(-50%)',
+            }}
+            className="pointer-events-none absolute bottom-full z-20 mb-2 flex flex-col gap-0.5 rounded-md border border-line-rim bg-elevated/95 px-2.5 py-1.5 whitespace-nowrap shadow-overlay backdrop-blur-sm"
+          >
+            <span className="type-mono-sm text-fg-muted">
+              {formatChartTooltipTimestamp(activeBucket.ts, range)}
+            </span>
+            <span className={cn('type-mono-sm num font-medium', STATE_TEXT_CLASS[activeBucket.state])}>
+              {bucketDetail(activeBucket)}
+            </span>
+          </div>
+        ) : null}
+
+        <div
+          role="group"
+          aria-label={t('nodes.overview.coreAvailabilityTitle')}
+          onPointerLeave={() => setHoveredIndex(null)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setHoveredIndex(null);
+              setPinnedIndex(null);
+            }
+          }}
+          className="flex h-4 w-full items-stretch gap-0.5 overflow-hidden rounded-sm"
+        >
+          {buckets.map((bucket, idx) => {
+            const isSelected = activeIndex === idx;
+            const isDimmed = activeIndex !== null && !isSelected;
+            const label = `${formatChartTooltipTimestamp(bucket.ts, range)}: ${bucketDetail(bucket)}`;
+            return (
+              <button
+                key={bucket.ts}
+                type="button"
+                aria-label={label}
+                aria-pressed={pinnedIndex === idx}
+                onPointerEnter={() => setHoveredIndex(idx)}
+                onFocus={() => setHoveredIndex(idx)}
+                onBlur={() => setHoveredIndex(null)}
+                onClick={() => setPinnedIndex((prev) => (prev === idx ? null : idx))}
+                className={cn(
+                  'h-full flex-1 cursor-pointer transition-opacity duration-100 focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2',
+                  isSelected ? STATE_BAR_CLASS[bucket.state].active : STATE_BAR_CLASS[bucket.state].idle,
+                  isDimmed ? 'opacity-45' : 'opacity-100',
+                )}
+              />
+            );
+          })}
+        </div>
       </div>
 
       <div className="mono flex items-center justify-between text-[0.6875rem] leading-none text-fg-muted">

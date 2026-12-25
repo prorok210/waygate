@@ -1,5 +1,4 @@
 import { cn } from '@/common/cn';
-import { LIST_PAGE_SIZE_OPTIONS } from '@/common/listPaginationParams';
 import { PillLabel, Select, TextInput } from '@/common/ui';
 import type { SelectOption } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -10,11 +9,9 @@ export interface SubscriptionsToolbarProps {
   selectedUserId?: number;
   userFilterOptions: SelectOption[];
   validStatus: SubscriptionStatusFilter;
-  pageSize: number;
   onSearchChange: (val: string) => void;
   onUserFilterChange: (val: string) => void;
   onStatusFilterChange: (val: SubscriptionStatusFilter) => void;
-  onPageSizeChange: (nextSize: number) => void;
 }
 
 export function SubscriptionsToolbar({
@@ -22,11 +19,9 @@ export function SubscriptionsToolbar({
   selectedUserId,
   userFilterOptions,
   validStatus,
-  pageSize,
   onSearchChange,
   onUserFilterChange,
   onStatusFilterChange,
-  onPageSizeChange,
 }: SubscriptionsToolbarProps) {
   const { t } = useI18n();
 
@@ -37,11 +32,6 @@ export function SubscriptionsToolbar({
     { value: 'expired', label: t('subscriptions.statuses.expired') },
     { value: 'limited', label: t('subscriptions.statuses.limited') },
   ];
-
-  const pageSizeOptions: SelectOption[] = LIST_PAGE_SIZE_OPTIONS.map((size) => ({
-    value: String(size),
-    label: t('subscriptions.pageSizeOption', { count: size }),
-  }));
 
   return (
     <div className="flex w-full flex-wrap items-center justify-between gap-2.5">
@@ -63,18 +53,6 @@ export function SubscriptionsToolbar({
           options={userFilterOptions}
           className="w-full sm:w-44"
           onValueChange={(next) => onUserFilterChange(next)}
-        />
-        <Select
-          size="sm"
-          aria-label={t('subscriptions.pageSizeLabel')}
-          name="subscriptions-page-size"
-          value={String(pageSize)}
-          options={pageSizeOptions}
-          className="w-full sm:w-32"
-          onValueChange={(next) => {
-            const parsed = Number.parseInt(next, 10);
-            if (Number.isFinite(parsed) && parsed > 0) onPageSizeChange(parsed);
-          }}
         />
       </div>
 

@@ -4,7 +4,7 @@ import { useI18n } from '@/i18n';
 import type { ChainProbeError } from '../hooks/useChainProbes';
 import { summarizeProbeFailure } from '../model/canvasProbeView';
 import { getChainCoreBadges } from '../model/chainDraft';
-import { computeTotalProbeRtt } from '../model/probeStates';
+import { computeTotalProbeRtt, isProbeResultDegraded } from '../model/probeStates';
 
 export function ChainCoreBadges({
   chain,
@@ -94,13 +94,18 @@ export function ChainLastProbeCell({
   }
 
   if (result && result.ok) {
+    const degraded = isProbeResultDegraded(result);
     return (
       <span
         data-testid={`chain-last-probe-${chainId}`}
-        data-probe-status="ok"
-        className="type-mono-sm whitespace-nowrap text-ok"
+        data-probe-status={degraded ? 'degraded' : 'ok'}
+        className={
+          degraded
+            ? 'type-mono-sm whitespace-nowrap tabular-nums text-warn'
+            : 'type-mono-sm whitespace-nowrap tabular-nums text-ok'
+        }
       >
-        {computeTotalProbeRtt(result)} {t('common.unitMs')} ✓
+        {computeTotalProbeRtt(result)} {t('common.unitMs')} {degraded ? '!' : '✓'}
       </span>
     );
   }

@@ -177,7 +177,7 @@ export function getDataCellClassParts<T>({
     col.stickyLast && 'waygate-sticky-last sticky right-0 z-10',
     cellBg,
     'transition-[background-color] duration-150 ease-out',
-    hasRowClick && 'group-hover:bg-elevated-hover',
+    hasRowClick && 'group-hover:bg-elevated-hover group-focus-visible:bg-accent-tint/60',
     col.className,
   ];
 }
@@ -194,8 +194,7 @@ export function getRowClassParts(isPillList: boolean, _isSelected: boolean, hasR
   return [
     'group bg-transparent',
     !isPillList && 'h-10 border-t border-line-divider',
-    hasRowClick &&
-      'cursor-pointer focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-[-2px]',
+    hasRowClick && 'cursor-pointer focus-visible:outline-none',
   ];
 }
 

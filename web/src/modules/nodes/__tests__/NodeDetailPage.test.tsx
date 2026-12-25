@@ -373,7 +373,8 @@ describe('NodeDetailPage (S05)', () => {
     await user.click(screen.getByTestId('apply-detected-ip-btn'));
     await waitFor(() => expect(patchSpy).toHaveBeenCalledWith(1, { public_ipv4: '203.0.113.21' }));
 
-    await user.click(screen.getByTestId('node-edit-ip-btn'));
+    expect(screen.queryByTestId('node-edit-ip-btn')).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('node-edit-button'));
     expect(await screen.findByRole('dialog', { name: 'Edit edge-eu-01' })).toBeInTheDocument();
   });
 
@@ -554,18 +555,17 @@ describe('NodeDetailPage (S05)', () => {
     );
 
     expect(await screen.findByRole('heading', { name: 'edge-eu-01' })).toBeInTheDocument();
-    const dataTableButtons = await screen.findAllByRole('button', { name: 'View Data Table' });
-    expect(dataTableButtons.length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'View Data Table' })).not.toBeInTheDocument();
 
-    await user.click(dataTableButtons[0]!);
-    const chartBtn = screen.getByRole('button', { name: 'View Chart' });
-    expect(chartBtn).toBeInTheDocument();
-    expect(chartBtn).not.toHaveAttribute('aria-pressed');
+    const charts = await screen.findAllByRole('img');
+    charts[0]!.focus();
+    await user.keyboard('{Home}');
+    expect(screen.getByTestId('telemetry-chart-tooltip')).toBeInTheDocument();
 
     await user.click(screen.getByRole('link', { name: 'Switch to Node 2 Telemetry' }));
 
     expect(await screen.findByRole('heading', { name: 'edge-us-02' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'View Chart' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('telemetry-chart-tooltip')).not.toBeInTheDocument();
   });
 
   it('supports backward-compatible ?tab=config alias and displays read-only Core spec cards + runtime hero', async () => {

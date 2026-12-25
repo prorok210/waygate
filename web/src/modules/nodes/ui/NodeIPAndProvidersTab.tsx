@@ -13,7 +13,11 @@ export interface NodeIPAndProvidersTabProps {
   canMutate?: boolean;
 }
 
-export function NodeIPAndProvidersTab({ detail, onEditNode, canMutate = true }: NodeIPAndProvidersTabProps) {
+export function NodeIPAndProvidersTab({
+  detail,
+  onEditNode: _onEditNode,
+  canMutate = true,
+}: NodeIPAndProvidersTabProps) {
   const { t, lang } = useI18n();
   const tableLabels = useDataTableLabels();
   const { node, dns_provider } = detail;
@@ -106,7 +110,6 @@ export function NodeIPAndProvidersTab({ detail, onEditNode, canMutate = true }: 
         syncDnsReadyAfterApply={state.postApplyDnsReady}
         syncDnsDisabledReason={state.postApplyDnsDisabledReason}
         onRunCheck={() => state.runCheckMutation.mutate()}
-        onEditIp={canMutate ? onEditNode : undefined}
         onApplyDetectedIp={
           canMutate ? (syncDnsAfter) => state.applyDetectedIpMutation.mutate(syncDnsAfter) : undefined
         }

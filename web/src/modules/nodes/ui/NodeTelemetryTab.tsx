@@ -13,6 +13,7 @@ const RANGE_OPTIONS: readonly Schemas['TimeseriesRange'][] = ['1h', '6h', '24h',
 
 export interface NodeTelemetryTabProps {
   detail: Schemas['NodeDetailDTO'];
+  hostInfo?: Schemas['NodeHostInfoDTO'];
   points: readonly Schemas['MetricPointDTO'][];
   range: Schemas['TimeseriesRange'];
   onRangeChange: (next: Schemas['TimeseriesRange']) => void;
@@ -23,6 +24,7 @@ export interface NodeTelemetryTabProps {
 
 export function NodeTelemetryTab({
   detail,
+  hostInfo,
   points,
   range,
   onRangeChange,
@@ -72,10 +74,10 @@ export function NodeTelemetryTab({
           : undefined;
 
   const avgLabel = t('nodes.overview.windowAvg');
-  const tableToggleLabels = {
-    showTable: t('nodes.overview.viewDataTable'),
-    showChart: t('nodes.overview.viewChart'),
-  };
+  const vcpuCores =
+    hostInfo?.cpu?.cores && Number.isFinite(hostInfo.cpu.cores) && hostInfo.cpu.cores > 0
+      ? hostInfo.cpu.cores
+      : null;
 
   const cpuChart = (
     <TelemetryChart
@@ -92,7 +94,6 @@ export function NodeTelemetryTab({
       primaryColor="teal"
       averageLabel={avgLabel}
       labels={chartLabels}
-      tableToggleLabels={tableToggleLabels}
       headlineValue={latest_metrics ? latest_metrics.cpu_pct.toFixed(1) : undefined}
       headlineUnit={latest_metrics ? '%' : undefined}
       formatValue={(v) => `${v.toFixed(1)}%`}
@@ -118,7 +119,6 @@ export function NodeTelemetryTab({
       primaryColor="purple"
       averageLabel={avgLabel}
       labels={chartLabels}
-      tableToggleLabels={tableToggleLabels}
       headlineValue={memParts?.value}
       headlineUnit={
         memParts ? (memTotalFormatted ? `${memParts.unit} / ${memTotalFormatted}` : memParts.unit) : undefined
@@ -149,7 +149,6 @@ export function NodeTelemetryTab({
       secondaryColor="teal"
       averageLabel={avgLabel}
       labels={chartLabels}
-      tableToggleLabels={tableToggleLabels}
       headlineValue={netTotalParts?.value}
       headlineUnit={netTotalParts?.unit}
       formatValue={formatThroughputBitsPerSec}
@@ -175,7 +174,6 @@ export function NodeTelemetryTab({
       primaryColor="purple"
       averageLabel={avgLabel}
       labels={chartLabels}
-      tableToggleLabels={tableToggleLabels}
       headlineValue={latest_metrics ? String(latest_metrics.active_users) : undefined}
       headlineUnit={latest_metrics ? usersUnit : undefined}
       formatValue={(v) => `${Math.round(v)} ${usersUnit}`}
@@ -201,7 +199,6 @@ export function NodeTelemetryTab({
       primaryColor="ok"
       averageLabel={avgLabel}
       labels={chartLabels}
-      tableToggleLabels={tableToggleLabels}
       headlineValue={latest_metrics ? latest_metrics.disk_used_pct.toFixed(1) : undefined}
       headlineUnit={latest_metrics ? '%' : undefined}
       formatValue={(v) => `${v.toFixed(1)}%`}
@@ -218,17 +215,29 @@ export function NodeTelemetryTab({
       compact
       height={156}
       title={t('nodes.overview.load1ChartTitle')}
+      badge={vcpuCores ? t('nodes.host.vcpu', { cores: vcpuCores }) : undefined}
       headingLevel="h3"
       unit=""
       yAxisMax={scales.load1.yAxisMax}
+      referenceLine={
+        vcpuCores
+          ? {
+              value: vcpuCores,
+              label: t('nodes.overview.load1CapacityRef', { cores: vcpuCores }),
+              tone: 'warn',
+            }
+          : undefined
+      }
       points={series.load1}
       range={range}
       primaryLabel={t('nodes.overview.load1ChartLabel')}
       primaryColor="info"
       averageLabel={avgLabel}
       labels={chartLabels}
-      tableToggleLabels={tableToggleLabels}
       headlineValue={latest_metrics ? latest_metrics.load1.toFixed(2) : undefined}
+      headlineUnit={
+        latest_metrics && vcpuCores ? `/ ${t('nodes.host.vcpu', { cores: vcpuCores })}` : undefined
+      }
       formatValue={(v) => v.toFixed(2)}
       formatAxisTick={scales.load1.formatAxisTick}
       loading={loading}

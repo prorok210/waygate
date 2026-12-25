@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
-import { Chevron, NavChains, Pill, isInteractiveDescendant } from '@/common/ui';
+import { NavChains, Pill, isInteractiveDescendant } from '@/common/ui';
 import { useI18n, type TranslateFn } from '@/i18n';
 import { countBoundChainsByInboundTag } from '../model/clientInboundsValidation';
 import { parseSingboxClientInbounds, resolveSingboxInboundDisplay } from '../model/singboxModel';
@@ -18,7 +18,7 @@ export interface NodeSingboxInboundsSpecCardProps {
 }
 
 const GRID_COLS_CLASS =
-  'md:grid-cols-[minmax(150px,1.25fr)_96px_104px_minmax(130px,1.05fr)_minmax(150px,1.3fr)_minmax(145px,1.1fr)_32px]';
+  'md:grid-cols-[minmax(150px,1.25fr)_96px_104px_minmax(130px,1.05fr)_minmax(150px,1.3fr)_minmax(145px,1.1fr)]';
 
 function buildInboundSecurityFlags(ib: Schemas['SingboxInboundConfig'], t: TranslateFn): string[] {
   const flags: string[] = [];
@@ -97,7 +97,6 @@ export function NodeSingboxInboundsSpecCard({
             <span>{t('nodes.coreTab.clientInboundsColSecurity')}</span>
             <span>{t('nodes.coreTab.clientInboundsColSni')}</span>
             <span className="text-right">{t('nodes.coreTab.clientInboundsChainsLabel')}</span>
-            <span />
           </div>
 
           <div className="divide-y divide-line-divider">
@@ -198,26 +197,6 @@ export function NodeSingboxInboundsSpecCard({
                         </Link>
                       ))
                     )}
-                  </div>
-
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      data-testid={`singbox-spec-inbound-details-${ib.tag}`}
-                      aria-label={t('nodes.coreTab.clientInboundsOpenAria', { tag: ib.tag })}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setSelectedTag(ib.tag);
-                      }}
-                      className="waygate-touch-target inline-flex size-8 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-elevated-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-focus-ring"
-                    >
-                      <Chevron
-                        direction="right"
-                        size={15}
-                        aria-hidden="true"
-                        className="shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
-                      />
-                    </button>
                   </div>
                 </div>
               );

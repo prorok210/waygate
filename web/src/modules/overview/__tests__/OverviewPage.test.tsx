@@ -569,17 +569,14 @@ describe('OverviewPage (S03)', () => {
     expect(screen.queryByRole('region', { name: 'Fleet Distribution' })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'IP Health & Active Rotations' })).not.toBeInTheDocument();
 
-    // Active Nodes embeds the compact health/sync RingGauge donut (non-zero slices only, zero core breakdown)
+    // Active Nodes uses the unified KPI meter + breakdownRows layout (zero duplicate numbers)
     const activeNodesCard = screen.getByText('Active Nodes').closest('a') as HTMLElement;
     expect(activeNodesCard).toHaveAttribute('href', '/nodes');
     expect(within(activeNodesCard).getByText('67% online')).toBeInTheDocument();
-    const fleetDonut = within(activeNodesCard).getByRole('img', { name: /^3 Nodes: In Sync 2, Degraded 1$/ });
-    expect(fleetDonut).toBeInTheDocument();
+    expect(activeNodesCard.querySelector('.wg-live-bar-track')).not.toBeNull();
+    expect(within(activeNodesCard).getByText('Degraded')).toBeInTheDocument();
     expect(within(activeNodesCard).queryByText(/Xray/i)).not.toBeInTheDocument();
     expect(within(activeNodesCard).queryByText(/HAProxy/i)).not.toBeInTheDocument();
-    expect(within(activeNodesCard).queryByText('Unreachable')).not.toBeInTheDocument();
-    expect(within(activeNodesCard).queryByText('Pending Poll')).not.toBeInTheDocument();
-    expect(within(activeNodesCard).queryByText('Disabled')).not.toBeInTheDocument();
     expect(within(activeNodesCard).queryByRole('button')).not.toBeInTheDocument();
 
     // Cluster Throughput links to /nodes without a meaningless linear progress bar
@@ -1232,15 +1229,24 @@ describe('OverviewPage (S03)', () => {
     const chartRegion = await screen.findByRole('region', { name: 'Cluster Telemetry' });
     // Aggregated RX = (10M + 20M) B/s * 8 = 240.0 Mbps; partial node 3 failure must NOT show error banner
     await waitFor(() => {
-      expect(within(chartRegion).getByTestId('telemetry-chart-tooltip')).toHaveTextContent('240.0 Mbps');
+      expect(within(chartRegion).getByRole('img')).toHaveAttribute(
+        'aria-label',
+        expect.stringContaining('240.0 Mbps'),
+      );
     });
     expect(within(chartRegion).queryByText('node 3 unavailable')).not.toBeInTheDocument();
 
     await user.click(within(chartRegion).getByRole('tab', { name: 'Active Users' }));
-    expect(within(chartRegion).getByTestId('telemetry-chart-tooltip')).toHaveTextContent('20 users');
+    expect(within(chartRegion).getByRole('img')).toHaveAttribute(
+      'aria-label',
+      expect.stringContaining('20 users'),
+    );
 
     await user.click(within(chartRegion).getByRole('tab', { name: 'CPU %' }));
-    expect(within(chartRegion).getByTestId('telemetry-chart-tooltip')).toHaveTextContent('30.0%');
+    expect(within(chartRegion).getByRole('img')).toHaveAttribute(
+      'aria-label',
+      expect.stringContaining('30.0%'),
+    );
   });
 
   it('shows telemetry error banner only when all cluster node timeseries queries fail', async () => {
@@ -1339,9 +1345,8 @@ describe('OverviewPage (S03)', () => {
     renderOverview();
 
     const activeNodesCard = (await screen.findByText('Active Nodes')).closest('a') as HTMLElement;
-    expect(
-      await within(activeNodesCard).findByRole('img', { name: /^4 Nodes: In Sync 3, Degraded 1$/ }),
-    ).toBeInTheDocument();
+    expect(await within(activeNodesCard).findByText('75% online')).toBeInTheDocument();
+    expect(within(activeNodesCard).getByText('Degraded')).toBeInTheDocument();
     expect(within(activeNodesCard).queryByText('Agent Only')).not.toBeInTheDocument();
     expect(within(activeNodesCard).queryByText('Agent Only (No Core)')).not.toBeInTheDocument();
 
@@ -1399,12 +1404,9 @@ describe('OverviewPage (S03)', () => {
     renderOverview();
 
     const activeNodesCard = (await screen.findByText('Active Nodes')).closest('a') as HTMLElement;
-    expect(
-      await within(activeNodesCard).findByRole('img', {
-        name: /^4 Nodes: In Sync 1, Unreachable 1, Pending Poll 1, Disabled 1$/,
-      }),
-    ).toBeInTheDocument();
-    expect(within(activeNodesCard).queryByText('Degraded')).not.toBeInTheDocument();
+    expect(await within(activeNodesCard).findByText('33% online')).toBeInTheDocument();
+    expect(within(activeNodesCard).getByText('Unreachable')).toBeInTheDocument();
+    expect(within(activeNodesCard).getByText('Pending Poll')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Fleet Distribution' })).not.toBeInTheDocument();
   });
 

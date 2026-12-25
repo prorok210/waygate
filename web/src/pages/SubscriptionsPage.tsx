@@ -98,11 +98,9 @@ export function SubscriptionsPage() {
       selectedUserId={page.parsedUserId}
       userFilterOptions={userFilterOptions}
       validStatus={page.validStatus}
-      pageSize={page.pageSize}
       onSearchChange={page.setSearch}
       onUserFilterChange={page.setUserFilter}
       onStatusFilterChange={page.setStatusFilter}
-      onPageSizeChange={page.setPageSize}
     />
   );
 

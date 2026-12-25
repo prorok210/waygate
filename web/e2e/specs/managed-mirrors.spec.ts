@@ -316,9 +316,9 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
 
       await page.locator('#mirror-domain').fill(mirrorDomain);
       await page.getByTestId('mirror-advanced-toggle').click();
-      // On a core_type=none reverse node, Create defaults to Dedicated Port on :443.
+      // On a core_type=none reverse node, Create defaults to Dedicated on :443.
       // Auto-preflight fires automatically and surfaces CAP_NET_BIND_SERVICE hint on unprivileged E2E agent.
-      await expect(page.locator('#mirror-listen-mode')).toContainText(/Dedicated Port/i);
+      await expect(page.locator('#mirror-listen-mode')).toContainText(/Dedicated/i);
       await expect(page.locator('#mirror-listen-port')).toHaveValue('443');
       await expect(page.locator('#mirror-listen-port')).toBeEnabled();
       const preflightResult = page.getByTestId('mirror-preflight-result');
@@ -574,8 +574,8 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await expect(page.getByTestId('mirror-auto-dns-checkbox')).toBeChecked();
       await expect(page.getByTestId('mirror-dns-proxied-checkbox')).toBeEnabled();
 
-      // Auto-preflight on core_type=none Dedicated Port :443 surfaces CAP_NET_BIND_SERVICE drop-in snippet on unprivileged E2E agent
-      await expect(page.locator('#mirror-listen-mode')).toContainText(/Dedicated Port/i);
+      // Auto-preflight on core_type=none Dedicated :443 surfaces CAP_NET_BIND_SERVICE drop-in snippet on unprivileged E2E agent
+      await expect(page.locator('#mirror-listen-mode')).toContainText(/Dedicated/i);
       await expect(page.locator('#mirror-listen-port')).toBeEnabled();
       await expect(page.locator('#mirror-listen-port')).toHaveValue('443');
       const preflightPanel = page.getByTestId('mirror-preflight-result');
@@ -684,13 +684,13 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
 
       await page.locator('#mirror-node-id').click();
       await page.getByRole('option', { name: new RegExp(haRevNode.name) }).click();
-      await expect(page.locator('#mirror-listen-mode')).toContainText(/HAProxy SNI/i);
+      await expect(page.locator('#mirror-listen-mode')).toContainText(/Shared/i);
       await expect(page.locator('#mirror-listen-port')).toHaveValue('443');
       await expect(page.locator('#mirror-listen-port')).toBeDisabled();
 
       await page.locator('#mirror-node-id').click();
       await page.getByRole('option', { name: new RegExp(xrayNoMuxNode.name) }).click();
-      await expect(page.locator('#mirror-listen-mode')).toContainText(/Dedicated Port/i);
+      await expect(page.locator('#mirror-listen-mode')).toContainText(/Dedicated/i);
       await expect(page.locator('#mirror-listen-port')).toHaveValue('8443');
       // agent_sni_mux option is removed; entering :443 on Xray node surfaces port conflict without CAP_NET_BIND_SERVICE drop-in
       await page.locator('#mirror-listen-mode').click();

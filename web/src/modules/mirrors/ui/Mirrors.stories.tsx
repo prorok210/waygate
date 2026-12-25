@@ -105,7 +105,7 @@ export const TableAllStatuses = meta.story({
   ),
   play: async ({ canvas }) => {
     await expect((await canvas.findAllByText('https://err-fi.example.com:8443')).length).toBeGreaterThan(0);
-    await expect((await canvas.findAllByText(/TLS handshake EOF/i)).length).toBeGreaterThan(0);
+    await expect((await canvas.findAllByText('Error')).length).toBeGreaterThan(0);
   },
 });
 

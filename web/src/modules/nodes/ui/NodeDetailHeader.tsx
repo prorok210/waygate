@@ -10,6 +10,7 @@ import {
   EditIcon,
   HostOsIcon,
   InlineAlertBanner,
+  Key,
   LiveDot,
   Refresh,
   Skeleton,
@@ -38,6 +39,8 @@ export interface NodeDetailActionsProps {
   onRefresh?: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  canRevokeCert?: boolean;
+  onRevokeCert?: () => void;
   canMutate?: boolean;
 }
 
@@ -46,6 +49,8 @@ export function NodeDetailActions({
   onRefresh,
   onEdit,
   onDelete,
+  canRevokeCert = false,
+  onRevokeCert,
   canMutate = true,
 }: NodeDetailActionsProps) {
   const { t } = useI18n();
@@ -75,6 +80,18 @@ export function NodeDetailActions({
           >
             {t('common.edit')}
           </Button>
+          {canRevokeCert && onRevokeCert ? (
+            <Button
+              variant="danger-outline"
+              size="md"
+              leftIcon={<Key size={14} />}
+              data-testid="node-revoke-cert-btn"
+              title={t('nodes.mtls.revokeDialogSubtitle')}
+              onClick={onRevokeCert}
+            >
+              {t('nodes.mtls.revokeButton')}
+            </Button>
+          ) : null}
           <Button variant="danger-outline" size="md" leftIcon={<Trash size={14} />} onClick={onDelete}>
             {t('nodes.delete')}
           </Button>

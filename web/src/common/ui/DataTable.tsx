@@ -98,7 +98,7 @@ export function DataTable<T>({
   const isPillList = variant === 'pill-list';
   const hasRowClick = Boolean(onRowClick);
   const expandHoverClasses = hasRowClick
-    ? 'transition-[background-color] duration-150 ease-out group-hover:bg-elevated-hover'
+    ? 'transition-[background-color] duration-150 ease-out group-hover:bg-elevated-hover group-focus-visible:bg-elevated-hover'
     : undefined;
 
   const scrollContainerRef = useCallback((el: HTMLDivElement | null) => {

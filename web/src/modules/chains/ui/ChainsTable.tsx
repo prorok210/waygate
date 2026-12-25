@@ -203,7 +203,6 @@ export function ChainsTable({
     {
       key: 'subs',
       header: t('chains.colSubs'),
-      align: 'right',
       renderCell: (chain) => (
         <span className="type-mono-sm text-fg">
           {subsError ? '—' : (subCountByChainId.get(chain.id) ?? 0)}
@@ -226,20 +225,20 @@ export function ChainsTable({
                   onClick={(e) => e.stopPropagation()}
                 >
                   <Button
-                    variant="ghost"
+                    variant="icon-only"
                     size="sm"
-                    className="whitespace-nowrap"
-                    leftIcon={<Probe size={13} />}
+                    className="size-9 p-0 md:size-7"
                     loading={isProbing}
+                    aria-label={t('chains.rowActionProbe')}
                     title={t('chains.rowActionProbe')}
                     onClick={() => onProbeChain(chain.id)}
                   >
-                    {t('chains.rowActionProbe')}
+                    {!isProbing ? <Probe size={14} /> : null}
                   </Button>
                   <Button
                     variant="danger-ghost"
                     size="sm"
-                    className="size-9 p-0 md:size-8"
+                    className="size-9 p-0 md:size-7"
                     aria-label={t('common.delete')}
                     title={t('common.delete')}
                     onClick={() => onDeleteChain(chain)}

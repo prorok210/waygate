@@ -105,9 +105,7 @@ describe('NodeIPAndProvidersTab', () => {
     expect(screen.getByText('Not detected yet')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Change IP' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Reboot' })).not.toBeInTheDocument();
-
-    await user.click(screen.getByTestId('node-edit-ip-btn'));
-    expect(onEditNode).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId('node-edit-ip-btn')).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Run IP Check' }));
     expect(await screen.findByText('IP check failed')).toBeInTheDocument();

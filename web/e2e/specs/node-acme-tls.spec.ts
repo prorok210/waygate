@@ -238,7 +238,7 @@ test.describe('Managed ACME TLS Certificates (#273)', () => {
 
     await page.goto(`/nodes/${node.id}?tab=core`);
     await expect(page.getByTestId('singbox-spec-inbound-hy2-8443')).toContainText('ACME');
-    await page.getByTestId('singbox-spec-inbound-details-hy2-8443').click();
+    await page.getByTestId('singbox-spec-inbound-hy2-8443').click();
     await expect(page.getByTestId('node-singbox-inbound-detail-drawer')).toContainText(
       'managed_acme (dns01)',
     );

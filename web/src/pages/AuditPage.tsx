@@ -19,7 +19,6 @@ import {
   parseInitialAuditPage,
   summarizeAuditMeta,
 } from '@/modules/audit';
-import type { AuditPageSize } from '@/modules/audit';
 
 export function AuditPage() {
   const { t } = useI18n();
@@ -131,10 +130,6 @@ export function AuditPage() {
     });
   };
 
-  const handlePageSizeChange = (nextSize: AuditPageSize) => {
-    syncUrlParams({ limit: String(nextSize), offset: '0' });
-  };
-
   const handlePrevPage = () => {
     syncUrlParams({ offset: String(Math.max(0, (pagination.page - 1) * pagination.pageSize)) });
   };
@@ -234,7 +229,6 @@ export function AuditPage() {
         draftAction={draftAction}
         draftTargetKind={draftTargetKind}
         draftTargetId={draftTargetId}
-        pageSize={pageSize}
         isFiltered={isFiltered}
         observedActions={observedActions}
         observedTargetKinds={observedTargetKinds}
@@ -242,7 +236,6 @@ export function AuditPage() {
         onDraftActionChange={setDraftAction}
         onDraftTargetKindChange={setDraftTargetKind}
         onDraftTargetIdChange={setDraftTargetId}
-        onPageSizeChange={handlePageSizeChange}
         onApply={handleApplyFilters}
         onClear={handleClearFilters}
       />
