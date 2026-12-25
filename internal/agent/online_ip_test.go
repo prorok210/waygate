@@ -1,10 +1,12 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -137,17 +139,22 @@ func TestQueryUserOnlineIPsViaGetAllOnlineUsers(t *testing.T) {
 
 	got, err := client.QueryUserOnlineIPs(context.Background(), []string{"fallback@example.com"})
 	require.NoError(t, err)
-	require.Len(t, got, 2)
+	require.Len(t, got, 3)
 	assert.Equal(t, proto.UserOnlineIP{
 		Email:    "alice/phone#c10",
 		IP:       "203.0.113.72",
 		LastSeen: 1710000250,
 	}, got[0])
 	assert.Equal(t, proto.UserOnlineIP{
+		Email:    "alice/phone#c10",
+		IP:       "198.51.100.12",
+		LastSeen: 1710000100,
+	}, got[1])
+	assert.Equal(t, proto.UserOnlineIP{
 		Email:    "bob/laptop",
 		IP:       "2001:db8::42",
 		LastSeen: 1710000050,
-	}, got[1])
+	}, got[2])
 }
 
 func TestQueryUserOnlineIPsFallbackAndUnimplemented(t *testing.T) {
@@ -184,6 +191,18 @@ func TestQueryUserOnlineIPsFallbackAndUnimplemented(t *testing.T) {
 	gotUnsupported, err := unsupportedClient.QueryUserOnlineIPs(context.Background(), []string{"alice/main"})
 	require.NoError(t, err)
 	assert.Empty(t, gotUnsupported)
+
+	// 3. Non-Unimplemented error from GetAllOnlineUsers with no fallback emails must be surfaced.
+	failingAllUsersClient := startFakeStatsGRPCServer(
+		t,
+		func() ([]string, error) {
+			return nil, h2cgrpc.NewStatusError(h2cgrpc.CodeUnavailable, "xray stats unavailable")
+		},
+		nil,
+	)
+	_, err = failingAllUsersClient.QueryUserOnlineIPs(context.Background(), nil)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "xray stats unavailable")
 }
 
 type onlineCapableMockGRPC struct {
@@ -247,6 +266,7 @@ func TestServerMetricsIncludesOnlineIPsAndFailsSafe(t *testing.T) {
 		},
 	}
 
+	var errBuf bytes.Buffer
 	srv, err := NewServer(ServerConfig{
 		ListenAddr:  "127.0.0.1:9223",
 		Role:        "node",
@@ -255,6 +275,7 @@ func TestServerMetricsIncludesOnlineIPsAndFailsSafe(t *testing.T) {
 		GRPCClient:  mockGRPC,
 		SysMetrics:  sysMetrics,
 		Clock:       func() time.Time { return now },
+		ErrorLog:    log.New(&errBuf, "", 0),
 	})
 	require.NoError(t, err)
 
@@ -281,6 +302,8 @@ func TestServerMetricsIncludesOnlineIPsAndFailsSafe(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rec2.Body.Bytes(), &rawMap))
 	_, hasOnlineField := rawMap["user_online_ips"]
 	assert.False(t, hasOnlineField, "user_online_ips should be omitted when empty or unavailable")
+	assert.Contains(t, errBuf.String(), "online IP collect failed")
+	assert.Contains(t, errBuf.String(), "stats online unavailable")
 }
 
 func TestQueryUserOnlineIPsNo512CapAndParallel(t *testing.T) {

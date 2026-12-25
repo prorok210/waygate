@@ -33,13 +33,14 @@ func buildSingboxWireConfig(plan *CompiledNodePlan, buildTags *proto.CoreBuildTa
 		rules = append(rules, rr)
 	}
 
+	_, includeClash := ResolveSingboxAPIFeatures(buildTags)
 	for _, grp := range plan.ClientGroups {
 		renderedInb, err := renderSingboxClientInbound(grp, plan.Node.TLSCertsDir, plan.Node.PublicDomain)
 		if err != nil {
 			return nil, err
 		}
 		inbounds = append(inbounds, renderedInb)
-		rules = append(rules, renderSingboxClientRules(grp)...)
+		rules = append(rules, renderSingboxClientRules(grp, includeClash)...)
 	}
 	for _, tin := range plan.TransitInbounds {
 		renderedTin, err := renderSingboxTransitInbound(tin, plan.Node.TLSCertsDir, plan.Node.PublicDomain)
@@ -363,23 +364,23 @@ func buildSingboxInboundTransport(transport, wsPath, wsHost, grpcSvc string) map
 	}
 }
 
-func renderSingboxClientRules(grp ClientGroupPlan) []any {
-	var rules []any
-	for _, sr := range grp.SecondaryChainUserRoutes {
-		if sr.IsBlackhole {
-			rules = append(rules, map[string]any{
-				"inbound":   []string{grp.WireTag},
-				"auth_user": append([]string(nil), sr.Emails...),
-				"action":    "reject",
-			})
-		} else {
-			rules = append(rules, map[string]any{
-				"inbound":   []string{grp.WireTag},
-				"auth_user": append([]string(nil), sr.Emails...),
-				"outbound":  sr.OutboundTag,
-			})
+// maxSingboxPerUserClashRules bounds per-user auth_user rule expansion on a single
+// inbound so massive deployments stay within compact config sizes while typical
+// clusters get exact per-user attribution in clash_api /connections.
+const maxSingboxPerUserClashRules = 1024
+
+func renderSingboxClientRules(grp ClientGroupPlan, perUserAuthRules bool) []any {
+	rules, secondaryEmails := renderSingboxSecondaryUserRules(grp.WireTag, grp.SecondaryChainUserRoutes, perUserAuthRules)
+
+	if perUserAuthRules && (grp.PrimaryIsBlackhole || grp.PrimaryOutboundTag != "") {
+		primaryEmails := collectPrimarySingboxClientEmails(grp.Users, secondaryEmails)
+		if len(primaryEmails) > 0 && len(primaryEmails) <= maxSingboxPerUserClashRules {
+			for _, email := range primaryEmails {
+				rules = append(rules, buildSingboxAuthUserRule(grp.WireTag, []string{email}, grp.PrimaryOutboundTag, grp.PrimaryIsBlackhole))
+			}
 		}
 	}
+
 	if grp.PrimaryIsBlackhole {
 		rules = append(rules, map[string]any{
 			"inbound": []string{grp.WireTag},
@@ -392,6 +393,65 @@ func renderSingboxClientRules(grp ClientGroupPlan) []any {
 		})
 	}
 	return rules
+}
+
+func renderSingboxSecondaryUserRules(wireTag string, routes []UserRoutePlan, perUserAuthRules bool) ([]any, map[string]struct{}) {
+	var rules []any
+	secondaryEmails := make(map[string]struct{})
+	for _, sr := range routes {
+		for _, email := range sr.Emails {
+			if trimmed := strings.TrimSpace(email); trimmed != "" {
+				secondaryEmails[trimmed] = struct{}{}
+			}
+		}
+		if perUserAuthRules && len(sr.Emails) > 1 && len(sr.Emails) <= maxSingboxPerUserClashRules {
+			for _, email := range sr.Emails {
+				if trimmed := strings.TrimSpace(email); trimmed != "" {
+					rules = append(rules, buildSingboxAuthUserRule(wireTag, []string{trimmed}, sr.OutboundTag, sr.IsBlackhole))
+				}
+			}
+			continue
+		}
+		rules = append(rules, buildSingboxAuthUserRule(wireTag, append([]string(nil), sr.Emails...), sr.OutboundTag, sr.IsBlackhole))
+	}
+	return rules, secondaryEmails
+}
+
+func buildSingboxAuthUserRule(inboundTag string, emails []string, outboundTag string, isBlackhole bool) map[string]any {
+	rule := map[string]any{
+		"inbound":   []string{inboundTag},
+		"auth_user": emails,
+	}
+	if isBlackhole {
+		rule["action"] = "reject"
+	} else {
+		rule["outbound"] = outboundTag
+	}
+	return rule
+}
+
+func collectPrimarySingboxClientEmails(users []topology.VLESSClient, secondaryEmails map[string]struct{}) []string {
+	if len(users) == 0 {
+		return nil
+	}
+	seen := make(map[string]struct{}, len(users))
+	out := make([]string, 0, len(users))
+	for _, u := range users {
+		email := strings.TrimSpace(u.Email)
+		if email == "" {
+			continue
+		}
+		if _, isSec := secondaryEmails[email]; isSec {
+			continue
+		}
+		if _, dup := seen[email]; dup {
+			continue
+		}
+		seen[email] = struct{}{}
+		out = append(out, email)
+	}
+	sort.Strings(out)
+	return out
 }
 
 func renderSingboxTransitInbound(tin TransitInboundPlan, certsDir, publicDomain string) (map[string]any, error) {

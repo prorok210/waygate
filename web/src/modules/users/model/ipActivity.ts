@@ -28,7 +28,7 @@ export function groupSubscriptionsByUserId(
  * Falls back to `user.connected_ip` when subscription-level IP attribution is not yet loaded.
  */
 export function buildUserIpActivity(
-  user: Pick<Schemas['UserDTO'], 'id' | 'connected_ip'>,
+  user: Pick<Schemas['UserDTO'], 'id' | 'connected_ip' | 'online_ips'>,
   subscriptions?: readonly Schemas['SubscriptionDTO'][],
 ): UserIpActivityEntry[] {
   const entries: UserIpActivityEntry[] = [];
@@ -52,7 +52,7 @@ export function buildUserIpActivity(
   }
 
   if (entries.length === 0) {
-    for (const ip of extractSubscriptionOnlineIps(user.connected_ip)) {
+    for (const ip of extractSubscriptionOnlineIps(user)) {
       const dedupKey = `${ip.toLowerCase()}::user`;
       if (seen.has(dedupKey)) continue;
       seen.add(dedupKey);

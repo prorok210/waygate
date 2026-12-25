@@ -546,4 +546,67 @@ describe('SSEProvider', () => {
     expect(onStateRender).toHaveBeenCalledTimes(stateRendersBeforeTicks);
     expect(onSubscribeRender).toHaveBeenCalledTimes(subRendersBeforeTicks);
   });
+
+  it('invalidates users and subscriptions queries on metric_tick unless a subscription/form dirty guard is active', async () => {
+    vi.useFakeTimers();
+    try {
+      const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+      const invalidateSpy = vi.spyOn(queryClient, 'invalidateQueries');
+
+      function GuardHarness({ isDirty }: { isDirty: boolean }) {
+        useDirtyGuard({
+          scope: 'subscription',
+          isDirty,
+        });
+        return null;
+      }
+
+      const { rerender } = render(
+        <QueryClientProvider client={queryClient}>
+          <SSEProvider>
+            <GuardHarness isDirty={false} />
+          </SSEProvider>
+        </QueryClientProvider>,
+      );
+
+      const es = MockProviderEventSource.instances[0];
+      expect(es).toBeDefined();
+
+      act(() => {
+        es?.emitNamed('metric_tick', { ts: 1796083400, active_alerts_count: 0, nodes: [] });
+        vi.advanceTimersByTime(200);
+      });
+
+      const invalidatedKeys = invalidateSpy.mock.calls.map((call) => call[0]?.queryKey);
+      expect(invalidatedKeys).toContainEqual(['users']);
+      expect(invalidatedKeys).toContainEqual(['subscriptions']);
+      const subCall = invalidateSpy.mock.calls.find(
+        (call) => JSON.stringify(call[0]?.queryKey) === JSON.stringify(['subscriptions']),
+      );
+      const predicate = subCall?.[0]?.predicate;
+      expect(predicate).toBeDefined();
+      expect(predicate?.({ queryKey: ['subscriptions', {}] } as never)).toBe(true);
+      expect(predicate?.({ queryKey: ['subscriptions', 1] } as never)).toBe(true);
+      expect(predicate?.({ queryKey: ['subscriptions', 1, 'links'] } as never)).toBe(false);
+      expect(predicate?.({ queryKey: ['subscriptions', 1, 'devices'] } as never)).toBe(false);
+
+      invalidateSpy.mockClear();
+      rerender(
+        <QueryClientProvider client={queryClient}>
+          <SSEProvider>
+            <GuardHarness isDirty={true} />
+          </SSEProvider>
+        </QueryClientProvider>,
+      );
+
+      act(() => {
+        es?.emitNamed('metric_tick', { ts: 1796083415, active_alerts_count: 0, nodes: [] });
+        vi.advanceTimersByTime(200);
+      });
+
+      expect(invalidateSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

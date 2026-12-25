@@ -85,16 +85,24 @@ func TestSingboxDriverRenderURLTestDefaultsOverridesAndDedup(t *testing.T) {
 	assert.Equal(t, "2001:db8::20", nextHops[0]["server"])
 	assert.Equal(t, "198.51.100.20", nextHops[1]["server"])
 
-	// Both inbound routing rules point to the single deduplicated urltest balancer.
+	// Both inbound routing rules point to the single deduplicated urltest balancer
+	// (each inbound emits a per-user auth_user rule for clash_api attribution plus a catch-all rule).
 	balTag := strVal(urltests[0]["tag"])
 	rules := sliceOfMaps(mapVal(docDefault["route"])["rules"])
-	var routedToBal int
+	var routedToBal, catchAllToBal, perUserToBal int
 	for _, r := range rules {
 		if strVal(r["outbound"]) == balTag {
 			routedToBal++
+			if _, hasAuth := r["auth_user"]; hasAuth {
+				perUserToBal++
+			} else {
+				catchAllToBal++
+			}
 		}
 	}
-	assert.Equal(t, 2, routedToBal)
+	assert.Equal(t, 2, catchAllToBal)
+	assert.Equal(t, 2, perUserToBal)
+	assert.Equal(t, 4, routedToBal)
 
 	// Custom urltest_interval and urltest_tolerance overrides propagate to rendered urltest.
 	overrideCfg := `{"urltest_interval":"120s","urltest_tolerance":80,"client_inbounds":[

@@ -238,6 +238,7 @@ type App struct {
 	sseHub             *server.SSEHub
 	webhookDisp        *webhooks.Dispatcher
 	connectedIPs       *server.ConnectedIPTracker
+	ipHistory          *ipHistoryRecorder
 	adminSrv           *server.Server
 	subProvidersMu     sync.Mutex
 	subProviders       []*clustersync.SubProvider
@@ -367,6 +368,7 @@ func newBaseApp(cfgCopy config.Config, o *appOptions, defaults appDefaults) *App
 		coreRegistry:            driver.DefaultRegistry(),
 		sseHub:                  server.NewSSEHub(server.SSEHubConfig{Now: defaults.clock}),
 		connectedIPs:            server.NewConnectedIPTracker(),
+		ipHistory:               newIPHistoryRecorder(defaultIPHistoryFlushInterval),
 		reconcileMu:             &sync.Mutex{},
 		nodeStatusState:         make(map[int64]trackedNodeStatus),
 		preAdminLn:              o.adminLn,
@@ -1591,31 +1593,7 @@ const (
 )
 
 func (a *App) runSessionCleanupLoop(ctx context.Context) {
-	cleanup := func() {
-		now := a.clock().UTC()
-		if _, err := a.authMgr.CleanupExpiredSessions(ctx); err != nil && ctx.Err() == nil {
-			a.logger.Warn("expired session cleanup failed", "error", err.Error())
-		}
-		retention := a.cfg.MetricsRetention()
-		if retention <= 0 {
-			retention = time.Duration(config.DefaultMetricsRetentionDays) * 24 * time.Hour
-		}
-		cutoff := now.Add(-retention)
-		if _, err := a.store.PruneIPChecks(ctx, cutoff); err != nil && ctx.Err() == nil {
-			a.logger.Warn("ip checks retention cleanup failed", "error", err.Error())
-		}
-		tokenCutoff := now.Add(-24 * time.Hour)
-		if _, err := a.store.PruneExpiredNodeJoinTokens(ctx, tokenCutoff); err != nil && ctx.Err() == nil {
-			a.logger.Warn("expired join tokens cleanup failed", "error", err.Error())
-		}
-		if _, err := a.store.PruneAuditLog(ctx, now.Add(-defaultAuditLogRetention)); err != nil && ctx.Err() == nil {
-			a.logger.Warn("audit log retention cleanup failed", "error", err.Error())
-		}
-		if _, err := a.store.PruneResolvedAlertEvents(ctx, now.Add(-defaultResolvedAlertEventsRetention)); err != nil && ctx.Err() == nil {
-			a.logger.Warn("resolved alert events retention cleanup failed", "error", err.Error())
-		}
-	}
-	cleanup()
+	a.runPeriodicRetentionCleanup(ctx)
 
 	ticker := time.NewTicker(a.sessionCleanupInterval)
 	defer ticker.Stop()
@@ -1624,8 +1602,36 @@ func (a *App) runSessionCleanupLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			cleanup()
+			a.runPeriodicRetentionCleanup(ctx)
 		}
+	}
+}
+
+func (a *App) runPeriodicRetentionCleanup(ctx context.Context) {
+	now := a.clock().UTC()
+	if _, err := a.authMgr.CleanupExpiredSessions(ctx); err != nil && ctx.Err() == nil {
+		a.logger.Warn("expired session cleanup failed", "error", err.Error())
+	}
+	retention := a.cfg.MetricsRetention()
+	if retention <= 0 {
+		retention = time.Duration(config.DefaultMetricsRetentionDays) * 24 * time.Hour
+	}
+	cutoff := now.Add(-retention)
+	if _, err := a.store.PruneIPChecks(ctx, cutoff); err != nil && ctx.Err() == nil {
+		a.logger.Warn("ip checks retention cleanup failed", "error", err.Error())
+	}
+	tokenCutoff := now.Add(-24 * time.Hour)
+	if _, err := a.store.PruneExpiredNodeJoinTokens(ctx, tokenCutoff); err != nil && ctx.Err() == nil {
+		a.logger.Warn("expired join tokens cleanup failed", "error", err.Error())
+	}
+	if _, err := a.store.PruneAuditLog(ctx, now.Add(-defaultAuditLogRetention)); err != nil && ctx.Err() == nil {
+		a.logger.Warn("audit log retention cleanup failed", "error", err.Error())
+	}
+	if _, err := a.store.PruneResolvedAlertEvents(ctx, now.Add(-defaultResolvedAlertEventsRetention)); err != nil && ctx.Err() == nil {
+		a.logger.Warn("resolved alert events retention cleanup failed", "error", err.Error())
+	}
+	if _, err := a.store.PruneSubscriptionIPHistory(ctx, now.Add(-defaultSubscriptionIPHistoryRetention)); err != nil && ctx.Err() == nil {
+		a.logger.Warn("subscription ip history retention cleanup failed", "error", err.Error())
 	}
 }
 

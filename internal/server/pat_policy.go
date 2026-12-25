@@ -98,6 +98,9 @@ var patRouteScopes = map[string]map[string]string{
 		http.MethodPatch:  auth.ScopeWriteUsers,
 		http.MethodDelete: auth.ScopeWriteUsers,
 	},
+	"/api/v1/users/{id}/ip-history": {
+		http.MethodGet: auth.ScopeReadUsers,
+	},
 	"/api/v1/subscriptions": {
 		http.MethodGet:  auth.ScopeReadSubscriptions,
 		http.MethodPost: auth.ScopeWriteSubscriptions,
@@ -117,6 +120,9 @@ var patRouteScopes = map[string]map[string]string{
 		http.MethodPost: auth.ScopeWriteSubscriptions,
 	},
 	"/api/v1/subscriptions/{id}/devices": {
+		http.MethodGet: auth.ScopeReadSubscriptions,
+	},
+	"/api/v1/subscriptions/{id}/ip-history": {
 		http.MethodGet: auth.ScopeReadSubscriptions,
 	},
 	"/api/v1/subscriptions/{id}/devices/{deviceId}": {

@@ -102,6 +102,12 @@ func (r *inspectableSingboxRunner) reloadCount() int {
 	return r.reloads
 }
 
+func (r *inspectableSingboxRunner) restartCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.restarts
+}
+
 type fakeSingboxStatsClient struct {
 	mu        sync.Mutex
 	totals    []proto.UserTrafficDelta
@@ -404,8 +410,8 @@ func TestSingboxCumulativeTrafficQuotasAndOnlineIPs(t *testing.T) {
 	assert.Equal(t, proto.TrafficStatsModeV2RayAPI, persistedEntry.TrafficStatsMode)
 
 	// 3. Process restart (new InstanceID) + counter reset to 2500 -> accumulates +2500 (total 5500 > 5000 limit),
-	// flips subscription status to limited, and triggers SyncUsersLive graceful reload removing user from sing-box config.
-	reloadsBefore := entryRunner.reloadCount()
+	// flips subscription status to limited, and marks node pending without silently restarting sing-box.
+	restartsBefore := entryRunner.restartCount()
 	now = now.Add(30 * time.Second)
 	entryRunner.setInstance("sb-entry-2:102:2")
 	entryStats.setTelemetry(
@@ -420,7 +426,8 @@ func TestSingboxCumulativeTrafficQuotasAndOnlineIPs(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, int64(5500), gotSub.TrafficUsedBytes)
 	assert.Equal(t, topology.UserStatusLimited, gotSub.Status)
-	assert.Equal(t, reloadsBefore, entryRunner.reloadCount(), "quota transition must not silently reload singbox")
+	assert.Equal(t, restartsBefore, entryRunner.restartCount(), "quota transition must not silently restart singbox")
+	assert.Equal(t, 0, entryRunner.reloadCount(), "singbox must not use SIGHUP reload")
 
 	pending, err := syncer.PendingChanges(ctx)
 	require.NoError(t, err)
@@ -432,7 +439,8 @@ func TestSingboxCumulativeTrafficQuotasAndOnlineIPs(t *testing.T) {
 	applyRes, err := syncer.ApplyPendingChanges(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, 1, applyRes.AppliedCount)
-	assert.Greater(t, entryRunner.reloadCount(), reloadsBefore, "explicit ApplyPendingChanges must reload singbox and disable limited user")
+	assert.Greater(t, entryRunner.restartCount(), restartsBefore, "explicit ApplyPendingChanges must restart singbox and disable limited user")
+	assert.Equal(t, 0, entryRunner.reloadCount(), "singbox must not use SIGHUP reload")
 
 	entryCfgAfterQuota, err := entryMgr.GetConfig(ctx)
 	require.NoError(t, err)
