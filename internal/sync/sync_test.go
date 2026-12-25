@@ -5994,4 +5994,40 @@ func TestClusterSyncer_ClearStaleTransportErrorOnHealthRecovery(t *testing.T) {
 		require.NoError(t, err)
 		assert.Equal(t, "concurrent tunnel drop", got.LastError)
 	})
+
+	t.Run("background drift health failure does NOT overwrite active sync/apply error", func(t *testing.T) {
+		require.NoError(t, st.UpdateNodeLastError(ctx, exitNode.ID, "agent rejected xray config"))
+
+		factory := NewMockAgentClientFactory(t)
+		client := NewMockAgentClient(t)
+		factory.EXPECT().ClientForNode(mock.MatchedBy(func(n store.Node) bool {
+			return n.ID == exitNode.ID
+		})).Return(client, nil).Twice()
+		client.EXPECT().Health(mock.Anything).Return(nil, errors.New("proto: agent request GET /agent/v1/health failed: tunnel: node reverse tunnel is offline")).Once()
+		client.EXPECT().Health(mock.Anything).Return(healthyResp, nil).Once()
+		client.EXPECT().Metrics(mock.Anything).Return(metricsResp, nil).Once()
+
+		// Fresh syncer simulates even post-restart state where only DB holds the sync/apply error.
+		syncer, err := NewClusterSyncer(SyncerConfig{
+			Store:         st,
+			Box:           box,
+			ClientFactory: factory,
+			Clock:         clock,
+		})
+		require.NoError(t, err)
+
+		// Transient tunnel blip during ReconcileDrift must NOT overwrite the persisted sync error.
+		_, _, err = syncer.getTelemetry().fetchNodeHealth(ctx, *exitNode, healthFetchOpDrift)
+		require.Error(t, err)
+		got, err := st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "agent rejected xray config", got.LastError)
+
+		// Subsequent health recovery must STILL preserve the real sync/apply error.
+		_, err = syncer.FetchNodeSnapshot(ctx, metrics.NodeTarget{ID: exitNode.ID, Name: exitNode.Name})
+		require.NoError(t, err)
+		got, err = st.GetNodeByID(ctx, exitNode.ID)
+		require.NoError(t, err)
+		assert.Equal(t, "agent rejected xray config", got.LastError)
+	})
 }

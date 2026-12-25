@@ -574,17 +574,34 @@ func (s *ClusterSyncer) recordNodeTransportError(ctx context.Context, node store
 }
 
 // recordNodeHealthTransportError records a read-only background health-check transport failure
-// (e.g. drift or runtime_info probe when reverse tunnel is transiently offline) and tags it as
-// a health error so the next successful health check automatically clears it.
+// (e.g. a drift probe when a reverse tunnel is transiently offline) and tags it as a health error
+// so the next successful health check automatically clears it. If the node already has an active
+// sync/apply error, it is preserved rather than overwritten.
 func (s *ClusterSyncer) recordNodeHealthTransportError(ctx context.Context, node store.Node, err error) error {
-	sanitized := sanitizeSyncError(err)
-	uErr := s.store.UpdateNodeLastError(ctx, node.ID, sanitized)
-	if uErr == nil {
-		s.nodeState.recordHealthError(node.ID, sanitized)
+	var prevHealthErr string
+	if cur, ok := s.nodeState.trackedError(node.ID); ok {
+		if cur.kind == nodeErrorKindSync {
+			return nil
+		}
+		if cur.kind == nodeErrorKindHealth {
+			prevHealthErr = cur.msg
+		}
 	}
+	sanitized := sanitizeSyncError(err)
+	updated, uErr := s.store.SetNodeLastErrorIfEmptyOrMatches(
+		ctx,
+		node.ID,
+		sanitized,
+		prevHealthErr,
+		healthTransportErrorPrefixes(),
+	)
+	if uErr != nil || !updated {
+		return uErr
+	}
+	s.nodeState.recordHealthError(node.ID, sanitized)
 	ver := firstNonEmpty(node.LastCoreVersion, node.LastXrayVersion)
 	s.emitNodeStatusFromModel(ctx, node, false, node.LastSeenAt, ver, sanitized)
-	return uErr
+	return nil
 }
 
 // captureStaleHealthErrorCandidate snapshots any eligible health-check error BEFORE invoking
@@ -643,15 +660,25 @@ func (s *ClusterSyncer) clearStaleHealthError(
 	}
 }
 
+func healthTransportErrorPrefixes() []string {
+	return []string{
+		"proto: agent request GET " + proto.PathHealth + " ",
+		"proto: agent request GET " + proto.PathHealth + ":",
+		"proto: decode GET " + proto.PathHealth + " response:",
+	}
+}
+
 func isHealthTransportErrorText(lastErr string) bool {
 	trimmed := strings.TrimSpace(lastErr)
-	reqPrefix := "proto: agent request GET " + proto.PathHealth
-	if strings.HasPrefix(trimmed, reqPrefix) {
-		rest := trimmed[len(reqPrefix):]
-		return rest == "" || rest[0] == ':' || rest[0] == ' '
+	if trimmed == "proto: agent request GET "+proto.PathHealth {
+		return true
 	}
-	decPrefix := "proto: decode GET " + proto.PathHealth + " response:"
-	return strings.HasPrefix(trimmed, decPrefix)
+	for _, prefix := range healthTransportErrorPrefixes() {
+		if strings.HasPrefix(trimmed, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *ClusterSyncer) emitNodeStatusFromModel(ctx context.Context, node store.Node, xrayUp bool, lastSeen *time.Time, xrayVer, lastErr string) {

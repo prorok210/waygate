@@ -867,6 +867,22 @@ func (s *StoreSuite) TestNodeTargetedStatusAndErrorUpdates() {
 	s.Require().NoError(err)
 	s.False(cleared)
 
+	// SetNodeLastErrorIfEmptyOrMatches writes when empty or replaceable, and preserves non-matching sync errors.
+	updated, err := s.store.SetNodeLastErrorIfEmptyOrMatches(s.ctx, node.ID, "health blip 1", "", []string{"proto: agent request GET /agent/v1/health "})
+	s.Require().NoError(err)
+	s.True(updated)
+	updated, err = s.store.SetNodeLastErrorIfEmptyOrMatches(s.ctx, node.ID, "health blip 2", "health blip 1", nil)
+	s.Require().NoError(err)
+	s.True(updated)
+	s.Require().NoError(s.store.UpdateNodeLastError(s.ctx, node.ID, "agent rejected xray config"))
+	updated, err = s.store.SetNodeLastErrorIfEmptyOrMatches(s.ctx, node.ID, "health blip 3", "health blip 2", []string{"proto: agent request GET /agent/v1/health "})
+	s.Require().NoError(err)
+	s.False(updated)
+	got, err = s.store.GetNodeByID(s.ctx, node.ID)
+	s.Require().NoError(err)
+	s.Equal("agent rejected xray config", got.LastError)
+	s.Require().NoError(s.store.UpdateNodeLastError(s.ctx, node.ID, ""))
+
 	// UpdateNodeAppliedStatus and UpdateNodeStructuralHash persist last_structural_hash.
 	s.Require().NoError(s.store.UpdateNodeAppliedStatus(s.ctx, node.ID, seenAt.Add(time.Minute), "25.3.0", "hash-v3", "struct-v3", ""))
 	got, err = s.store.GetNodeByID(s.ctx, node.ID)
