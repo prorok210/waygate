@@ -1,0 +1,281 @@
+{
+  "components": {
+    "subscriptions-subscriptionstoolbar": {
+      "id": "subscriptions-subscriptionstoolbar",
+      "name": "SubscriptionsToolbar",
+      "path": "./src/modules/subscriptions/ui/SubscriptionsToolbar.stories.tsx",
+      "import": "import { SubscriptionsToolbar } from './SubscriptionsToolbar';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "subscriptions-subscriptionstoolbar--default": {
+          "id": "subscriptions-subscriptionstoolbar--default",
+          "name": "Default",
+          "snippet": "const Default = () => (\n  <SubscriptionsToolbar\n    searchText=\"\"\n    selectedUserId={undefined}\n    userFilterOptions={[\n      { value: '', label: 'All users' },\n      { value: '1', label: 'alice' },\n      { value: '2', label: 'boris' },\n    ]}\n    validStatus=\"\"\n    onSearchChange={fn()}\n    onUserFilterChange={fn()}\n    onStatusFilterChange={fn()}\n  />\n);",
+          "template": [
+            "const Default = () => (\n  <SubscriptionsToolbar",
+            {
+              "kind": "attr",
+              "arg": "searchText",
+              "text": "\n    searchText=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedUserId",
+              "text": "\n    selectedUserId={undefined}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "userFilterOptions",
+              "text": "\n    userFilterOptions={[\n      { value: '', label: 'All users' },\n      { value: '1', label: 'alice' },\n      { value: '2', label: 'boris' },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "validStatus",
+              "text": "\n    validStatus=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSearchChange",
+              "text": "\n    onSearchChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUserFilterChange",
+              "text": "\n    onUserFilterChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onStatusFilterChange",
+              "text": "\n    onStatusFilterChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "searchText",
+                "selectedUserId",
+                "userFilterOptions",
+                "validStatus",
+                "onSearchChange",
+                "onUserFilterChange",
+                "onStatusFilterChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "subscriptions-subscriptionstoolbar--long-user-and-query": {
+          "id": "subscriptions-subscriptionstoolbar--long-user-and-query",
+          "name": "Long User And Query",
+          "snippet": "const LongUserAndQuery = () => (\n  <SubscriptionsToolbar\n    searchText=\"long-device-subscription-profile-name-for-overflow-check\"\n    selectedUserId={1}\n    userFilterOptions={[\n      { value: '', label: 'All users' },\n      { value: '1', label: 'engineering-corporate-account-owner' },\n    ]}\n    validStatus=\"expired\"\n    onSearchChange={fn()}\n    onUserFilterChange={fn()}\n    onStatusFilterChange={fn()}\n  />\n);",
+          "template": [
+            "const LongUserAndQuery = () => (\n  <SubscriptionsToolbar",
+            {
+              "kind": "attr",
+              "arg": "searchText",
+              "text": "\n    searchText=\"long-device-subscription-profile-name-for-overflow-check\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedUserId",
+              "text": "\n    selectedUserId={1}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "userFilterOptions",
+              "text": "\n    userFilterOptions={[\n      { value: '', label: 'All users' },\n      { value: '1', label: 'engineering-corporate-account-owner' },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "validStatus",
+              "text": "\n    validStatus=\"expired\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSearchChange",
+              "text": "\n    onSearchChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUserFilterChange",
+              "text": "\n    onUserFilterChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onStatusFilterChange",
+              "text": "\n    onStatusFilterChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "searchText",
+                "selectedUserId",
+                "userFilterOptions",
+                "validStatus",
+                "onSearchChange",
+                "onUserFilterChange",
+                "onStatusFilterChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "subscriptions-subscriptionstoolbar--mobile-viewport": {
+          "id": "subscriptions-subscriptionstoolbar--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => (\n  <SubscriptionsToolbar\n    searchText=\"\"\n    selectedUserId={undefined}\n    userFilterOptions={[\n      { value: '', label: 'All users' },\n      { value: '1', label: 'alice' },\n      { value: '2', label: 'boris' },\n    ]}\n    validStatus=\"\"\n    onSearchChange={fn()}\n    onUserFilterChange={fn()}\n    onStatusFilterChange={fn()}\n  />\n);",
+          "template": [
+            "const MobileViewport = () => (\n  <SubscriptionsToolbar",
+            {
+              "kind": "attr",
+              "arg": "searchText",
+              "text": "\n    searchText=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedUserId",
+              "text": "\n    selectedUserId={undefined}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "userFilterOptions",
+              "text": "\n    userFilterOptions={[\n      { value: '', label: 'All users' },\n      { value: '1', label: 'alice' },\n      { value: '2', label: 'boris' },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "validStatus",
+              "text": "\n    validStatus=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSearchChange",
+              "text": "\n    onSearchChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUserFilterChange",
+              "text": "\n    onUserFilterChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onStatusFilterChange",
+              "text": "\n    onStatusFilterChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "searchText",
+                "selectedUserId",
+                "userFilterOptions",
+                "validStatus",
+                "onSearchChange",
+                "onUserFilterChange",
+                "onStatusFilterChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "subscriptions-subscriptionstoolbar--russian-locale": {
+          "id": "subscriptions-subscriptionstoolbar--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <SubscriptionsToolbar\n    searchText=\"\"\n    selectedUserId={undefined}\n    userFilterOptions={[\n      { value: '', label: 'All users' },\n      { value: '1', label: 'alice' },\n      { value: '2', label: 'boris' },\n    ]}\n    validStatus=\"\"\n    onSearchChange={fn()}\n    onUserFilterChange={fn()}\n    onStatusFilterChange={fn()}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <SubscriptionsToolbar",
+            {
+              "kind": "attr",
+              "arg": "searchText",
+              "text": "\n    searchText=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "selectedUserId",
+              "text": "\n    selectedUserId={undefined}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "userFilterOptions",
+              "text": "\n    userFilterOptions={[\n      { value: '', label: 'All users' },\n      { value: '1', label: 'alice' },\n      { value: '2', label: 'boris' },\n    ]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "validStatus",
+              "text": "\n    validStatus=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onSearchChange",
+              "text": "\n    onSearchChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onUserFilterChange",
+              "text": "\n    onUserFilterChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onStatusFilterChange",
+              "text": "\n    onStatusFilterChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "searchText",
+                "selectedUserId",
+                "userFilterOptions",
+                "validStatus",
+                "onSearchChange",
+                "onUserFilterChange",
+                "onStatusFilterChange"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

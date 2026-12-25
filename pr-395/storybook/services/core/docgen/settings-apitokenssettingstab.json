@@ -1,0 +1,17 @@
+{
+  "components": {
+    "settings-apitokenssettingstab": {
+      "id": "settings-apitokenssettingstab",
+      "path": "./src/modules/apiTokens/ui/ApiTokensSettingsTab.stories.tsx",
+      "name": "ApiTokensSettingsTab",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "ApiTokensSettingsTab",
+        "exportName": "ApiTokensSettingsTab",
+        "filePath": "src/modules/apiTokens/ui/ApiTokensSettingsTab.tsx",
+        "props": {}
+      },
+      "argTypes": {}
+    }
+  }
+}
