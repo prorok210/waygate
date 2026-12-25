@@ -11,6 +11,7 @@ import (
 )
 
 func TestIPHistoryRecorderThrottlesAndTracksNodeTransitions(t *testing.T) {
+	t.Parallel()
 	rec := newIPHistoryRecorder(60 * time.Second)
 	t0 := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
 

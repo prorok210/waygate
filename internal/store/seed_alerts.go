@@ -128,6 +128,14 @@ func (s *Store) seedDefaultAlertRulesOnConn(ctx context.Context, conn *pgxpool.C
 	return seedAlertRuleBatch(ctx, conn, defaultAlertRulesV2SeededKey, 2, defaultAlertRulesV2)
 }
 
+func seedDefaultAlertRulesOnTx(ctx context.Context, tx pgx.Tx) error {
+	if _, err := seedAlertRuleBatchTx(ctx, tx, defaultAlertRulesV1SeededKey, 1, defaultAlertRulesV1); err != nil {
+		return err
+	}
+	_, err := seedAlertRuleBatchTx(ctx, tx, defaultAlertRulesV2SeededKey, 2, defaultAlertRulesV2)
+	return err
+}
+
 func seedAlertRuleBatch(
 	ctx context.Context,
 	conn *pgxpool.Conn,
@@ -146,13 +154,34 @@ func seedAlertRuleBatch(
 		}
 	}()
 
-	var marker int
-	err = tx.QueryRow(ctx, `SELECT 1 FROM app_settings WHERE key = $1`, seededKey).Scan(&marker)
-	if err == nil {
+	seeded, err := seedAlertRuleBatchTx(ctx, tx, seededKey, version, rules)
+	if err != nil {
+		return err
+	}
+	if !seeded {
 		return nil
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("store: commit seed default alert rules v%d: %w", version, err)
+	}
+	committed = true
+	return nil
+}
+
+func seedAlertRuleBatchTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	seededKey string,
+	version int,
+	rules []defaultAlertRuleSeed,
+) (bool, error) {
+	var marker int
+	err := tx.QueryRow(ctx, `SELECT 1 FROM app_settings WHERE key = $1`, seededKey).Scan(&marker)
+	if err == nil {
+		return false, nil
+	}
 	if !errors.Is(err, pgx.ErrNoRows) {
-		return fmt.Errorf("store: check default alert rules v%d seed marker: %w", version, err)
+		return false, fmt.Errorf("store: check default alert rules v%d seed marker: %w", version, err)
 	}
 
 	for _, rule := range rules {
@@ -171,7 +200,7 @@ func seedAlertRuleBatch(
 			rule.enabled,
 			rule.builtinKey,
 		); err != nil {
-			return mapDBError("store: seed default alert rule", err)
+			return false, mapDBError("store: seed default alert rule", err)
 		}
 	}
 
@@ -183,12 +212,8 @@ func seedAlertRuleBatch(
 		fmt.Sprintf(`{"version":%d}`, version),
 		nowUTC(),
 	); err != nil {
-		return mapDBError("store: record default alert rules seed marker", err)
+		return false, mapDBError("store: record default alert rules seed marker", err)
 	}
 
-	if err := tx.Commit(ctx); err != nil {
-		return fmt.Errorf("store: commit seed default alert rules v%d: %w", version, err)
-	}
-	committed = true
-	return nil
+	return true, nil
 }

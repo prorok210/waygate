@@ -73,10 +73,7 @@ type Store struct {
 	pool *pgxpool.Pool
 }
 
-// Open initializes a PostgreSQL connection pool, verifies connectivity, and either
-// applies pending schema migrations (when opts.AutoMigrate is true) or verifies
-// that the schema matches the binary's expected migration version.
-func Open(ctx context.Context, opts OpenOptions) (*Store, error) {
+func openPool(ctx context.Context, opts OpenOptions) (*pgxpool.Pool, error) {
 	if ctx == nil {
 		ctx = context.Background()
 	}
@@ -96,6 +93,20 @@ func Open(ctx context.Context, opts OpenOptions) (*Store, error) {
 	if err := pool.Ping(initCtx); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("store: ping postgres: %w", err)
+	}
+	return pool, nil
+}
+
+// Open initializes a PostgreSQL connection pool, verifies connectivity, and either
+// applies pending schema migrations (when opts.AutoMigrate is true) or verifies
+// that the schema matches the binary's expected migration version.
+func Open(ctx context.Context, opts OpenOptions) (*Store, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	pool, err := openPool(ctx, opts)
+	if err != nil {
+		return nil, err
 	}
 
 	s := &Store{pool: pool}

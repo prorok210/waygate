@@ -11,6 +11,7 @@ import (
 )
 
 func TestRenderAllFormatsTLSCDNAndXHTTPSplitDownloadSettings(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 14, 18, 0, 0, 0, time.UTC)
 	profile := &Profile{
 		Username:     "cdn-user",

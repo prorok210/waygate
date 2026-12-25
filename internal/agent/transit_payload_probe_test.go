@@ -141,6 +141,7 @@ func waitForStallRelease(ch <-chan struct{}) {
 }
 
 func TestTransitPayloadProbeDetectsMidStreamStallAndEOF(t *testing.T) {
+	t.Parallel()
 	stallRelease := make(chan struct{})
 	t.Cleanup(func() { close(stallRelease) })
 
@@ -313,6 +314,7 @@ func TestTransitPayloadProbeDetectsMidStreamStallAndEOF(t *testing.T) {
 }
 
 func TestTransitPayloadProbeDialersLimitsAndHTTPValidation(t *testing.T) {
+	t.Parallel()
 	stallRelease := make(chan struct{})
 	t.Cleanup(func() { close(stallRelease) })
 
@@ -455,6 +457,7 @@ func TestTransitPayloadProbeDialersLimitsAndHTTPValidation(t *testing.T) {
 }
 
 func TestTransitPayloadProbeURLSNIAndRelativePath(t *testing.T) {
+	t.Parallel()
 	ca, err := pki.InitCA()
 	require.NoError(t, err)
 	leaf, err := pki.IssueNodeCert(

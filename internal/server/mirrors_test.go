@@ -156,6 +156,7 @@ func testOpenAPIMirrors(t *testing.T, h *contractHarness) {
 }
 
 func TestMirrorSubProxyHandlerIsolation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	env := newTestEnv(t)
 
@@ -285,6 +286,7 @@ func TestMirrorSubProxyHandlerIsolation(t *testing.T) {
 }
 
 func TestRuntimeSettingsMirrorMergeAndPrefixHook(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	env := newTestEnv(t)
 
@@ -347,6 +349,7 @@ func TestRuntimeSettingsMirrorMergeAndPrefixHook(t *testing.T) {
 }
 
 func TestMirrorAdminHandlersAuditAndValidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mockMirrors := NewMockMirrorService(t)
 	env := newTestEnv(t, func(cfg *Config) {
@@ -395,6 +398,7 @@ func TestMirrorAdminHandlersAuditAndValidation(t *testing.T) {
 }
 
 func TestMirrorAuditLogDNSProviderIDValue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	mockMirrors := NewMockMirrorService(t)
 	env := newTestEnv(t, func(cfg *Config) {

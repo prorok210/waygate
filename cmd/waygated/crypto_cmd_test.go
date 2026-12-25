@@ -17,6 +17,7 @@ import (
 )
 
 func TestCLICryptoRotateKeyEndToEnd(t *testing.T) {
+	t.Parallel()
 	lookupEnv, dsn := testDBEnv(t, nil)
 	tmpDir := t.TempDir()
 	require.NoError(t, os.Chmod(tmpDir, 0o700))
@@ -120,6 +121,7 @@ func TestCLICryptoRotateKeyEndToEnd(t *testing.T) {
 }
 
 func TestCLICryptoRotateKeyCrashSafeStaging(t *testing.T) {
+	t.Parallel()
 	lookupEnv, dsn := testDBEnv(t, nil)
 	tmpDir := t.TempDir()
 	require.NoError(t, os.Chmod(tmpDir, 0o700))
@@ -190,6 +192,7 @@ func TestCLICryptoRotateKeyCrashSafeStaging(t *testing.T) {
 }
 
 func TestWarnInsecureRemotePostgresDSN(t *testing.T) {
+	t.Parallel()
 	var buf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
 

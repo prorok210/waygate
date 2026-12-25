@@ -73,6 +73,7 @@ func (f *diagAgentFactory) ClientForNode(node store.Node) (clustersync.AgentClie
 }
 
 func TestAppEndToEnd_ChainReconcileFailureLogsAndReturnsDiagnostics(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	var logBuf bytes.Buffer
@@ -242,6 +243,7 @@ func TestAppEndToEnd_ChainReconcileFailureLogsAndReturnsDiagnostics(t *testing.T
 }
 
 func TestWrapChainRevertError_StaticDBReasonAndIndependentNodeFallback(t *testing.T) {
+	t.Parallel()
 	t.Run("db rollback failure uses static reason without leaking raw sqlite detail", func(t *testing.T) {
 		initErr := &clustersync.ReconcileError{
 			NodeID:   2,

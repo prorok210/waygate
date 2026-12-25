@@ -1479,6 +1479,7 @@ func TestWaygatedEndToEndJourney(t *testing.T) {
 }
 
 func TestWaygatedTOTPSessionRotationAndSecureCookiesE2E(t *testing.T) {
+	t.Parallel()
 	baseDir := t.TempDir()
 	dataDir := filepath.Join(baseDir, "data")
 	cfgPath := writeTestConfigFile(t, baseDir, map[string]any{
@@ -1840,7 +1841,7 @@ func TestWaygatedCloudDNSSyncAndZeroDeltaQuotasE2E(t *testing.T) {
 		WithResolveIPs(offlineTestResolver),
 	)
 	require.NoError(t, err, "NewApp")
-	admin, adminPwd := seedCachedTestAdmin(t, app.Store(), clockFn())
+	admin, _ := seedCachedTestAdmin(t, app.Store(), clockFn())
 
 	appCtx, appCancel := context.WithCancel(context.Background())
 	if err := app.Start(appCtx); err != nil {
@@ -1861,7 +1862,7 @@ func TestWaygatedCloudDNSSyncAndZeroDeltaQuotasE2E(t *testing.T) {
 	t.Cleanup(closeApp)
 
 	api := seedFastAPISession(t, app, admin.ID, clockFn())
-	api.mustJSON(http.MethodPost, "/api/v1/auth/step-up", map[string]any{"password": adminPwd}, http.StatusOK, nil)
+	seedFastStepUp(t, app, api, clockFn())
 
 	// Register dual-stack exit-1 & relay-1 nodes and sync initial Xray configs.
 	exitPriv, exitPub, exitSID := generateTestRealityKeyPair(t)
@@ -2920,6 +2921,7 @@ func startWaveCTestEnv(t *testing.T, enableTelegram bool, extraAppOpts ...AppOpt
 }
 
 func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
+	t.Parallel()
 	t.Run("active_transit_probe_alert_lifecycle", func(t *testing.T) {
 		env := startWaveCTestEnv(t, true)
 
@@ -3162,6 +3164,7 @@ func TestWaveCTransitProbeAndCertExpiryAlertsE2E(t *testing.T) {
 }
 
 func TestWaveCAdminKeygenSessionsOpsE2E(t *testing.T) {
+	t.Parallel()
 	env := startWaveCTestEnv(t, true)
 
 	// =========================================================================
@@ -3313,6 +3316,7 @@ func TestWaveCAdminKeygenSessionsOpsE2E(t *testing.T) {
 }
 
 func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
+	t.Parallel()
 	t.Run("vision_transport_subscriptions", func(t *testing.T) {
 		env := startWaveCTestEnv(t, false, WithStrictSingBoxTransport(true))
 
@@ -3715,6 +3719,7 @@ func TestWaveCVisionStandaloneAndMultiExitE2E(t *testing.T) {
 }
 
 func TestWaveELiveSettingsAndTelegramHotReloadE2E(t *testing.T) {
+	t.Parallel()
 	tgToken := "123456:hotreload-e2e-token"
 	mockTG := newMockTelegramServer(t, tgToken)
 	env := startWaveCTestEnv(t, false, WithTelegramBaseURL(mockTG.srv.URL), WithTelegramPollTimeout(time.Second))
@@ -3725,7 +3730,7 @@ func TestWaveELiveSettingsAndTelegramHotReloadE2E(t *testing.T) {
 	require.Nil(t, env.app.TelegramBot())
 
 	// 2. Enable Telegram live via PUT /api/v1/settings/telegram -> starts polling & swaps NotifyTester/Notifier.
-	env.api.mustJSON(http.MethodPost, "/api/v1/auth/step-up", map[string]any{"password": env.adminPwd}, http.StatusOK, nil)
+	seedFastStepUp(t, env.app, env.api, time.Now().UTC())
 	var tgDTO server.TelegramSettingsDTO
 	env.api.mustJSON(http.MethodPut, "/api/v1/settings/telegram", map[string]any{
 		"enabled":          true,
@@ -3804,6 +3809,7 @@ func TestWaveELiveSettingsAndTelegramHotReloadE2E(t *testing.T) {
 }
 
 func TestWave5ADefaultRulesEnabledToggleAndFlexibleMutesE2E(t *testing.T) {
+	t.Parallel()
 	env := startWaveCTestEnv(t, true, withDisableMetricsCollector())
 
 	// 1. All 9 default built-in rules are seeded on startup and exposed by Admin API.
@@ -3971,6 +3977,7 @@ func TestWave5ADefaultRulesEnabledToggleAndFlexibleMutesE2E(t *testing.T) {
 }
 
 func TestWaygatedSecurityWebhookSecretFileLoadAndNewAppE2E(t *testing.T) {
+	t.Parallel()
 	baseDir := t.TempDir()
 	require.NoError(t, os.Chmod(baseDir, 0o700))
 	dataDir := filepath.Join(baseDir, "data")
@@ -4029,6 +4036,7 @@ func TestWaygatedSecurityWebhookSecretFileLoadAndNewAppE2E(t *testing.T) {
 }
 
 func TestWaygatedAlertsMutesAPIAndSecurityWebhookE2E(t *testing.T) {
+	t.Parallel()
 	baseDir := t.TempDir()
 	require.NoError(t, os.Chmod(baseDir, 0o700))
 	dataDir := filepath.Join(baseDir, "data")
@@ -4190,6 +4198,7 @@ func TestWaygatedAlertsMutesAPIAndSecurityWebhookE2E(t *testing.T) {
 }
 
 func TestE2EChainAwareIPMonitor(t *testing.T) {
+	t.Parallel()
 	prober := &recordingPortProber{}
 	env := startWaveCTestEnv(t, false, WithIPProber(prober))
 

@@ -20,6 +20,7 @@ import (
 )
 
 func TestPR11_AccessGroupsBulkDevicesSearchAndChainValidate(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sseHub := NewSSEHub(SSEHubConfig{})
 	t.Cleanup(sseHub.Close)

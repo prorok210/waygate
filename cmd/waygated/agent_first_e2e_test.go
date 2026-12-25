@@ -146,7 +146,6 @@ type liveAgentFirstHarness struct {
 
 func setupLiveAgentFirstHarness(t *testing.T) *liveAgentFirstHarness {
 	t.Helper()
-	ctx := context.Background()
 	tmp := t.TempDir()
 
 	// 1. Initialize real mTLS PKI (CA + waygated client + node server cert for 127.0.0.1).
@@ -274,9 +273,8 @@ func setupLiveAgentFirstHarness(t *testing.T) *liveAgentFirstHarness {
 
 	authMgr, err := auth.NewManager(auth.ManagerConfig{Store: st, Cipher: box})
 	require.NoError(t, err)
-	passHash, err := auth.HashPassword("StrongE2EPass!123")
-	require.NoError(t, err)
-	require.NoError(t, st.CreateAdmin(ctx, &store.Admin{Username: "admin", PasswordHash: passHash}))
+	now := time.Now().UTC()
+	admin, _ := seedCachedTestAdmin(t, st, now)
 
 	srv, err := server.New(server.Config{
 		Store:         st,
@@ -299,31 +297,18 @@ func setupLiveAgentFirstHarness(t *testing.T) *liveAgentFirstHarness {
 		xrayRunner: xrayRunner,
 		haRunner:   haRunner,
 	}
-	h.login(t)
+	h.seedSession(t, admin.ID, now)
 	return h
 }
 
-func (h *liveAgentFirstHarness) login(t *testing.T) {
+func (h *liveAgentFirstHarness) seedSession(t *testing.T, adminID int64, now time.Time) {
 	t.Helper()
-	rec := h.doJSON(t, http.MethodPost, "/api/v1/auth/login", map[string]any{
-		"username": "admin",
-		"password": "StrongE2EPass!123",
-	}, false)
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	for _, c := range rec.Result().Cookies() {
-		if c.Name == auth.SessionCookieName {
-			h.cookie = c
-			break
-		}
-	}
-	require.NotNil(t, h.cookie)
-	var loginResp server.LoginResponse
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &loginResp))
-	require.NotEmpty(t, loginResp.CSRFToken)
-	h.csrfToken = loginResp.CSRFToken
+	sessToken, csrfToken := seedFastSessionRow(t, h.st, adminID, auth.DefaultSessionTTL, now, false)
+	h.cookie = &http.Cookie{Name: auth.SessionCookieName, Value: sessToken, Path: "/"}
+	h.csrfToken = csrfToken
 }
 
-func (h *liveAgentFirstHarness) doJSON(t *testing.T, method, path string, body any, authenticated bool) *httptest.ResponseRecorder {
+func (h *liveAgentFirstHarness) doJSON(t *testing.T, method, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	var buf bytes.Buffer
 	if body != nil {
@@ -334,12 +319,10 @@ func (h *liveAgentFirstHarness) doJSON(t *testing.T, method, path string, body a
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	if authenticated {
-		req.AddCookie(h.cookie)
-		if auth.IsUnsafeMethod(method) {
-			req.Header.Set("Origin", "http://127.0.0.1:8080")
-			req.Header.Set(auth.CSRFHeaderName, h.csrfToken)
-		}
+	req.AddCookie(h.cookie)
+	if auth.IsUnsafeMethod(method) {
+		req.Header.Set("Origin", "http://127.0.0.1:8080")
+		req.Header.Set(auth.CSRFHeaderName, h.csrfToken)
 	}
 	rec := httptest.NewRecorder()
 	h.srv.ServeHTTP(rec, req)
@@ -347,13 +330,14 @@ func (h *liveAgentFirstHarness) doJSON(t *testing.T, method, path string, body a
 }
 
 func TestAgentFirstLiveMTLSE2EProbeMetricsAndCoreSwitchCycle(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	h := setupLiveAgentFirstHarness(t)
 
 	// 1. Pre-add ProbeAgent over live TLS 1.3 mTLS without creating any DB rows.
 	probeRec := h.doJSON(t, http.MethodPost, "/api/v1/nodes/probe-agent", map[string]any{
 		"agent_addr": h.agentAddr,
-	}, true)
+	})
 	require.Equal(t, http.StatusOK, probeRec.Code, probeRec.Body.String())
 	var probeResp clustersync.AgentProbeResult
 	require.NoError(t, json.Unmarshal(probeRec.Body.Bytes(), &probeResp))
@@ -379,7 +363,7 @@ func TestAgentFirstLiveMTLSE2EProbeMetricsAndCoreSwitchCycle(t *testing.T) {
 		"public_ipv4": probeResp.DetectedIPv4,
 		"public_ipv6": probeResp.DetectedIPv6,
 		"wg_ip":       probeResp.DetectedWGIP,
-	}, true)
+	})
 	require.Equal(t, http.StatusCreated, createRec.Code, createRec.Body.String())
 	var created server.NodeDTO
 	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &created))
@@ -414,20 +398,20 @@ func TestAgentFirstLiveMTLSE2EProbeMetricsAndCoreSwitchCycle(t *testing.T) {
 	assert.Empty(t, ipProber.targets)
 
 	// 5. GET /config returns 200 in_sync:true; /sync and /restart return 409 core_not_configured.
-	cfgRec := h.doJSON(t, http.MethodGet, nodePath+"/config", nil, true)
+	cfgRec := h.doJSON(t, http.MethodGet, nodePath+"/config", nil)
 	require.Equal(t, http.StatusOK, cfgRec.Code)
 	assert.Contains(t, cfgRec.Body.String(), `"in_sync":true`)
 
-	syncRec := h.doJSON(t, http.MethodPost, nodePath+"/sync", nil, true)
+	syncRec := h.doJSON(t, http.MethodPost, nodePath+"/sync", nil)
 	require.Equal(t, http.StatusConflict, syncRec.Code)
 	assert.Contains(t, syncRec.Body.String(), "core_not_configured")
 
-	restartRec := h.doJSON(t, http.MethodPost, nodePath+"/restart", nil, true)
+	restartRec := h.doJSON(t, http.MethodPost, nodePath+"/restart", nil)
 	require.Equal(t, http.StatusConflict, restartRec.Code)
 	assert.Contains(t, restartRec.Body.String(), "core_not_configured")
 
 	// 6. Live mTLS core switch cycle: none -> xray -> haproxy -> none!
-	swXray := h.doJSON(t, http.MethodPost, nodePath+"/core/switch", map[string]any{"core_type": "xray"}, true)
+	swXray := h.doJSON(t, http.MethodPost, nodePath+"/core/switch", map[string]any{"core_type": "xray"})
 	require.Equal(t, http.StatusOK, swXray.Code, swXray.Body.String())
 	var swXrayResp server.NodeCoreSwitchResponse
 	require.NoError(t, json.Unmarshal(swXray.Body.Bytes(), &swXrayResp))
@@ -449,17 +433,17 @@ func TestAgentFirstLiveMTLSE2EProbeMetricsAndCoreSwitchCycle(t *testing.T) {
 		},
 	}
 	require.NoError(t, h.st.CreateChain(ctx, chain))
-	conflictNone := h.doJSON(t, http.MethodPost, nodePath+"/core/switch", map[string]any{"core_type": "none"}, true)
+	conflictNone := h.doJSON(t, http.MethodPost, nodePath+"/core/switch", map[string]any{"core_type": "none"})
 	require.Equal(t, http.StatusConflict, conflictNone.Code)
 	assert.Equal(t, proto.CoreTypeXray, h.ctrl.CoreType(), "agent core must remain xray on conflict")
 	require.NoError(t, h.st.DeleteChain(ctx, chain.ID))
 
 	// 8. Switch xray -> haproxy -> none over live mTLS.
-	swHA := h.doJSON(t, http.MethodPost, nodePath+"/core/switch", map[string]any{"core_type": "haproxy"}, true)
+	swHA := h.doJSON(t, http.MethodPost, nodePath+"/core/switch", map[string]any{"core_type": "haproxy"})
 	require.Equal(t, http.StatusOK, swHA.Code, swHA.Body.String())
 	assert.Equal(t, proto.CoreTypeHAProxy, h.ctrl.CoreType())
 
-	swNone := h.doJSON(t, http.MethodPost, nodePath+"/core/switch", map[string]any{"core_type": "none"}, true)
+	swNone := h.doJSON(t, http.MethodPost, nodePath+"/core/switch", map[string]any{"core_type": "none"})
 	require.Equal(t, http.StatusOK, swNone.Code, swNone.Body.String())
 	var swNoneResp server.NodeCoreSwitchResponse
 	require.NoError(t, json.Unmarshal(swNone.Body.Bytes(), &swNoneResp))

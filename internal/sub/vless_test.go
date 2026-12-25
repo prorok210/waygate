@@ -57,6 +57,7 @@ func sampleActiveProfile(now time.Time) *Profile {
 }
 
 func TestRenderVLESS_ValidIPv4IPv6AndDefaults(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	// Add a third endpoint with pre-bracketed IPv6 and omitted optional defaults.
@@ -122,6 +123,7 @@ func TestRenderVLESS_ValidIPv4IPv6AndDefaults(t *testing.T) {
 }
 
 func TestRenderVLESS_LabelNewlineCannotInjectExtraLine(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.Endpoints = p.Endpoints[:1]
@@ -137,6 +139,7 @@ func TestRenderVLESS_LabelNewlineCannotInjectExtraLine(t *testing.T) {
 }
 
 func TestRenderVLESS_InactiveProfilesFailClosed(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	past := now.Add(-time.Minute)
 
@@ -167,6 +170,7 @@ func TestRenderVLESS_InactiveProfilesFailClosed(t *testing.T) {
 }
 
 func TestRenderVLESS_InvalidProfileInputsFailClosed(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
 	tests := []struct {
@@ -208,6 +212,7 @@ func TestRenderVLESS_InvalidProfileInputsFailClosed(t *testing.T) {
 }
 
 func TestRenderVLESS_EmptyEndpointsActive(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.Endpoints = nil
@@ -218,6 +223,7 @@ func TestRenderVLESS_EmptyEndpointsActive(t *testing.T) {
 }
 
 func TestRenderVLESS_VisionAndTCPTransport(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.Endpoints = []Endpoint{
@@ -283,6 +289,7 @@ func TestRenderVLESS_VisionAndTCPTransport(t *testing.T) {
 }
 
 func TestPerEndpointClientUUIDAcrossFormats(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	uuidChain1 := "11111111-1111-4111-8111-111111111111"
 	uuidChain2 := "22222222-2222-4222-8222-222222222222"
@@ -377,6 +384,7 @@ func TestPerEndpointClientUUIDAcrossFormats(t *testing.T) {
 }
 
 func TestRenderVLESS_FullClientFieldsExtraAndTransports(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	noGRPC := true
 	tfo := true
@@ -529,6 +537,7 @@ func TestRenderVLESS_FullClientFieldsExtraAndTransports(t *testing.T) {
 }
 
 func TestNormalizeEndpoint_NewFieldValidationFailClosed(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
 	badCases := []struct {

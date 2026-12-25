@@ -125,7 +125,11 @@ export default defineConfig({
   },
   globalSetup: './e2e/global-setup.ts',
   globalTeardown: './e2e/global-teardown.ts',
-  reporter: [['list'], ['html', { open: 'never', outputFolder: 'playwright-report' }]],
+  reporter: [
+    ['./e2e/fixtures/shard-reporter.ts'],
+    ['list'],
+    ['html', { open: 'never', outputFolder: 'playwright-report' }],
+  ],
   use: {
     baseURL: resolveBaseUrl(),
     trace: 'retain-on-failure',

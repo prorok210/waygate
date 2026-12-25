@@ -1,0 +1,31 @@
+name: Install Playwright Chromium
+description: Resolve pinned Playwright version, restore browser cache, and install Chromium (plus OS deps only if launch probe fails).
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve Playwright version
+      id: playwright-version
+      shell: bash
+      run: |
+        set -euo pipefail
+        pw_ver="$(node -p "require('./web/package-lock.json').packages['node_modules/playwright-core'].version")"
+        echo "version=${pw_ver}" >> "${GITHUB_OUTPUT}"
+
+    - name: Cache Playwright Chromium browser
+      id: playwright-cache
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: ${{ runner.os }}-playwright-chromium-${{ steps.playwright-version.outputs.version }}
+
+    - name: Install Playwright Chromium
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [ "${{ steps.playwright-cache.outputs.cache-hit }}" != "true" ]; then
+          npx --prefix web playwright install chromium
+        fi
+        if ! (cd web && node --input-type=module -e "import { chromium } from 'playwright-core'; const b = await chromium.launch(); await b.close();" 2>/dev/null); then
+          npx --prefix web playwright install-deps chromium
+        fi

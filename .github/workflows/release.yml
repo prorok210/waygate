@@ -29,10 +29,10 @@ jobs:
           - 5432:5432
         options: >-
           --health-cmd "pg_isready -U waygate -d waygate_test"
-          --health-interval 5s
+          --health-interval 2s
           --health-timeout 3s
-          --health-retries 10
-          --tmpfs /var/lib/postgresql/data
+          --health-retries 15
+          --tmpfs /var/lib/postgresql/data:size=2g
     env:
       WAYGATE_TEST_DATABASE_URL: postgres://waygate:waygate@127.0.0.1:5432/waygate_test?sslmode=disable
     steps:
@@ -58,13 +58,21 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
 
+      - name: Install golangci-lint (pinned v2.15.0)
+        uses: ./.github/actions/install-golangci-lint
+
       - name: Install gitleaks (pinned v8.30.1)
         uses: ./.github/actions/install-gitleaks
 
       - name: Install Web UI dependencies
         run: make web-install
 
+      - name: Tune ephemeral test PostgreSQL
+        uses: ./.github/actions/tune-test-postgres
+
       - name: Run full verification gate
+        env:
+          GOLANGCI_LINT: golangci-lint
         run: |
           make check
           make generate-check

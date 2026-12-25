@@ -21,6 +21,7 @@ import (
 )
 
 func TestNodeTLSCertsHandlersAuthAuditAndErrors(t *testing.T) {
+	t.Parallel()
 	tlsSvc := NewMockNodeTLSCertService(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.TLSCerts = tlsSvc
@@ -166,6 +167,7 @@ func (d *delegatingTLSCertService) ReconcileNodeDesiredCerts(ctx context.Context
 }
 
 func TestNodeCreateAndPatchManagedACMEValidationAndReconcile(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	delegate := &delegatingTLSCertService{}
 	env := newTestEnv(t, func(cfg *Config) {

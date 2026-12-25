@@ -21,6 +21,7 @@ import (
 )
 
 func TestNewAppFailsClosedWhenLeaderElectorInitFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dsn := storetest.NewSchemaDSN(t)
 	st, err := store.Open(ctx, store.OpenOptions{
@@ -67,6 +68,7 @@ func TestNewAppFailsClosedWhenLeaderElectorInitFails(t *testing.T) {
 }
 
 func TestTelegramPollingGatedByLeadershipAndRestartsAcrossFlaps(t *testing.T) {
+	t.Parallel()
 	var pollCount atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		pollCount.Add(1)

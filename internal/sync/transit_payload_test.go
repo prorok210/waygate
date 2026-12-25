@@ -19,6 +19,7 @@ import (
 )
 
 func TestTransitPayloadProbeBackgroundRateLimitDegradedAndAlert(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -184,6 +185,7 @@ func TestTransitPayloadProbeBackgroundRateLimitDegradedAndAlert(t *testing.T) {
 }
 
 func TestTransitPayloadProbePreferFailoverAndCacheEviction(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -281,6 +283,7 @@ func TestTransitPayloadProbePreferFailoverAndCacheEviction(t *testing.T) {
 }
 
 func TestTransitPayloadProbeNoFalseDegradedAndCachesHandshakeFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)

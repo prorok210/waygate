@@ -83,6 +83,7 @@ func newTestPKIFactory(t *testing.T) (*pki.CA, *MTLSClientFactory) {
 }
 
 func TestTopologicalReconcileOrderThreeHopChain(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -129,6 +130,7 @@ func TestTopologicalReconcileOrderThreeHopChain(t *testing.T) {
 }
 
 func TestChainRoutingSigLiveSyncVsFullRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -214,6 +216,7 @@ func TestChainRoutingSigLiveSyncVsFullRestart(t *testing.T) {
 }
 
 func TestProbeUpstreamOnNodeAndDynamicSnapshotWG0(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -327,6 +330,7 @@ func TestProbeUpstreamOnNodeAndDynamicSnapshotWG0(t *testing.T) {
 }
 
 func TestTrafficAggregationMultiHopChainsNoDoubleCount(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -398,6 +402,7 @@ func TestTrafficAggregationMultiHopChainsNoDoubleCount(t *testing.T) {
 }
 
 func TestSubProviderBuildsChainEndpointsWithClientUUIDAndIPv6(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -457,6 +462,7 @@ func parseHostPortForTest(addr string) (string, string, error) {
 }
 
 func TestZeroChainUniversalNodeReconcileSyncDriftAndSnapshot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -570,6 +576,7 @@ func TestZeroChainUniversalNodeReconcileSyncDriftAndSnapshot(t *testing.T) {
 }
 
 func TestZeroChainDeterministicOrderingAndDriftIsolation(t *testing.T) {
+	t.Parallel()
 	t.Run("collectEnabledTopoNodes deterministic ordering without chains", func(t *testing.T) {
 		storeNodes := []store.Node{
 			{ID: 10, Name: "u-b", Enabled: true},
@@ -749,6 +756,7 @@ func (r *recordingTransitMockAgent) snapshotRequests() []proto.ProbeTransitReque
 }
 
 func TestPolymorphicGatewayChainReconcileAndRoutingSigParity(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -883,6 +891,7 @@ func TestPolymorphicGatewayChainReconcileAndRoutingSigParity(t *testing.T) {
 }
 
 func TestDriftReconcileSkipsUpstreamAcrossGatewayHop(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -920,6 +929,7 @@ func TestDriftReconcileSkipsUpstreamAcrossGatewayHop(t *testing.T) {
 }
 
 func TestGraphTransitOKWithGatewayHops(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	newBaseNodesAndGateways := func(t *testing.T) (*store.Store, *crypto.Box, *store.Node, *store.Node, *store.ExternalGateway, *store.ExternalGateway) {
@@ -1118,6 +1128,7 @@ func TestGraphTransitOKWithGatewayHops(t *testing.T) {
 }
 
 func TestHasEntryAndTransitInboundHelpers(t *testing.T) {
+	t.Parallel()
 	// Entry port 0 accepts unified "client" as well as legacy "client-v4"/"client-v6".
 	assert.True(t, hasEntryInboundForPort([]string{"api", "client"}, 0))
 	assert.True(t, hasEntryInboundForPort([]string{"client-v4"}, 0))
@@ -1158,6 +1169,7 @@ func TestHasEntryAndTransitInboundHelpers(t *testing.T) {
 }
 
 func TestReconcileClusterSkipsUnchangedAndUserOnlyDrift(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -1304,6 +1316,7 @@ func TestReconcileClusterSkipsUnchangedAndUserOnlyDrift(t *testing.T) {
 }
 
 func TestReconcileAndLiveSyncMixedEntryPort0And443NonMux(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)

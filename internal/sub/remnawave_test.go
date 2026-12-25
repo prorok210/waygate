@@ -16,6 +16,7 @@ import (
 )
 
 func TestValidatePageConfig_DefaultsAndFailClosed(t *testing.T) {
+	t.Parallel()
 	cfg, err := ValidatePageConfig(PageConfig{})
 	require.NoError(t, err)
 	assert.Equal(t, LangEN, cfg.DefaultLang)
@@ -75,6 +76,7 @@ func TestValidatePageConfig_DefaultsAndFailClosed(t *testing.T) {
 }
 
 func TestRenderHTML_RemnawaveFeaturesAndLocalization(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.OwnerDisplayName = "Alice Vance"
@@ -141,6 +143,7 @@ func TestRenderHTML_RemnawaveFeaturesAndLocalization(t *testing.T) {
 }
 
 func TestCustomTemplate_CSPHashesValidationAndFailClosedInactive(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
 	customTpl := `<!DOCTYPE html>
@@ -250,6 +253,7 @@ func TestCustomTemplate_CSPHashesValidationAndFailClosedInactive(t *testing.T) {
 }
 
 func TestRenderJSON_ActiveAndInactive(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.OwnerDisplayName = "Alice Vance"
@@ -302,6 +306,7 @@ func TestRenderJSON_ActiveAndInactive(t *testing.T) {
 }
 
 func TestHandler_JSONAndDynamicConfigLiveReload(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.SubscriptionURL = ""

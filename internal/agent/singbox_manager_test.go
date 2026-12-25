@@ -81,6 +81,7 @@ func shaHexString(data string) string {
 }
 
 func TestSingboxManagerValidateApplyRollbackAndPermissions(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "work")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	cfgDir := filepath.Join(dir, "runtime-singbox")
@@ -198,10 +199,12 @@ func TestSingboxManagerValidateApplyRollbackAndPermissions(t *testing.T) {
 }
 
 func TestSingboxVersionParser(t *testing.T) {
+	t.Parallel()
 	assert.Equal(t, "1.11.4", parseSingboxVersionOutput("sing-box version 1.11.4\n\nEnvironment: go1.24\n"))
 }
 
 func TestSingboxManagerMasqueradeRecheckOnLifecycle(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "work")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	cfgDir := filepath.Join(dir, "runtime-singbox")
@@ -261,6 +264,7 @@ func TestSingboxManagerMasqueradeRecheckOnLifecycle(t *testing.T) {
 }
 
 func TestExecSingboxRunnerApplyAndReloadRestartWithNewPID(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	workDir := filepath.Join(base, "work")
 	rtDir := filepath.Join(base, "runtime")

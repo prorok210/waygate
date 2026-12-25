@@ -80,7 +80,7 @@ func testOpenAPIWebhooks(t *testing.T, h *contractHarness) {
 	})
 	tester.st = env.st
 	sess := env.fastLogin(t)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 
 	// POST /api/v1/webhooks
 	createRec := h.do(env, http.MethodPost, "/api/v1/webhooks", map[string]any{
@@ -129,6 +129,7 @@ func testOpenAPIWebhooks(t *testing.T, h *contractHarness) {
 }
 
 func TestWebhooksRBACStepUpSSRFAndPATDenial(t *testing.T) {
+	t.Parallel()
 	emitter := &fakeEventEmitter{}
 	var tester fakeWebhookTester
 	nc := NewMockNodeController(t)
@@ -151,7 +152,7 @@ func TestWebhooksRBACStepUpSSRFAndPATDenial(t *testing.T) {
 	assert.Contains(t, rec.Body.String(), "step_up_required")
 
 	// SSRF URL rejected even with step-up.
-	env.stepUp(t, ownerSess)
+	env.fastStepUp(t, ownerSess)
 	for _, badURL := range []string{
 		"http://hooks.example.com/hook",
 		"https://user:pass@hooks.example.com/hook",

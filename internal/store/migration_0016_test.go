@@ -12,6 +12,7 @@ import (
 )
 
 func TestMigration0016_AccessGroupsDevicesAndSearch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := openTestStore(t)
 

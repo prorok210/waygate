@@ -121,6 +121,7 @@ listen transit_8443
 }
 
 func TestHAProxyManagerValidateApplyReloadAndRollback(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	dir := filepath.Join(base, "haproxy")
 	cfgPath := filepath.Join(dir, "haproxy.cfg")
@@ -299,6 +300,7 @@ func TestHAProxyManagerValidateApplyReloadAndRollback(t *testing.T) {
 }
 
 func TestHAProxyManagerSymlinksPermissionsAndExecRunner(t *testing.T) {
+	t.Parallel()
 	base := t.TempDir()
 	realCfg := filepath.Join(base, "real.cfg")
 	require.NoError(t, os.WriteFile(realCfg, sampleHAProxyConfigV1(), 0o600))
@@ -368,6 +370,7 @@ func TestHAProxyManagerSymlinksPermissionsAndExecRunner(t *testing.T) {
 }
 
 func TestHAProxyManagerLoadsConfigOver4MiB(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "haproxy-large")
 	require.NoError(t, os.MkdirAll(dir, 0o700))
 	cfgPath := filepath.Join(dir, "haproxy.cfg")

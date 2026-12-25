@@ -19,6 +19,7 @@ import (
 )
 
 func TestLoginBackoffNotResetBeforeTOTPAndPerAccountTOTPBackoffAlert(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.RateLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 100, Window: time.Minute, Now: cfg.Now})
 		cfg.LoginBackoff = auth.NewAccountBackoff(auth.AccountBackoffConfig{
@@ -136,6 +137,7 @@ func TestLoginBackoffNotResetBeforeTOTPAndPerAccountTOTPBackoffAlert(t *testing.
 }
 
 func TestLoginBackoffKeyedByIPAndUsernameWithSofterGlobalGuard(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.TrustProxyClient = true
 		cfg.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("10.250.0.0/24")}
@@ -183,6 +185,7 @@ func TestLoginBackoffKeyedByIPAndUsernameWithSofterGlobalGuard(t *testing.T) {
 }
 
 func TestStepUpRevokesSessionAfterEightConsecutiveFailures(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.StepUpLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 20, Window: time.Minute, Now: cfg.Now})
 	})

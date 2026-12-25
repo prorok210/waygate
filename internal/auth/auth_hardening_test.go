@@ -79,7 +79,6 @@ func TestTOTPBackoffHookAndStepUpFailureReset(t *testing.T) {
 	now := time.Date(2026, 7, 1, 12, 0, 0, 0, time.UTC)
 	mgr, st := newTestManager(t, &now)
 	ctx := context.Background()
-	pwd := newTestPassword(t)
 
 	var hookCalls atomic.Int32
 	mgr.SetOnTOTPBackoff(func(_ context.Context, admin AdminIdentity, clientIP string, retryAfter time.Duration) {
@@ -88,8 +87,7 @@ func TestTOTPBackoffHookAndStepUpFailureReset(t *testing.T) {
 		}
 	})
 
-	adm, err := mgr.CreateAdmin(ctx, "totp-hardening", pwd)
-	require.NoError(t, err)
+	adm, pwd := seedCachedAuthAdmin(t, st, "totp-hardening", now)
 	setup, err := mgr.BeginTOTPSetup(ctx, adm.ID)
 	require.NoError(t, err)
 	code, err := GenerateTOTPCode(setup.Secret, now)
@@ -187,9 +185,7 @@ func TestVerifyStepUpRevokesSessionEvenWhenContextCanceled(t *testing.T) {
 	require.NoError(t, err)
 
 	ctx := context.Background()
-	pwd := newTestPassword(t)
-	adm, err := mgr.CreateAdmin(ctx, "stepup-cancel", pwd)
-	require.NoError(t, err)
+	adm, pwd := seedCachedAuthAdmin(t, st, "stepup-cancel", now)
 	loginRes, err := mgr.Login(ctx, "stepup-cancel", pwd, "198.51.100.12")
 	require.NoError(t, err)
 	sess, err := st.GetSessionByTokenHash(ctx, HashToken(loginRes.SessionToken))
@@ -246,9 +242,7 @@ func TestVerifyStepUpRetainsFailureCounterWhenDeleteFails(t *testing.T) {
 	require.NoError(t, err)
 
 	ctx := context.Background()
-	pwd := newTestPassword(t)
-	adm, err := mgr.CreateAdmin(ctx, "stepup-retry", pwd)
-	require.NoError(t, err)
+	adm, pwd := seedCachedAuthAdmin(t, st, "stepup-retry", now)
 	loginRes, err := mgr.Login(ctx, "stepup-retry", pwd, "198.51.100.13")
 	require.NoError(t, err)
 	sess, err := st.GetSessionByTokenHash(ctx, HashToken(loginRes.SessionToken))

@@ -17,6 +17,7 @@ import (
 )
 
 func TestClusterSyncerHostIPDetectionAutoFillDriftAndTunnelFallback(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := storetest.Open(t)
 	box, err := crypto.NewBox(make([]byte, crypto.KeySize))

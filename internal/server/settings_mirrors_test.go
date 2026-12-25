@@ -16,6 +16,7 @@ import (
 )
 
 func TestMirrorSettingsEndpointsValidationHydrationAndAudit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
@@ -121,6 +122,7 @@ func TestMirrorSettingsEndpointsValidationHydrationAndAudit(t *testing.T) {
 }
 
 func TestHandleDeleteMirrorPostDeleteCleanupReturns200AndRecordsAudit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)

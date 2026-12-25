@@ -18,6 +18,7 @@ import (
 )
 
 func TestRenderHTML_ActiveSelfContainedPage(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 
@@ -83,6 +84,7 @@ func TestRenderHTML_ActiveSelfContainedPage(t *testing.T) {
 }
 
 func TestRenderHTML_ZeroExternalAssetsAndValidCSPHashes(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 
@@ -126,6 +128,7 @@ func TestRenderHTML_ZeroExternalAssetsAndValidCSPHashes(t *testing.T) {
 }
 
 func TestRenderHTML_InactiveProfilesNeverLeakEndpointsOrDeepLinks(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	past := now.Add(-time.Hour)
 
@@ -190,6 +193,7 @@ func TestRenderHTML_InactiveProfilesNeverLeakEndpointsOrDeepLinks(t *testing.T) 
 }
 
 func TestRenderHTML_XSSAndUnsafeURLProtection(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
 	p := sampleActiveProfile(now)
@@ -219,6 +223,7 @@ func TestRenderHTML_XSSAndUnsafeURLProtection(t *testing.T) {
 }
 
 func TestRenderHTML_CompatNoteOnlyForActiveXHTTP(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
 	for _, tr := range []string{TransportTCP, TransportVision} {
@@ -241,6 +246,7 @@ func TestRenderHTML_CompatNoteOnlyForActiveXHTTP(t *testing.T) {
 }
 
 func TestRenderHTML_BadgesDownloadsAndFormatQRs(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.Endpoints = []Endpoint{
@@ -310,6 +316,7 @@ func TestRenderHTML_BadgesDownloadsAndFormatQRs(t *testing.T) {
 }
 
 func TestRenderHTML_AccessibilityFocusReducedMotionAndTablist(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 
@@ -336,6 +343,7 @@ func TestRenderHTML_AccessibilityFocusReducedMotionAndTablist(t *testing.T) {
 }
 
 func TestRenderHTML_EmeraldTealBrandMobileFirstAndProgressStyling(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.TrafficUsedBytes = 0
@@ -375,6 +383,7 @@ func TestRenderHTML_EmeraldTealBrandMobileFirstAndProgressStyling(t *testing.T) 
 }
 
 func TestRenderHTML_LocalStorageGuardedForSandboxedIframes(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	htmlOut, err := RenderHTMLAt(sampleActiveProfile(now), now)
 	require.NoError(t, err)
@@ -405,6 +414,7 @@ func assertCSPHashesMatch(t *testing.T, htmlOut, csp string) {
 }
 
 func TestRenderHTML_DeepLinkEncodingAllMajorClients(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.ProfileTitle = "Waygate EU & RU <Edge>"
@@ -451,6 +461,7 @@ func TestRenderHTML_DeepLinkEncodingAllMajorClients(t *testing.T) {
 }
 
 func TestRenderHTML_MirrorFallbackURLsAndXSSGuards(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.MirrorURLs = []string{
@@ -530,6 +541,7 @@ func TestRenderHTML_MirrorFallbackURLsAndXSSGuards(t *testing.T) {
 }
 
 func TestRenderHTML_TrafficLevelsExpiryCountdownAndRUPluralization(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
 	// Threshold levels, unlimited traffic, and huge int64 values (no multiplication overflow).
@@ -632,6 +644,7 @@ func TestRenderHTML_TrafficLevelsExpiryCountdownAndRUPluralization(t *testing.T)
 }
 
 func TestRenderHTML_EdgeCasesPromotedMirrorAndEmptyOSTab(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
 	t.Run("empty SubscriptionURL promotes first mirror cleanly", func(t *testing.T) {

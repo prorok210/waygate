@@ -17,6 +17,7 @@ import (
 )
 
 func TestNodeTransitInboundsDTOAndChainHopTransitInboundAPI(t *testing.T) {
+	t.Parallel()
 	nc := NewMockNodeController(t)
 	cs := NewMockChainService(t)
 	env := newTestEnv(t, func(cfg *Config) {

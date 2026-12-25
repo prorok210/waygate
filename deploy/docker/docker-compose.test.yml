@@ -18,6 +18,16 @@ services:
       - -c
       - full_page_writes=off
       - -c
+      - wal_level=minimal
+      - -c
+      - max_wal_senders=0
+      - -c
+      - min_wal_size=64MB
+      - -c
+      - max_wal_size=256MB
+      - -c
+      - max_locks_per_transaction=256
+      - -c
       - max_connections=200
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U waygate -d waygate_test"]

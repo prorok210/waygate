@@ -12,6 +12,7 @@ import (
 )
 
 func TestQR_VersionTablesMatchMatrixCapacity(t *testing.T) {
+	t.Parallel()
 	for _, spec := range qrVersionsM {
 		size := 17 + 4*spec.version
 		modules := make([]bool, size*size)
@@ -31,6 +32,7 @@ func TestQR_VersionTablesMatchMatrixCapacity(t *testing.T) {
 }
 
 func TestQR_GF256AndReedSolomonISOAnnexA(t *testing.T) {
+	t.Parallel()
 	// ISO/IEC 18004 Annex A generator polynomial for 10 EC codewords (Version 1-M):
 	// x^10 + a^251 x^9 + a^67 x^8 + a^46 x^7 + a^61 x^6 + a^118 x^5 + a^70 x^4 + a^64 x^3 + a^94 x^2 + a^32 x + a^45
 	wantExp := []byte{251, 67, 46, 61, 118, 70, 64, 94, 32, 45}
@@ -61,6 +63,7 @@ func TestQR_GF256AndReedSolomonISOAnnexA(t *testing.T) {
 }
 
 func TestQR_FormatAndVersionBCHReferenceVectors(t *testing.T) {
+	t.Parallel()
 	// ISO/IEC 18004 Table C.1: EC Level M (00), masks 0..7.
 	wantFormatM := [8]uint16{
 		0x5412, 0x5125, 0x5e7c, 0x5b4b,
@@ -84,6 +87,7 @@ func TestQR_FormatAndVersionBCHReferenceVectors(t *testing.T) {
 }
 
 func TestQR_FullISO18004RoundTripDecodeAndVerification(t *testing.T) {
+	t.Parallel()
 	payloads := []struct {
 		name    string
 		data    []byte
@@ -118,6 +122,7 @@ func TestQR_FullISO18004RoundTripDecodeAndVerification(t *testing.T) {
 }
 
 func TestQR_SVGWellFormedAndExactModuleCoverage(t *testing.T) {
+	t.Parallel()
 	urlStr := "https://sub.example.com/s/test_sub_token_00001"
 	qr, err := EncodeQR([]byte(urlStr))
 	require.NoError(t, err, "EncodeQR")
@@ -149,6 +154,7 @@ func TestQR_SVGWellFormedAndExactModuleCoverage(t *testing.T) {
 }
 
 func TestQR_ErrorCases(t *testing.T) {
+	t.Parallel()
 	_, err := EncodeQR(nil)
 	require.Error(t, err, "expected error for empty payload")
 	_, err = EncodeQR(bytes.Repeat([]byte("x"), 667))
@@ -156,6 +162,7 @@ func TestQR_ErrorCases(t *testing.T) {
 }
 
 func TestQR_MaskPenaltySelectionIsOptimal(t *testing.T) {
+	t.Parallel()
 	data := []byte("https://sub.example.com/s/test_sub_token_00001")
 	qr, err := EncodeQR(data)
 	require.NoError(t, err, "EncodeQR")

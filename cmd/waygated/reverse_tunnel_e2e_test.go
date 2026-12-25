@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
-	"net/http/cookiejar"
 	"net/netip"
 	"os"
 	"path/filepath"
@@ -61,30 +60,13 @@ func setupE2EAppWithTunnel(t *testing.T) (*App, *pki.CA, *http.Client, string) {
 	)
 	require.NoError(t, err)
 
-	_, err = app.authMgr.CreateAdmin(context.Background(), "admin", "SuperSecret123!")
-	require.NoError(t, err)
 	require.NoError(t, app.Start(context.Background()))
 	t.Cleanup(func() {
 		_ = app.Close(context.Background())
 	})
 
-	jar, err := cookiejar.New(nil)
-	require.NoError(t, err)
-	hc := &http.Client{Jar: jar, Timeout: 10 * time.Second}
-
-	// Authenticate admin session and extract CSRF token.
-	loginBody := `{"username":"admin","password":"SuperSecret123!"}`
-	resp, err := hc.Post("http://"+app.AdminAddr()+"/api/v1/auth/login", "application/json", bytes.NewBufferString(loginBody))
-	require.NoError(t, err)
-	defer func() { _ = resp.Body.Close() }()
-	require.Equal(t, http.StatusOK, resp.StatusCode)
-
-	var loginResp server.LoginResponse
-	require.NoError(t, json.NewDecoder(resp.Body).Decode(&loginResp))
-	require.True(t, loginResp.Authenticated)
-	require.NotEmpty(t, loginResp.CSRFToken)
-
-	return app, ca, hc, loginResp.CSRFToken
+	hc, csrf := seedFastHTTPClient(t, app, false)
+	return app, ca, hc, csrf
 }
 
 func doAdminJSON(t *testing.T, hc *http.Client, csrf, method, url string, body any) *http.Response {
@@ -107,6 +89,7 @@ func doAdminJSON(t *testing.T, hc *http.Client, csrf, method, url string, body a
 }
 
 func TestReverseTunnelEnrollmentMixedClusterAndRPCsE2E(t *testing.T) {
+	t.Parallel()
 	app, ca, hc, csrf := setupE2EAppWithTunnel(t)
 	baseURL := "http://" + app.AdminAddr()
 
@@ -295,6 +278,7 @@ func TestReverseTunnelEnrollmentMixedClusterAndRPCsE2E(t *testing.T) {
 }
 
 func TestReverseTunnelPatchModeTransitionReloadPKIAndEnrollConflict(t *testing.T) {
+	t.Parallel()
 	app, ca, hc, csrf := setupE2EAppWithTunnel(t)
 	baseURL := "http://" + app.AdminAddr()
 
@@ -434,14 +418,11 @@ func createJoinTokenHelper(t *testing.T, hc *http.Client, csrf, baseURL, nodeNam
 }
 
 func TestReverseTunnelEnrollmentAppliesPresetsAndHostIPDetectionE2E(t *testing.T) {
+	t.Parallel()
 	app, _, hc, csrf := setupE2EAppWithTunnel(t)
 	baseURL := "http://" + app.AdminAddr()
 
-	stepUpResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/auth/step-up", map[string]string{
-		"password": "SuperSecret123!",
-	})
-	defer func() { _ = stepUpResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, stepUpResp.StatusCode)
+	seedFastStepUpHTTPClient(t, app, hc, baseURL, time.Now().UTC())
 
 	// 1. Create Cloudflare DNS provider.
 	dnsResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/providers", map[string]any{
@@ -553,6 +534,7 @@ func TestReverseTunnelEnrollmentAppliesPresetsAndHostIPDetectionE2E(t *testing.T
 }
 
 func TestReverseTunnelDisabledNodeRejectedAndAgentVersionValidated(t *testing.T) {
+	t.Parallel()
 	app, _, hc, csrf := setupE2EAppWithTunnel(t)
 	baseURL := "http://" + app.AdminAddr()
 
@@ -639,6 +621,7 @@ func TestReverseTunnelDisabledNodeRejectedAndAgentVersionValidated(t *testing.T)
 }
 
 func TestOnTunnelChangePreservesHostInterfaceDetectedIPs(t *testing.T) {
+	t.Parallel()
 	app, _, _, _ := setupE2EAppWithTunnel(t)
 	ctx := context.Background()
 
@@ -701,15 +684,12 @@ func TestOnTunnelChangePreservesHostInterfaceDetectedIPs(t *testing.T) {
 }
 
 func TestReverseTunnelOfflineNodePKIRevokeUsesPersistedSerialE2E(t *testing.T) {
+	t.Parallel()
 	app, _, hc, csrf := setupE2EAppWithTunnel(t)
 	baseURL := "http://" + app.AdminAddr()
 
 	// Step-up is required for PKI revocation.
-	stepUpResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/auth/step-up", map[string]string{
-		"password": "SuperSecret123!",
-	})
-	defer func() { _ = stepUpResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, stepUpResp.StatusCode)
+	seedFastStepUpHTTPClient(t, app, hc, baseURL, time.Now().UTC())
 
 	// 1. Enroll a reverse node without connecting its reverse tunnel (simulates offline node).
 	tok := createJoinTokenHelper(t, hc, csrf, baseURL, "rev-offline-revoke-01")

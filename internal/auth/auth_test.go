@@ -43,6 +43,41 @@ func newTestPassword(t *testing.T) string {
 	return "Wp!" + tok
 }
 
+var (
+	cachedAuthAdminOnce sync.Once
+	cachedAuthAdminPwd  string
+	cachedAuthAdminHash string
+	cachedAuthAdminErr  error
+)
+
+// seedCachedAuthAdmin inserts an owner admin backed by a process-cached genuine 64 MiB
+// Argon2id hash so non-password-creation tests avoid redundant Argon2id hashing while
+// still exercising real Argon2id verification on Login / VerifyStepUp calls.
+func seedCachedAuthAdmin(t *testing.T, st *store.Store, username string, now time.Time) (*store.Admin, string) {
+	t.Helper()
+	cachedAuthAdminOnce.Do(func() {
+		tok, err := crypto.RandomToken(18)
+		if err != nil {
+			cachedAuthAdminErr = err
+			return
+		}
+		cachedAuthAdminPwd = "Wp!" + tok
+		cachedAuthAdminHash, cachedAuthAdminErr = HashPassword(cachedAuthAdminPwd)
+	})
+	require.NoError(t, cachedAuthAdminErr, "compute cached auth admin Argon2id hash")
+	ts := now.UTC()
+	adm := &store.Admin{
+		Username:           username,
+		Role:               RoleOwner,
+		PasswordHash:       cachedAuthAdminHash,
+		RecoveryHashesJSON: "[]",
+		CreatedAt:          ts,
+		UpdatedAt:          ts,
+	}
+	require.NoError(t, st.CreateAdmin(context.Background(), adm), "seed cached auth admin %s", username)
+	return adm, cachedAuthAdminPwd
+}
+
 func openTestStore(t *testing.T) *store.Store {
 	t.Helper()
 	return storetest.Open(t)
@@ -167,6 +202,7 @@ func TestTOTPRFC6238VectorsAndSkew(t *testing.T) {
 }
 
 func TestSessionLifecycleAndSHA256Storage(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 1, 10, 12, 0, 0, 0, time.UTC)
 	mgr, st := newTestManager(t, &now)
 	ctx := context.Background()
@@ -242,6 +278,7 @@ func TestSessionLifecycleAndSHA256Storage(t *testing.T) {
 }
 
 func TestTOTPFullLifecycleReplayAndRecoveryCodes(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 2, 1, 10, 0, 0, 0, time.UTC)
 	mgr, st := newTestManager(t, &now)
 	ctx := context.Background()
@@ -506,6 +543,7 @@ func TestRateLimiterBoundsAndEviction(t *testing.T) {
 }
 
 func TestAuditRedaction(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 
 	logger := NewAuditLogger(st, nil)
@@ -948,13 +986,12 @@ func TestTrustedProxiesCIDRs(t *testing.T) {
 }
 
 func TestTOTPEnableDisableRevokesAllSessionsAndRotates(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 2, 15, 10, 0, 0, 0, time.UTC)
 	mgr, st := newTestManager(t, &now)
 	ctx := context.Background()
 
-	pwd := newTestPassword(t)
-	admin, err := mgr.CreateAdmin(ctx, "rotadmin", pwd)
-	require.NoError(t, err)
+	admin, pwd := seedCachedAuthAdmin(t, st, "rotadmin", now)
 
 	// Create two active sessions (e.g., caller + stolen session).
 	s1, err := mgr.Login(ctx, "rotadmin", pwd, "192.0.2.10")
@@ -1178,6 +1215,7 @@ func TestArgon2ConcurrencySemaphoreAndErrAuthBusy(t *testing.T) {
 }
 
 func TestArgon2DefaultAcquireTimeoutEnforcesErrAuthBusy(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -1241,6 +1279,7 @@ func TestArgon2DefaultAcquireTimeoutEnforcesErrAuthBusy(t *testing.T) {
 }
 
 func TestPersistentTOTPReplayAcrossRestartAndChallengeRevocation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dsn := storetest.NewSchemaDSN(t)
 	box := newTestBox(t)
@@ -1271,9 +1310,7 @@ func TestPersistentTOTPReplayAcrossRestartAndChallengeRevocation(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	pwd := newTestPassword(t)
-	adm, err := mgr1.CreateAdmin(ctx, "persistadmin", pwd)
-	require.NoError(t, err)
+	adm, pwd := seedCachedAuthAdmin(t, st1, "persistadmin", now)
 	setup, err := mgr1.BeginTOTPSetup(ctx, adm.ID)
 	require.NoError(t, err)
 	step0Code, err := GenerateTOTPCode(setup.Secret, now)
@@ -1364,6 +1401,7 @@ type nonPersistentAuthStore struct {
 }
 
 func TestTOTPReplayFallbackWithoutPersistentStore(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -1375,9 +1413,7 @@ func TestTOTPReplayFallbackWithoutPersistentStore(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	pwd := newTestPassword(t)
-	adm, err := mgr.CreateAdmin(ctx, "fallbackadmin", pwd)
-	require.NoError(t, err)
+	adm, pwd := seedCachedAuthAdmin(t, st, "fallbackadmin", now)
 	setup, err := mgr.BeginTOTPSetup(ctx, adm.ID)
 	require.NoError(t, err)
 	code, err := GenerateTOTPCode(setup.Secret, now)
@@ -1392,13 +1428,12 @@ func TestTOTPReplayFallbackWithoutPersistentStore(t *testing.T) {
 }
 
 func TestLegacyPlaintextRecoveryCodesUpgradeToEncrypted(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
 	mgr, st := newTestManager(t, &now)
 
-	pwd := newTestPassword(t)
-	adm, err := mgr.CreateAdmin(ctx, "legacyrc", pwd)
-	require.NoError(t, err)
+	adm, pwd := seedCachedAuthAdmin(t, st, "legacyrc", now)
 	setup, err := mgr.BeginTOTPSetup(ctx, adm.ID)
 	require.NoError(t, err)
 	code, err := GenerateTOTPCode(setup.Secret, now)
@@ -1562,16 +1597,13 @@ func TestSanitizeUserAgent(t *testing.T) {
 }
 
 func TestUserAgentPersistenceAndSessionManagement(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC)
 	mgr, st := newTestManager(t, &now)
 	ctx := context.Background()
 
-	pwdA := newTestPassword(t)
-	pwdB := newTestPassword(t)
-	adminA, err := mgr.CreateAdmin(ctx, "sessadmin-a", pwdA)
-	require.NoError(t, err)
-	adminB, err := mgr.CreateAdmin(ctx, "sessadmin-b", pwdB)
-	require.NoError(t, err)
+	adminA, pwdA := seedCachedAuthAdmin(t, st, "sessadmin-a", now)
+	adminB, pwdB := seedCachedAuthAdmin(t, st, "sessadmin-b", now)
 
 	// 1. LoginWithUserAgent sanitizes and persists User-Agent.
 	resA1, err := mgr.LoginWithUserAgent(ctx, "sessadmin-a", pwdA, "192.0.2.10", "  Browser-One/1.0\r\nInjected  ")
@@ -1733,6 +1765,7 @@ func TestUserAgentPersistenceAndSessionManagement(t *testing.T) {
 }
 
 func TestChangePasswordFlowsAndSecurity(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 9, 15, 10, 0, 0, 0, time.UTC)
 	mgr, st := newTestManager(t, &now)
 	ctx := context.Background()
@@ -1918,6 +1951,7 @@ func (h *hookAuthStore) DeleteExpiredSessions(ctx context.Context, now time.Time
 }
 
 func TestPasswordChangeAndResetTOCTOUProtection(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -2033,6 +2067,7 @@ func TestPasswordChangeAndResetTOCTOUProtection(t *testing.T) {
 }
 
 func TestConcurrentLoginAndTOTPCompletionVsPasswordRotationRace(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -2054,9 +2089,7 @@ func TestConcurrentLoginAndTOTPCompletionVsPasswordRotationRace(t *testing.T) {
 	require.NoError(t, err)
 
 	// Part A: Concurrent LoginWithUserAgent vs ChangePassword and ResetAdminPassword (no TOTP).
-	curPwd := newTestPassword(t)
-	adminA, err := mgr.CreateAdmin(ctx, "race-nototp", curPwd)
-	require.NoError(t, err)
+	adminA, curPwd := seedCachedAuthAdmin(t, st, "race-nototp", nowFn())
 
 	for iter := 0; iter < 4; iter++ {
 		nextPwd := newTestPassword(t)
@@ -2121,9 +2154,7 @@ func TestConcurrentLoginAndTOTPCompletionVsPasswordRotationRace(t *testing.T) {
 	}
 
 	// Part B: Concurrent CompleteTOTPWithUserAgent vs ChangePassword and ResetAdminPassword (TOTP enabled).
-	curPwdB := newTestPassword(t)
-	adminB, err := mgr.CreateAdmin(ctx, "race-totp", curPwdB)
-	require.NoError(t, err)
+	adminB, curPwdB := seedCachedAuthAdmin(t, st, "race-totp", nowFn())
 	setup, err := mgr.BeginTOTPSetup(ctx, adminB.ID)
 	require.NoError(t, err)
 	enableCode, err := GenerateTOTPCode(setup.Secret, nowFn())
@@ -2450,6 +2481,7 @@ func TestSanitizeAuditMetaPointers(t *testing.T) {
 }
 
 func TestAuditLoggerRecordPointerJSONPersistence(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	logger := NewAuditLogger(st, nil)
 	ctx := context.Background()
@@ -2483,6 +2515,7 @@ func TestAuditLoggerRecordPointerJSONPersistence(t *testing.T) {
 }
 
 func TestVerifyStepUpGraceWindowTOTPAndRecoveryCode(t *testing.T) {
+	t.Parallel()
 	st := openTestStore(t)
 	box := newTestBox(t)
 	ctx := context.Background()

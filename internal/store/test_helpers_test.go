@@ -66,16 +66,19 @@ func newTestSchemaDSN(t testing.TB) string {
 	return u.String()
 }
 
+var testStoreBootstrapSem = make(chan struct{}, 4)
+
 func openTestStore(t testing.TB) *Store {
 	t.Helper()
 	dsn := newTestSchemaDSN(t)
-	s, err := Open(context.Background(), OpenOptions{
+	testStoreBootstrapSem <- struct{}{}
+	s, err := OpenBootstrappedForTest(context.Background(), OpenOptions{
 		DSN:            dsn,
 		MaxConns:       4,
 		MinConns:       0,
 		ConnectTimeout: 10 * time.Second,
-		AutoMigrate:    true,
 	})
+	<-testStoreBootstrapSem
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = s.Close() })
 	return s

@@ -120,6 +120,7 @@ func extractRegisteredAPIV1Paths(t *testing.T) map[string]struct{} {
 }
 
 func TestOpenAPISpecValidAndRouteParity(t *testing.T) {
+	t.Parallel()
 	doc := loadAndValidateOpenAPISpec(t)
 
 	serverPaths := extractRegisteredAPIV1Paths(t)
@@ -318,6 +319,7 @@ func (h *contractHarness) doWithContext(
 }
 
 func TestOpenAPIContractAllAdminResources(t *testing.T) {
+	t.Parallel()
 	doc := loadAndValidateOpenAPISpec(t)
 	h := newContractHarness(t, doc)
 
@@ -366,6 +368,7 @@ func TestOpenAPIContractAllAdminResources(t *testing.T) {
 }
 
 func TestOpenAPISecurityRequirements(t *testing.T) {
+	t.Parallel()
 	doc := loadAndValidateOpenAPISpec(t)
 
 	requireSchemeSets := func(path, method string, wantSets ...[]string) {
@@ -656,7 +659,7 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 		cfg.AgentTunnelPublicURL = "tls://tunnel.example.com:9443"
 	})
 	sess := env.fastLogin(t)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 
 	// POST /api/v1/node-join-tokens, GET /api/v1/node-join-tokens, DELETE /api/v1/node-join-tokens/{id}
 	jtRec := h.do(env, http.MethodPost, "/api/v1/node-join-tokens", map[string]any{
@@ -865,9 +868,7 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 	h.do(env, http.MethodGet, "/api/v1/nodes/"+node1IDStr+"/config", nil, sess, http.StatusOK)
 
 	// POST /api/v1/nodes/{id}/config/reveal-secrets (requires active step-up window)
-	h.do(env, http.MethodPost, "/api/v1/auth/step-up", map[string]any{
-		"password": env.adminPwd,
-	}, sess, http.StatusOK)
+	env.fastStepUp(t, sess)
 	nc.EXPECT().GetNodeConfig(mock.Anything, node1.ID, true).Return(&clustersync.NodeConfigSnapshot{
 		NodeID:         node1.ID,
 		CoreType:       core.CoreTypeXray,
@@ -1529,7 +1530,7 @@ func testOpenAPIDNSProvidersAndIPChecks(t *testing.T, h *contractHarness) {
 		}
 	})
 	sess := env.fastLogin(t)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 	ctx := context.Background()
 
 	// GET /api/v1/providers/catalog
@@ -1700,9 +1701,7 @@ func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {
 	require.NotEmpty(t, admList.Items)
 
 	// Step-up once for admin CRUD operations.
-	h.do(env, http.MethodPost, "/api/v1/auth/step-up", map[string]any{
-		"password": env.adminPwd,
-	}, sess, http.StatusOK)
+	env.fastStepUp(t, sess)
 
 	// DELETE /api/v1/admins/{selfID} returns 409 conflict on self-deletion.
 	h.do(env, http.MethodDelete, "/api/v1/admins/"+strconv.FormatInt(admList.Items[0].ID, 10), nil, sess, http.StatusConflict)
@@ -1773,7 +1772,7 @@ func testOpenAPIAdminsAndSettings(t *testing.T, h *contractHarness) {
 	}, sess, http.StatusOK)
 
 	// GET/PUT /api/v1/settings/telegram
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 	h.do(env, http.MethodGet, "/api/v1/settings/telegram", nil, sess, http.StatusOK)
 	tgTok, err := crypto.RandomToken(16)
 	require.NoError(t, err)
@@ -1841,7 +1840,7 @@ func testOpenAPIOpsAuditAndErrors(t *testing.T, h *contractHarness) {
 	h.do(env, http.MethodGet, "/api/v1/system/encryption-health", nil, sess, http.StatusOK)
 
 	// 3c. POST/GET/DELETE /api/v1/api-tokens (owner-only, step-up on create)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 	patCreateRec := h.do(env, http.MethodPost, "/api/v1/api-tokens", map[string]any{
 		"name":   "contract-pat",
 		"scopes": []string{"read:nodes", "read:metrics"},

@@ -72,10 +72,11 @@ func (r *r2SyncRecorder) bodyString() string {
 }
 
 func TestR2OfflineNodePKIRevokeUsesPersistedSerialAndExposesCertMetadata(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	ctx := context.Background()
 	sess := env.fastLogin(t)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 
 	exp := env.now.UTC().Add(180 * 24 * time.Hour).Truncate(time.Second)
 	node := &store.Node{
@@ -152,7 +153,7 @@ func TestR2ReverseNodePKIDetailAndRevokeIgnoreStaleLocalCertFile(t *testing.T) {
 	})
 	ctx := context.Background()
 	sess := env.fastLogin(t)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 
 	exp := env.now.UTC().Add(200 * 24 * time.Hour).Truncate(time.Second)
 	node := &store.Node{
@@ -193,6 +194,7 @@ func TestR2ReverseNodePKIDetailAndRevokeIgnoreStaleLocalCertFile(t *testing.T) {
 }
 
 func TestR2AdminResetPasswordFifthStepUpFailureRevokesSessionAndDisconnectsSSE(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.StepUpLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 30, Window: time.Minute, Now: cfg.Now})
 	})
@@ -266,6 +268,7 @@ func TestR2AdminResetPasswordFifthStepUpFailureRevokesSessionAndDisconnectsSSE(t
 }
 
 func TestR2ChangePasswordAndTOTPDisableCloseStepUpAndCrossSessionTOTPBackoffBypass(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.RateLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 100, Window: time.Minute, Now: cfg.Now})
 		cfg.StepUpLimiter = auth.NewRateLimiter(auth.RateLimiterConfig{Limit: 100, Window: time.Minute, Now: cfg.Now})
@@ -387,6 +390,7 @@ func TestR2ChangePasswordAndTOTPDisableCloseStepUpAndCrossSessionTOTPBackoffBypa
 }
 
 func TestR2TOTPBackoffAlertDispatchesCriticalTelegramDedupedAndSSE(t *testing.T) {
+	t.Parallel()
 	mockNotifier := NewMockAlertNotifier(t)
 	var notifiedCount atomic.Int32
 	mockNotifier.EXPECT().SendAlert(mock.Anything, mock.MatchedBy(func(ev metrics.AlertEvent) bool {
@@ -469,6 +473,7 @@ func (p *r2TestAndZoneProvider) TestConnection(context.Context) (ipmgmt.Connecti
 }
 
 func TestR2StepUpAuditAndAllowedCustomAPIOrigins(t *testing.T) {
+	t.Parallel()
 	reg := ipmgmt.NewRegistry()
 	resolver := &trackingProviderResolver{
 		prov: &r2TestAndZoneProvider{
@@ -615,6 +620,7 @@ func TestR2StepUpAuditAndAllowedCustomAPIOrigins(t *testing.T) {
 }
 
 func TestR2ProbeAgentPerAdminRateLimit(t *testing.T) {
+	t.Parallel()
 	nc := NewMockNodeController(t)
 	nc.EXPECT().ProbeAgent(mock.Anything, "10.250.0.10:9223").Return(&clustersync.AgentProbeResult{
 		AgentVersion: "0.1.0",

@@ -11,6 +11,7 @@ import (
 )
 
 func TestRenderXrayJSON_CompleteClientConfigAndRoundTrips(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	noGRPC := true
 	tfo := true
@@ -215,6 +216,7 @@ func TestRenderXrayJSON_CompleteClientConfigAndRoundTrips(t *testing.T) {
 }
 
 func TestRenderXrayJSON_TemplateOverrideAndFailClosed(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 

@@ -171,6 +171,7 @@ func assertSingBox112Schema(t *testing.T, raw []byte) map[string]any {
 }
 
 func TestRenderSingBox_ValidConfigStructure(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.Endpoints[0].Transport = TransportVision
@@ -227,6 +228,7 @@ func TestRenderSingBox_ValidConfigStructure(t *testing.T) {
 }
 
 func TestRenderSingBox_TransportMappingAndValidation(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.Endpoints = []Endpoint{
@@ -333,6 +335,7 @@ func TestRenderSingBox_TransportMappingAndValidation(t *testing.T) {
 }
 
 func TestHasXHTTPEndpoints(t *testing.T) {
+	t.Parallel()
 	assert.False(t, HasXHTTPEndpoints(nil))
 	assert.False(t, HasXHTTPEndpoints(&Profile{}))
 	assert.True(t, HasXHTTPEndpoints(&Profile{Endpoints: []Endpoint{{Transport: ""}}}), "empty Transport must default to xhttp")
@@ -349,6 +352,7 @@ func TestHasXHTTPEndpoints(t *testing.T) {
 }
 
 func TestRenderSingBox_TagDeduplicationAndReservedCollisions(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.Endpoints = []Endpoint{
@@ -407,6 +411,7 @@ func TestRenderSingBox_TagDeduplicationAndReservedCollisions(t *testing.T) {
 }
 
 func TestRenderSingBox_EmptyEndpointsAndInactive(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 
 	pEmpty := sampleActiveProfile(now)
@@ -423,6 +428,7 @@ func TestRenderSingBox_EmptyEndpointsAndInactive(t *testing.T) {
 }
 
 func TestRenderSingBox_DefaultAndExplicitFingerprint(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.Endpoints[0].Transport = TransportVision
@@ -459,6 +465,7 @@ func TestRenderSingBox_DefaultAndExplicitFingerprint(t *testing.T) {
 }
 
 func TestRenderSingBox_HTTPUpgradeSecuritySockoptAndTemplateOverride(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	tfo := true
 	mptcp := false
@@ -602,6 +609,7 @@ func assertSingBox111LegacySchema(t *testing.T, raw []byte) map[string]any {
 }
 
 func TestRenderSingBox_Legacy111SchemaAndInvalidCompat(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.Endpoints[0].Transport = TransportVision
@@ -655,6 +663,7 @@ func TestRenderSingBox_Legacy111SchemaAndInvalidCompat(t *testing.T) {
 }
 
 func TestRenderSingBox_TemplateProxyListSentinel(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 12, 0, 0, 0, time.UTC)
 	p := sampleActiveProfile(now)
 	p.Endpoints = []Endpoint{

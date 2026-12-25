@@ -17,7 +17,6 @@ import (
 	"math/big"
 	"net"
 	"net/http"
-	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -83,6 +82,7 @@ func reserveE2EPort(t *testing.T) int {
 }
 
 func TestManagedMirrorsEndToEndSubscriptionDeliveryFailoverAndIsolation(t *testing.T) {
+	t.Parallel()
 	rootDir := filepath.Join(t.TempDir(), "wgdata")
 	pkiDir := filepath.Join(rootDir, "pki")
 	require.NoError(t, pki.EnsureDir(pkiDir))
@@ -131,25 +131,11 @@ func TestManagedMirrorsEndToEndSubscriptionDeliveryFailoverAndIsolation(t *testi
 		WithMirrorHealthTestOptions(true, 120*time.Millisecond, probeDialFn),
 	)
 	require.NoError(t, err)
-	_, err = app.authMgr.CreateAdmin(context.Background(), "admin", "SuperSecret123!")
-	require.NoError(t, err)
 	require.NoError(t, app.Start(context.Background()))
 	t.Cleanup(func() { _ = app.Close(context.Background()) })
 
-	jar, err := cookiejar.New(nil)
-	require.NoError(t, err)
-	hc := &http.Client{Jar: jar, Timeout: 10 * time.Second}
 	baseURL := "http://" + app.AdminAddr()
-
-	loginResp := doAdminJSON(t, hc, "", http.MethodPost, baseURL+"/api/v1/auth/login", map[string]string{
-		"username": "admin",
-		"password": "SuperSecret123!",
-	})
-	defer func() { _ = loginResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, loginResp.StatusCode)
-	var loginPayload server.LoginResponse
-	require.NoError(t, json.NewDecoder(loginResp.Body).Decode(&loginPayload))
-	csrf := loginPayload.CSRFToken
+	hc, csrf := seedFastHTTPClient(t, app, false)
 
 	// Create join token and enroll reverse-mode node.
 	tokResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/node-join-tokens", map[string]any{
@@ -692,30 +678,11 @@ func TestManagedMirrorsStage2ACMEAutoDNSAndTelegram(t *testing.T) {
 		WithMirrorACMETestOptions(acmeSrv.URL+"/directory", acmeSrv.Client(), time.Millisecond),
 	)
 	require.NoError(t, err)
-	_, err = app.authMgr.CreateAdmin(context.Background(), "admin", "SuperSecret123!")
-	require.NoError(t, err)
 	require.NoError(t, app.Start(context.Background()))
 	t.Cleanup(func() { _ = app.Close(context.Background()) })
 
-	jar, err := cookiejar.New(nil)
-	require.NoError(t, err)
-	hc := &http.Client{Jar: jar, Timeout: 10 * time.Second}
 	baseURL := "http://" + app.AdminAddr()
-
-	loginResp := doAdminJSON(t, hc, "", http.MethodPost, baseURL+"/api/v1/auth/login", map[string]string{
-		"username": "admin", "password": "SuperSecret123!",
-	})
-	defer func() { _ = loginResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, loginResp.StatusCode)
-	var loginPayload server.LoginResponse
-	require.NoError(t, json.NewDecoder(loginResp.Body).Decode(&loginPayload))
-	csrf := loginPayload.CSRFToken
-
-	stepUpResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/auth/step-up", map[string]string{
-		"password": "SuperSecret123!",
-	})
-	defer func() { _ = stepUpResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, stepUpResp.StatusCode)
+	hc, csrf := seedFastHTTPClient(t, app, true)
 
 	// Create Cloudflare DNS provider.
 	provResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/providers", map[string]any{
@@ -777,7 +744,7 @@ func TestManagedMirrorsStage2ACMEAutoDNSAndTelegram(t *testing.T) {
 	defer cancelSSE()
 	sseReq, err := http.NewRequestWithContext(sseCtx, http.MethodGet, baseURL+"/api/v1/events/stream", nil)
 	require.NoError(t, err)
-	sseClient := &http.Client{Jar: jar}
+	sseClient := &http.Client{Jar: hc.Jar}
 	sseResp, err := sseClient.Do(sseReq)
 	require.NoError(t, err)
 	defer func() { _ = sseResp.Body.Close() }()
@@ -921,6 +888,7 @@ func (p *mirrorE2EPassingProber) Probe(_ context.Context, target ipmgmt.ProbeTar
 }
 
 func TestManagedMirrorsDedicated443AndPortCollisionPreflightE2E(t *testing.T) {
+	t.Parallel()
 	rootDir := filepath.Join(t.TempDir(), "wgdata")
 	pkiDir := filepath.Join(rootDir, "pki")
 	require.NoError(t, pki.EnsureDir(pkiDir))
@@ -965,25 +933,11 @@ func TestManagedMirrorsDedicated443AndPortCollisionPreflightE2E(t *testing.T) {
 		WithMirrorHealthTestOptions(true, 150*time.Millisecond, probeDialFn),
 	)
 	require.NoError(t, err)
-	_, err = app.authMgr.CreateAdmin(context.Background(), "admin", "SuperSecret123!")
-	require.NoError(t, err)
 	require.NoError(t, app.Start(context.Background()))
 	t.Cleanup(func() { _ = app.Close(context.Background()) })
 
-	jar, err := cookiejar.New(nil)
-	require.NoError(t, err)
-	hc := &http.Client{Jar: jar, Timeout: 10 * time.Second}
 	baseURL := "http://" + app.AdminAddr()
-
-	loginResp := doAdminJSON(t, hc, "", http.MethodPost, baseURL+"/api/v1/auth/login", map[string]string{
-		"username": "admin",
-		"password": "SuperSecret123!",
-	})
-	defer func() { _ = loginResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, loginResp.StatusCode)
-	var loginPayload server.LoginResponse
-	require.NoError(t, json.NewDecoder(loginResp.Body).Decode(&loginPayload))
-	csrf := loginPayload.CSRFToken
+	hc, csrf := seedFastHTTPClient(t, app, false)
 
 	tokResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/node-join-tokens", map[string]any{
 		"node_name":   "mux-e2e-1",
@@ -1191,6 +1145,7 @@ func TestManagedMirrorsDedicated443AndPortCollisionPreflightE2E(t *testing.T) {
 }
 
 func TestSummarizeMirrorsStatus(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
 	soon := now.Add(5 * 24 * time.Hour)
 	later := now.Add(60 * 24 * time.Hour)
@@ -1210,6 +1165,7 @@ func TestSummarizeMirrorsStatus(t *testing.T) {
 }
 
 func TestManagedMirrorsBindConflictPreservedAcrossHealthLoopE2E(t *testing.T) {
+	t.Parallel()
 	rootDir := filepath.Join(t.TempDir(), "wgdata")
 	pkiDir := filepath.Join(rootDir, "pki")
 	require.NoError(t, pki.EnsureDir(pkiDir))
@@ -1272,25 +1228,11 @@ func TestManagedMirrorsBindConflictPreservedAcrossHealthLoopE2E(t *testing.T) {
 		WithMirrorHealthTestOptions(true, 60*time.Millisecond, probeDialFn),
 	)
 	require.NoError(t, err)
-	_, err = app.authMgr.CreateAdmin(context.Background(), "admin", "SuperSecret123!")
-	require.NoError(t, err)
 	require.NoError(t, app.Start(context.Background()))
 	t.Cleanup(func() { _ = app.Close(context.Background()) })
 
-	jar, err := cookiejar.New(nil)
-	require.NoError(t, err)
-	hc := &http.Client{Jar: jar, Timeout: 10 * time.Second}
 	baseURL := "http://" + app.AdminAddr()
-
-	loginResp := doAdminJSON(t, hc, "", http.MethodPost, baseURL+"/api/v1/auth/login", map[string]string{
-		"username": "admin",
-		"password": "SuperSecret123!",
-	})
-	defer func() { _ = loginResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, loginResp.StatusCode)
-	var loginPayload server.LoginResponse
-	require.NoError(t, json.NewDecoder(loginResp.Body).Decode(&loginPayload))
-	csrf := loginPayload.CSRFToken
+	hc, csrf := seedFastHTTPClient(t, app, false)
 
 	tokResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/node-join-tokens", map[string]any{
 		"node_name":   "mirror-conflict-e2e",
@@ -1427,6 +1369,7 @@ func TestManagedMirrorsBindConflictPreservedAcrossHealthLoopE2E(t *testing.T) {
 }
 
 func TestManagedMirrorsStaleCacheTunnelOutageRevocationAndLimitsE2E(t *testing.T) {
+	t.Parallel()
 	rootDir := filepath.Join(t.TempDir(), "wg-stale-cache")
 	pkiDir := filepath.Join(rootDir, "pki")
 	require.NoError(t, pki.EnsureDir(pkiDir))
@@ -1470,25 +1413,11 @@ func TestManagedMirrorsStaleCacheTunnelOutageRevocationAndLimitsE2E(t *testing.T
 		WithMirrorHealthTestOptions(true, 100*time.Millisecond, probeDialFn),
 	)
 	require.NoError(t, err)
-	_, err = app.authMgr.CreateAdmin(context.Background(), "admin", "SuperSecret123!")
-	require.NoError(t, err)
 	require.NoError(t, app.Start(context.Background()))
 	t.Cleanup(func() { _ = app.Close(context.Background()) })
 
-	jar, err := cookiejar.New(nil)
-	require.NoError(t, err)
-	hc := &http.Client{Jar: jar, Timeout: 10 * time.Second}
 	baseURL := "http://" + app.AdminAddr()
-
-	loginResp := doAdminJSON(t, hc, "", http.MethodPost, baseURL+"/api/v1/auth/login", map[string]string{
-		"username": "admin",
-		"password": "SuperSecret123!",
-	})
-	defer func() { _ = loginResp.Body.Close() }()
-	require.Equal(t, http.StatusOK, loginResp.StatusCode)
-	var loginPayload server.LoginResponse
-	require.NoError(t, json.NewDecoder(loginResp.Body).Decode(&loginPayload))
-	csrf := loginPayload.CSRFToken
+	hc, csrf := seedFastHTTPClient(t, app, false)
 
 	tokResp := doAdminJSON(t, hc, csrf, http.MethodPost, baseURL+"/api/v1/node-join-tokens", map[string]any{
 		"node_name":   "mirror-cache-edge",

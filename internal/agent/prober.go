@@ -208,17 +208,25 @@ func (l *ExecProbeLauncher) Start(ctx context.Context, configPath string, _ stri
 		return nil, err
 	}
 
-	//nolint:gosec // G204: bin and cleanCfg are validated via validateExecutableToken, validateFilePath, and checkNoSymlinkPath
-	cmd := exec.CommandContext(ctx, bin, "run", "-c", cleanCfg)
-	cmd.Dir = filepath.Dir(cleanCfg)
-	cmd.Env = buildCoreChildEnv(os.Environ())
-	cmd.Stdout = io.Discard
-	cmd.Stderr = io.Discard
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.Cancel = func() error {
-		return killProbeProcessGroup(cmd)
-	}
-	if err := cmd.Start(); err != nil {
+	var cmd *exec.Cmd
+	err = safeio.RetryTextFileBusy(ctx, func() error {
+		//nolint:gosec // G204: bin and cleanCfg are validated via validateExecutableToken, validateFilePath, and checkNoSymlinkPath
+		candidate := exec.CommandContext(ctx, bin, "run", "-c", cleanCfg)
+		candidate.Dir = filepath.Dir(cleanCfg)
+		candidate.Env = buildCoreChildEnv(os.Environ())
+		candidate.Stdout = io.Discard
+		candidate.Stderr = io.Discard
+		candidate.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		candidate.Cancel = func() error {
+			return killProbeProcessGroup(candidate)
+		}
+		if startErr := candidate.Start(); startErr != nil {
+			return startErr
+		}
+		cmd = candidate
+		return nil
+	})
+	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, os.ErrNotExist) {
 			return nil, fmt.Errorf("%w: %w", ErrProbeUnavailable, err)
 		}

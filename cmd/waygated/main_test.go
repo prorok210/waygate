@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"net/netip"
 	"net/url"
@@ -85,10 +86,9 @@ func seedCachedTestAdmin(t *testing.T, st *store.Store, now time.Time) (*store.A
 	return admin, pwd
 }
 
-// seedFastAPISession seeds a real PostgreSQL session row and populates apiClient's cookie
-// jar and CSRF token, exercising real HTTP session/CSRF middleware without repeated
-// Argon2id password logins in non-auth E2E setups.
-func seedFastAPISession(t *testing.T, app *App, adminID int64, now time.Time) *apiClient {
+// seedFastSessionRow inserts a real PostgreSQL session row (optionally step-up elevated)
+// and returns the raw session token and CSRF token for non-auth test harnesses.
+func seedFastSessionRow(t *testing.T, st *store.Store, adminID int64, ttl time.Duration, now time.Time, withStepUp bool) (string, string) {
 	t.Helper()
 	sessToken, err := crypto.RandomToken(auth.SessionTokenBytes)
 	require.NoError(t, err, "generate session token")
@@ -99,11 +99,24 @@ func seedFastAPISession(t *testing.T, app *App, adminID int64, now time.Time) *a
 		AdminID:    adminID,
 		TokenHash:  auth.HashToken(sessToken),
 		CSRFToken:  csrfToken,
-		ExpiresAt:  ts.Add(app.cfg.SessionTTL()),
+		ExpiresAt:  ts.Add(ttl),
 		LastSeenAt: ts,
 		CreatedAt:  ts,
 	}
-	require.NoError(t, app.Store().CreateSession(context.Background(), sess), "seed session")
+	if withStepUp {
+		stepUpExp := ts.Add(auth.DefaultStepUpGraceWindow)
+		sess.StepUpExpiresAt = &stepUpExp
+	}
+	require.NoError(t, st.CreateSession(context.Background(), sess), "seed session")
+	return sessToken, csrfToken
+}
+
+// seedFastAPISession seeds a real PostgreSQL session row and populates apiClient's cookie
+// jar and CSRF token, exercising real HTTP session/CSRF middleware without repeated
+// Argon2id password logins in non-auth E2E setups.
+func seedFastAPISession(t *testing.T, app *App, adminID int64, now time.Time) *apiClient {
+	t.Helper()
+	sessToken, csrfToken := seedFastSessionRow(t, app.Store(), adminID, app.cfg.SessionTTL(), now, false)
 
 	api := newAPIClient(t, app.AdminAddr())
 	u, err := url.Parse(api.baseURL + "/")
@@ -114,6 +127,56 @@ func seedFastAPISession(t *testing.T, app *App, adminID int64, now time.Time) *a
 	})
 	api.csrfToken = csrfToken
 	return api
+}
+
+// seedFastStepUp elevates an existing apiClient session row in PostgreSQL without
+// running a redundant Argon2id password derivation in non-auth E2E tests.
+func seedFastStepUp(t *testing.T, app *App, api *apiClient, now time.Time) {
+	t.Helper()
+	seedFastStepUpHTTPClient(t, app, api.http, api.baseURL, now)
+}
+
+// seedFastHTTPClient seeds a cached admin and an authenticated PostgreSQL session
+// (optionally step-up elevated) into an *http.Client cookie jar for non-auth E2E tests.
+func seedFastHTTPClient(t *testing.T, app *App, withStepUp bool) (*http.Client, string) {
+	t.Helper()
+	now := time.Now().UTC()
+	admin, _ := seedCachedTestAdmin(t, app.Store(), now)
+	sessToken, csrfToken := seedFastSessionRow(t, app.Store(), admin.ID, app.cfg.SessionTTL(), now, withStepUp)
+
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	hc := &http.Client{Jar: jar, Timeout: 10 * time.Second}
+	u, err := url.Parse("http://" + app.AdminAddr() + "/")
+	require.NoError(t, err)
+	hc.Jar.SetCookies(u, []*http.Cookie{
+		{Name: auth.SessionCookieName, Value: sessToken, Path: "/"},
+		{Name: auth.CSRFCookieName, Value: csrfToken, Path: "/"},
+	})
+	return hc, csrfToken
+}
+
+func seedFastStepUpHTTPClient(t *testing.T, app *App, hc *http.Client, baseURL string, now time.Time) {
+	t.Helper()
+	u, err := url.Parse(baseURL + "/")
+	require.NoError(t, err)
+	var rawToken string
+	for _, c := range hc.Jar.Cookies(u) {
+		if c.Name == auth.SessionCookieName {
+			rawToken = c.Value
+			break
+		}
+	}
+	require.NotEmpty(t, rawToken, "seedFastStepUpHTTPClient: session cookie not found")
+	ctx := context.Background()
+	dbSess, err := app.Store().GetSessionByTokenHash(ctx, auth.HashToken(rawToken))
+	require.NoError(t, err, "seedFastStepUpHTTPClient: lookup session")
+	require.NoError(t, app.Store().SetSessionStepUpExpiresAt(
+		ctx,
+		dbSess.ID,
+		dbSess.AdminID,
+		now.UTC().Add(auth.DefaultStepUpGraceWindow),
+	), "seedFastStepUpHTTPClient: set step_up_expires_at")
 }
 
 func noEnv(string) (string, bool) { return "", false }
@@ -147,6 +210,7 @@ func writeTestConfigFile(t *testing.T, dir string, cfg map[string]any) string {
 }
 
 func TestVersionSubcommand(t *testing.T) {
+	t.Parallel()
 	for _, flagArg := range []string{"version", "--version", "-v"} {
 		var out, errBuf bytes.Buffer
 		code := run([]string{flagArg}, nil, &out, &errBuf, noEnv)
@@ -166,6 +230,7 @@ func TestVersionSubcommand(t *testing.T) {
 }
 
 func TestPKIInitAndIssueNodeCLI(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	pkiDir := filepath.Join(dir, "pki")
 	outDir := filepath.Join(dir, "issued")
@@ -254,6 +319,7 @@ func TestPKIInitAndIssueNodeCLI(t *testing.T) {
 }
 
 func TestAdminInitAndResetPasswordCLI(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dataDir := filepath.Join(dir, "data")
 	dsn := storetest.NewSchemaDSN(t)
@@ -357,6 +423,7 @@ func TestAdminInitAndResetPasswordCLI(t *testing.T) {
 }
 
 func TestServeFailClosedBadConfigAndPartialPKI(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 
 	// 1. Invalid admin_listen (hostname) and colliding wildcard/loopback listeners rejected.
@@ -451,6 +518,7 @@ func TestServeFailClosedBadConfigAndPartialPKI(t *testing.T) {
 }
 
 func TestSecureCookiesAndAdapters(t *testing.T) {
+	t.Parallel()
 	t.Run("secure_cookies_policy", func(t *testing.T) {
 		pwd, _ := getCachedTestAdminCreds(t)
 		loginPayload, err := json.Marshal(map[string]string{
@@ -596,6 +664,7 @@ func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestMigrateCLI(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dataDir := filepath.Join(dir, "data")
 	dsn := storetest.NewSchemaDSN(t)
@@ -750,6 +819,7 @@ func (failingStubProber) Probe(_ context.Context, target ipmgmt.ProbeTarget) ipm
 }
 
 func TestWaveBAdaptersAndRetentionLoops(t *testing.T) {
+	t.Parallel()
 	t.Run("evict_node_client_adapter", func(t *testing.T) {
 		dataDir := filepath.Join(t.TempDir(), "data")
 		st := openTestStore(t)
@@ -911,6 +981,7 @@ func TestWaveBAdaptersAndRetentionLoops(t *testing.T) {
 }
 
 func TestRealityKeygenCLI(t *testing.T) {
+	t.Parallel()
 	// Usage / error paths.
 	var out, errBuf bytes.Buffer
 	require.Equal(t, 2, run([]string{"reality"}, nil, &out, &errBuf, noEnv))
@@ -967,6 +1038,7 @@ func TestRealityKeygenCLI(t *testing.T) {
 }
 
 func TestPKIStatusCLI(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	pkiDir := filepath.Join(dir, "pki")
 
@@ -1062,6 +1134,7 @@ func TestPKIStatusCLI(t *testing.T) {
 }
 
 func TestPKIRotateNodeCLI(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	pkiDir := filepath.Join(dir, "pki")
 	outDir := filepath.Join(dir, "nodes-out")
@@ -1228,6 +1301,7 @@ func TestPKIRotateNodeCLI(t *testing.T) {
 }
 
 func TestAppReloadPKILiveHotReload(t *testing.T) {
+	t.Parallel()
 	baseDir := t.TempDir()
 	dataDir := filepath.Join(baseDir, "data")
 	pkiDir := filepath.Join(dataDir, "pki")
@@ -1514,6 +1588,7 @@ func TestResolveNodeProbePortsAndToMonitoredNodeWithChains(t *testing.T) {
 }
 
 func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	factory := &scriptedAgentFactory{}
 	var recMu sync.Mutex
@@ -1659,6 +1734,7 @@ func TestChainAwareIPMonitorAndRunChecksIntegration(t *testing.T) {
 }
 
 func TestAppProviderPatchAndConnectionTestFlow(t *testing.T) {
+	t.Parallel()
 	var seenAuth string
 	mockCF := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		seenAuth = r.Header.Get("Authorization")
@@ -1707,9 +1783,9 @@ func TestAppProviderPatchAndConnectionTestFlow(t *testing.T) {
 	})
 
 	now := time.Now().UTC()
-	admin, adminPwd := seedCachedTestAdmin(t, app.Store(), now)
+	admin, _ := seedCachedTestAdmin(t, app.Store(), now)
 	api := seedFastAPISession(t, app, admin.ID, now)
-	api.mustJSON(http.MethodPost, "/api/v1/auth/step-up", map[string]any{"password": adminPwd}, http.StatusOK, nil)
+	seedFastStepUp(t, app, api, now)
 
 	secret := "app-cf-secret-token-123"
 	var testResp server.ProviderTestResponse

@@ -46,6 +46,7 @@ func createAdminSessionWithRole(t *testing.T, env *testEnv, username, password, 
 }
 
 func TestRBACRouteMatrixAndLastOwnerAndViewerMasking(t *testing.T) {
+	t.Parallel()
 	mockNodes := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.AllowUnsafeRawConfig = true
@@ -53,7 +54,7 @@ func TestRBACRouteMatrixAndLastOwnerAndViewerMasking(t *testing.T) {
 	})
 
 	ownerSess := env.fastLogin(t)
-	env.stepUp(t, ownerSess)
+	env.fastStepUp(t, ownerSess)
 
 	// Verify /auth/me includes role="owner".
 	meRec := env.doReq(http.MethodGet, "/api/v1/auth/me", nil, ownerSess)
@@ -255,6 +256,7 @@ func TestRBACRouteMatrixAndLastOwnerAndViewerMasking(t *testing.T) {
 }
 
 func TestSSEHubDisconnectOnAuthLifecycleAndExpiry(t *testing.T) {
+	t.Parallel()
 	hub := NewSSEHub(SSEHubConfig{
 		MaxClients:           16,
 		MaxClientsPerSession: 2,
@@ -320,7 +322,7 @@ func TestSSEHubDisconnectOnAuthLifecycleAndExpiry(t *testing.T) {
 	readUntilLine(t, rd2, "event: cluster_pending")
 
 	// 3. Role change on opAdmin immediately disconnects opAdmin's SSE stream.
-	env.stepUp(t, ownerSess2)
+	env.fastStepUp(t, ownerSess2)
 	demoteRec := env.doReq(http.MethodPatch, "/api/v1/admins/"+strconv.FormatInt(opAdmin.ID, 10), map[string]string{"role": "viewer"}, ownerSess2)
 	require.Equal(t, http.StatusOK, demoteRec.Code)
 	readUntilLine(t, rdOp, "event: session_expired")
@@ -353,6 +355,7 @@ func TestSSEHubDisconnectOnAuthLifecycleAndExpiry(t *testing.T) {
 }
 
 func TestSplitRateLimitersAndAccountBackoffIsolation(t *testing.T) {
+	t.Parallel()
 	mockNotify := NewMockNotifyTester(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Notify = mockNotify
@@ -405,6 +408,7 @@ func TestSplitRateLimitersAndAccountBackoffIsolation(t *testing.T) {
 }
 
 func TestSecurityHeadersHSTSCOOPPermissionsPolicy(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.TrustProxyClient = true
 		cfg.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("10.250.0.0/24")}
@@ -447,6 +451,7 @@ func TestSecurityHeadersHSTSCOOPPermissionsPolicy(t *testing.T) {
 }
 
 func TestHandleRouteUnlistedMethodRequiresAuthAndNeverInvokesHandler(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	ownerSess := env.fastLogin(t)
 

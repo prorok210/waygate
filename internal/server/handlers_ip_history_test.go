@@ -16,6 +16,7 @@ import (
 )
 
 func TestSubscriptionAndUserIPHistoryAPI(t *testing.T) {
+	t.Parallel()
 	tracker := NewConnectedIPTracker()
 	env := newTestEnv(t, func(c *Config) {
 		c.ConnectedIPs = tracker

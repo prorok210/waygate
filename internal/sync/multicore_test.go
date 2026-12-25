@@ -237,6 +237,7 @@ func (m *mapAgentFactory) ClientForNode(node store.Node) (AgentClient, error) {
 }
 
 func TestMultiCoreHAProxyToXrayLifecycleAndMetrics(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -422,6 +423,7 @@ func TestMultiCoreHAProxyToXrayLifecycleAndMetrics(t *testing.T) {
 }
 
 func TestClusterSyncerLegacyFallbackAndNodeConfigLifecycle(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)

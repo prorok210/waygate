@@ -383,6 +383,7 @@ func TestRefCountedNodeLockMutualExclusionEvictAndNoLeak(t *testing.T) {
 }
 
 func TestReconcileDriftAndRecoverCorePreserveLastConfigHashAndDetectObservedDrift(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -468,6 +469,7 @@ func TestReconcileDriftAndRecoverCorePreserveLastConfigHashAndDetectObservedDrif
 }
 
 func TestPrepareCyclePreloadsNodesChainsGatewaysOncePerCycle(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -543,6 +545,7 @@ func TestPrepareCyclePreloadsNodesChainsGatewaysOncePerCycle(t *testing.T) {
 }
 
 func TestSubProviderTopologyCacheHitTTLExpiryAndExplicitInvalidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -626,6 +629,7 @@ func TestSubProviderTopologyCacheHitTTLExpiryAndExplicitInvalidation(t *testing.
 }
 
 func TestRawModeHAProxyUndecryptedCompilesOnDecryptSecretsFalseAndOnlyNodeID(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -722,6 +726,7 @@ func TestRawModeHAProxyUndecryptedCompilesOnDecryptSecretsFalseAndOnlyNodeID(t *
 }
 
 func TestPushItemRejectedApplyAndHashMismatchPreserveLastConfigHash(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -799,6 +804,7 @@ func TestPushItemRejectedApplyAndHashMismatchPreserveLastConfigHash(t *testing.T
 }
 
 func TestSubProviderSingleflightCompiledReuseAndAutoIPInvalidation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)
@@ -920,6 +926,7 @@ func TestSubProviderSingleflightCompiledReuseAndAutoIPInvalidation(t *testing.T)
 }
 
 func TestPrepareCyclePreloadsMirrorsAndWarmsGatewayDNSCache(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 	box := testCryptoBox(t)

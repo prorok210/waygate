@@ -87,6 +87,7 @@ func padHex12(n int64) string {
 }
 
 func TestNodeTrafficCascadeOnNodeDeleteAndConcurrentBatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -146,6 +147,7 @@ func TestNodeTrafficCascadeOnNodeDeleteAndConcurrentBatch(t *testing.T) {
 }
 
 func TestApplyNodeTrafficBatchCumulativeEpochsIdleResetsAndChains(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -308,6 +310,7 @@ func TestApplyNodeTrafficBatchCumulativeEpochsIdleResetsAndChains(t *testing.T) 
 }
 
 func TestApplyNodeTrafficBatchSubscriptionRecreateSameEmailDoesNotRebillOldXrayStats(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -353,6 +356,7 @@ func TestApplyNodeTrafficBatchSubscriptionRecreateSameEmailDoesNotRebillOldXrayS
 }
 
 func TestApplyNodeTrafficBatchAtomicQuotasStatusDeletedNodeRollbackAndLegacyBootstrap(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -501,6 +505,7 @@ func TestApplyNodeTrafficBatchAtomicQuotasStatusDeletedNodeRollbackAndLegacyBoot
 }
 
 func TestConcurrentCumulativeTrafficBaselineReconciliation(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -591,6 +596,7 @@ func TestConcurrentCumulativeTrafficBaselineReconciliation(t *testing.T) {
 }
 
 func TestApplyNodeTrafficBatchLocksOnlyCandidateSubscriptionsAndOrdersNodes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -656,6 +662,7 @@ func TestApplyNodeTrafficBatchLocksOnlyCandidateSubscriptionsAndOrdersNodes(t *t
 }
 
 func TestInsertMetricSamplesBatchCopy(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -717,6 +724,7 @@ func TestInsertMetricSamplesBatchCopy(t *testing.T) {
 }
 
 func TestWithTopologyTxCanceledContextUnlocksCleanly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -744,6 +752,7 @@ func TestWithTopologyTxCanceledContextUnlocksCleanly(t *testing.T) {
 }
 
 func TestApplyNodeTrafficBatchBulkMultiNodeQuotaAndConcurrent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -840,6 +849,7 @@ func TestApplyNodeTrafficBatchBulkMultiNodeQuotaAndConcurrent(t *testing.T) {
 }
 
 func TestPruneIPChecksBatched(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 
@@ -884,6 +894,7 @@ func TestPruneIPChecksBatched(t *testing.T) {
 }
 
 func TestApplyNodeTrafficBatchDuplicateNodeIDResetInBatch(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st := openTestStore(t)
 

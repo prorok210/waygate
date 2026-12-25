@@ -255,6 +255,7 @@ func createMirrorTestNode(t *testing.T, st *store.Store, name, mode string) *sto
 }
 
 func TestMirrorManagerValidationAndEncryption(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 
@@ -326,6 +327,7 @@ func TestMirrorManagerValidationAndEncryption(t *testing.T) {
 }
 
 func TestMirrorManagerPreflightAndCapabilities(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 	revNode := createMirrorTestNode(t, st, "rev-preflight", store.NodeConnectionModeReverse)
@@ -380,6 +382,7 @@ func TestMirrorManagerPreflightAndCapabilities(t *testing.T) {
 }
 
 func TestMirrorManagerHealthHysteresisFailoverAndTunnelRecovery(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 	revNode := createMirrorTestNode(t, st, "rev-ha", store.NodeConnectionModeReverse)
@@ -551,6 +554,7 @@ func TestMirrorManagerHealthHysteresisFailoverAndTunnelRecovery(t *testing.T) {
 }
 
 func TestMirrorManagerTLSPinningSystemRootsAndSSRFGuard(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 	revNode := createMirrorTestNode(t, st, "rev-tls", store.NodeConnectionModeReverse)
@@ -647,6 +651,7 @@ func (e fakeTimeoutNetError) Timeout() bool   { return true }
 func (e fakeTimeoutNetError) Temporary() bool { return true }
 
 func TestMirrorManagerBindFailureNotOverwrittenByHealthLoopAndCheck(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 	revNode := createMirrorTestNode(t, st, "rev-bind-conflict", store.NodeConnectionModeReverse)
@@ -750,6 +755,7 @@ func TestMirrorManagerBindFailureNotOverwrittenByHealthLoopAndCheck(t *testing.T
 }
 
 func TestMirrorManagerPartialRollbackProbesRunningMirrorAndPreservesFailedBind(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 	revNode := createMirrorTestNode(t, st, "rev-partial", store.NodeConnectionModeReverse)
@@ -836,6 +842,7 @@ func TestMirrorManagerPartialRollbackProbesRunningMirrorAndPreservesFailedBind(t
 }
 
 func TestMirrorManagerNotRunningAgentStatusSkipsExternalProbe(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 	revNode := createMirrorTestNode(t, st, "rev-not-running", store.NodeConnectionModeReverse)
@@ -894,6 +901,7 @@ func TestMirrorManagerNotRunningAgentStatusSkipsExternalProbe(t *testing.T) {
 }
 
 func TestMirrorManagerUnreachableProvisioningAndTimeoutFirewallHint(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 	revNode := createMirrorTestNode(t, st, "rev-firewall", store.NodeConnectionModeReverse)
@@ -986,6 +994,7 @@ func TestMirrorManagerUnreachableProvisioningAndTimeoutFirewallHint(t *testing.T
 }
 
 func TestPopulateMirrorSnapshotMetricsAndEffectiveMirrorURLsSync(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 	node := createMirrorTestNode(t, st, "rev-metrics-sync", store.NodeConnectionModeReverse)
@@ -1059,6 +1068,7 @@ func TestPopulateMirrorSnapshotMetricsAndEffectiveMirrorURLsSync(t *testing.T) {
 }
 
 func TestMirrorManagerTransientAgentRPCFailurePreservesHysteresisAndRealError(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 	revNode := createMirrorTestNode(t, st, "rev-rpc-glitch", store.NodeConnectionModeReverse)
@@ -1170,6 +1180,7 @@ func TestMirrorManagerTransientAgentRPCFailurePreservesHysteresisAndRealError(t 
 }
 
 func TestMirrorManagerInvalidateTokenCacheFanout(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 
@@ -1284,6 +1295,7 @@ func TestMirrorManagerInvalidateTokenCacheFanout(t *testing.T) {
 }
 
 func TestMirrorManagerInvalidateTokenCacheFailClosedOnTransientDBErrors(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	st, box := openAgentFirstTestStoreAndBox(t)
 

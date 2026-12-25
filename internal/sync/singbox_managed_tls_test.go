@@ -14,6 +14,7 @@ import (
 )
 
 func TestSingboxManagedACMETLSFullCycle(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, box := openSyncTLSTestStore(t)
 

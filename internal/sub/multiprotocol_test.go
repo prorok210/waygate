@@ -81,6 +81,7 @@ func multiprotocolTestProfile() *Profile {
 }
 
 func TestMultiprotocolURIAndBase64(t *testing.T) {
+	t.Parallel()
 	p := multiprotocolTestProfile()
 	now := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
 
@@ -127,6 +128,7 @@ func TestMultiprotocolURIAndBase64(t *testing.T) {
 }
 
 func TestAnyTLSOmitsUnsetOptionalParams(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
 	p := &Profile{
 		Username:  "alice",
@@ -170,6 +172,7 @@ func TestAnyTLSOmitsUnsetOptionalParams(t *testing.T) {
 }
 
 func TestMultiprotocolSingBoxRender(t *testing.T) {
+	t.Parallel()
 	p := multiprotocolTestProfile()
 	now := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
 
@@ -236,6 +239,7 @@ func TestMultiprotocolSingBoxRender(t *testing.T) {
 }
 
 func TestMultiprotocolClashAndHTML(t *testing.T) {
+	t.Parallel()
 	p := multiprotocolTestProfile()
 	now := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
 
@@ -292,6 +296,7 @@ func TestMultiprotocolClashAndHTML(t *testing.T) {
 }
 
 func TestMultiprotocolQUICOmitsFingerprintAndUTLS(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
 	p := &Profile{
 		Username:     "alice",
@@ -388,6 +393,7 @@ func TestMultiprotocolQUICOmitsFingerprintAndUTLS(t *testing.T) {
 }
 
 func TestFormatXraySkipsNonXrayWithWarningHeader(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)
 	mixed := multiprotocolTestProfile()
 	onlyNonXray := &Profile{

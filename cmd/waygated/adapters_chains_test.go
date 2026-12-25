@@ -190,6 +190,7 @@ func newTestSyncerAndAdapters(t *testing.T, factory clustersync.AgentClientFacto
 }
 
 func TestAppWiringSharesSingleReconcileMu(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dataDir := filepath.Join(dir, "data")
 	cfg := config.Default()

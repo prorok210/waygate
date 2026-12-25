@@ -22,6 +22,7 @@ import (
 )
 
 func TestNodeCoreInstallAndStatusAPI(t *testing.T) {
+	t.Parallel()
 	nc := NewMockNodeController(t)
 	env := newTestEnv(t, func(cfg *Config) {
 		cfg.Nodes = nc
@@ -70,7 +71,7 @@ func TestNodeCoreInstallAndStatusAPI(t *testing.T) {
 	}, sess)
 	require.Equal(t, http.StatusForbidden, noStepUpRec.Code)
 	assert.Contains(t, noStepUpRec.Body.String(), "step_up_required")
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 
 	// 2. Fail-closed input validation (400 bad_request) without touching controller.
 	badPayloads := []map[string]any{
@@ -270,6 +271,7 @@ func TestNodeCoreInstallAndStatusAPI(t *testing.T) {
 }
 
 func TestNodeCoreReleasesAPI(t *testing.T) {
+	t.Parallel()
 	nc := NewMockNodeController(t)
 	var logBuf bytes.Buffer
 	testLogger := slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
@@ -373,6 +375,7 @@ func TestNodeCoreReleasesAPI(t *testing.T) {
 }
 
 func TestNodeCoreInstallReturns503WhenControllerUnwired(t *testing.T) {
+	t.Parallel()
 	env := newTestEnv(t)
 	sess := env.fastLogin(t)
 
@@ -385,7 +388,7 @@ func TestNodeCoreInstallReturns503WhenControllerUnwired(t *testing.T) {
 	var nodeDTO NodeDTO
 	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &nodeDTO))
 	idStr := strconv.FormatInt(nodeDTO.ID, 10)
-	env.stepUp(t, sess)
+	env.fastStepUp(t, sess)
 
 	recInstall := env.doReq(http.MethodPost, "/api/v1/nodes/"+idStr+"/core/install", map[string]any{
 		"core_type": "xray",
