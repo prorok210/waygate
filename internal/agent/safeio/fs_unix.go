@@ -18,6 +18,12 @@ func IsSymlinkOpenErr(err error) bool {
 	return errors.Is(err, syscall.ELOOP)
 }
 
+// IsTextFileBusyErr reports whether err wraps Unix ETXTBSY (transient Linux fork/exec race
+// when another goroutine momentarily inherits a writable fd across fork before execve).
+func IsTextFileBusyErr(err error) bool {
+	return errors.Is(err, syscall.ETXTBSY)
+}
+
 func CheckNoHardLinks(fi os.FileInfo, name string) error {
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok || st == nil {

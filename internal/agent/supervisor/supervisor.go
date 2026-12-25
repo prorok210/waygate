@@ -263,7 +263,7 @@ func (s *ProcessSupervisor) startLocked(ctx context.Context, spec CoreProcessSpe
 	if err != nil {
 		return err
 	}
-	cmd, waitDone, err := s.spawnProcess(validated, logFile)
+	cmd, waitDone, err := s.spawnProcess(ctx, validated, logFile)
 	_ = logFile.Close()
 	if err != nil {
 		return err
@@ -345,15 +345,23 @@ func (s *ProcessSupervisor) validateAndPrepareSpec(spec CoreProcessSpec) (CorePr
 	return spec, nil
 }
 
-func (s *ProcessSupervisor) spawnProcess(spec CoreProcessSpec, logFile *os.File) (*exec.Cmd, chan struct{}, error) {
-	//nolint:gosec,noctx // G204: binary resolved via LookPath; supervised child intentionally outlives caller ctx and stops via StopCore/SIGTERM
-	cmd := exec.Command(spec.BinaryPath, spec.Args...)
-	cmd.Dir = spec.WorkDir
-	cmd.Env = BuildCoreChildEnv(os.Environ())
-	cmd.Stdout = logFile
-	cmd.Stderr = logFile
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	if err := cmd.Start(); err != nil {
+func (s *ProcessSupervisor) spawnProcess(ctx context.Context, spec CoreProcessSpec, logFile *os.File) (*exec.Cmd, chan struct{}, error) {
+	var cmd *exec.Cmd
+	err := safeio.RetryTextFileBusy(ctx, func() error {
+		//nolint:gosec,noctx // G204: binary resolved via LookPath; supervised child intentionally outlives caller ctx and stops via StopCore/SIGTERM
+		candidate := exec.Command(spec.BinaryPath, spec.Args...)
+		candidate.Dir = spec.WorkDir
+		candidate.Env = BuildCoreChildEnv(os.Environ())
+		candidate.Stdout = logFile
+		candidate.Stderr = logFile
+		candidate.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+		if err := candidate.Start(); err != nil {
+			return err
+		}
+		cmd = candidate
+		return nil
+	})
+	if err != nil {
 		return nil, nil, fmt.Errorf("supervisor: start %s: %w", spec.CoreType, err)
 	}
 	waitDone := make(chan struct{})

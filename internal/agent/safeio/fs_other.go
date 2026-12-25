@@ -13,6 +13,10 @@ func IsSymlinkOpenErr(error) bool {
 	return false
 }
 
+func IsTextFileBusyErr(error) bool {
+	return false
+}
+
 func CheckNoHardLinks(os.FileInfo, string) error {
 	return nil
 }
