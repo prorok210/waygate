@@ -104,8 +104,8 @@ export const mirrorsEn = {
     disabled: 'Disabled',
   },
   modes: {
-    dedicated_port: 'Dedicated Port',
-    haproxy_sni: 'Shared :443 (HAProxy SNI)',
+    dedicated_port: 'Dedicated',
+    haproxy_sni: 'Shared',
     reverse_proxy: 'Reverse Proxy',
   },
   modeDescriptions: {

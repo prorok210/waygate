@@ -108,8 +108,8 @@ export const mirrorsRu = {
     disabled: 'Отключено',
   },
   modes: {
-    dedicated_port: 'Выделенный порт',
-    haproxy_sni: 'Общий :443 (HAProxy SNI)',
+    dedicated_port: 'Выделенный',
+    haproxy_sni: 'Общий',
     reverse_proxy: 'Reverse Proxy',
   },
   modeDescriptions: {

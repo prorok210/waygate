@@ -9,6 +9,7 @@ import {
   Probe,
   StatusBadge,
   TextInput,
+  Trash,
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
@@ -146,29 +147,33 @@ export function ProvidersTable({
             header: t('providers.colActions'),
             align: 'right' as const,
             stickyLast: true,
+            className: 'w-[1%] whitespace-nowrap pl-2 last:pr-3',
             renderCell: (prov: Schemas['ProviderDTO']) => {
               const testable = isTestSupported(prov);
+              const isTesting = Boolean(testingIds?.has(prov.id));
               return (
                 <div className="inline-flex flex-nowrap items-center justify-end gap-1">
                   <Button
-                    variant="ghost"
+                    variant="icon-only"
                     size="sm"
-                    className="whitespace-nowrap"
-                    leftIcon={<Probe size={12} />}
-                    loading={Boolean(testingIds?.has(prov.id))}
+                    className="size-9 p-0 md:size-7"
+                    loading={isTesting}
                     disabled={!testable}
-                    title={!testable ? t('providers.testUnsupportedTooltip') : undefined}
+                    aria-label={t('providers.testConnection')}
+                    title={!testable ? t('providers.testUnsupportedTooltip') : t('providers.testConnection')}
                     onClick={() => onTestConnection(prov)}
                   >
-                    {t('providers.testConnection')}
+                    {!isTesting ? <Probe size={14} /> : null}
                   </Button>
                   <Button
                     variant="danger-ghost"
                     size="sm"
-                    className="whitespace-nowrap"
+                    className="size-9 p-0 md:size-7"
+                    aria-label={t('providers.delete')}
+                    title={t('providers.delete')}
                     onClick={() => onDelete(prov)}
                   >
-                    {t('providers.delete')}
+                    <Trash size={14} />
                   </Button>
                 </div>
               );

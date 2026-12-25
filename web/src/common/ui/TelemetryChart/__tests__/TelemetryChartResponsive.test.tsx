@@ -1,5 +1,4 @@
 import { act, render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TestMemoryRouter } from '@/test/TestMemoryRouter';
 import { TelemetryChart } from '../TelemetryChart';
@@ -98,8 +97,7 @@ describe('TelemetryChart responsive width (custom SVG plot)', () => {
     expect(screen.getByTestId('telemetry-chart-average')).toHaveTextContent('Window avg');
   });
 
-  it('adapts TelemetrySvgPlot SVG width, plot geometry, and ResizeObserver lifecycle across container resizes and view toggles', async () => {
-    const user = userEvent.setup({ delay: null });
+  it('adapts TelemetrySvgPlot SVG width, plot geometry, and ResizeObserver lifecycle across container resizes', async () => {
     let mockWidth = 960;
     Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
       configurable: true,
@@ -150,18 +148,8 @@ describe('TelemetryChart responsive width (custom SVG plot)', () => {
       container.querySelector('.telemetry-primary-area .telemetry-area-curve')?.getAttribute('d') ?? '';
     expect(narrowPathD).not.toBe(widePathD);
 
-    // Switching to Table View disconnects ResizeObserver cleanly
-    await user.click(screen.getByRole('button', { name: 'Table View' }));
-    expect(activeObservers.every((obs) => obs.disconnected)).toBe(true);
-
-    // Switching back to Chart View mounts a fresh observer and cleans up on unmount
-    const countBeforeReturn = MockResizeObserver.instances.length;
-    await user.click(screen.getByRole('button', { name: 'Chart View' }));
-    const freshObservers = MockResizeObserver.instances.slice(countBeforeReturn);
-    expect(freshObservers.length).toBeGreaterThanOrEqual(1);
-    expect(freshObservers.some((obs) => !obs.disconnected)).toBe(true);
-
+    // Unmounting disconnects ResizeObserver cleanly
     unmount();
-    expect(freshObservers.every((obs) => obs.disconnected)).toBe(true);
+    expect(activeObservers.every((obs) => obs.disconnected)).toBe(true);
   });
 });

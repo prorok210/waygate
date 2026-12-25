@@ -291,7 +291,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       const gwRow = page.locator('tr', { hasText: seed.gateway.name });
       await gwRow.getByRole('button', { name: 'Probe', exact: true }).click();
       await expectToast(page, `Probe Succeeded · ${seed.gateway.name}`);
-      await expect(gwRow.getByText('Healthy')).toBeVisible();
+      await expect(gwRow.getByText(/\d+\s*ms\s*✓/)).toBeVisible();
 
       await mockAgent.setOptions({ failProbe: true });
       await gwRow.getByRole('button', { name: 'Probe', exact: true }).click();
@@ -460,8 +460,9 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expectToast(page, 'Detected IP applied');
       await expect(page.getByText('Host IP in sync')).toBeVisible();
 
-      // Edit IP button opens EditNodeDrawer for manual IP editing.
-      await page.getByTestId('node-edit-ip-btn').click();
+      // Duplicate Edit IP button is removed; header Edit opens EditNodeDrawer with updated IP.
+      await expect(page.getByTestId('node-edit-ip-btn')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Edit', exact: true }).click();
       const editDialog = page.getByRole('dialog');
       await expect(editDialog.getByLabel(/Public IPv4/i)).toHaveValue('203.0.113.44');
       await editDialog.getByRole('button', { name: 'Cancel' }).click();

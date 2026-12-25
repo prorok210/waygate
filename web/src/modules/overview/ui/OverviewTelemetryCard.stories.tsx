@@ -122,12 +122,11 @@ export const ClusterInteractive = meta.story({
   render: (args) => <OverviewTelemetryCardDemo {...args} />,
   play: async ({ canvas, userEvent }) => {
     await userEvent.click(canvas.getByRole('tab', { name: 'RAM' }));
-    const tooltip = canvas.getByTestId('telemetry-chart-tooltip');
-    await expect(tooltip.textContent).toMatch(/GiB|MiB/);
-    await expect(tooltip.textContent).not.toContain('% vs avg');
+    const chartImg = canvas.getByRole('img');
+    await expect(chartImg.getAttribute('aria-label')).toMatch(/GiB|MiB/);
 
     await userEvent.click(canvas.getByRole('tab', { name: 'Active Users' }));
-    await expect(canvas.getByTestId('telemetry-chart-tooltip')).toHaveTextContent(/users/);
+    await expect(canvas.getByRole('img').getAttribute('aria-label')).toMatch(/users/);
   },
 });
 

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
-import { Chevron, NavChains, Pill, isInteractiveDescendant } from '@/common/ui';
+import { NavChains, Pill, isInteractiveDescendant } from '@/common/ui';
 import { useI18n, type TranslateFn } from '@/i18n';
 import { getNodeClientInbounds } from '@/modules/chains';
 import { isDomainHostname, parseXrayClientInbounds } from '../model/clientInboundsModel';
@@ -24,7 +24,7 @@ export interface NodeXrayInboundsSpecCardProps {
 }
 
 const GRID_COLS_CLASS =
-  'md:grid-cols-[minmax(150px,1.25fr)_72px_92px_minmax(130px,1.05fr)_minmax(150px,1.3fr)_minmax(145px,1.1fr)_32px]';
+  'md:grid-cols-[minmax(150px,1.25fr)_72px_92px_minmax(130px,1.05fr)_minmax(150px,1.3fr)_minmax(145px,1.1fr)]';
 
 function buildInboundTableRow(params: {
   ib: Schemas['ClientInboundDescriptor'];
@@ -146,7 +146,6 @@ export function NodeXrayInboundsSpecCard({
             <span>{t('nodes.coreTab.clientInboundsColSecurity')}</span>
             <span>{t('nodes.coreTab.clientInboundsColSni')}</span>
             <span className="text-right">{t('nodes.coreTab.clientInboundsChainsLabel')}</span>
-            <span />
           </div>
 
           <div className="divide-y divide-line-divider">
@@ -251,26 +250,6 @@ export function NodeXrayInboundsSpecCard({
                         </Link>
                       ))
                     )}
-                  </div>
-
-                  <div className="flex justify-end">
-                    <button
-                      type="button"
-                      data-testid={`node-spec-inbound-details-${ib.tag || 'primary'}`}
-                      aria-label={t('nodes.coreTab.clientInboundsOpenAria', { tag: displayTag })}
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        setSelectedTag(rowKey);
-                      }}
-                      className="waygate-touch-target inline-flex size-8 items-center justify-center rounded-md text-fg-muted transition-colors hover:bg-elevated-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-focus-ring"
-                    >
-                      <Chevron
-                        direction="right"
-                        size={15}
-                        aria-hidden="true"
-                        className="shrink-0 transition-transform duration-150 group-hover:translate-x-0.5"
-                      />
-                    </button>
                   </div>
                 </div>
               );

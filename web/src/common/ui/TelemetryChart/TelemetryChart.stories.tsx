@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { expect, fireEvent, fn } from 'storybook/test';
+import { expect, fireEvent, fn, waitFor } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import {
   formatBytes,
@@ -61,7 +61,6 @@ function TelemetryChartDemo(args: TelemetryChartProps) {
         { value: 'cpu', label: 'CPU %' },
         { value: 'ram', label: 'RAM' },
       ]}
-      tableToggleLabels={{ showTable: 'Show Table', showChart: 'Show Chart' }}
     />
   );
 }
@@ -87,7 +86,7 @@ const meta = preview.meta({
 
 export const Interactive = meta.story({
   render: (args) => <TelemetryChartDemo {...args} />,
-  play: async ({ canvas, userEvent }) => {
+  play: async ({ canvas }) => {
     const plotSurface = canvas.getByTestId('telemetry-plot-surface');
     const rect = plotSurface.getBoundingClientRect();
     await fireEvent.pointerMove(plotSurface, {
@@ -98,11 +97,9 @@ export const Interactive = meta.story({
     await expect(tooltip).toBeVisible();
     await expect(tooltip.textContent).not.toContain('% vs avg');
 
-    await fireEvent.pointerLeave(plotSurface);
-    const tableBtn = canvas.getByRole('button', { name: 'Show Table' });
-    await userEvent.click(tableBtn);
-    await expect(canvas.getByRole('table')).toBeVisible();
-    await userEvent.click(canvas.getByRole('button', { name: 'Show Chart' }));
+    await fireEvent.pointerOut(plotSurface);
+    await waitFor(() => expect(canvas.queryByTestId('telemetry-chart-tooltip')).toBeNull());
+    await expect(canvas.queryByRole('button', { name: 'Show Table' })).toBeNull();
   },
 });
 
@@ -225,7 +222,6 @@ export const RussianLocale = meta.story({
       retry: 'Повторить',
       windowAvg: 'Среднее за окно',
     },
-    tableToggleLabels: { showTable: 'Таблица', showChart: 'График' },
     onRangeChange: fn(),
   },
 });

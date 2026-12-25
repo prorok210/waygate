@@ -564,7 +564,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       assertNoErrors();
     });
 
-    test('S03.5 MetricAreaChart supports Table View toggle and returns cleanly to Chart View', async ({
+    test('S03.5 Overview TelemetryChart renders interactive plot without Table View toggle', async ({
       page,
       api,
       harness,
@@ -574,14 +574,14 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/`);
-      await page.getByRole('button', { name: 'Table View' }).click();
-      await expect(page.getByRole('button', { name: 'Chart View' })).toBeVisible();
-      await page.getByRole('button', { name: 'Chart View' }).click();
-      await expect(page.getByRole('button', { name: 'Table View' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Table View' })).toHaveCount(0);
+      await expect(page.getByRole('tab', { name: 'Throughput' })).toBeVisible();
+      await page.getByRole('tab', { name: 'CPU' }).click();
+      await expect(page.getByRole('tab', { name: 'CPU' })).toHaveAttribute('aria-selected', 'true');
       assertNoErrors();
     });
 
-    test('S03.6 Live Fleet row Sync, Restart, RingGauge slices, and Inspect drill actions work', async ({
+    test('S03.6 Live Fleet row Sync, Restart, Active Nodes KPI, and Inspect drill actions work', async ({
       page,
       api,
       harness,
@@ -595,9 +595,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/`);
       const fleetRow = page.getByTestId(`fleet-node-row-${seeded.node.id}`);
       await expect(fleetRow).toBeVisible();
-      await expect(page.getByTestId('ring-slice-in_sync')).toBeVisible();
-      await expect(page.getByTestId('ring-slice-xray')).toHaveCount(0);
-      await expect(page.getByTestId('ring-slice-haproxy')).toHaveCount(0);
+      await expect(page.getByTestId('ring-slice-in_sync')).toHaveCount(0);
+      await expect(page.getByText('Active Nodes')).toBeVisible();
 
       await fleetRow.getByRole('button', { name: `Sync ${seeded.node.name}` }).click();
       await expectToast(page, 'Node synced');
@@ -1375,8 +1374,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.getByRole('dialog')).toHaveCount(0);
 
       await expectToast(page, `Probe Succeeded · ${gw.name}`);
-      await expect(row.getByText('Healthy')).toBeVisible();
-      await expect(row.getByText('203.0.113.77')).toBeVisible();
+      await expect(row.getByText(/\d+\s*ms\s*✓/)).toBeVisible();
 
       await row.getByRole('button', { name: 'Delete', exact: true }).click();
       await page.getByRole('alertdialog').getByRole('button', { name: 'Delete Gateway' }).click();
@@ -2187,12 +2185,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.getByRole('button', { name: 'Previous', exact: true }).click();
       await expect(page.getByText('Showing 1–25 of 26')).toBeVisible();
-
-      await page.getByRole('combobox', { name: 'Users per page' }).click();
-      await page.getByRole('option', { name: '50 / page' }).click();
-      await expect(page).toHaveURL(/limit=50/);
-      await expect(page.getByText('Showing 1–26 of 26')).toBeVisible();
-      await expect(page.locator('tbody tr')).toHaveCount(26);
+      await expect(page.getByRole('combobox', { name: 'Users per page' })).toHaveCount(0);
 
       await page.getByLabel('Search users').fill('%');
       await expect(page.getByText('0 users')).toBeVisible();
@@ -2569,12 +2562,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.getByRole('button', { name: 'Previous', exact: true }).click();
       await expect(page.getByText('Showing 1–25 of 26')).toBeVisible();
-
-      await page.getByRole('combobox', { name: 'Subscriptions per page' }).click();
-      await page.getByRole('option', { name: '50 / page' }).click();
-      await expect(page).toHaveURL(/limit=50/);
-      await expect(page.getByText('Showing 1–26 of 26')).toBeVisible();
-      await expect(page.locator('tbody tr')).toHaveCount(26);
+      await expect(page.getByRole('combobox', { name: 'Subscriptions per page' })).toHaveCount(0);
 
       await page.getByLabel('Search subscriptions').fill('%');
       await expect(page.getByText('0 subscriptions total')).toBeVisible();
@@ -3142,9 +3130,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('button', { name: 'Next', exact: true }).click();
       await expect(page).toHaveURL(/offset=50/);
       await expect(page.getByText('Page 2', { exact: true })).toBeVisible();
-
-      await selectRadixOption(page, page.locator('#audit-filter-page-size'), '100');
-      await expect(page).toHaveURL(/limit=100/);
+      await expect(page.locator('#audit-filter-page-size')).toHaveCount(0);
       assertNoErrors();
     });
   });

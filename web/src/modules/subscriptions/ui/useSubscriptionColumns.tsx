@@ -1,6 +1,15 @@
 import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
-import { Button, DropdownMenu, MoreVertical, StatusBadge } from '@/common/ui';
+import {
+  Button,
+  DropdownMenu,
+  EditIcon,
+  MoreHorizontal,
+  QrCodeIcon,
+  Rollback,
+  StatusBadge,
+  Trash,
+} from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { extractSubscriptionOnlineIps, formatDateShortUTC } from '../model/formatters';
@@ -160,17 +169,16 @@ export function useSubscriptionColumns(
       stickyLast: true,
       className: 'w-[1%] whitespace-nowrap pl-1 xl:pl-2 last:pr-2 xl:last:pr-3',
       renderCell: (sub) => (
-        <div
-          className="flex flex-nowrap items-center justify-end gap-1 xl:gap-1.5"
-          onClick={(e) => e.stopPropagation()}
-        >
+        <div className="flex flex-nowrap items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
           <Button
-            variant={opts.activeDeliveryId === sub.id ? 'primary' : 'secondary'}
+            variant={opts.activeDeliveryId === sub.id ? 'primary' : 'icon-only'}
             size="sm"
-            className="whitespace-nowrap"
+            className="size-9 p-0 md:size-7"
+            aria-label={t('subscriptions.delivery')}
+            title={t('subscriptions.delivery')}
             onClick={() => opts.onOpenDelivery(sub.id)}
           >
-            {t('subscriptions.delivery')}
+            <QrCodeIcon size={14} />
           </Button>
           {opts.canMutate ? (
             <DropdownMenu
@@ -178,26 +186,31 @@ export function useSubscriptionColumns(
                 <Button
                   variant="icon-only"
                   size="sm"
+                  className="size-9 p-0 md:size-7"
                   aria-label={t('subscriptions.rowMoreActionsAria', { name: sub.name })}
+                  title={t('common.moreActions')}
                 >
-                  <MoreVertical size={14} />
+                  <MoreHorizontal size={14} />
                 </Button>
               }
               items={[
                 {
                   id: `sub-edit-${sub.id}`,
                   label: t('common.edit'),
+                  icon: <EditIcon size={14} />,
                   onSelect: () => opts.onEdit(sub),
                 },
                 {
                   id: `sub-reset-${sub.id}`,
                   label: t('subscriptions.resetTraffic'),
+                  icon: <Rollback size={14} />,
                   disabled: opts.resettingId === sub.id && opts.resettingTraffic,
                   onSelect: () => opts.onResetTraffic(sub),
                 },
                 {
                   id: `sub-delete-${sub.id}`,
                   label: t('common.delete'),
+                  icon: <Trash size={14} />,
                   tone: 'danger',
                   separatorBefore: true,
                   onSelect: () => opts.onDelete(sub),

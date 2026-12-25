@@ -78,6 +78,7 @@ TabsRoot.displayName = 'TabsRoot';
 
 export interface TabsListProps extends ComponentPropsWithoutRef<'div'> {
   variant?: TabsVariant;
+  size?: 'sm' | 'md';
 }
 
 function updateScrollFades(
@@ -90,7 +91,7 @@ function updateScrollFades(
 }
 
 export const TabsList = forwardRef<HTMLDivElement, TabsListProps>(
-  ({ variant = 'pill', className, children, onScroll, ...rest }, ref) => {
+  ({ variant = 'pill', size = 'md', className, children, onScroll, ...rest }, ref) => {
     const { activateOnFocus, loopFocus } = useContext(TabsActivationContext);
     const [scrollEdges, setScrollEdges] = useState({ left: false, right: false });
 
@@ -137,7 +138,9 @@ export const TabsList = forwardRef<HTMLDivElement, TabsListProps>(
         }}
         className={cn(
           variant === 'pill'
-            ? 'inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1'
+            ? size === 'sm'
+              ? 'inline-flex flex-wrap items-center gap-0.5 rounded-md border border-line-hairline bg-input p-0.5'
+              : 'inline-flex flex-wrap items-center gap-1 rounded-md border border-line-hairline bg-input p-1'
             : 'scrollbar-none flex max-w-full flex-nowrap items-center gap-5 overflow-x-auto border-b border-line-hairline md:flex-wrap md:overflow-visible',
           className,
         )}
@@ -181,12 +184,13 @@ TabsList.displayName = 'TabsList';
 export interface TabsTriggerProps extends Omit<ComponentPropsWithoutRef<'button'>, 'value'> {
   value: string;
   variant?: TabsVariant;
+  size?: 'sm' | 'md';
   icon?: ReactNode;
   badge?: ReactNode;
 }
 
 export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
-  ({ value, variant = 'pill', icon, badge, disabled, className, children, ...rest }, ref) => (
+  ({ value, variant = 'pill', size = 'md', icon, badge, disabled, className, children, ...rest }, ref) => (
     <BaseTabs.Tab
       ref={ref}
       value={value}
@@ -196,7 +200,9 @@ export const TabsTrigger = forwardRef<HTMLButtonElement, TabsTriggerProps>(
         'transition-[background-color,color,border-color] duration-150 ease-out',
         'disabled:cursor-not-allowed disabled:opacity-45 data-[disabled]:cursor-not-allowed data-[disabled]:opacity-45',
         variant === 'pill'
-          ? 'waygate-pill h-9 rounded-sm border border-transparent px-3 text-fg-secondary hover:text-fg data-[active]:waygate-pill-active data-[active]:border-accent-signal/35 data-[active]:text-fg md:h-8'
+          ? size === 'sm'
+            ? 'waygate-pill h-9 rounded-sm border border-transparent px-2.5 text-fg-secondary hover:text-fg data-[active]:waygate-pill-active data-[active]:border-accent-signal/35 data-[active]:text-fg md:h-7'
+            : 'waygate-pill h-9 rounded-sm border border-transparent px-3 text-fg-secondary hover:text-fg data-[active]:waygate-pill-active data-[active]:border-accent-signal/35 data-[active]:text-fg md:h-8'
           : '-mb-px h-11 border-b-2 border-transparent px-1 text-[0.8125rem] text-fg-secondary hover:text-fg data-[active]:border-accent-signal data-[active]:text-accent-signal md:h-10',
         className,
       )}
@@ -263,6 +269,7 @@ export interface TabsProps<T extends string = string> {
   onValueChange?: (value: T) => void;
   items: readonly TabItem<T>[];
   variant?: TabsVariant;
+  size?: 'sm' | 'md';
   'aria-label'?: string;
   className?: string;
   listClassName?: string;
@@ -275,6 +282,7 @@ export function Tabs<T extends string = string>({
   onValueChange,
   items,
   variant = 'pill',
+  size = 'md',
   'aria-label': ariaLabel,
   className,
   listClassName,
@@ -289,7 +297,7 @@ export function Tabs<T extends string = string>({
       onValueChange={onValueChange ? (next) => onValueChange(next as T) : undefined}
       className={cn('flex flex-col gap-4', className)}
     >
-      <TabsList variant={variant} aria-label={ariaLabel} className={listClassName}>
+      <TabsList variant={variant} size={size} aria-label={ariaLabel} className={listClassName}>
         {items.map((item) => (
           <TabsTrigger
             key={item.value}
@@ -297,6 +305,7 @@ export function Tabs<T extends string = string>({
             aria-controls={item.panelId}
             value={item.value}
             variant={variant}
+            size={size}
             icon={item.icon}
             badge={item.badge}
             disabled={item.disabled}

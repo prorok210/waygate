@@ -69,15 +69,72 @@ export function WebhooksSettingsTab() {
   };
 
   const renderActions = (row: Schemas['EventWebhookDTO'], mobile = false) => {
-    const cls = mobile ? 'waygate-touch-target' : undefined;
+    const isTesting = state.testingIds.has(row.id);
+    if (!mobile) {
+      return (
+        <div className="flex flex-nowrap items-center justify-end gap-1">
+          <Button
+            variant="icon-only"
+            size="sm"
+            className="size-9 p-0 md:size-7"
+            loading={isTesting}
+            aria-label={t('webhooks.actions.testAria', { name: row.name })}
+            title={t('webhooks.actions.test')}
+            onClick={() => state.sendTest(row)}
+          >
+            {!isTesting ? <Probe size={14} /> : null}
+          </Button>
+          <Button
+            variant="icon-only"
+            size="sm"
+            className="size-9 p-0 md:size-7"
+            aria-label={t('webhooks.actions.deliveriesAria', { name: row.name })}
+            title={t('webhooks.actions.deliveries')}
+            onClick={() => state.openDeliveries(row)}
+          >
+            <Terminal size={14} />
+          </Button>
+          <Button
+            variant="icon-only"
+            size="sm"
+            className="size-9 p-0 md:size-7"
+            aria-label={t('webhooks.actions.editAria', { name: row.name })}
+            title={t('webhooks.actions.edit')}
+            onClick={() => state.openEditDialog(row)}
+          >
+            <EditIcon size={14} />
+          </Button>
+          <Button
+            variant="icon-only"
+            size="sm"
+            className="size-9 p-0 md:size-7"
+            aria-label={t('webhooks.actions.rotateAria', { name: row.name })}
+            title={t('webhooks.actions.rotateSecret')}
+            onClick={() => state.openRotateDialog(row)}
+          >
+            <Refresh size={14} />
+          </Button>
+          <Button
+            variant="danger-ghost"
+            size="sm"
+            className="size-9 p-0 md:size-7"
+            aria-label={t('webhooks.actions.deleteAria', { name: row.name })}
+            title={t('webhooks.actions.delete')}
+            onClick={() => state.openDeleteDialog(row)}
+          >
+            <Trash size={14} />
+          </Button>
+        </div>
+      );
+    }
     return (
       <div className="flex flex-wrap items-center justify-end gap-1.5">
         <Button
           variant="secondary"
           size="sm"
-          className={cls}
+          className="waygate-touch-target"
           leftIcon={<Probe size={13} />}
-          loading={state.testingIds.has(row.id)}
+          loading={isTesting}
           aria-label={t('webhooks.actions.testAria', { name: row.name })}
           onClick={() => state.sendTest(row)}
         >
@@ -86,7 +143,7 @@ export function WebhooksSettingsTab() {
         <Button
           variant="secondary"
           size="sm"
-          className={cls}
+          className="waygate-touch-target"
           leftIcon={<Terminal size={13} />}
           aria-label={t('webhooks.actions.deliveriesAria', { name: row.name })}
           onClick={() => state.openDeliveries(row)}
@@ -96,7 +153,7 @@ export function WebhooksSettingsTab() {
         <Button
           variant="secondary"
           size="sm"
-          className={cls}
+          className="waygate-touch-target"
           leftIcon={<EditIcon size={13} />}
           aria-label={t('webhooks.actions.editAria', { name: row.name })}
           onClick={() => state.openEditDialog(row)}
@@ -106,7 +163,7 @@ export function WebhooksSettingsTab() {
         <Button
           variant="secondary"
           size="sm"
-          className={cls}
+          className="waygate-touch-target"
           leftIcon={<Refresh size={13} />}
           aria-label={t('webhooks.actions.rotateAria', { name: row.name })}
           onClick={() => state.openRotateDialog(row)}
@@ -116,7 +173,7 @@ export function WebhooksSettingsTab() {
         <Button
           variant="danger-ghost"
           size="sm"
-          className={cls}
+          className="waygate-touch-target"
           leftIcon={<Trash size={13} />}
           aria-label={t('webhooks.actions.deleteAria', { name: row.name })}
           onClick={() => state.openDeleteDialog(row)}

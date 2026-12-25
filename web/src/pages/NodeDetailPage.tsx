@@ -198,8 +198,6 @@ export function NodeDetailPage() {
           hostInfoFetching={hostInfo.isFetching}
           hostInfoError={hostInfo.errorInfo}
           onRefreshHostInfo={hostInfo.refetch}
-          canRevokeCert={isOwner}
-          onRevokeCert={pkiRevoke.openDialog}
           canMutate={canMutate}
         />
       ),
@@ -213,6 +211,7 @@ export function NodeDetailPage() {
         <NodeTelemetryTab
           key={node.id}
           detail={detail}
+          hostInfo={hostInfo.info}
           points={timeseriesQuery.data?.points ?? []}
           range={state.chartRange}
           onRangeChange={state.setChartRange}
@@ -310,6 +309,8 @@ export function NodeDetailPage() {
             }}
             onEdit={() => setEditOpen(true)}
             onDelete={() => state.setDeleteOpen(true)}
+            canRevokeCert={isOwner}
+            onRevokeCert={pkiRevoke.openDialog}
             canMutate={canMutate}
           />
         }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
-import { Button, EditIcon, Probe, Refresh, StatusBadge, Switch } from '@/common/ui';
+import { Button, Probe, Refresh, StatusBadge, Switch } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface NodeIPStatusCardProps {
@@ -15,7 +15,6 @@ export interface NodeIPStatusCardProps {
   syncDnsDisabledReason?: string;
   embedded?: boolean;
   onRunCheck: () => void;
-  onEditIp?: () => void;
   onApplyDetectedIp?: (syncDnsAfter: boolean) => void;
   canMutate?: boolean;
 }
@@ -31,7 +30,6 @@ export function NodeIPStatusCard({
   syncDnsDisabledReason,
   embedded = false,
   onRunCheck,
-  onEditIp,
   onApplyDetectedIp,
   canMutate = true,
 }: NodeIPStatusCardProps) {
@@ -165,17 +163,6 @@ export function NodeIPStatusCard({
             >
               {t('nodes.ipTab.runIpCheck')}
             </Button>
-            {onEditIp ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={<EditIcon size={14} />}
-                data-testid="node-edit-ip-btn"
-                onClick={onEditIp}
-              >
-                {t('nodes.ipTab.editIp')}
-              </Button>
-            ) : null}
           </div>
         ) : null}
       </div>

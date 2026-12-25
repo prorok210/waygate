@@ -1,26 +1,20 @@
 import { cn } from '@/common/cn';
-import { LIST_PAGE_SIZE_OPTIONS } from '@/common/listPaginationParams';
-import { PillLabel, Select, TextInput } from '@/common/ui';
-import type { SelectOption } from '@/common/ui';
+import { PillLabel, TextInput } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { UserStatusFilter } from '../hooks/useUsersPage';
 
 export interface UsersToolbarProps {
   searchText: string;
   statusFilter: UserStatusFilter;
-  pageSize: number;
   onSearchChange: (val: string) => void;
   onStatusFilterChange: (val: UserStatusFilter) => void;
-  onPageSizeChange: (nextSize: number) => void;
 }
 
 export function UsersToolbar({
   searchText,
   statusFilter,
-  pageSize,
   onSearchChange,
   onStatusFilterChange,
-  onPageSizeChange,
 }: UsersToolbarProps) {
   const { t } = useI18n();
 
@@ -29,11 +23,6 @@ export function UsersToolbar({
     { value: 'active', label: t('users.filterActive') },
     { value: 'disabled', label: t('users.filterDisabled') },
   ];
-
-  const pageSizeOptions: SelectOption[] = LIST_PAGE_SIZE_OPTIONS.map((size) => ({
-    value: String(size),
-    label: t('users.pageSizeOption', { count: size }),
-  }));
 
   return (
     <div className="flex w-full flex-wrap items-center justify-between gap-2.5">
@@ -46,18 +35,6 @@ export function UsersToolbar({
           placeholder={t('users.searchPlaceholder')}
           className="h-9 w-full text-[0.8125rem] md:h-9 md:text-[0.8125rem] sm:w-80"
           onChange={(e) => onSearchChange(e.target.value)}
-        />
-        <Select
-          size="sm"
-          aria-label={t('users.pageSizeLabel')}
-          name="users-page-size"
-          value={String(pageSize)}
-          options={pageSizeOptions}
-          className="w-full sm:w-32"
-          onValueChange={(next) => {
-            const parsed = Number.parseInt(next, 10);
-            if (Number.isFinite(parsed) && parsed > 0) onPageSizeChange(parsed);
-          }}
         />
       </div>
 

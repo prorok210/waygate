@@ -217,7 +217,7 @@ export function NodeCoreSetupView({
               </div>
 
               {canMutate ? (
-                <div className="flex min-h-9 flex-wrap items-center gap-2.5 border-t border-line-hairline pt-3.5">
+                <div className="flex min-h-8 flex-wrap items-center gap-2 border-t border-line-hairline pt-3.5">
                   {info.state !== 'not_installed' ? (
                     <>
                       <Link
@@ -225,7 +225,7 @@ export function NodeCoreSetupView({
                         params={{ id: String(node.id) }}
                         search={{ driver: card.type }}
                         data-testid={`activate-core-${card.type}`}
-                        className={getButtonClassName('primary', 'md')}
+                        className={getButtonClassName('primary', 'sm')}
                       >
                         <span>{card.configureLabel}</span>
                         <span aria-hidden="true">→</span>
@@ -234,20 +234,18 @@ export function NodeCoreSetupView({
                       {onInstall ? (
                         <Button
                           variant="secondary"
-                          size="md"
-                          leftIcon={<Download size={14} />}
+                          size="sm"
+                          leftIcon={<Download size={13} />}
                           data-testid={
                             card.type === 'singbox' ? 'open-singbox-install-btn' : 'open-xray-install-btn'
                           }
                           disabled={anyActivating || installActive || !node.enabled}
                           onClick={onInstall}
                         >
-                          {card.type === 'singbox'
-                            ? info.state === 'installed'
-                              ? t('nodes.coreInstall.upgradeReinstallSingbox')
-                              : t('nodes.coreInstall.installSingbox')
-                            : info.state === 'installed'
-                              ? t('nodes.coreInstall.upgradeReinstallXray')
+                          {info.state === 'installed'
+                            ? t('nodes.coreTab.updateReinstallShort')
+                            : card.type === 'singbox'
+                              ? t('nodes.coreInstall.installSingbox')
                               : t('nodes.coreInstall.installXray')}
                         </Button>
                       ) : null}
@@ -256,8 +254,8 @@ export function NodeCoreSetupView({
                     onRefreshNode ? (
                       <Button
                         variant="secondary"
-                        size="md"
-                        leftIcon={<Refresh size={14} />}
+                        size="sm"
+                        leftIcon={<Refresh size={13} />}
                         loading={refreshingNode}
                         disabled={!node.enabled}
                         onClick={onRefreshNode}

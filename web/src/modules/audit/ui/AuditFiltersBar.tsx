@@ -4,14 +4,12 @@ import type { SelectOption } from '@/common/ui';
 import { type I18nKey, useI18n } from '@/i18n';
 import {
   AUDIT_ACTION_GROUPS,
-  AUDIT_PAGE_SIZES,
   AUDIT_TARGET_KINDS,
   KNOWN_AUDIT_ACTIONS,
   KNOWN_AUDIT_TARGET_KINDS,
   collectExtraAuditValues,
-  parseAuditPageSize,
 } from '../model/auditFormat';
-import type { AuditActionGroupKey, AuditPageSize } from '../model/auditFormat';
+import type { AuditActionGroupKey } from '../model/auditFormat';
 
 const ACTION_GROUP_LABEL_KEY: Record<AuditActionGroupKey, I18nKey> = {
   nodes: 'audit.actionGroups.nodes',
@@ -27,7 +25,6 @@ export interface AuditFiltersBarProps {
   draftAction: string;
   draftTargetKind: string;
   draftTargetId: string;
-  pageSize: AuditPageSize;
   isFiltered?: boolean;
   observedActions?: readonly string[];
   observedTargetKinds?: readonly string[];
@@ -35,7 +32,6 @@ export interface AuditFiltersBarProps {
   onDraftActionChange: (value: string) => void;
   onDraftTargetKindChange: (value: string) => void;
   onDraftTargetIdChange: (value: string) => void;
-  onPageSizeChange: (nextSize: AuditPageSize) => void;
   onApply: (event: FormEvent<HTMLFormElement>) => void;
   onClear: () => void;
 }
@@ -45,7 +41,6 @@ export function AuditFiltersBar({
   draftAction,
   draftTargetKind,
   draftTargetId,
-  pageSize,
   isFiltered = false,
   observedActions = [],
   observedTargetKinds = [],
@@ -53,7 +48,6 @@ export function AuditFiltersBar({
   onDraftActionChange,
   onDraftTargetKindChange,
   onDraftTargetIdChange,
-  onPageSizeChange,
   onApply,
   onClear,
 }: AuditFiltersBarProps) {
@@ -77,11 +71,6 @@ export function AuditFiltersBar({
     ...AUDIT_TARGET_KINDS.map((kind) => ({ value: kind, label: kind })),
     ...extraTargetKinds.map((kind) => ({ value: kind, label: kind })),
   ];
-
-  const pageSizeOptions: SelectOption[] = AUDIT_PAGE_SIZES.map((size) => ({
-    value: String(size),
-    label: t('audit.perPageOption', { size }),
-  }));
 
   return (
     <form
@@ -173,22 +162,6 @@ export function AuditFiltersBar({
           onChange={(e) => onDraftTargetIdChange(e.target.value)}
           placeholder={t('audit.placeholderTargetId')}
           className="h-9 text-[0.8125rem] md:h-9 md:text-[0.8125rem]"
-        />
-      </div>
-
-      <div className="w-full sm:w-36">
-        <label htmlFor="audit-filter-page-size" className="sr-only">
-          {t('audit.filterPageSize')}
-        </label>
-        <Select
-          id="audit-filter-page-size"
-          size="sm"
-          name="page_size"
-          aria-label={t('audit.filterPageSize')}
-          value={String(pageSize)}
-          options={pageSizeOptions}
-          onValueChange={(next) => onPageSizeChange(parseAuditPageSize(next))}
-          className="h-9 text-[0.8125rem]"
         />
       </div>
 

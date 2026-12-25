@@ -129,6 +129,8 @@ export function UsersPage() {
             key: 'actions',
             header: t('users.columns.actions'),
             align: 'right' as const,
+            stickyLast: true,
+            className: 'w-[1%] whitespace-nowrap pl-2 last:pr-3',
             renderCell: (user: Schemas['UserDTO']) => (
               <UserRowActions
                 user={user}
@@ -147,10 +149,8 @@ export function UsersPage() {
     <UsersToolbar
       searchText={page.searchText}
       statusFilter={page.statusFilter}
-      pageSize={page.pageSize}
       onSearchChange={page.setSearch}
       onStatusFilterChange={page.setStatusFilter}
-      onPageSizeChange={page.setPageSize}
     />
   );
 

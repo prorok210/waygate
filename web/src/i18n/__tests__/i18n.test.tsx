@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ConfirmDialog, DataTable, Dialog, Drawer, FormField, TextInput, useToast } from '@/common/ui';
@@ -206,6 +206,7 @@ describe('i18n', () => {
     expect(screen.getByText('Показано 1–1 из 1')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Назад' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Далее' })).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole('img'), { key: 'End' });
     expect(screen.getByTestId('telemetry-chart-tooltip')).toHaveTextContent(/Пик/);
     expect(screen.getByTestId('telemetry-chart-tooltip')).toHaveTextContent(/к сред\./);
   });

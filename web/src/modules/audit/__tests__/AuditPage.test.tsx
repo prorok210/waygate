@@ -103,15 +103,14 @@ describe('AuditPage (S14)', () => {
     expect(screen.getByRole('button', { name: 'Next' })).toBeDisabled();
   });
 
-  it('offers only 50/100/250 page sizes (never 500), demotes Apply Filters to Secondary, and resets page to 0 when filters change', async () => {
+  it('demotes Apply Filters to Secondary, omits page-size dropdown, and resets page to 0 when filters change', async () => {
     const user = userEvent.setup({ delay: null });
     const listSpy = vi.spyOn(auditApi, 'list').mockResolvedValue({ items: makeAuditEntries(51, 1) });
 
     renderAuditPage('/audit?limit=50&offset=100');
     await screen.findByText(/Showing entries 101–150 \(Page 3\)/);
 
-    const pageSizeOptions = await getRadixSelectOptions(user, screen.getByLabelText('Page Size'));
-    expect(pageSizeOptions.map((o) => o.value)).toEqual(['50', '100', '250']);
+    expect(screen.queryByLabelText('Page Size')).not.toBeInTheDocument();
 
     const applyBtn = screen.getByRole('button', { name: 'Apply Filters' });
     expect(applyBtn).toHaveAttribute('data-variant', 'secondary');
@@ -237,23 +236,7 @@ describe('AuditPage (S14)', () => {
 
     await user.click(screen.getByRole('button', { name: 'Next' }));
     expect(await screen.findByText(/Showing entries 51–100 \(Page 2\)/)).toBeInTheDocument();
-    const callsBeforeResize = listSpy.mock.calls.length;
-
-    await selectRadixOption(user, screen.getByLabelText('Page Size'), '100');
-    await waitFor(() => {
-      expect(listSpy).toHaveBeenLastCalledWith(
-        {
-          actor: undefined,
-          action: undefined,
-          target_kind: undefined,
-          target_id: undefined,
-          limit: 101,
-          offset: 0,
-        },
-        expect.anything(),
-      );
-    });
-    expect(listSpy).toHaveBeenCalledTimes(callsBeforeResize + 1);
+    expect(listSpy).toHaveBeenCalledTimes(3);
   });
 
   it('renders compact always-visible AuditFiltersBar with structured Action & Target Kind Selects, zero raw selects, and conditional ghost Clear', async () => {
@@ -268,7 +251,7 @@ describe('AuditPage (S14)', () => {
     expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
     expect(screen.getByRole('combobox', { name: 'Action' })).toHaveTextContent('All actions');
     expect(screen.getByRole('combobox', { name: 'Target Kind' })).toHaveTextContent('All target kinds');
-    expect(screen.getByRole('combobox', { name: 'Page Size' })).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Page Size' })).not.toBeInTheDocument();
 
     const targetKindOptions = await getRadixSelectOptions(user, screen.getByLabelText('Target Kind'));
     expect(targetKindOptions[0]).toMatchObject({ value: '', text: 'All target kinds' });

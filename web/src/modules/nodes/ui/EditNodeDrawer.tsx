@@ -170,27 +170,30 @@ function EditNodeDrawerBody({ open, onOpenChange, node }: EditNodeDrawerProps) {
             />
           </FormField>
 
-          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
-            <FormField id="edit-node-ipv4" label={t('nodes.addDrawer.publicIpv4')}>
-              <TextInput
-                id="edit-node-ipv4"
-                monospace
-                disabled={form.isSaving}
-                placeholder="198.51.100.11"
-                value={fields.publicIpv4}
-                onChange={(e) => fields.setPublicIpv4(e.target.value)}
-              />
-            </FormField>
-            <FormField id="edit-node-ipv6" label={t('nodes.addDrawer.publicIpv6')}>
-              <TextInput
-                id="edit-node-ipv6"
-                monospace
-                disabled={form.isSaving}
-                placeholder="2001:db8::11"
-                value={fields.publicIpv6}
-                onChange={(e) => fields.setPublicIpv6(e.target.value)}
-              />
-            </FormField>
+          <div className="flex flex-col gap-1.5">
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2">
+              <FormField id="edit-node-ipv4" label={t('nodes.addDrawer.publicIpv4')}>
+                <TextInput
+                  id="edit-node-ipv4"
+                  monospace
+                  disabled={form.isSaving}
+                  placeholder="198.51.100.11"
+                  value={fields.publicIpv4}
+                  onChange={(e) => fields.setPublicIpv4(e.target.value)}
+                />
+              </FormField>
+              <FormField id="edit-node-ipv6" label={t('nodes.addDrawer.publicIpv6')}>
+                <TextInput
+                  id="edit-node-ipv6"
+                  monospace
+                  disabled={form.isSaving}
+                  placeholder="2001:db8::11"
+                  value={fields.publicIpv6}
+                  onChange={(e) => fields.setPublicIpv6(e.target.value)}
+                />
+              </FormField>
+            </div>
+            <p className="type-meta text-fg-muted">{t('nodes.addDrawer.publicIpManualHelper')}</p>
           </div>
 
           <div className="flex items-center justify-between gap-3 rounded-md border border-line-hairline bg-input/60 px-3.5 py-2.5">

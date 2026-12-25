@@ -1,4 +1,4 @@
-import { expect, fn, screen } from 'storybook/test';
+import { expect, fn } from 'storybook/test';
 import preview from '../../../../.storybook/preview';
 import { UsersToolbar } from './UsersToolbar';
 
@@ -8,10 +8,8 @@ const meta = preview.meta({
   args: {
     searchText: '',
     statusFilter: '',
-    pageSize: 25,
     onSearchChange: fn(),
     onStatusFilterChange: fn(),
-    onPageSizeChange: fn(),
   },
 });
 
@@ -22,10 +20,6 @@ export const Default = meta.story({
 
     await userEvent.click(canvas.getByRole('button', { name: /^Disabled$/ }));
     await expect(args.onStatusFilterChange).toHaveBeenCalledWith('disabled');
-
-    await userEvent.click(canvas.getByRole('combobox', { name: 'Users per page' }));
-    await userEvent.click(await screen.findByRole('option', { name: '50 / page' }));
-    await expect(args.onPageSizeChange).toHaveBeenCalledWith(50);
   },
 });
 
@@ -33,7 +27,6 @@ export const ActiveFilterAndLongQuery = meta.story({
   args: {
     searchText: 'engineering-corporate-user-long-display-name-filter@example.com',
     statusFilter: 'active',
-    pageSize: 100,
   },
 });
 
@@ -48,7 +41,6 @@ export const RussianLocale = meta.story({
     locale: 'ru',
   },
   play: async ({ canvasElement }) => {
-    await expect(canvasElement.textContent).toContain('25 / стр.');
     await expect(canvasElement.textContent).toContain('Активные');
   },
 });

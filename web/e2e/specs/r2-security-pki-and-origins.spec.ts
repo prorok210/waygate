@@ -106,7 +106,8 @@ test.describe('R2 Security: Offline PKI Revoke UI, RBAC & Allowlisted Custom API
     await page.context().clearCookies();
     await page.context().addCookies(opApi.toPlaywrightCookies());
     await page.goto(`${isolated.baseURL}/nodes/${enrolled!.id}`);
-    await expect(page.getByTestId('node-cert-meta')).toContainText(serialHex);
+    await expect(page.getByTestId('node-cert-meta')).toContainText(serialHex.slice(0, 12));
+    await expect(page.getByTestId('node-cert-meta')).toHaveAttribute('title', new RegExp(serialHex));
     await expect(page.getByTestId('node-revoke-cert-btn')).toHaveCount(0);
 
     // 4. Fresh un-stepped-up Owner session sees Revoke certificate -> confirms -> Step-Up -> Re-enroll join command.
@@ -116,7 +117,8 @@ test.describe('R2 Security: Offline PKI Revoke UI, RBAC & Allowlisted Custom API
     await page.context().addCookies(freshOwnerApi.toPlaywrightCookies());
     await page.goto(`${isolated.baseURL}/nodes/${enrolled!.id}`);
 
-    await expect(page.getByTestId('node-cert-meta')).toContainText(serialHex);
+    await expect(page.getByTestId('node-cert-meta')).toContainText(serialHex.slice(0, 12));
+    await expect(page.getByTestId('node-cert-meta')).toHaveAttribute('title', new RegExp(serialHex));
     await page.getByTestId('node-revoke-cert-btn').click();
 
     const revokeDialog = page.getByRole('dialog');

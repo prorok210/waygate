@@ -54,7 +54,7 @@ describe('TelemetryChart & telemetryMath', () => {
     expect(xTicks[0]).not.toBe(xTicks[xTicks.length - 1]);
   });
 
-  it('supports range switcher, legend toggles (never hiding both), keyboard scrub, and Table View', async () => {
+  it('supports range switcher and keyboard scrub with floating tooltip (no Table View or legend toggles)', async () => {
     const user = userEvent.setup({ delay: null });
     const onRangeChange = vi.fn();
 
@@ -79,26 +79,15 @@ describe('TelemetryChart & telemetryMath', () => {
     // Both SVG area curves initially render
     expect(container.querySelector('.telemetry-primary-area .telemetry-area-curve')).not.toBeNull();
     expect(container.querySelector('.telemetry-secondary-area .telemetry-area-curve')).not.toBeNull();
-
-    // Legend toggle secondary off, primary remains locked on
-    const txLegend = screen.getByRole('button', { name: 'TX' });
-    const rxLegend = screen.getByRole('button', { name: 'RX' });
-    await user.click(txLegend);
-    expect(txLegend).toHaveAttribute('aria-pressed', 'false');
-    expect(container.querySelector('.telemetry-secondary-area')).toBeNull();
-
-    await user.click(rxLegend);
-    expect(rxLegend).toHaveAttribute('aria-pressed', 'true');
-    expect(container.querySelector('.telemetry-primary-area .telemetry-area-curve')).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Table View' })).not.toBeInTheDocument();
 
     // Keyboard scrubbing on accessible role="img" container (without nested tabbable elements)
     const chartImg = screen.getByRole('img');
     expect(chartImg.querySelectorAll('[tabindex="0"]')).toHaveLength(0);
-
-    const tooltip = screen.getByTestId('telemetry-chart-tooltip');
-    expect(tooltip).toHaveTextContent('17:30 UTC · Peak');
+    expect(screen.queryByTestId('telemetry-chart-tooltip')).not.toBeInTheDocument();
 
     fireEvent.keyDown(chartImg, { key: 'Home' });
+    const tooltip = screen.getByTestId('telemetry-chart-tooltip');
     expect(within(tooltip).getByText('17:00 UTC')).toBeInTheDocument();
     expect(within(tooltip).getByText('72.0 Mbps')).toBeInTheDocument();
 
@@ -109,28 +98,18 @@ describe('TelemetryChart & telemetryMath', () => {
     fireEvent.keyDown(chartImg, { key: 'End' });
     expect(within(tooltip).getByText('17:45 UTC')).toBeInTheDocument();
 
-    // Table View toggle (scrollable region is keyboard-focusable for axe-core compliance)
-    await user.click(screen.getByRole('button', { name: 'Table View' }));
-    const telemetryTable = screen.getByRole('table');
-    expect(telemetryTable).toBeInTheDocument();
-    expect(telemetryTable.parentElement).toHaveAttribute('tabindex', '0');
-    expect(screen.getByRole('columnheader', { name: 'vs Window avg' })).toBeInTheDocument();
-    expect(screen.getByText('162.0 Mbps')).toBeInTheDocument();
-    // Delta column renders real unit differences instead of %
-    expect(screen.getByText('+48.0 Mbps')).toBeInTheDocument();
-
-    await user.click(screen.getByRole('button', { name: 'Chart View' }));
-    expect(screen.getByRole('img')).toBeInTheDocument();
+    fireEvent.keyDown(chartImg, { key: 'Escape' });
+    expect(screen.queryByTestId('telemetry-chart-tooltip')).not.toBeInTheDocument();
   });
 
-  it('tracks pointer continuously across intermediate timestamps without jumping the readout card', () => {
+  it('tracks pointer continuously across intermediate timestamps and cursor Y in a floating tooltip', () => {
     const smoothPoints: TelemetrySeriesPoint[] = [
       { ts: 1733072400, primary: 100, secondary: 50, total: 4096 },
       { ts: 1733072700, primary: 200, secondary: 100, total: 4096 },
       { ts: 1733073000, primary: 140, secondary: 80, total: 4096 },
     ];
 
-    const { container } = render(
+    render(
       <TestMemoryRouter>
         <TelemetryChart
           title="Smooth Scrubbing"
@@ -144,12 +123,7 @@ describe('TelemetryChart & telemetryMath', () => {
       </TestMemoryRouter>,
     );
 
-    const tooltip = screen.getByTestId('telemetry-chart-tooltip');
-    // Peak initially active in stable readout slot with unit delta (never % vs avg) and total capacity
-    expect(tooltip).toHaveTextContent('17:05 UTC · Peak');
-    expect(tooltip).toHaveTextContent('200 Mbps');
-    expect(tooltip).toHaveTextContent('/ 4096 MiB');
-    expect(tooltip).not.toHaveTextContent('% vs avg');
+    expect(screen.queryByTestId('telemetry-chart-tooltip')).not.toBeInTheDocument();
 
     const plotHost = screen.getByTestId('telemetry-plot-surface');
     vi.spyOn(plotHost, 'getBoundingClientRect').mockReturnValue({
@@ -167,19 +141,19 @@ describe('TelemetryChart & telemetryMath', () => {
     // Plot area with default yAxisWidth=48, margin.right=16 => plotLeft=48, plotWidth=576.
     // Pointer at 25% of plot width (48 + 0.25 * 576 = 192) => halfway between 17:00 and 17:05 (17:02:30 -> 17:02 UTC)
     fireEvent.pointerMove(plotHost, { clientX: 192, clientY: 110 });
-    expect(screen.getByTestId('telemetry-chart-tooltip')).toBe(tooltip);
+    const tooltip = screen.getByTestId('telemetry-chart-tooltip');
     expect(tooltip).toHaveTextContent('17:02 UTC');
+    expect(tooltip).toHaveTextContent('/ 4096 MiB');
+    expect(tooltip).not.toHaveTextContent('% vs avg');
     const matchMid = tooltip.textContent?.match(/(\d+) Mbps/);
     expect(matchMid).not.toBeNull();
     const interpolatedVal = Number(matchMid![1]);
     expect(interpolatedVal).toBeGreaterThan(100);
     expect(interpolatedVal).toBeLessThan(200);
 
-    // Leaving pointer restores peak readout smoothly in the exact same DOM node
+    // Leaving pointer hides floating tooltip cleanly
     fireEvent.pointerLeave(plotHost);
-    expect(screen.getByTestId('telemetry-chart-tooltip')).toBe(tooltip);
-    expect(tooltip).toHaveTextContent('17:05 UTC · Peak');
-    expect(container.querySelectorAll('[data-testid="telemetry-chart-tooltip"]')).toHaveLength(1);
+    expect(screen.queryByTestId('telemetry-chart-tooltip')).not.toBeInTheDocument();
   });
 
   it('breaks the curve at data gaps and displays No sample when scrubbing inside a gap', () => {
@@ -254,10 +228,6 @@ describe('TelemetryChart & telemetryMath', () => {
     fireEvent.keyDown(screen.getByRole('img'), { key: 'Home' });
     fireEvent.keyDown(screen.getByRole('img'), { key: 'ArrowRight' });
     expect(screen.getByTestId('telemetry-chart-tooltip')).toHaveTextContent('25.0');
-
-    // Hiding the TX series keeps the anchored readout mounted with No sample rather than collapsing it
-    fireEvent.click(screen.getByRole('button', { name: 'TX' }));
-    expect(screen.getByTestId('telemetry-chart-tooltip')).toHaveTextContent('No sample');
   });
 
   it('computes honest stats and formats timestamps per range', () => {
@@ -392,13 +362,10 @@ describe('TelemetryChart & telemetryMath', () => {
     const avgRect = screen.getByTestId('telemetry-chart-average').querySelector('rect');
     expect(avgRect).toHaveAttribute('rx', '4');
     expect(avgRect).toHaveAttribute('stroke', 'none');
-
-    const tooltip = screen.getByTestId('telemetry-chart-tooltip');
-    expect(tooltip.className).not.toContain('shadow-overlay');
     expect(container.querySelector('section')?.className).toContain('p-3.5');
   });
 
-  it('renders variant="clean" with minimal header, muted average line, and working chart/table toggle', () => {
+  it('renders variant="clean" with minimal single-row header and floating tooltip on hover', () => {
     render(
       <TestMemoryRouter>
         <TelemetryChart
@@ -409,7 +376,6 @@ describe('TelemetryChart & telemetryMath', () => {
           primaryLabel="CPU %"
           headlineValue="24.5"
           headlineUnit="%"
-          tableToggleLabels={{ showTable: 'View Data Table', showChart: 'View Chart' }}
         />
       </TestMemoryRouter>,
     );
@@ -418,13 +384,7 @@ describe('TelemetryChart & telemetryMath', () => {
     expect(screen.getByTestId('telemetry-plot-surface')).toBeInTheDocument();
     expect(screen.queryByTestId('telemetry-chart-average')).not.toBeInTheDocument();
     expect(screen.queryByRole('radiogroup', { name: /time range/i })).not.toBeInTheDocument();
-
-    const toggle = screen.getByRole('button', { name: 'View Data Table' });
-    fireEvent.click(toggle);
-    expect(screen.getByRole('table')).toBeInTheDocument();
-    const chartBtn = screen.getByRole('button', { name: 'View Chart' });
-    expect(chartBtn).toBeInTheDocument();
-    expect(chartBtn).not.toHaveAttribute('aria-pressed');
+    expect(screen.queryByRole('button', { name: /table/i })).not.toBeInTheDocument();
   });
 
   it('caches getBoundingClientRect across pointermove events and throttles rapid moves via requestAnimationFrame', () => {

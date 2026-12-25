@@ -107,7 +107,8 @@ describe('Mirrors UI flows (MSW)', () => {
     expect(within(createdRow!).getByText('Provisioning')).toBeInTheDocument();
 
     // Click table row directly to edit existing custom_pem row (#1): can toggle Replace TLS cert on and back off
-    await user.click(within(table).getByText('https://sub-fi.example.com'));
+    const customPemRow = within(table).getByText('https://sub-fi.example.com').closest('tr')!;
+    await user.click(customPemRow);
     expect(
       await screen.findByText('Existing encrypted certificate & private key are stored on server.'),
     ).toBeInTheDocument();
@@ -154,7 +155,8 @@ describe('Mirrors UI flows (MSW)', () => {
     const table = await screen.findByRole('table');
 
     // Click row #2 (ACME DNS-01) -> Renew TLS is available inside the Edit Drawer
-    await user.click(within(table).getByText('https://backup-fi.example.com'));
+    const acmeRow = within(table).getByText('https://backup-fi.example.com').closest('tr')!;
+    await user.click(acmeRow);
     await user.click(await screen.findByTestId('mirror-drawer-renew-tls'));
     expect(await screen.findByText(/TLS certificate renewal completed/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -219,18 +221,18 @@ describe('Mirrors UI flows (MSW)', () => {
     // Node 1 (xray + exit_sni_mux=true) auto-selects dedicated_port on :2096 (avoids :443 and direct_port :8443)
     expect(screen.getByLabelText(/HTTPS Port/i)).toHaveValue(2096);
     expect(screen.getByLabelText(/HTTPS Port/i)).not.toBeDisabled();
-    expect(screen.getByRole('combobox', { name: /Listen Mode/i })).toHaveTextContent(/Dedicated Port/i);
+    expect(screen.getByRole('combobox', { name: /Listen Mode/i })).toHaveTextContent(/Dedicated/i);
 
     // Switch to HAProxy node -> auto-switches to haproxy_sni on locked :443 and stays clean
     await selectRadixOption(user, screen.getByRole('combobox', { name: /Target Node/i }), '2');
-    expect(screen.getByRole('combobox', { name: /Listen Mode/i })).toHaveTextContent(/HAProxy SNI/i);
+    expect(screen.getByRole('combobox', { name: /Listen Mode/i })).toHaveTextContent(/Shared/i);
     expect(screen.getByLabelText(/HTTPS Port/i)).toHaveValue(443);
     expect(screen.getByLabelText(/HTTPS Port/i)).toBeDisabled();
     expect(screen.queryByTestId('mirror-preflight-result')).not.toBeInTheDocument();
 
     // Switch to Xray node without exit_sni_mux -> auto-switches to dedicated_port:8443; entering :443 flags Xray port collision without CAP_NET_BIND_SERVICE drop-in
     await selectRadixOption(user, screen.getByRole('combobox', { name: /Target Node/i }), '3');
-    expect(screen.getByRole('combobox', { name: /Listen Mode/i })).toHaveTextContent(/Dedicated Port/i);
+    expect(screen.getByRole('combobox', { name: /Listen Mode/i })).toHaveTextContent(/Dedicated/i);
     const portInput = screen.getByLabelText(/HTTPS Port/i);
     expect(portInput).toHaveValue(8443);
     await user.clear(portInput);
@@ -434,7 +436,6 @@ describe('Mirrors UI flows (MSW)', () => {
     });
     expect(await within(table).findByText('Error')).toBeInTheDocument();
     expect(within(table).getByText('ACME: dns-01 TXT propagation timed out')).toBeInTheDocument();
-    expect(within(table).getByText('dns-01 TXT propagation timed out')).toBeInTheDocument();
   });
 
   it('pluralizes NodeMirrorIndicator aria-label by total mirrors in EN and RU', () => {
