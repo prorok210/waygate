@@ -2562,6 +2562,92 @@ paths:
         "500":
           $ref: "#/components/responses/InternalError"
 
+  /api/v1/users/{id}/ip-history:
+    get:
+      tags: [Users]
+      operationId: listUserIPHistory
+      summary: List persisted client IP history across a user's subscriptions
+      description: >-
+        Returns paginated client IP history entries observed across all subscriptions owned by the user, ordered by most recently seen first. Requires `viewer+` (PAT scope: `read:users`).
+      security:
+        - sessionCookie: []
+        - apiTokenBearer: []
+      parameters:
+        - $ref: "#/components/parameters/UserId"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Paginated IP history entries across the user's subscriptions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionIPHistoryListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v1/subscriptions/{id}/ip-history:
+    get:
+      tags: [Subscriptions]
+      operationId: listSubscriptionIPHistory
+      summary: List persisted client IP history for a subscription
+      description: >-
+        Returns paginated client IP history entries observed for a subscription, ordered by most recently seen first. Requires `viewer+` (PAT scope: `read:subscriptions`).
+      security:
+        - sessionCookie: []
+        - apiTokenBearer: []
+      parameters:
+        - $ref: "#/components/parameters/SubscriptionId"
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: offset
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: Paginated IP history entries for the subscription.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubscriptionIPHistoryListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
   /api/v1/subscriptions/{id}/devices:
     get:
       tags: [Subscriptions]
@@ -8648,6 +8734,13 @@ components:
           nullable: true
           description: Latest active client IP observed across the user's active subscriptions, omitted when offline.
           example: "198.51.100.72"
+        online_ips:
+          type: array
+          nullable: true
+          description: Active client IPs observed across the user's active subscriptions ordered most-recent first, omitted when offline.
+          items:
+            type: string
+          example: ["198.51.100.72", "203.0.113.44"]
         created_at:
           type: string
           format: date-time
@@ -8802,6 +8895,13 @@ components:
           nullable: true
           description: Latest active client IP observed for this subscription's Xray email, omitted when offline.
           example: "198.51.100.72"
+        online_ips:
+          type: array
+          nullable: true
+          description: Active client IPs observed for this subscription ordered most-recent first, omitted when offline.
+          items:
+            type: string
+          example: ["198.51.100.72", "203.0.113.44"]
         note:
           type: string
           example: ""
@@ -13589,6 +13689,52 @@ components:
           minimum: 0
         hwid_mode:
           $ref: "#/components/schemas/HWIDMode"
+
+    SubscriptionIPHistoryEntryDTO:
+      type: object
+      required: [id, subscription_id, subscription_name, ip, first_seen_at, last_seen_at, seen_count, online]
+      properties:
+        id:
+          type: integer
+          format: int64
+        subscription_id:
+          type: integer
+          format: int64
+        subscription_name:
+          type: string
+        ip:
+          type: string
+          example: "198.51.100.72"
+        last_node_id:
+          type: integer
+          format: int64
+          nullable: true
+        last_node_name:
+          type: string
+        first_seen_at:
+          type: string
+          format: date-time
+        last_seen_at:
+          type: string
+          format: date-time
+        seen_count:
+          type: integer
+          format: int64
+          minimum: 1
+        online:
+          type: boolean
+
+    SubscriptionIPHistoryListResponse:
+      type: object
+      required: [items, total]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SubscriptionIPHistoryEntryDTO"
+        total:
+          type: integer
+          minimum: 0
 
     SearchNodeDTO:
       type: object

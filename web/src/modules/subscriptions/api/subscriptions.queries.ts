@@ -1,10 +1,10 @@
 import { queryOptions } from '@tanstack/react-query';
 import { openapiClient, triStatePatch, unwrapOpenApi } from '@/api/client';
 import type { RequestOptions } from '@/api/client';
-import { subscriptionsKeys, type SubscriptionsListParams } from '@/api/queryKeys';
+import { subscriptionsKeys, type IPHistoryListParams, type SubscriptionsListParams } from '@/api/queryKeys';
 import type { Schemas } from '@/api/types';
 
-export { subscriptionsKeys, type SubscriptionsListParams };
+export { subscriptionsKeys, type IPHistoryListParams, type SubscriptionsListParams };
 
 export const subscriptionsApi = {
   list: (params?: SubscriptionsListParams, options?: RequestOptions) =>
@@ -49,6 +49,16 @@ export const subscriptionsApi = {
       openapiClient.GET('/api/v1/subscriptions/{id}/subscription', {
         ...options,
         params: { path: { id } },
+      }),
+    ),
+  ipHistory: (id: number, params?: IPHistoryListParams, options?: RequestOptions) =>
+    unwrapOpenApi(
+      openapiClient.GET('/api/v1/subscriptions/{id}/ip-history', {
+        ...options,
+        params: {
+          path: { id },
+          query: params,
+        },
       }),
     ),
 };

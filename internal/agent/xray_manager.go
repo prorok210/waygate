@@ -677,10 +677,11 @@ func (m *XrayManager) CollectTraffic(ctx context.Context) (TrafficMetrics, error
 	}
 
 	snap := tracker.Prepare(totals)
-	onlineIPs := collectXrayOnlineIPs(ctx, grpcClient, syncer, totals)
+	onlineIPs, onlineIPErr := collectXrayOnlineIPs(ctx, grpcClient, syncer, totals)
 	return TrafficMetrics{
 		UserTraffic:      snap.Deltas,
 		UserOnlineIPs:    onlineIPs,
+		OnlineIPError:    onlineIPErr,
 		TrafficStatsMode: proto.TrafficStatsModeV2RayAPI,
 		Commit: func() {
 			tracker.Commit(snap)
@@ -727,13 +728,14 @@ func (m *XrayManager) CollectCumulativeTraffic(ctx context.Context) (CumulativeT
 		return CumulativeTrafficMetrics{}, nil
 	}
 
-	onlineIPs := collectXrayOnlineIPs(ctx, grpcClient, syncer, totals)
+	onlineIPs, onlineIPErr := collectXrayOnlineIPs(ctx, grpcClient, syncer, totals)
 	return CumulativeTrafficMetrics{
 		Supported:         true,
 		CoreInstanceID:    instanceID,
 		TrafficStatsMode:  proto.TrafficStatsModeV2RayAPI,
 		UserTrafficTotals: totals,
 		UserOnlineIPs:     onlineIPs,
+		OnlineIPError:     onlineIPErr,
 	}, nil
 }
 
@@ -795,10 +797,10 @@ func collectXrayOnlineIPs(
 	grpcClient GRPCClient,
 	syncer *UserSyncer,
 	totals []proto.UserTrafficDelta,
-) []proto.UserOnlineIP {
+) ([]proto.UserOnlineIP, error) {
 	querier, ok := grpcClient.(OnlineIPQuerier)
 	if !ok {
-		return nil
+		return nil, nil
 	}
 	candidates := make([]string, 0, len(totals))
 	for _, item := range totals {
@@ -814,10 +816,7 @@ func collectXrayOnlineIPs(
 		}
 	}
 	onlineIPs, err := querier.QueryUserOnlineIPs(ctx, candidates)
-	if err != nil {
-		return nil
-	}
-	return onlineIPs
+	return onlineIPs, err
 }
 
 type xrayConfigEnvelope struct {

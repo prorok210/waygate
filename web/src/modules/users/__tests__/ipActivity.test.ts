@@ -61,7 +61,17 @@ describe('users ipActivity helpers', () => {
     ]);
   });
 
-  it('falls back to user.connected_ip when subscription-level IPs are absent and returns empty when offline', () => {
+  it('falls back to user.online_ips and user.connected_ip when subscription-level IPs are absent and returns empty when offline', () => {
+    expect(
+      buildUserIpActivity(
+        { id: 10, connected_ip: '192.0.2.84', online_ips: ['192.0.2.84', '198.51.100.12'] },
+        [],
+      ),
+    ).toEqual([
+      { ip: '192.0.2.84', subscriptionId: null, subscriptionName: null, subscriptionStatus: null },
+      { ip: '198.51.100.12', subscriptionId: null, subscriptionName: null, subscriptionStatus: null },
+    ]);
+
     expect(buildUserIpActivity({ id: 10, connected_ip: '192.0.2.84' }, [])).toEqual([
       { ip: '192.0.2.84', subscriptionId: null, subscriptionName: null, subscriptionStatus: null },
     ]);

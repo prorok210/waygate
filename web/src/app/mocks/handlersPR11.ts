@@ -17,6 +17,56 @@ let devicesState: Record<number, Schemas['SubscriptionDeviceDTO'][]> =
   structuredClone(MOCK_SUBSCRIPTION_DEVICES);
 let nextGroupId = 10;
 
+function parseMockIpHistoryPagination(requestUrl: string): { limit: number; offset: number } {
+  const url = new URL(requestUrl);
+  const limit = Math.min(200, Math.max(1, Number.parseInt(url.searchParams.get('limit') ?? '50', 10) || 50));
+  const offset = Math.max(0, Number.parseInt(url.searchParams.get('offset') ?? '0', 10) || 0);
+  return { limit, offset };
+}
+
+const MOCK_IP_HISTORY_BY_SUB: Record<number, Schemas['SubscriptionIPHistoryEntryDTO'][]> = {
+  1: [
+    {
+      id: 101,
+      subscription_id: 1,
+      subscription_name: 'macbook-pro',
+      ip: '198.51.100.42',
+      last_node_id: 1,
+      last_node_name: 'eu-relay-01',
+      first_seen_at: '2026-11-28T08:15:00Z',
+      last_seen_at: STORY_NOW,
+      seen_count: 18,
+      online: true,
+    },
+    {
+      id: 102,
+      subscription_id: 1,
+      subscription_name: 'macbook-pro',
+      ip: '2001:db8::42',
+      last_node_id: 2,
+      last_node_name: 'de-exit-01',
+      first_seen_at: '2026-11-25T11:30:00Z',
+      last_seen_at: '2026-12-01T19:45:00Z',
+      seen_count: 4,
+      online: false,
+    },
+  ],
+  2: [
+    {
+      id: 201,
+      subscription_id: 2,
+      subscription_name: 'iphone-16',
+      ip: '192.0.2.10',
+      last_node_id: 1,
+      last_node_name: 'eu-relay-01',
+      first_seen_at: '2026-11-29T07:00:00Z',
+      last_seen_at: STORY_NOW,
+      seen_count: 6,
+      online: true,
+    },
+  ],
+};
+
 export function resetMockPR11Store() {
   accessGroupsState = structuredClone(MOCK_ACCESS_GROUPS);
   devicesState = structuredClone(MOCK_SUBSCRIPTION_DEVICES);
@@ -104,6 +154,25 @@ export const pr11Handlers = [
       updated_count: ids.length,
       subscription_ids: ids,
     });
+  }),
+  http.get('/api/v1/subscriptions/:id/ip-history', ({ params, request }) => {
+    const id = parseMockId(params.id);
+    const sub = MOCK_SUBSCRIPTIONS.find((s) => s.id === id);
+    if (!sub) return mockNotFound('subscription');
+    const { limit, offset } = parseMockIpHistoryPagination(request.url);
+    const all = MOCK_IP_HISTORY_BY_SUB[id] ?? [];
+    return HttpResponse.json({ items: all.slice(offset, offset + limit), total: all.length });
+  }),
+  http.get('/api/v1/users/:id/ip-history', ({ params, request }) => {
+    const id = parseMockId(params.id);
+    const user = MOCK_USERS.find((u) => u.id === id);
+    if (!user) return mockNotFound('user');
+    const { limit, offset } = parseMockIpHistoryPagination(request.url);
+    const subIds = new Set(MOCK_SUBSCRIPTIONS.filter((s) => s.user_id === id).map((s) => s.id));
+    const all = Object.entries(MOCK_IP_HISTORY_BY_SUB)
+      .filter(([subId]) => subIds.has(Number(subId)))
+      .flatMap(([, entries]) => entries);
+    return HttpResponse.json({ items: all.slice(offset, offset + limit), total: all.length });
   }),
   http.get('/api/v1/subscriptions/:id/devices', ({ params }) => {
     const id = parseMockId(params.id);

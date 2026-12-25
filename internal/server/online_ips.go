@@ -1,8 +1,9 @@
 package server
 
 import (
-	"maps"
 	"net/netip"
+	"slices"
+	"sort"
 	"strings"
 	"sync"
 
@@ -10,43 +11,50 @@ import (
 	"github.com/prorok210/waygate/internal/topology"
 )
 
-type observedOnlineIP struct {
-	ip       string
-	lastSeen int64
+const maxTrackedOnlineIPsPerSub = 16
+
+// ObservedOnlineIP represents one active client IP and its latest Unix timestamp.
+type ObservedOnlineIP struct {
+	IP       string
+	LastSeen int64
 }
 
-// ConnectedIPTracker maintains a thread-safe in-memory index of the latest active
-// client IP observed per subscription xray_email across all cluster nodes.
+// ConnectedIPTracker maintains a thread-safe in-memory index of the active
+// client IPs observed per subscription xray_email across all cluster nodes.
 type ConnectedIPTracker struct {
 	mu      sync.RWMutex
-	byEmail map[string]string
+	byEmail map[string][]ObservedOnlineIP
 }
 
 // NewConnectedIPTracker constructs an empty ConnectedIPTracker.
 func NewConnectedIPTracker() *ConnectedIPTracker {
 	return &ConnectedIPTracker{
-		byEmail: make(map[string]string),
+		byEmail: make(map[string][]ObservedOnlineIP),
 	}
 }
 
 // UpdateFromSnapshots replaces the current live online-IP index from the latest
 // metrics polling cycle across all enabled nodes. Nodes that are unreachable or have
-// Xray stopped contribute no entries, so disconnected subscriptions clear automatically.
+// their core stopped contribute no entries, so disconnected subscriptions clear automatically.
 func (t *ConnectedIPTracker) UpdateFromSnapshots(snapshots []metrics.NodeSnapshot, nowUnix int64) {
 	if t == nil {
 		return
 	}
-	best := make(map[string]observedOnlineIP)
+	byEmailIP := make(map[string]map[string]int64)
 	for _, snap := range snapshots {
 		if !snap.Reachable || !snap.XrayUp {
 			continue
 		}
-		mergeSnapshotOnlineIPs(best, snap, nowUnix)
+		mergeSnapshotOnlineIPs(byEmailIP, snap, nowUnix)
 	}
 
-	next := make(map[string]string, len(best))
-	for email, obs := range best {
-		next[email] = obs.ip
+	next := make(map[string][]ObservedOnlineIP, len(byEmailIP))
+	for email, ips := range byEmailIP {
+		ordered := make([]ObservedOnlineIP, 0, len(ips))
+		for ipStr, ts := range ips {
+			ordered = append(ordered, ObservedOnlineIP{IP: ipStr, LastSeen: ts})
+		}
+		next[email] = sortAndBoundObservedIPs(ordered, maxTrackedOnlineIPsPerSub)
 	}
 
 	t.mu.Lock()
@@ -54,18 +62,21 @@ func (t *ConnectedIPTracker) UpdateFromSnapshots(snapshots []metrics.NodeSnapsho
 	t.mu.Unlock()
 }
 
-// ConnectedIPByEmail returns the active client IP for xrayEmail, or "" when offline.
+// ConnectedIPByEmail returns the most recent active client IP for xrayEmail, or "" when offline.
 func (t *ConnectedIPTracker) ConnectedIPByEmail(xrayEmail string) string {
 	if t == nil || xrayEmail == "" {
 		return ""
 	}
 	t.mu.RLock()
-	ip := t.byEmail[xrayEmail]
+	ips := t.byEmail[xrayEmail]
 	t.mu.RUnlock()
-	return ip
+	if len(ips) == 0 {
+		return ""
+	}
+	return ips[0].IP
 }
 
-// SnapshotConnectedIPs returns a copy of all currently connected xray_email -> IP mappings.
+// SnapshotConnectedIPs returns a copy of all currently connected xray_email -> primary IP mappings.
 func (t *ConnectedIPTracker) SnapshotConnectedIPs() map[string]string {
 	if t == nil {
 		return nil
@@ -75,10 +86,83 @@ func (t *ConnectedIPTracker) SnapshotConnectedIPs() map[string]string {
 	if len(t.byEmail) == 0 {
 		return nil
 	}
-	return maps.Clone(t.byEmail)
+	out := make(map[string]string, len(t.byEmail))
+	for email, ips := range t.byEmail {
+		if len(ips) > 0 {
+			out[email] = ips[0].IP
+		}
+	}
+	return out
 }
 
-func mergeSnapshotOnlineIPs(best map[string]observedOnlineIP, snap metrics.NodeSnapshot, nowUnix int64) {
+// SnapshotObservedOnlineIPs returns a deep copy of active xray_email -> ordered ObservedOnlineIP mappings.
+func (t *ConnectedIPTracker) SnapshotObservedOnlineIPs() map[string][]ObservedOnlineIP {
+	if t == nil {
+		return nil
+	}
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	if len(t.byEmail) == 0 {
+		return nil
+	}
+	out := make(map[string][]ObservedOnlineIP, len(t.byEmail))
+	for email, ips := range t.byEmail {
+		if len(ips) > 0 {
+			out[email] = slices.Clone(ips)
+		}
+	}
+	return out
+}
+
+func sortAndBoundObservedIPs(ordered []ObservedOnlineIP, limit int) []ObservedOnlineIP {
+	sort.Slice(ordered, func(i, j int) bool {
+		if ordered[i].LastSeen != ordered[j].LastSeen {
+			return ordered[i].LastSeen > ordered[j].LastSeen
+		}
+		return ordered[i].IP < ordered[j].IP
+	})
+	if limit > 0 && len(ordered) > limit {
+		return ordered[:limit]
+	}
+	return ordered
+}
+
+func observedIPStrings(entries []ObservedOnlineIP) []string {
+	if len(entries) == 0 {
+		return nil
+	}
+	out := make([]string, len(entries))
+	for i, e := range entries {
+		out[i] = e.IP
+	}
+	return out
+}
+
+// mergeObservedOnlineIPGroups merges multiple per-subscription observed IP slices into a single
+// deduplicated, recency-ordered, bounded IP list (most-recent LastSeen first, tie-broken by IP).
+func mergeObservedOnlineIPGroups(groups [][]ObservedOnlineIP, limit int) []string {
+	byIP := make(map[string]int64)
+	for _, grp := range groups {
+		for _, obs := range grp {
+			if obs.IP == "" {
+				continue
+			}
+			if prev, exists := byIP[obs.IP]; !exists || obs.LastSeen > prev {
+				byIP[obs.IP] = obs.LastSeen
+			}
+		}
+	}
+	if len(byIP) == 0 {
+		return nil
+	}
+	ordered := make([]ObservedOnlineIP, 0, len(byIP))
+	for ipStr, ts := range byIP {
+		ordered = append(ordered, ObservedOnlineIP{IP: ipStr, LastSeen: ts})
+	}
+	return observedIPStrings(sortAndBoundObservedIPs(ordered, limit))
+}
+
+func mergeSnapshotOnlineIPs(byEmailIP map[string]map[string]int64, snap metrics.NodeSnapshot, nowUnix int64) {
 	fallbackTS := snap.Timestamp
 	if fallbackTS <= 0 {
 		fallbackTS = nowUnix
@@ -96,9 +180,13 @@ func mergeSnapshotOnlineIPs(best map[string]observedOnlineIP, snap metrics.NodeS
 		if ts <= 0 {
 			ts = fallbackTS
 		}
-		prev, exists := best[email]
-		if !exists || ts > prev.lastSeen || (ts == prev.lastSeen && ipStr < prev.ip) {
-			best[email] = observedOnlineIP{ip: ipStr, lastSeen: ts}
+		ips := byEmailIP[email]
+		if ips == nil {
+			ips = make(map[string]int64)
+			byEmailIP[email] = ips
+		}
+		if prev, exists := ips[ipStr]; !exists || ts > prev {
+			ips[ipStr] = ts
 		}
 	}
 }
