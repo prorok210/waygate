@@ -1103,7 +1103,10 @@ func testOpenAPINodes(t *testing.T, h *contractHarness) {
 
 func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 	t.Helper()
-	env := newTestEnv(t)
+	tracker := NewConnectedIPTracker()
+	env := newTestEnv(t, func(c *Config) {
+		c.ConnectedIPs = tracker
+	})
 	sess := env.fastLogin(t)
 
 	// POST /api/v1/users (with atomic initial_subscription)
@@ -1126,6 +1129,19 @@ func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 	require.NoError(t, json.Unmarshal(createRec.Body.Bytes(), &user))
 	uidStr := strconv.FormatInt(user.ID, 10)
 	require.Len(t, user.Subscriptions, 1)
+
+	tracker.UpdateFromSnapshots([]metrics.NodeSnapshot{
+		{
+			NodeID:    1,
+			Reachable: true,
+			XrayUp:    true,
+			Timestamp: 1710001050,
+			UserOnlineIPs: []metrics.UserOnlineIP{
+				{Username: user.Subscriptions[0].XrayEmail, IP: "198.51.100.72", LastSeen: 1710001050},
+				{Username: user.Subscriptions[0].XrayEmail, IP: "203.0.113.44", LastSeen: 1710001000},
+			},
+		},
+	}, 1710001050)
 
 	// GET /api/v1/users (legacy search alias + q/limit/offset pagination)
 	h.do(env, http.MethodGet, "/api/v1/users?status=active&search=contract", nil, sess, http.StatusOK)
@@ -1256,6 +1272,19 @@ func testOpenAPIUsersAndSubscriptions(t *testing.T, h *contractHarness) {
 	require.NoError(t, err)
 	h.do(env, http.MethodGet, "/api/v1/subscriptions/"+sidStr+"/devices", nil, sess, http.StatusOK)
 	h.do(env, http.MethodDelete, "/api/v1/subscriptions/"+sidStr+"/devices/"+strconv.FormatInt(devRes.Device.ID, 10), nil, sess, http.StatusOK)
+
+	// GET /api/v1/subscriptions/{id}/ip-history and /api/v1/users/{id}/ip-history
+	_, err = env.st.RecordSubscriptionIPObservations(context.Background(), []store.SubscriptionIPObservation{
+		{
+			XrayEmail:  subForDev.XrayEmail,
+			IP:         "198.51.100.72",
+			NodeID:     0,
+			ObservedAt: env.currentTime(),
+		},
+	})
+	require.NoError(t, err)
+	h.do(env, http.MethodGet, "/api/v1/subscriptions/"+sidStr+"/ip-history?limit=10&offset=0", nil, sess, http.StatusOK)
+	h.do(env, http.MethodGet, "/api/v1/users/"+uidStr+"/ip-history?limit=10&offset=0", nil, sess, http.StatusOK)
 
 	// DELETE /api/v1/access-groups/{id}
 	h.do(env, http.MethodDelete, "/api/v1/access-groups/"+agIDStr, nil, sess, http.StatusOK)

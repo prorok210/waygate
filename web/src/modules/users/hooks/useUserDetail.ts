@@ -28,7 +28,7 @@ export function useUserDetail() {
   useEffect(() => {
     return () => {
       if (isValidId && deletedUserIdRef.current === userId) {
-        queryClient.removeQueries({ queryKey: usersKeys.detail(userId), exact: true });
+        queryClient.removeQueries({ queryKey: usersKeys.detail(userId) });
       }
     };
   }, [isValidId, queryClient, userId]);
@@ -89,10 +89,11 @@ export function useUserDetail() {
       setDeleteUserConfirmOpen(false);
       toast({ severity: 'success', title: t('users.detail.toasts.userDeletedTitle') });
       void navigate({ to: '/users' });
+      await queryClient.cancelQueries({ queryKey: usersKeys.detail(userId) });
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: ['users'],
-          predicate: (query) => !(query.queryKey.length === 2 && query.queryKey[1] === userId),
+          predicate: (query) => query.queryKey[1] !== userId,
         }),
         queryClient.invalidateQueries({ queryKey: subscriptionsKeys.all() }),
       ]);
@@ -149,11 +150,12 @@ export function useUserDetail() {
 
   const deleteSubMutation = useMutation({
     mutationFn: (subId: number) => subscriptionsApi.remove(subId),
-    onSuccess: async () => {
+    onSuccess: async (_data, subId) => {
       if (deleteSubTarget && deliverySub?.id === deleteSubTarget.id) {
         setDeliverySub(null);
       }
       setDeleteSubTarget(null);
+      queryClient.removeQueries({ queryKey: subscriptionsKeys.detail(subId) });
       await invalidateUserAndSubs();
       toast({ severity: 'success', title: t('users.detail.toasts.subDeletedTitle') });
     },

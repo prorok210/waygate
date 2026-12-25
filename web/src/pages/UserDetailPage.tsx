@@ -29,7 +29,13 @@ import {
   extractSubscriptionOnlineIps,
   formatDateShortUTC,
 } from '@/modules/subscriptions';
-import { UserDetailDialogs, UserFormDrawer, UserOverviewCard, useUserDetail } from '@/modules/users';
+import {
+  UserDetailDialogs,
+  UserFormDrawer,
+  UserIpHistorySection,
+  UserOverviewCard,
+  useUserDetail,
+} from '@/modules/users';
 
 export function UserDetailPage() {
   const { t } = useI18n();
@@ -328,6 +334,8 @@ export function UserDetailPage() {
           />
         }
       />
+
+      <UserIpHistorySection userId={user.id} />
 
       <UserFormDrawer
         open={detail.editProfileOpen}

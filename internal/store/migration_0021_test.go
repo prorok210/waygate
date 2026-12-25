@@ -31,7 +31,7 @@ func TestMigration0021SingboxRoutingProfiles(t *testing.T) {
 	require.NoError(t, st.Migrate(ctx))
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 23, ver)
+	assert.Equal(t, 24, ver)
 
 	existing, err := st.GetRoutingProfileByID(ctx, xrayID)
 	require.NoError(t, err)

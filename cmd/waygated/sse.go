@@ -65,6 +65,7 @@ func (a *App) handleCollectorCycle(ctx context.Context, ts int64, snapshots []me
 	if a.connectedIPs != nil {
 		a.connectedIPs.UpdateFromSnapshots(snapshots, ts)
 	}
+	a.recordObservedIPHistory(ctx, snapshots, ts)
 	if a.store == nil {
 		return
 	}
