@@ -535,14 +535,150 @@ func (s *ClusterSyncer) logReconcileError(ctx context.Context, recErr *Reconcile
 	recErr.SetLoggedBy(logger)
 }
 
-// recordNodeTransportError records last_error on a node without fabricating a fresh
-// last_seen_at timestamp or overwriting concurrent administrative config columns.
+type staleHealthError struct {
+	msg     string
+	seq     uint64
+	tracked bool
+}
+
+// setNodeLastError persists a sync/apply/reconcile last_error (or clears it when msg is empty)
+// and updates in-memory error provenance so background health checks never clear real sync errors.
+func (s *ClusterSyncer) setNodeLastError(ctx context.Context, nodeID int64, msg string) error {
+	if msg != "" {
+		s.nodeState.recordSyncError(nodeID, msg)
+	}
+	err := s.store.UpdateNodeLastError(ctx, nodeID, msg)
+	if err == nil && msg == "" {
+		s.nodeState.clearTrackedError(nodeID)
+	}
+	return err
+}
+
+func (s *ClusterSyncer) syncTrackedAppliedError(nodeID int64, persistedLastErr string) {
+	if persistedLastErr != "" && !isHealthTransportErrorText(persistedLastErr) {
+		s.nodeState.recordSyncError(nodeID, persistedLastErr)
+		return
+	}
+	s.nodeState.clearTrackedError(nodeID)
+}
+
+// recordNodeTransportError records a sync/apply/restart transport failure on a node without
+// fabricating a fresh last_seen_at timestamp or overwriting concurrent admin config columns.
+// Errors recorded here are tagged as sync errors so periodic health checks never clear them.
 func (s *ClusterSyncer) recordNodeTransportError(ctx context.Context, node store.Node, err error) error {
 	sanitized := sanitizeSyncError(err)
-	uErr := s.store.UpdateNodeLastError(ctx, node.ID, sanitized)
+	uErr := s.setNodeLastError(ctx, node.ID, sanitized)
 	ver := firstNonEmpty(node.LastCoreVersion, node.LastXrayVersion)
 	s.emitNodeStatusFromModel(ctx, node, false, node.LastSeenAt, ver, sanitized)
 	return uErr
+}
+
+// recordNodeHealthTransportError records a read-only background health-check transport failure
+// (e.g. a drift probe when a reverse tunnel is transiently offline) and tags it as a health error
+// so the next successful health check automatically clears it. If the node already has an active
+// sync/apply error, it is preserved rather than overwritten.
+func (s *ClusterSyncer) recordNodeHealthTransportError(ctx context.Context, node store.Node, err error) error {
+	var prevHealthErr string
+	if cur, ok := s.nodeState.trackedError(node.ID); ok {
+		if cur.kind == nodeErrorKindSync {
+			return nil
+		}
+		if cur.kind == nodeErrorKindHealth {
+			prevHealthErr = cur.msg
+		}
+	}
+	sanitized := sanitizeSyncError(err)
+	updated, uErr := s.store.SetNodeLastErrorIfEmptyOrMatches(
+		ctx,
+		node.ID,
+		sanitized,
+		prevHealthErr,
+		healthTransportErrorPrefixes(),
+	)
+	if uErr != nil || !updated {
+		return uErr
+	}
+	s.nodeState.recordHealthError(node.ID, sanitized)
+	ver := firstNonEmpty(node.LastCoreVersion, node.LastXrayVersion)
+	s.emitNodeStatusFromModel(ctx, node, false, node.LastSeenAt, ver, sanitized)
+	return nil
+}
+
+// captureStaleHealthErrorCandidate snapshots any eligible health-check error BEFORE invoking
+// client.Health so a successful health check can never clear a newer error recorded concurrently
+// while the Health RPC was in flight.
+func (s *ClusterSyncer) captureStaleHealthErrorCandidate(node store.Node) staleHealthError {
+	if s == nil || node.ID <= 0 {
+		return staleHealthError{}
+	}
+	if entry, ok := s.nodeState.trackedError(node.ID); ok {
+		if entry.kind == nodeErrorKindHealth {
+			return staleHealthError{msg: entry.msg, seq: entry.seq, tracked: true}
+		}
+		// Explicitly recorded sync/apply error: never clear on health recovery.
+		return staleHealthError{}
+	}
+	// Empty in-memory state (e.g. after control-plane restart or standby failover):
+	// only clear persisted GET /agent/v1/health transport or decode errors.
+	if isHealthTransportErrorText(node.LastError) {
+		return staleHealthError{msg: node.LastError}
+	}
+	return staleHealthError{}
+}
+
+// clearStaleHealthError clears nodes.last_error after a health check succeeds if the
+// pre-captured candidate is still the active error in memory and in PostgreSQL.
+func (s *ClusterSyncer) clearStaleHealthError(
+	ctx context.Context,
+	node store.Node,
+	cand staleHealthError,
+	coreRunning bool,
+	seenAt *time.Time,
+	ver string,
+) {
+	if s == nil || s.store == nil || node.ID <= 0 || cand.msg == "" {
+		return
+	}
+	// Abort if any newer error (health or sync) was recorded while Health() was in flight.
+	if cand.tracked {
+		cur, ok := s.nodeState.trackedError(node.ID)
+		if !ok || cur.kind != nodeErrorKindHealth || cur.seq != cand.seq {
+			return
+		}
+	} else if _, ok := s.nodeState.trackedError(node.ID); ok {
+		return
+	}
+	cleared, err := s.store.ClearNodeLastErrorIfMatches(ctx, node.ID, cand.msg)
+	if err != nil {
+		return
+	}
+	if cand.tracked {
+		s.nodeState.clearHealthErrorIfSeq(node.ID, cand.seq)
+	}
+	if cleared {
+		s.emitNodeStatusFromModel(ctx, node, coreRunning, seenAt, ver, "")
+	}
+}
+
+func healthTransportErrorPrefixes() []string {
+	return []string{
+		"proto: agent request GET " + proto.PathHealth + " ",
+		"proto: agent request GET " + proto.PathHealth + ":",
+		"proto: decode GET " + proto.PathHealth + " response:",
+	}
+}
+
+func isHealthTransportErrorText(lastErr string) bool {
+	trimmed := strings.TrimSpace(lastErr)
+	if trimmed == "proto: agent request GET "+proto.PathHealth {
+		return true
+	}
+	for _, prefix := range healthTransportErrorPrefixes() {
+		if strings.HasPrefix(trimmed, prefix) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *ClusterSyncer) emitNodeStatusFromModel(ctx context.Context, node store.Node, xrayUp bool, lastSeen *time.Time, xrayVer, lastErr string) {

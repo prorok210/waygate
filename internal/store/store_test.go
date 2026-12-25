@@ -843,6 +843,46 @@ func (s *StoreSuite) TestNodeTargetedStatusAndErrorUpdates() {
 	s.Empty(got.LastError)
 	s.Equal("hash-v2", got.LastConfigHash)
 
+	// ClearNodeLastErrorIfMatches clears only when expectedLastError matches exactly.
+	s.Require().NoError(s.store.UpdateNodeLastError(s.ctx, node.ID, "transport timeout"))
+	cleared, err := s.store.ClearNodeLastErrorIfMatches(s.ctx, node.ID, "")
+	s.Require().NoError(err)
+	s.False(cleared)
+	cleared, err = s.store.ClearNodeLastErrorIfMatches(s.ctx, node.ID, "different error")
+	s.Require().NoError(err)
+	s.False(cleared)
+	got, err = s.store.GetNodeByID(s.ctx, node.ID)
+	s.Require().NoError(err)
+	s.Equal("transport timeout", got.LastError)
+
+	cleared, err = s.store.ClearNodeLastErrorIfMatches(s.ctx, node.ID, "transport timeout")
+	s.Require().NoError(err)
+	s.True(cleared)
+	got, err = s.store.GetNodeByID(s.ctx, node.ID)
+	s.Require().NoError(err)
+	s.Empty(got.LastError)
+	s.Equal("hash-v2", got.LastConfigHash)
+
+	cleared, err = s.store.ClearNodeLastErrorIfMatches(s.ctx, 99999, "transport timeout")
+	s.Require().NoError(err)
+	s.False(cleared)
+
+	// SetNodeLastErrorIfEmptyOrMatches writes when empty or replaceable, and preserves non-matching sync errors.
+	updated, err := s.store.SetNodeLastErrorIfEmptyOrMatches(s.ctx, node.ID, "health blip 1", "", []string{"proto: agent request GET /agent/v1/health "})
+	s.Require().NoError(err)
+	s.True(updated)
+	updated, err = s.store.SetNodeLastErrorIfEmptyOrMatches(s.ctx, node.ID, "health blip 2", "health blip 1", nil)
+	s.Require().NoError(err)
+	s.True(updated)
+	s.Require().NoError(s.store.UpdateNodeLastError(s.ctx, node.ID, "agent rejected xray config"))
+	updated, err = s.store.SetNodeLastErrorIfEmptyOrMatches(s.ctx, node.ID, "health blip 3", "health blip 2", []string{"proto: agent request GET /agent/v1/health "})
+	s.Require().NoError(err)
+	s.False(updated)
+	got, err = s.store.GetNodeByID(s.ctx, node.ID)
+	s.Require().NoError(err)
+	s.Equal("agent rejected xray config", got.LastError)
+	s.Require().NoError(s.store.UpdateNodeLastError(s.ctx, node.ID, ""))
+
 	// UpdateNodeAppliedStatus and UpdateNodeStructuralHash persist last_structural_hash.
 	s.Require().NoError(s.store.UpdateNodeAppliedStatus(s.ctx, node.ID, seenAt.Add(time.Minute), "25.3.0", "hash-v3", "struct-v3", ""))
 	got, err = s.store.GetNodeByID(s.ctx, node.ID)

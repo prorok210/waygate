@@ -697,6 +697,56 @@ func (s *Store) UpdateNodeLastError(ctx context.Context, id int64, lastError str
 	return requireAffected(tag)
 }
 
+// ClearNodeLastErrorIfMatches clears last_error for a node only when its current
+// value still equals expectedLastError, without overwriting administrative or
+// runtime status columns. Returns true if a row was updated.
+func (s *Store) ClearNodeLastErrorIfMatches(ctx context.Context, id int64, expectedLastError string) (bool, error) {
+	if expectedLastError == "" {
+		return false, nil
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE nodes
+		SET last_error = '', updated_at = $1
+		WHERE id = $2 AND last_error = $3`,
+		nowUTC(), id, expectedLastError)
+	if err != nil {
+		return false, mapDBError("store: clear node last error if matches", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
+// SetNodeLastErrorIfEmptyOrMatches sets last_error on a node only when its current
+// value is empty, matches replaceableExact, or starts with one of replaceablePrefixes.
+// This prevents background health probes from overwriting an unresolved sync/apply error.
+// Returns true if the row was updated.
+func (s *Store) SetNodeLastErrorIfEmptyOrMatches(
+	ctx context.Context,
+	id int64,
+	newLastError string,
+	replaceableExact string,
+	replaceablePrefixes []string,
+) (bool, error) {
+	if newLastError == "" {
+		return false, nil
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE nodes
+		SET last_error = $3, updated_at = $1
+		WHERE id = $2
+		  AND (
+		    last_error = ''
+		    OR ($4 <> '' AND last_error = $4)
+		    OR EXISTS (
+		      SELECT 1 FROM unnest($5::text[]) AS p WHERE p <> '' AND starts_with(last_error, p)
+		    )
+		  )`,
+		nowUTC(), id, newLastError, replaceableExact, replaceablePrefixes)
+	if err != nil {
+		return false, mapDBError("store: set node last error if empty or matches", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}
+
 // UpdateNodeRuntimeStatus updates only last_seen_at, last_core_version,
 // last_config_hash, observed_config_hash, and updated_at for a node without touching
 // last_error or administrative configuration columns.

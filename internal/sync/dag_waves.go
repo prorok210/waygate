@@ -513,6 +513,7 @@ func (s *ClusterSyncer) rollbackNodeSnapshot(ctx context.Context, snap nodeDeplo
 		wrapped := fmt.Errorf("sync: restore node %q status after rollback: %w", snap.node.Name, uerr)
 		return newNodeRollbackError(snap.node, "failed to restore node status after rollback", wrapped)
 	}
+	s.syncTrackedAppliedError(snap.node.ID, snap.prevLastError)
 	return nil
 }
 
