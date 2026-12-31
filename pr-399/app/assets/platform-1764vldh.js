@@ -1,1 +1,0 @@
-function e(){if(typeof navigator>`u`)return`Ctrl+K`;let e=(navigator.userAgentData?.platform||navigator.platform||navigator.userAgent||``).toLowerCase();return/mac|iphone|ipad|ipod/.test(e)?`⌘K`:`Ctrl+K`}export{e as t};
