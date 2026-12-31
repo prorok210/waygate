@@ -146,11 +146,10 @@ export function ChainProbeTable({
     {
       key: 'rtt',
       header: t('chains.probeColRtt'),
-      align: 'right',
       renderCell: (row) => (
         <span
           data-testid={`probe-row-rtt-${row.id}`}
-          className={cn('type-mono-sm whitespace-nowrap', rttColorClass(row.rttTone))}
+          className={cn('type-mono-sm whitespace-nowrap tabular-nums', rttColorClass(row.rttTone))}
         >
           {row.rttDisplay}
         </span>

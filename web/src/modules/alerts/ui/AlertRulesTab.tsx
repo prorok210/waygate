@@ -90,8 +90,11 @@ export function AlertRulesTab({
     {
       key: 'duration_sec',
       header: t('alerts.rules.colFor'),
-      align: 'right',
-      renderCell: (rule) => <span className="type-mono-sm text-fg-secondary">{rule.duration_sec}s</span>,
+      renderCell: (rule) => (
+        <span className="type-mono-sm whitespace-nowrap tabular-nums text-fg-secondary">
+          {rule.duration_sec}s
+        </span>
+      ),
     },
     {
       key: 'severity',

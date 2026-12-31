@@ -865,5 +865,13 @@ describe('NodeIPAndProvidersTab', () => {
     const endpointText = within(checksTable).getByText('[2001:db8:abcd:ef01::1]:443');
     expect(endpointText.className).not.toContain('md:whitespace-nowrap');
     expect(endpointText.className).toContain('overflow-hidden');
+    for (const th of within(checksTable).getAllByRole('columnheader')) {
+      expect(th.className).not.toContain('text-right');
+      expect(th.className).not.toContain('text-center');
+    }
+    for (const td of within(within(checksTable).getAllByRole('row')[1]!).getAllByRole('cell')) {
+      expect(td.className).not.toContain('text-right');
+      expect(td.className).not.toContain('text-center');
+    }
   });
 });

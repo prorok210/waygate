@@ -72,10 +72,9 @@ export function NodeIPAndProvidersTab({
     {
       key: 'rtt',
       header: t('nodes.ipTab.colRtt'),
-      align: 'right',
       className: 'w-[80px] xl:w-[88px]',
       renderCell: (c) => (
-        <span className="type-mono-sm whitespace-nowrap text-fg">
+        <span className="type-mono-sm whitespace-nowrap tabular-nums text-fg">
           {c.rtt_ms} {t('common.unitMs')}
         </span>
       ),
