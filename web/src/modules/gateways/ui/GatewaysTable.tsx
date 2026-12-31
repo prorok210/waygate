@@ -5,6 +5,7 @@ import {
   Button,
   CopyableValue,
   DataTable,
+  EditIcon,
   EmptyState,
   GatewayHex,
   NavSettings,
@@ -12,6 +13,8 @@ import {
   Plus,
   Probe,
   ProtocolBadge,
+  RowActionButton,
+  RowActionsGroup,
   SecurityBadge,
   Select,
   StatusBadge,
@@ -46,6 +49,8 @@ export interface GatewaysTableProps {
   probeErrorsById?: Readonly<Record<number, string>>;
   probeNodeLabel?: string;
   onAdd: () => void;
+  onInspect: (gw: Schemas['GatewayDTO']) => void;
+  selectedGatewayId?: number | null;
   onProbe: (gw: Schemas['GatewayDTO']) => void;
   onEdit: (gw: Schemas['GatewayDTO']) => void;
   onDelete: (gw: Schemas['GatewayDTO']) => void;
@@ -66,6 +71,8 @@ export function GatewaysTable({
   probeErrorsById,
   probeNodeLabel,
   onAdd,
+  onInspect,
+  selectedGatewayId = null,
   onProbe,
   onEdit,
   onDelete,
@@ -126,7 +133,7 @@ export function GatewaysTable({
     {
       key: 'probe',
       header: t('gateways.colProbeStatus'),
-      className: 'w-[22%]',
+      className: 'w-[20%]',
       renderCell: (gw) => {
         const probeErr = gw.last_probe_error || probeErrorsById?.[gw.id] || '';
         const isProbing = Boolean(probingIds?.has(gw.id));
@@ -181,36 +188,30 @@ export function GatewaysTable({
             header: t('gateways.colActions'),
             align: 'right' as const,
             stickyLast: true,
-            className: 'w-[76px] whitespace-nowrap pl-2 last:pr-3',
+            className: 'w-[108px] whitespace-nowrap pl-2 last:pr-3',
             renderCell: (gw: Schemas['GatewayDTO']) => {
               const isProbing = Boolean(probingIds?.has(gw.id));
               return (
-                <div
-                  className="inline-flex flex-nowrap items-center justify-end gap-1"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Button
-                    variant="icon-only"
-                    size="sm"
-                    className="size-9 p-0 md:size-7"
+                <RowActionsGroup>
+                  <RowActionButton
+                    icon={<Probe size={14} />}
+                    label={t('gateways.probe')}
                     loading={isProbing}
-                    aria-label={t('gateways.probe')}
-                    title={t('gateways.probe')}
                     onClick={() => onProbe(gw)}
-                  >
-                    {!isProbing ? <Probe size={14} /> : null}
-                  </Button>
-                  <Button
-                    variant="danger-ghost"
-                    size="sm"
-                    className="size-9 p-0 md:size-7"
-                    aria-label={t('gateways.delete')}
-                    title={t('gateways.delete')}
+                  />
+                  <RowActionButton
+                    icon={<EditIcon size={14} />}
+                    label={t('gateways.edit')}
+                    testId={`gateway-edit-${gw.id}`}
+                    onClick={() => onEdit(gw)}
+                  />
+                  <RowActionButton
+                    tone="danger"
+                    icon={<Trash size={14} />}
+                    label={t('gateways.delete')}
                     onClick={() => onDelete(gw)}
-                  >
-                    <Trash size={14} />
-                  </Button>
-                </div>
+                  />
+                </RowActionsGroup>
               );
             },
           },
@@ -246,7 +247,11 @@ export function GatewaysTable({
         <p translate="no" className="type-mono-sm wrap-anywhere text-fg-secondary">
           {formatHostPort(gw.summary?.host, gw.summary?.port) || '—'}
           {gw.last_probe_at !== null
-            ? ` · ${gw.last_probe_rtt_ms} ${t('common.unitMs')}${gw.last_probe_egress_ip ? ` · ${gw.last_probe_egress_ip}` : ''}`
+            ? ` · ${gw.last_probe_rtt_ms} ${t('common.unitMs')}${
+                gw.last_probe_egress_ip && gw.last_probe_egress_ip !== gw.summary?.host
+                  ? ` · ${gw.last_probe_egress_ip}`
+                  : ''
+              }`
             : ''}
         </p>
 
@@ -273,14 +278,24 @@ export function GatewaysTable({
               {t('gateways.probe')}
             </Button>
             <Button
+              variant="ghost"
+              size="sm"
+              className="min-h-11 whitespace-nowrap"
+              leftIcon={<EditIcon size={13} />}
+              title={t('gateways.edit')}
+              onClick={() => onEdit(gw)}
+            >
+              {t('gateways.edit')}
+            </Button>
+            <Button
               variant="danger-ghost"
               size="sm"
-              className="min-h-11 min-w-11 p-0"
-              aria-label={t('gateways.delete')}
+              className="min-h-11 whitespace-nowrap"
+              leftIcon={<Trash size={13} />}
               title={t('gateways.delete')}
               onClick={() => onDelete(gw)}
             >
-              <Trash size={14} />
+              {t('gateways.delete')}
             </Button>
           </div>
         ) : null}
@@ -305,7 +320,8 @@ export function GatewaysTable({
       rows={gateways}
       tableClassName="min-w-[820px] table-fixed"
       getRowKey={(gw) => gw.id}
-      onRowClick={canMutate ? onEdit : undefined}
+      onRowClick={onInspect}
+      selectedRowKey={selectedGatewayId}
       labels={tableLabels}
       loading={loading}
       error={error}

@@ -123,4 +123,16 @@ export const providersRu = {
   providersLoadErrorTitle: 'Не удалось загрузить список настроенных провайдеров',
   testUnsupportedTooltip: 'Проверка подключения недоступна для этого типа провайдера',
   loadingSchema: 'Загрузка схемы провайдера…',
+  detail: {
+    tileLastTested: 'Последняя проверка',
+    sectionConfig: 'Параметры и учётные данные',
+    sectionBoundNodes: 'Привязанные узлы',
+    sectionMeta: 'Метаданные',
+    noConfigValues: 'Для этого провайдера не заданы параметры.',
+    noBoundNodes: 'К этому провайдеру пока не привязан ни один узел.',
+    fieldCategory: 'Категория',
+    fieldCreated: 'Создан',
+    fieldUpdated: 'Обновлён',
+    inspectNodeAria: 'Открыть узел {{name}}',
+  },
 } as const satisfies DeepStringify<typeof providersEn>;

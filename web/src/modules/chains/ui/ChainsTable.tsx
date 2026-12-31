@@ -3,11 +3,14 @@ import { cn } from '@/common/cn';
 import {
   Button,
   DataTable,
+  EditIcon,
   EmptyState,
   NavChains,
   PillLabel,
   Plus,
   Probe,
+  RowActionButton,
+  RowActionsGroup,
   Search,
   StatusBadge,
   TextInput,
@@ -39,6 +42,8 @@ export interface ChainsTableProps {
   error: string | null;
   onRetry: () => void;
   onCreate: () => void;
+  onInspectChain?: (chainId: number) => void;
+  selectedChainId?: number | null;
   onOpenChain: (chainId: number) => void;
   onProbeChain: (chainId: number) => void;
   onDeleteChain: (chain: Schemas['ChainDTO']) => void;
@@ -63,6 +68,8 @@ export function ChainsTable({
   error,
   onRetry,
   onCreate,
+  onInspectChain,
+  selectedChainId = null,
   onOpenChain,
   onProbeChain,
   onDeleteChain,
@@ -84,7 +91,7 @@ export function ChainsTable({
       key: 'name',
       header: t('chains.colName'),
       stickyFirst: true,
-      className: 'w-[25%] pr-2 first:pl-4 xl:first:pl-5',
+      className: 'w-[23%] pr-2 first:pl-4 xl:first:pl-5',
       renderCell: (chain) => (
         <TwoLineEntityCell
           title={chain.name}
@@ -152,36 +159,30 @@ export function ChainsTable({
             header: t('chains.colActions'),
             align: 'right' as const,
             stickyLast: true,
-            className: 'w-[88px] whitespace-nowrap pl-1.5 last:pr-4 xl:last:pr-5',
+            className: 'w-[116px] whitespace-nowrap pl-1.5 last:pr-4 xl:last:pr-5',
             renderCell: (chain: Schemas['ChainDTO']) => {
               const isProbing = probingChainIds.has(chain.id);
               return (
-                <div
-                  className="inline-flex flex-nowrap items-center justify-end gap-1"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Button
-                    variant="icon-only"
-                    size="sm"
-                    className="size-9 p-0 md:size-7"
+                <RowActionsGroup>
+                  <RowActionButton
+                    icon={<Probe size={14} />}
+                    label={t('chains.rowActionProbe')}
                     loading={isProbing}
-                    aria-label={t('chains.rowActionProbe')}
-                    title={t('chains.rowActionProbe')}
                     onClick={() => onProbeChain(chain.id)}
-                  >
-                    {!isProbing ? <Probe size={14} /> : null}
-                  </Button>
-                  <Button
-                    variant="danger-ghost"
-                    size="sm"
-                    className="-mr-1.5 size-9 p-0 md:size-7"
-                    aria-label={t('common.delete')}
-                    title={t('common.delete')}
+                  />
+                  <RowActionButton
+                    icon={<EditIcon size={14} />}
+                    label={t('chains.detail.rowActionEdit')}
+                    testId={`chain-edit-${chain.id}`}
+                    onClick={() => onOpenChain(chain.id)}
+                  />
+                  <RowActionButton
+                    tone="danger"
+                    icon={<Trash size={14} />}
+                    label={t('common.delete')}
                     onClick={() => onDeleteChain(chain)}
-                  >
-                    <Trash size={14} />
-                  </Button>
-                </div>
+                  />
+                </RowActionsGroup>
               );
             },
           },
@@ -247,14 +248,24 @@ export function ChainsTable({
               {t('chains.rowActionProbe')}
             </Button>
             <Button
+              variant="ghost"
+              size="sm"
+              className="min-h-11 whitespace-nowrap"
+              leftIcon={<EditIcon size={13} />}
+              title={t('chains.detail.rowActionEdit')}
+              onClick={() => onOpenChain(chain.id)}
+            >
+              {t('common.edit')}
+            </Button>
+            <Button
               variant="danger-ghost"
               size="sm"
-              className="min-h-11 min-w-11 p-0"
-              aria-label={t('common.delete')}
+              className="min-h-11 whitespace-nowrap"
+              leftIcon={<Trash size={13} />}
               title={t('common.delete')}
               onClick={() => onDeleteChain(chain)}
             >
-              <Trash size={14} />
+              {t('common.delete')}
             </Button>
           </div>
         ) : null}
@@ -328,7 +339,8 @@ export function ChainsTable({
       onRetry={onRetry}
       toolbar={inventoryToolbar}
       isFiltered={isFiltered}
-      onRowClick={(row) => onOpenChain(row.id)}
+      onRowClick={(row) => (onInspectChain ? onInspectChain(row.id) : onOpenChain(row.id))}
+      selectedRowKey={selectedChainId}
       renderMobileCard={renderMobileCard}
       emptyState={
         <EmptyState

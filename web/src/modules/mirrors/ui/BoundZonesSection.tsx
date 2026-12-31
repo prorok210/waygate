@@ -10,6 +10,8 @@ import {
   Pill,
   Plus,
   Refresh,
+  RowActionButton,
+  RowActionsGroup,
   Select,
   type SelectOption,
   Star,
@@ -279,7 +281,7 @@ export function BoundZonesSection({
                 </div>
 
                 {canMutate ? (
-                  <div className="flex items-center gap-1.5">
+                  <RowActionsGroup className="gap-1.5">
                     {!zone.is_default && !zone.provider_missing ? (
                       <Button
                         type="button"
@@ -291,16 +293,14 @@ export function BoundZonesSection({
                         {t('mirrors.settings.makeDefaultZone')}
                       </Button>
                     ) : null}
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      aria-label={t('mirrors.settings.removeZoneAria', { zone: zone.zone_name })}
+                    <RowActionButton
+                      tone="danger"
+                      icon={<Trash size={14} />}
+                      label={t('mirrors.settings.removeZoneAria', { zone: zone.zone_name })}
+                      title={t('common.delete')}
                       onClick={() => onRemoveZone(key)}
-                    >
-                      <Trash size={14} />
-                    </Button>
-                  </div>
+                    />
+                  </RowActionsGroup>
                 ) : null}
               </div>
             );

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Schemas } from '@/api/types';
 import { formatDateTime } from '@/common/format';
 import {
@@ -6,16 +7,21 @@ import {
   DataTable,
   EmptyState,
   InlineAlertBanner,
+  Key,
   NavAdmins,
   Pill,
   Plus,
+  RowActionButton,
+  RowActionsGroup,
   Select,
   StatusBadge,
+  Trash,
 } from '@/common/ui';
 import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import { isAdminRole } from '@/modules/auth';
 import { useAdminsPage } from '../hooks/useAdminsPage';
+import { AdminDetailDrawer } from './AdminDetailDrawer';
 import { CreateAdminDialog } from './CreateAdminDialog';
 import { StepUpResetPasswordDialog } from './StepUpResetPasswordDialog';
 
@@ -27,6 +33,9 @@ export function AdminsSettingsTab({ embedded = true }: AdminsSettingsTabProps) {
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
   const page = useAdminsPage();
+  const [inspectedAdminId, setInspectedAdminId] = useState<number | null>(null);
+  const inspectedAdmin =
+    inspectedAdminId !== null ? (page.admins.find((a) => a.id === inspectedAdminId) ?? null) : null;
 
   if (!page.isOwner) {
     return (
@@ -95,7 +104,11 @@ export function AdminsSettingsTab({ embedded = true }: AdminsSettingsTabProps) {
         const lastOwner = page.isLastOwner(row);
         const disabled = lastOwner || page.updatingRoleId === row.id;
         return (
-          <div className="w-36" title={lastOwner ? t('admins.demoteLastOwnerDisabled') : undefined}>
+          <div
+            className="w-36"
+            title={lastOwner ? t('admins.demoteLastOwnerDisabled') : undefined}
+            onClick={(e) => e.stopPropagation()}
+          >
             <Select
               size="sm"
               value={row.role}
@@ -151,26 +164,22 @@ export function AdminsSettingsTab({ embedded = true }: AdminsSettingsTabProps) {
         const deleteDisabled = Boolean(disabledReason);
 
         return (
-          <div className="-mr-3 flex flex-wrap items-center justify-end gap-1">
-            <Button
-              variant="ghost"
-              size="sm"
-              aria-label={t('admins.resetPasswordAria', { username: row.username })}
+          <RowActionsGroup>
+            <RowActionButton
+              icon={<Key size={14} />}
+              label={t('admins.resetPasswordAria', { username: row.username })}
+              title={t('admins.resetPassword')}
               onClick={() => page.setResetTarget(row)}
-            >
-              {t('admins.resetPassword')}
-            </Button>
-            <Button
-              variant="danger-ghost"
-              size="sm"
+            />
+            <RowActionButton
+              tone="danger"
+              icon={<Trash size={14} />}
               disabled={deleteDisabled}
-              title={disabledReason}
-              aria-label={t('admins.deleteAdminAria', { username: row.username })}
+              label={t('admins.deleteAdminAria', { username: row.username })}
+              title={disabledReason ?? t('admins.delete')}
               onClick={() => page.openDeleteDialog(row)}
-            >
-              {t('admins.delete')}
-            </Button>
-          </div>
+            />
+          </RowActionsGroup>
         );
       },
     },
@@ -204,7 +213,11 @@ export function AdminsSettingsTab({ embedded = true }: AdminsSettingsTabProps) {
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="w-40" title={lastOwner ? t('admins.demoteLastOwnerDisabled') : undefined}>
+          <div
+            className="w-40"
+            title={lastOwner ? t('admins.demoteLastOwnerDisabled') : undefined}
+            onClick={(e) => e.stopPropagation()}
+          >
             <Select
               size="sm"
               value={row.role}
@@ -223,11 +236,15 @@ export function AdminsSettingsTab({ embedded = true }: AdminsSettingsTabProps) {
           </span>
         </div>
 
-        <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line-divider pt-2.5">
+        <div
+          className="flex flex-wrap items-center justify-end gap-1.5 border-t border-line-divider pt-2.5"
+          onClick={(e) => e.stopPropagation()}
+        >
           <Button
             variant="ghost"
             size="sm"
             className="waygate-touch-target"
+            leftIcon={<Key size={13} />}
             aria-label={t('admins.resetPasswordAria', { username: row.username })}
             onClick={() => page.setResetTarget(row)}
           >
@@ -237,6 +254,7 @@ export function AdminsSettingsTab({ embedded = true }: AdminsSettingsTabProps) {
             variant="danger-ghost"
             size="sm"
             className="waygate-touch-target"
+            leftIcon={<Trash size={13} />}
             disabled={deleteDisabled}
             title={disabledReason}
             aria-label={t('admins.deleteAdminAria', { username: row.username })}
@@ -253,13 +271,14 @@ export function AdminsSettingsTab({ embedded = true }: AdminsSettingsTabProps) {
     <div className="flex flex-col gap-5 pb-4">
       {embedded ? (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-col gap-0.5">
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <h2 className="type-heading text-fg">{t('admins.title')}</h2>
             <p className="type-meta text-fg-secondary">{t('admins.subtitle')}</p>
           </div>
           <Button
             variant="primary"
             size="md"
+            className="shrink-0"
             leftIcon={<Plus size={16} />}
             onClick={() => page.setCreateOpen(true)}
           >
@@ -274,6 +293,8 @@ export function AdminsSettingsTab({ embedded = true }: AdminsSettingsTabProps) {
         columns={columns}
         rows={page.admins}
         getRowKey={(row) => row.id}
+        onRowClick={(row) => setInspectedAdminId(row.id)}
+        selectedRowKey={inspectedAdmin?.id ?? null}
         labels={tableLabels}
         loading={page.isLoading}
         error={page.errorMessage}
@@ -310,6 +331,13 @@ export function AdminsSettingsTab({ embedded = true }: AdminsSettingsTabProps) {
           </div>
         ))}
       </section>
+
+      <AdminDetailDrawer
+        admin={inspectedAdmin}
+        isSelf={Boolean(inspectedAdmin && page.currentAdmin?.id === inspectedAdmin.id)}
+        onClose={() => setInspectedAdminId(null)}
+        onResetPassword={page.setResetTarget}
+      />
 
       <CreateAdminDialog open={page.createOpen} onOpenChange={page.setCreateOpen} />
 

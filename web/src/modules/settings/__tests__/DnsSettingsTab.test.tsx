@@ -58,8 +58,10 @@ describe('DnsSettingsTab (Settings -> DNS)', () => {
     expect(screen.queryByText(/Edit Provider ·/i)).not.toBeInTheDocument();
     await user.keyboard('{Escape}');
 
-    expect(within(table).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(within(table).getAllByRole('button', { name: 'Edit' }).length).toBeGreaterThan(0);
     await user.click(within(rows[1]!).getByText('cf-dns-primary'));
+    expect(await screen.findByTestId('provider-detail-drawer')).toBeInTheDocument();
+    await user.click(screen.getByTestId('provider-detail-edit-button'));
     const editDialog = await screen.findByRole('dialog');
     expect(within(editDialog).getByText(/Edit Provider · cf-dns-primary/i)).toBeInTheDocument();
     await user.click(within(editDialog).getByRole('button', { name: 'Cancel' }));
@@ -268,6 +270,8 @@ describe('DnsSettingsTab (Settings -> DNS)', () => {
     expect(within(rows[3]!).getByRole('button', { name: 'Test Connection' })).toBeDisabled();
 
     await user.click(within(rows[2]!).getByText('cf-dns-secondary'));
+    expect(await screen.findByTestId('provider-detail-drawer')).toBeInTheDocument();
+    await user.click(screen.getByTestId('provider-detail-edit-button'));
     const editDialog = await screen.findByRole('dialog');
     const nameInput = within(editDialog).getByLabelText(/Provider Instance Name/i);
     await user.clear(nameInput);
@@ -311,6 +315,8 @@ describe('DnsSettingsTab (Settings -> DNS)', () => {
     expect(within(rows[2]!).getByRole('button', { name: 'Test Connection' })).toBeEnabled();
 
     await user.click(within(rows[2]!).getByText('cf-dns-secondary'));
+    expect(await screen.findByTestId('provider-detail-drawer')).toBeInTheDocument();
+    await user.click(screen.getByTestId('provider-detail-edit-button'));
     const editDialog = await screen.findByRole('dialog');
     expect(await within(editDialog).findByText('Failed to load provider schema')).toBeInTheDocument();
     expect(within(editDialog).queryByText('Provider schema unavailable')).not.toBeInTheDocument();

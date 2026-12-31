@@ -258,6 +258,8 @@ test.describe('Live Cluster Telemetry, Core Switching, Probes & Localization', (
     );
 
     await page.locator('tr', { hasText: brokenChain.name }).click();
+    await expect(page.getByTestId('chain-detail-drawer')).toBeVisible();
+    await page.getByTestId('chain-detail-edit-button').click();
     await expect(page).toHaveURL(new RegExp(`/chains/${brokenChain.id}$`));
     await page.getByRole('button', { name: 'Probe Chain' }).click();
     await expect(page.locator('[data-testid^="canvas-edge-break-"]').first()).toBeVisible();

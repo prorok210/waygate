@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Schemas } from '@/api/types';
 import { formatDateTime } from '@/common/format';
 import {
@@ -15,6 +16,7 @@ import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import { useApiTokensTab } from '../hooks/useApiTokensTab';
 import { getApiTokenStatus } from '../model/apiTokenUtils';
+import { ApiTokenDetailDrawer } from './ApiTokenDetailDrawer';
 import { CreateApiTokenDialog } from './CreateApiTokenDialog';
 import { RevealApiTokenDialog } from './RevealApiTokenDialog';
 
@@ -22,6 +24,9 @@ export function ApiTokensSettingsTab() {
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
   const state = useApiTokensTab();
+  const [inspectedTokenId, setInspectedTokenId] = useState<number | null>(null);
+  const inspectedToken =
+    inspectedTokenId !== null ? (state.tokens.find((tok) => tok.id === inspectedTokenId) ?? null) : null;
 
   if (!state.isOwner) {
     return (
@@ -136,15 +141,17 @@ export function ApiTokensSettingsTab() {
       renderCell: (row) => {
         const isRevoked = Boolean(row.revoked_at);
         return (
-          <Button
-            variant="danger-ghost"
-            size="sm"
-            disabled={isRevoked}
-            aria-label={t('apiTokens.revokeAria', { name: row.name })}
-            onClick={() => state.openRevokeDialog(row)}
-          >
-            {t('apiTokens.revoke')}
-          </Button>
+          <div onClick={(e) => e.stopPropagation()}>
+            <Button
+              variant="danger-ghost"
+              size="sm"
+              disabled={isRevoked}
+              aria-label={t('apiTokens.revokeAria', { name: row.name })}
+              onClick={() => state.openRevokeDialog(row)}
+            >
+              {t('apiTokens.revoke')}
+            </Button>
+          </div>
         );
       },
     },
@@ -181,16 +188,18 @@ export function ApiTokensSettingsTab() {
             ? `${t('apiTokens.columns.expires')}: ${formatDateTime(row.expires_at)}`
             : t('apiTokens.noExpiry')}
         </span>
-        <Button
-          variant="danger-ghost"
-          size="sm"
-          className="waygate-touch-target"
-          disabled={Boolean(row.revoked_at)}
-          aria-label={t('apiTokens.revokeAria', { name: row.name })}
-          onClick={() => state.openRevokeDialog(row)}
-        >
-          {t('apiTokens.revoke')}
-        </Button>
+        <div onClick={(e) => e.stopPropagation()}>
+          <Button
+            variant="danger-ghost"
+            size="sm"
+            className="waygate-touch-target"
+            disabled={Boolean(row.revoked_at)}
+            aria-label={t('apiTokens.revokeAria', { name: row.name })}
+            onClick={() => state.openRevokeDialog(row)}
+          >
+            {t('apiTokens.revoke')}
+          </Button>
+        </div>
       </div>
     </div>
   );
@@ -220,6 +229,8 @@ export function ApiTokensSettingsTab() {
         columns={columns}
         rows={state.tokens}
         getRowKey={(row) => row.id}
+        onRowClick={(row) => setInspectedTokenId(row.id)}
+        selectedRowKey={inspectedToken?.id ?? null}
         labels={tableLabels}
         loading={state.isLoading}
         error={state.errorMessage}
@@ -237,6 +248,12 @@ export function ApiTokensSettingsTab() {
             }}
           />
         }
+      />
+
+      <ApiTokenDetailDrawer
+        token={inspectedToken}
+        onClose={() => setInspectedTokenId(null)}
+        onRevoke={state.openRevokeDialog}
       />
 
       <CreateApiTokenDialog

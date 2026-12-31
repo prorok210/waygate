@@ -8,6 +8,8 @@ export {
   validateAdminPassword,
   validateAdminUsername,
 } from './model/adminUtils';
+export { AdminDetailDrawer } from './ui/AdminDetailDrawer';
+export type { AdminDetailDrawerProps } from './ui/AdminDetailDrawer';
 export { AdminsSettingsTab } from './ui/AdminsSettingsTab';
 export type { AdminsSettingsTabProps } from './ui/AdminsSettingsTab';
 export { CreateAdminDialog } from './ui/CreateAdminDialog';

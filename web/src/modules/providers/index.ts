@@ -66,6 +66,8 @@ export type {
 } from './ui/ProviderConfigDialog';
 export { ProviderConnectionTestStatus } from './ui/ProviderConnectionTestStatus';
 export { ProviderDescriptorSummary } from './ui/ProviderDescriptorSummary';
+export { ProviderDetailDrawer } from './ui/ProviderDetailDrawer';
+export type { ProviderDetailDrawerProps } from './ui/ProviderDetailDrawer';
 export { ProviderFieldInput } from './ui/ProviderFieldInput';
 export { ProviderFieldsSection } from './ui/ProviderFieldsSection';
 export { ProviderLogo } from './ui/ProviderLogo';

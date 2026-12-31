@@ -254,6 +254,15 @@ export const subscriptionsEn = {
     inheritedChainsHint: 'Effective chains combine explicit bindings and inherited group chains.',
     validationNameRequired: 'Group name is required.',
     validationLimitInvalid: 'Enter a non-negative number.',
+    detail: {
+      tileSubscriptions: 'Subscriptions',
+      tileDefaultLimit: 'Default Limit',
+      sectionChains: 'Inherited Chains',
+      sectionMeta: 'Metadata',
+      fieldCreated: 'Created',
+      fieldUpdated: 'Updated',
+      inspectChainAria: 'Open chain {{name}}',
+    },
   },
   bulk: {
     selectedCount: '{{count}} selected',

@@ -3,10 +3,13 @@ import { formatUtcTimestamp } from '@/common/format';
 import {
   Button,
   DataTable,
+  EditIcon,
   EmptyState,
   NavProviders,
   Plus,
   Probe,
+  RowActionButton,
+  RowActionsGroup,
   StatusBadge,
   TextInput,
   Trash,
@@ -33,6 +36,8 @@ export interface ProvidersTableProps {
   error: string | null;
   onRetry: () => void;
   onAdd: () => void;
+  onInspect: (provider: Schemas['ProviderDTO']) => void;
+  selectedProviderId?: number | null;
   onSelectNode?: (node: Schemas['NodeDTO']) => void;
   onTestConnection: (provider: Schemas['ProviderDTO']) => void;
   onEdit: (provider: Schemas['ProviderDTO']) => void;
@@ -83,6 +88,8 @@ export function ProvidersTable({
   error,
   onRetry,
   onAdd,
+  onInspect,
+  selectedProviderId = null,
   onSelectNode,
   onTestConnection,
   onEdit,
@@ -152,30 +159,28 @@ export function ProvidersTable({
               const testable = isTestSupported(prov);
               const isTesting = Boolean(testingIds?.has(prov.id));
               return (
-                <div className="inline-flex flex-nowrap items-center justify-end gap-1">
-                  <Button
-                    variant="icon-only"
-                    size="sm"
-                    className="size-9 p-0 md:size-7"
+                <RowActionsGroup>
+                  <RowActionButton
+                    icon={<Probe size={14} />}
+                    label={t('providers.testConnection')}
+                    title={!testable ? t('providers.testUnsupportedTooltip') : t('providers.testConnection')}
                     loading={isTesting}
                     disabled={!testable}
-                    aria-label={t('providers.testConnection')}
-                    title={!testable ? t('providers.testUnsupportedTooltip') : t('providers.testConnection')}
                     onClick={() => onTestConnection(prov)}
-                  >
-                    {!isTesting ? <Probe size={14} /> : null}
-                  </Button>
-                  <Button
-                    variant="danger-ghost"
-                    size="sm"
-                    className="size-9 p-0 md:size-7"
-                    aria-label={t('providers.delete')}
-                    title={t('providers.delete')}
+                  />
+                  <RowActionButton
+                    icon={<EditIcon size={14} />}
+                    label={t('providers.edit')}
+                    testId={`provider-edit-${prov.id}`}
+                    onClick={() => onEdit(prov)}
+                  />
+                  <RowActionButton
+                    tone="danger"
+                    icon={<Trash size={14} />}
+                    label={t('providers.delete')}
                     onClick={() => onDelete(prov)}
-                  >
-                    <Trash size={14} />
-                  </Button>
-                </div>
+                  />
+                </RowActionsGroup>
               );
             },
           },
@@ -223,7 +228,10 @@ export function ProvidersTable({
         ) : null}
 
         {canMutate ? (
-          <div className="flex flex-wrap items-center gap-2 border-t border-line-divider pt-2">
+          <div
+            className="flex flex-wrap items-center gap-2 border-t border-line-divider pt-2"
+            onClick={(e) => e.stopPropagation()}
+          >
             <Button
               variant="secondary"
               size="sm"
@@ -236,7 +244,22 @@ export function ProvidersTable({
             >
               {t('providers.testConnection')}
             </Button>
-            <Button variant="danger-ghost" size="sm" className="min-h-11" onClick={() => onDelete(prov)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="min-h-11"
+              leftIcon={<EditIcon size={13} />}
+              onClick={() => onEdit(prov)}
+            >
+              {t('providers.edit')}
+            </Button>
+            <Button
+              variant="danger-ghost"
+              size="sm"
+              className="min-h-11"
+              leftIcon={<Trash size={13} />}
+              onClick={() => onDelete(prov)}
+            >
               {t('providers.delete')}
             </Button>
           </div>
@@ -251,7 +274,8 @@ export function ProvidersTable({
       columns={columns}
       rows={providers}
       getRowKey={(p) => p.id}
-      onRowClick={canMutate ? onEdit : undefined}
+      onRowClick={onInspect}
+      selectedRowKey={selectedProviderId}
       labels={tableLabels}
       loading={loading}
       error={error}

@@ -1,12 +1,13 @@
 import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
 import {
-  Button,
   DropdownMenu,
   EditIcon,
   MoreHorizontal,
   QrCodeIcon,
   Rollback,
+  RowActionButton,
+  RowActionsGroup,
   StatusBadge,
   Trash,
 } from '@/common/ui';
@@ -169,29 +170,21 @@ export function useSubscriptionColumns(
       stickyLast: true,
       className: 'w-[1%] whitespace-nowrap pl-1 xl:pl-2 last:pr-2 xl:last:pr-3',
       renderCell: (sub) => (
-        <div className="flex flex-nowrap items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
-          <Button
-            variant={opts.activeDeliveryId === sub.id ? 'primary' : 'icon-only'}
-            size="sm"
-            className="size-9 p-0 md:size-7"
-            aria-label={t('subscriptions.delivery')}
-            title={t('subscriptions.delivery')}
+        <RowActionsGroup>
+          <RowActionButton
+            tone={opts.activeDeliveryId === sub.id ? 'active' : 'default'}
+            icon={<QrCodeIcon size={14} />}
+            label={t('subscriptions.delivery')}
             onClick={() => opts.onOpenDelivery(sub.id)}
-          >
-            <QrCodeIcon size={14} />
-          </Button>
+          />
           {opts.canMutate ? (
             <DropdownMenu
               trigger={
-                <Button
-                  variant="icon-only"
-                  size="sm"
-                  className="size-9 p-0 md:size-7"
-                  aria-label={t('subscriptions.rowMoreActionsAria', { name: sub.name })}
+                <RowActionButton
+                  icon={<MoreHorizontal size={14} />}
+                  label={t('subscriptions.rowMoreActionsAria', { name: sub.name })}
                   title={t('common.moreActions')}
-                >
-                  <MoreHorizontal size={14} />
-                </Button>
+                />
               }
               items={[
                 {
@@ -218,7 +211,7 @@ export function useSubscriptionColumns(
               ]}
             />
           ) : null}
-        </div>
+        </RowActionsGroup>
       ),
     },
   );

@@ -3,7 +3,20 @@ import { Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
-import { Button, Mirror, PauseIcon, Pill, PlayIcon, Plus, Probe, StatusBadge, Trash } from '@/common/ui';
+import {
+  Button,
+  EditIcon,
+  Mirror,
+  PauseIcon,
+  Pill,
+  PlayIcon,
+  Plus,
+  Probe,
+  RowActionButton,
+  RowActionsGroup,
+  StatusBadge,
+  Trash,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { type MirrorRecordDTO, mirrorsQueries } from '../api/mirrors.queries';
 import { useMirrorActions } from '../hooks/useMirrorActions';
@@ -13,11 +26,19 @@ import { MirrorStatusBadge } from './MirrorStatusBadge';
 
 export interface NodeMirrorsCardProps {
   node: Schemas['NodeDTO'];
+  canMutate?: boolean;
   onAddMirror: () => void;
+  onInspectMirror?: (mirror: MirrorRecordDTO) => void;
   onEditMirror: (mirror: MirrorRecordDTO) => void;
 }
 
-export function NodeMirrorsCard({ node, onAddMirror, onEditMirror }: NodeMirrorsCardProps) {
+export function NodeMirrorsCard({
+  node,
+  canMutate = true,
+  onAddMirror,
+  onInspectMirror,
+  onEditMirror,
+}: NodeMirrorsCardProps) {
   const { t } = useI18n();
   const mirrorsQuery = useQuery(mirrorsQueries.list(node.id));
   const actions = useMirrorActions();
@@ -46,15 +67,17 @@ export function NodeMirrorsCard({ node, onAddMirror, onEditMirror }: NodeMirrors
           >
             {t('mirrors.nodeCard.manageAll')}
           </Link>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            leftIcon={<Plus size={14} />}
-            onClick={onAddMirror}
-          >
-            {t('mirrors.addMirror')}
-          </Button>
+          {canMutate ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              leftIcon={<Plus size={14} />}
+              onClick={onAddMirror}
+            >
+              {t('mirrors.addMirror')}
+            </Button>
+          ) : null}
         </div>
       </div>
 
@@ -73,7 +96,9 @@ export function NodeMirrorsCard({ node, onAddMirror, onEditMirror }: NodeMirrors
               <div
                 key={mirror.id}
                 data-testid={`node-mirror-row-${mirror.id}`}
-                onClick={() => onEditMirror(mirror)}
+                onClick={() =>
+                  onInspectMirror ? onInspectMirror(mirror) : canMutate ? onEditMirror(mirror) : undefined
+                }
                 className="flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-lg border border-line-hairline bg-input px-3.5 py-2.5 transition-colors hover:border-line-control-hover"
               >
                 <div className="flex min-w-0 flex-col gap-1">
@@ -124,45 +149,37 @@ export function NodeMirrorsCard({ node, onAddMirror, onEditMirror }: NodeMirrors
                   </div>
                 </div>
 
-                <div className="flex flex-nowrap items-center gap-1" onClick={(e) => e.stopPropagation()}>
-                  <Button
-                    type="button"
-                    variant="icon-only"
-                    size="sm"
-                    className="size-9 p-0 md:size-7"
-                    loading={isBusy}
-                    disabled={!mirror.enabled || isBusy}
-                    aria-label={t('mirrors.actions.checkNow')}
-                    title={t('mirrors.actions.checkNow')}
-                    onClick={() => actions.checkMirror(mirror)}
-                  >
-                    {!isBusy ? <Probe size={14} /> : null}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="icon-only"
-                    size="sm"
-                    className="size-9 p-0 md:size-7"
-                    disabled={isBusy}
-                    aria-label={mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable')}
-                    title={mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable')}
-                    onClick={() => actions.toggleMirror(mirror, !mirror.enabled)}
-                  >
-                    {mirror.enabled ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="danger-ghost"
-                    size="sm"
-                    className="size-9 p-0 md:size-7"
-                    disabled={isBusy}
-                    aria-label={`${t('mirrors.actions.delete')} ${mirror.domain}`}
-                    title={t('mirrors.actions.delete')}
-                    onClick={() => setDeleteTarget(mirror)}
-                  >
-                    <Trash size={14} />
-                  </Button>
-                </div>
+                {canMutate ? (
+                  <RowActionsGroup>
+                    <RowActionButton
+                      icon={<Probe size={14} />}
+                      loading={isBusy}
+                      disabled={!mirror.enabled || isBusy}
+                      label={t('mirrors.actions.checkNow')}
+                      onClick={() => actions.checkMirror(mirror)}
+                    />
+                    <RowActionButton
+                      icon={mirror.enabled ? <PauseIcon size={14} /> : <PlayIcon size={14} />}
+                      disabled={isBusy}
+                      label={mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable')}
+                      onClick={() => actions.toggleMirror(mirror, !mirror.enabled)}
+                    />
+                    <RowActionButton
+                      icon={<EditIcon size={14} />}
+                      disabled={isBusy}
+                      label={t('mirrors.actions.edit')}
+                      onClick={() => onEditMirror(mirror)}
+                    />
+                    <RowActionButton
+                      tone="danger"
+                      icon={<Trash size={14} />}
+                      disabled={isBusy}
+                      label={`${t('mirrors.actions.delete')} ${mirror.domain}`}
+                      title={t('mirrors.actions.delete')}
+                      onClick={() => setDeleteTarget(mirror)}
+                    />
+                  </RowActionsGroup>
+                ) : null}
               </div>
             );
           })}

@@ -244,6 +244,17 @@ export const scenarios: Scenario[] = [
     },
   },
   { name: 'chains', path: '/chains', viewports: ['desktop'] },
+  {
+    name: 'chain-detail-drawer',
+    path: '/chains',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      const firstRow = page.locator('tbody tr').first().locator('td').first();
+      await firstRow.waitFor({ state: 'visible' });
+      await firstRow.click();
+      await page.getByTestId('chain-detail-drawer').waitFor({ state: 'visible' });
+    },
+  },
   { name: 'chain-detail', path: '/chains/1', viewports: ['desktop'] },
   { name: 'chain-detail-named-inbound', path: '/chains/2', viewports: ['desktop', 'mobile'] },
   { name: 'users', path: '/users', viewports: ['desktop', 'mobile'] },
@@ -309,6 +320,14 @@ export const scenarios: Scenario[] = [
   { name: 'alerts-rules', path: '/alerts?tab=rules', viewports: ['desktop'] },
   { name: 'gateways', path: '/gateways', viewports: ['desktop', 'mobile'] },
   {
+    name: 'gateway-detail-drawer',
+    path: '/gateways?gateway=1',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      await page.getByTestId('gateway-detail-drawer').waitFor({ state: 'visible' });
+    },
+  },
+  {
     name: 'gateway-form-dialog',
     path: '/gateways',
     steps: async (page) => {
@@ -331,6 +350,17 @@ export const scenarios: Scenario[] = [
     },
   },
   {
+    name: 'provider-detail-drawer',
+    path: '/settings?tab=dns',
+    viewports: ['desktop'],
+    steps: async (page) => {
+      const firstRow = page.locator('tbody tr').first().locator('td').first();
+      await firstRow.waitFor({ state: 'visible' });
+      await firstRow.click();
+      await page.getByTestId('provider-detail-drawer').waitFor({ state: 'visible' });
+    },
+  },
+  {
     name: 'edit-provider-dialog',
     path: '/settings?tab=dns',
     viewports: ['desktop'],
@@ -339,6 +369,11 @@ export const scenarios: Scenario[] = [
       await firstRow.waitFor({ state: 'visible' });
       await firstRow.click();
       await page.getByRole('dialog').waitFor({ state: 'visible' });
+      const editBtn = page.getByTestId('provider-detail-edit-button');
+      if (await editBtn.isVisible().catch(() => false)) {
+        await editBtn.click();
+        await page.getByRole('dialog').waitFor({ state: 'visible' });
+      }
     },
   },
   {

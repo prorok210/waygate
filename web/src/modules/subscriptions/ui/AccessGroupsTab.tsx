@@ -1,7 +1,21 @@
+import { useState } from 'react';
 import type { Schemas } from '@/api/types';
-import { Button, ConfirmDialog, EmptyState, InlineAlertBanner, NavSubs, Plus, Skeleton } from '@/common/ui';
+import { cn } from '@/common/cn';
+import {
+  Button,
+  ConfirmDialog,
+  EditIcon,
+  EmptyState,
+  InlineAlertBanner,
+  NavSubs,
+  Plus,
+  Skeleton,
+  Trash,
+  isInteractiveDescendant,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { formatBytesCompact } from '../model/formatters';
+import { AccessGroupDetailDrawer } from './AccessGroupDetailDrawer';
 import { AccessGroupFormDrawer } from './AccessGroupFormDrawer';
 
 export interface AccessGroupsTabProps {
@@ -46,7 +60,10 @@ export function AccessGroupsTab({
   onConfirmDelete,
 }: AccessGroupsTabProps) {
   const { t, lang } = useI18n();
+  const [inspectedGroupId, setInspectedGroupId] = useState<number | null>(null);
   const chainNames = new Map(chains.map((c) => [c.id, c.name]));
+  const inspectedGroup =
+    inspectedGroupId !== null ? (groups.find((g) => g.id === inspectedGroupId) ?? null) : null;
 
   return (
     <div className="flex flex-col gap-4">
@@ -85,10 +102,26 @@ export function AccessGroupsTab({
               group.default_traffic_limit_bytes > 0
                 ? formatBytesCompact(group.default_traffic_limit_bytes, lang)
                 : t('subscriptions.unlimited');
+            const isSelected = inspectedGroup?.id === group.id;
             return (
               <article
                 key={group.id}
-                className="flex flex-col justify-between gap-3 rounded-lg border border-line-hairline bg-surface p-4"
+                tabIndex={0}
+                data-testid={`access-group-card-${group.id}`}
+                onClick={(event) => {
+                  if (isInteractiveDescendant(event.target, event.currentTarget)) return;
+                  setInspectedGroupId(group.id);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  if (isInteractiveDescendant(event.target, event.currentTarget)) return;
+                  event.preventDefault();
+                  setInspectedGroupId(group.id);
+                }}
+                className={cn(
+                  'flex cursor-pointer flex-col justify-between gap-3 rounded-lg border bg-surface p-4 transition-colors hover:border-line-control-hover hover:bg-elevated/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                  isSelected ? 'border-accent-signal/50 bg-elevated/70' : 'border-line-hairline',
+                )}
               >
                 <div className="flex flex-col gap-2">
                   <div className="flex flex-wrap items-start justify-between gap-2">
@@ -134,12 +167,19 @@ export function AccessGroupsTab({
                 </div>
 
                 {canMutate ? (
-                  <div className="flex items-center justify-end gap-2 border-t border-line-divider pt-3">
+                  <div
+                    className="flex items-center justify-end gap-2 border-t border-line-divider pt-3"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     <Button
                       variant="secondary"
                       size="sm"
                       className="min-h-10"
-                      onClick={() => onOpenEdit(group)}
+                      leftIcon={<EditIcon size={13} />}
+                      onClick={() => {
+                        setInspectedGroupId(null);
+                        onOpenEdit(group);
+                      }}
                     >
                       {t('common.edit')}
                     </Button>
@@ -147,6 +187,7 @@ export function AccessGroupsTab({
                       variant="danger-ghost"
                       size="sm"
                       className="min-h-10"
+                      leftIcon={<Trash size={13} />}
                       onClick={() => onRequestDelete(group)}
                     >
                       {t('common.delete')}
@@ -158,6 +199,17 @@ export function AccessGroupsTab({
           })}
         </div>
       )}
+
+      <AccessGroupDetailDrawer
+        group={inspectedGroup}
+        chains={chains}
+        canMutate={canMutate}
+        onClose={() => setInspectedGroupId(null)}
+        onEdit={(group) => {
+          setInspectedGroupId(null);
+          onOpenEdit(group);
+        }}
+      />
 
       <AccessGroupFormDrawer
         open={formState.open}

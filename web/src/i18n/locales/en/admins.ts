@@ -118,4 +118,10 @@ export const adminsEn = {
   mobile: {
     createdPrefix: 'Created',
   },
+  detail: {
+    sectionAccount: 'Metadata',
+    sectionRoleScope: 'Role Permissions',
+    fieldCreated: 'Created',
+    fieldUpdated: 'Updated',
+  },
 } as const;

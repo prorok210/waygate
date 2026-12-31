@@ -5,7 +5,6 @@ import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatRelativeTime } from '@/common/format';
 import {
-  ArrowUpRight,
   Button,
   Drawer,
   InlineAlertBanner,
@@ -215,10 +214,9 @@ export function NotificationsDrawer({
             to="/alerts"
             search={{ tab: 'events', state: 'firing' }}
             onClick={onClose}
-            className="waygate-touch-target inline-flex items-center gap-1 font-medium text-accent-signal hover:underline"
+            className="waygate-touch-target inline-flex items-center font-medium text-accent-signal hover:underline"
           >
-            <span>{t('nav.notificationsViewAll')}</span>
-            <ArrowUpRight size={13} />
+            {t('nav.notificationsViewAll')}
           </Link>
           <Link
             to="/settings"

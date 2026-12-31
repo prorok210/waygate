@@ -399,13 +399,15 @@ describe('GatewaysPage (S07)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await user.click(within(dialog).getByRole('button', { name: 'Discard Changes' }));
 
-    // 2. Edit mode: clicking gateway row opens edit dialog (no Edit button in actions), and blank replacement config probes saved gateway ID
+    // 2. Read-only detail -> Edit transition: clicking gateway row opens read-only drawer, then Edit opens edit dialog where blank replacement config probes saved gateway ID
     const table = await screen.findByRole('table');
     const gwRow = within(table).getByText('gw-vless-5').closest('tr')!;
-    expect(within(gwRow).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(within(gwRow).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
     expect(within(gwRow).getByRole('button', { name: 'Probe' })).toBeInTheDocument();
     expect(within(gwRow).getByRole('button', { name: 'Delete' })).toBeInTheDocument();
     await user.click(within(gwRow).getByText('gw-vless-5'));
+    expect(await screen.findByTestId('gateway-detail-drawer')).toBeInTheDocument();
+    await user.click(screen.getByTestId('gateway-detail-edit-button'));
     const editDialog = await screen.findByRole('dialog');
     await user.click(within(editDialog).getByRole('button', { name: 'Probe' }));
 
@@ -517,6 +519,9 @@ describe('GatewaysPage (S07)', () => {
     expect(within(table).getByText('[2001:db8::55]:443')).toBeInTheDocument();
 
     await user.click(within(table).getByText('gw-ipv6-edge'));
+    const detailDrawer = await screen.findByTestId('gateway-detail-drawer');
+    expect(within(detailDrawer).getByText('[2001:db8::55]:443')).toBeInTheDocument();
+    await user.click(screen.getByTestId('gateway-detail-edit-button'));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('[2001:db8::55]:443')).toBeInTheDocument();
 

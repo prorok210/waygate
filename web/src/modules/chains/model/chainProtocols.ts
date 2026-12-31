@@ -50,6 +50,99 @@ function resolveCanonicalProtocolToken(
 }
 
 /**
+ * Resolves the canonical proxy protocol/transport badges used by each individual hop
+ * in hop order (`sorted[i]` -> `result[i]`): L4 passthrough on pre-termination HAProxy
+ * relays, client protocol on the terminating node, primary/fallback transit protocols
+ * on subsequent relay hops, and protocol on inline gateway hops.
+ */
+export function resolveChainHopProtocols(
+  chain: Schemas['ChainDTO'],
+  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
+  gatewaysById: ReadonlyMap<number, Schemas['GatewayDTO']>,
+): ChainProtocolBadgeItem[][] {
+  const sorted = [...chain.hops].sort((a, b) => a.hop_order - b.hop_order);
+  const terminatingIdx = resolveTerminatingHopIdx(
+    sorted.map((h) => ({ kind: h.kind, nodeId: h.node_id })),
+    nodesById,
+  );
+
+  return sorted.map((hop, i) => {
+    const items: ChainProtocolBadgeItem[] = [];
+    const seen = new Set<string>();
+    const push = (rawProtocol?: string | null, rawTransport?: string | null) => {
+      const resolved = resolveCanonicalProtocolToken(rawProtocol, rawTransport);
+      if (!resolved || seen.has(resolved.token)) return;
+      seen.add(resolved.token);
+      items.push(
+        resolved.baseProtocol
+          ? { key: resolved.token, protocol: resolved.token, baseProtocol: resolved.baseProtocol }
+          : { key: resolved.token, protocol: resolved.token },
+      );
+    };
+
+    if (hop.kind === 'gateway') {
+      const gw = hop.gateway_id !== null ? gatewaysById.get(hop.gateway_id) : undefined;
+      if (gw?.protocol) {
+        push(gw.protocol, gw.summary?.transport);
+      }
+      return items;
+    }
+
+    const node = hop.node_id !== null ? nodesById.get(hop.node_id) : undefined;
+
+    if (terminatingIdx >= 0 && i < terminatingIdx) {
+      if (node && getNodeCoreType(node) === 'haproxy') {
+        items.push({ key: 'passthrough', protocol: 'passthrough' });
+      }
+      return items;
+    }
+
+    if (i === terminatingIdx) {
+      if (!node) return items;
+      const clientInbound = resolveNodeClientInbound(node, chain.client_inbound_tag);
+      const hasNamedTag = Boolean(chain.client_inbound_tag?.trim());
+      const primaryDisabled = node.core_config?.primary_inbound_enabled === false;
+      if (clientInbound) {
+        push(clientInbound.protocol || 'vless', clientInbound.transport);
+      } else if (!hasNamedTag && !primaryDisabled && getNodeCoreType(node) === 'xray') {
+        push('vless', node.client_transport);
+      }
+      return items;
+    }
+
+    const prevHop = i > 0 ? sorted[i - 1] : undefined;
+    const prevNode =
+      prevHop && prevHop.kind === 'node' && prevHop.node_id !== null
+        ? nodesById.get(prevHop.node_id)
+        : undefined;
+    const explicitProto = (hop.transit_protocol ?? '').trim().toLowerCase();
+    const effectiveTransit = resolveEffectiveNodeTransitInbound({
+      prevNode,
+      targetNode: node,
+      transitFamily: hop.transit_family,
+      tag: hop.transit_inbound_tag,
+    }).descriptor;
+    if (explicitProto) {
+      push(explicitProto, explicitProto === 'vless' ? effectiveTransit?.transport : undefined);
+    } else if (effectiveTransit) {
+      push(effectiveTransit.protocol || 'vless', effectiveTransit.transport);
+    } else if (node && !hop.transit_inbound_tag?.trim() && getNodeCoreType(node) === 'xray') {
+      push('vless', node.transit_transport);
+    }
+
+    const fallbackTag = hop.fallback_transit_inbound_tag?.trim() || '';
+    if (fallbackTag && node) {
+      const fallbackInbound = resolveNodeTransitInbound(node, fallbackTag);
+      if (fallbackInbound) {
+        push(fallbackInbound.protocol || 'vless', fallbackInbound.transport);
+      }
+    }
+
+    return items;
+  });
+}
+
+/**
  * Extracts unique proxy protocols/transports used across a chain in hop order:
  * client entry on the terminating node, primary and backup transit hops after it,
  * and egress gateway. Uses the same canonical token encoding as `/nodes` (`ProtocolBadge`).
@@ -64,14 +157,12 @@ export function getChainProtocolBadges(
     sorted.map((h) => ({ kind: h.kind, nodeId: h.node_id })),
     nodesById,
   );
+  const perHop = resolveChainHopProtocols(chain, nodesById, gatewaysById);
 
   const items: ChainProtocolBadgeItem[] = [];
   const seen = new Set<string>();
 
-  const pushBadge = (rawProtocol?: string | null, rawTransport?: string | null) => {
-    const resolved = resolveCanonicalProtocolToken(rawProtocol, rawTransport);
-    if (!resolved) return;
-    const { token, baseProtocol } = resolved;
+  const pushResolved = (token: string, baseProtocol?: string) => {
     if (seen.has(token)) return;
     // Avoid emitting redundant bare `vless` when a specific VLESS transport (`xhttp`/`vision`/...) is already listed.
     if (token === 'vless' && items.some((existing) => existing.baseProtocol === 'vless')) {
@@ -92,68 +183,21 @@ export function getChainProtocolBadges(
     );
   };
 
-  if (terminatingIdx >= 0) {
-    const termHop = sorted[terminatingIdx];
-    const termNode =
-      termHop && termHop.kind === 'node' && termHop.node_id !== null
-        ? nodesById.get(termHop.node_id)
-        : undefined;
-    if (termNode) {
-      const clientInbound = resolveNodeClientInbound(termNode, chain.client_inbound_tag);
-      const hasNamedTag = Boolean(chain.client_inbound_tag?.trim());
-      const primaryDisabled = termNode.core_config?.primary_inbound_enabled === false;
-      if (clientInbound) {
-        pushBadge(clientInbound.protocol || 'vless', clientInbound.transport);
-      } else if (!hasNamedTag && !primaryDisabled && getNodeCoreType(termNode) === 'xray') {
-        pushBadge('vless', termNode.client_transport);
-      }
-    }
-  }
-
-  const transitStart = terminatingIdx >= 0 ? terminatingIdx + 1 : 0;
-  for (let i = transitStart; i < sorted.length; i += 1) {
-    const hop = sorted[i]!;
-    if (hop.kind === 'gateway') {
-      const gw = hop.gateway_id !== null ? gatewaysById.get(hop.gateway_id) : undefined;
-      if (gw?.protocol) {
-        pushBadge(gw.protocol, gw.summary?.transport);
-      }
-      continue;
-    }
-    const targetNode = hop.node_id !== null ? nodesById.get(hop.node_id) : undefined;
-    const prevHop = i > 0 ? sorted[i - 1] : undefined;
-    const prevNode =
-      prevHop && prevHop.kind === 'node' && prevHop.node_id !== null
-        ? nodesById.get(prevHop.node_id)
-        : undefined;
-    const explicitProto = (hop.transit_protocol ?? '').trim().toLowerCase();
-    const effectiveTransit = resolveEffectiveNodeTransitInbound({
-      prevNode,
-      targetNode,
-      transitFamily: hop.transit_family,
-      tag: hop.transit_inbound_tag,
-    }).descriptor;
-    if (explicitProto) {
-      pushBadge(explicitProto, explicitProto === 'vless' ? effectiveTransit?.transport : undefined);
-    } else if (effectiveTransit) {
-      pushBadge(effectiveTransit.protocol || 'vless', effectiveTransit.transport);
-    } else if (targetNode && !hop.transit_inbound_tag?.trim() && getNodeCoreType(targetNode) === 'xray') {
-      pushBadge('vless', targetNode.transit_transport);
-    }
-
-    const fallbackTag = hop.fallback_transit_inbound_tag?.trim() || '';
-    if (fallbackTag && targetNode) {
-      const fallbackInbound = resolveNodeTransitInbound(targetNode, fallbackTag);
-      if (fallbackInbound) {
-        pushBadge(fallbackInbound.protocol || 'vless', fallbackInbound.transport);
-      }
+  const startIdx = terminatingIdx >= 0 ? terminatingIdx : 0;
+  for (let i = startIdx; i < perHop.length; i += 1) {
+    for (const badge of perHop[i] ?? []) {
+      if (badge.protocol === 'passthrough') continue;
+      pushResolved(badge.protocol, badge.baseProtocol);
     }
   }
 
   if (chain.egress_mode === 'gateway' && chain.gateway_id !== null) {
     const egressGw = gatewaysById.get(chain.gateway_id);
-    if (egressGw?.protocol) {
-      pushBadge(egressGw.protocol, egressGw.summary?.transport);
+    const resolved = egressGw?.protocol
+      ? resolveCanonicalProtocolToken(egressGw.protocol, egressGw.summary?.transport)
+      : null;
+    if (resolved) {
+      pushResolved(resolved.token, resolved.baseProtocol);
     }
   }
 

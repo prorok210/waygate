@@ -57,6 +57,7 @@ export { MirrorStatusBadge, type MirrorStatusBadgeProps } from './ui/MirrorStatu
 export { NodeMirrorIndicator, type NodeMirrorIndicatorProps } from './ui/NodeMirrorIndicator';
 export { MirrorsTable, type MirrorsTableProps } from './ui/MirrorsTable';
 export { MirrorDeleteDialog, type MirrorDeleteDialogProps } from './ui/MirrorDeleteDialog';
+export { MirrorDetailDrawer, type MirrorDetailDrawerProps } from './ui/MirrorDetailDrawer';
 export { MirrorDomainField, type MirrorDomainFieldProps } from './ui/MirrorDomainField';
 export { MirrorFormDrawer, type MirrorFormDrawerProps } from './ui/MirrorFormDrawer';
 export {

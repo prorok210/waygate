@@ -93,6 +93,7 @@ export function I18nProvider({ initialLang, children }: I18nProviderProps) {
       confirm: t('common.confirm'),
       cancel: t('common.cancel'),
       close: t('common.close'),
+      edit: t('common.edit'),
       closeDialog: t('common.dialog.closeAria'),
       closeInspector: t('common.dialog.closeInspectorAria'),
       blockingItemsHeading: t('common.dialog.blockingDeletion'),

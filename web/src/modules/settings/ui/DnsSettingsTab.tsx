@@ -11,6 +11,7 @@ import { nodesQueries } from '@/modules/nodes';
 import {
   EditProviderDrawer,
   ProviderConfigDialog,
+  ProviderDetailDrawer,
   ProvidersTable,
   groupBoundNodesByProvider,
   providersQueries,
@@ -30,6 +31,7 @@ export function DnsSettingsTab() {
 
   const [search, setSearch] = useState('');
   const [createOpen, setCreateOpen] = useState(false);
+  const [inspectedProviderId, setInspectedProviderId] = useState<number | null>(null);
   const [editTarget, setEditTarget] = useState<Schemas['ProviderDTO'] | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Schemas['ProviderDTO'] | null>(null);
   const [conflictDialog, setConflictDialog] = useState<{
@@ -63,6 +65,7 @@ export function DnsSettingsTab() {
   const deleteMutation = useDeleteProviderMutation({
     onSuccess: (provider) => {
       setDeleteTarget(null);
+      if (inspectedProviderId === provider.id) setInspectedProviderId(null);
       connectionTest.clearTestState(provider.id);
       void queryClient.invalidateQueries({ queryKey: nodesQueries.all });
       toast({
@@ -108,6 +111,8 @@ export function DnsSettingsTab() {
   const activeEditTarget = editTarget
     ? (allProviders.find((p) => p.id === editTarget.id) ?? editTarget)
     : null;
+  const activeInspectTarget =
+    inspectedProviderId !== null ? (allProviders.find((p) => p.id === inspectedProviderId) ?? null) : null;
   const catalogError = catalogQuery.isError
     ? catalogQuery.error instanceof Error
       ? catalogQuery.error.message
@@ -181,11 +186,41 @@ export function DnsSettingsTab() {
         error={providersQuery.error instanceof Error ? providersQuery.error.message : null}
         onRetry={() => void providersQuery.refetch()}
         onAdd={handleOpenCreate}
+        onInspect={(prov) => setInspectedProviderId(prov.id)}
+        selectedProviderId={activeInspectTarget?.id ?? null}
         onSelectNode={handleSelectNode}
         onTestConnection={(prov) => void connectionTest.runConnectionTest(prov)}
-        onEdit={setEditTarget}
+        onEdit={(prov) => {
+          setInspectedProviderId(null);
+          setEditTarget(prov);
+        }}
         onDelete={setDeleteTarget}
         canMutate={canMutate}
+      />
+
+      <ProviderDetailDrawer
+        provider={activeInspectTarget}
+        descriptor={
+          activeInspectTarget ? descriptorByKind.get(activeInspectTarget.kind.toLowerCase()) : undefined
+        }
+        boundNodes={activeInspectTarget ? (boundNodesByProvider.get(activeInspectTarget.id) ?? []) : []}
+        liveTestState={
+          activeInspectTarget ? connectionTest.testStatesById[activeInspectTarget.id] : undefined
+        }
+        testing={Boolean(activeInspectTarget && connectionTest.testingIds.has(activeInspectTarget.id))}
+        testSupported={
+          !activeInspectTarget ||
+          catalogQuery.isLoading ||
+          catalogQuery.isError ||
+          Boolean(descriptorByKind.get(activeInspectTarget.kind.toLowerCase()))
+        }
+        canMutate={canMutate}
+        onClose={() => setInspectedProviderId(null)}
+        onTestConnection={(prov) => void connectionTest.runConnectionTest(prov)}
+        onEdit={(prov) => {
+          setInspectedProviderId(null);
+          setEditTarget(prov);
+        }}
       />
 
       <ProviderConfigDialog

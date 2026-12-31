@@ -4,15 +4,24 @@ import {
   Button,
   DataTable,
   DropdownMenu,
+  EditIcon,
   EmptyState,
   InlineAlertBanner,
-  MoreVertical,
+  MoreHorizontal,
   NavSubs,
   NavUsers,
+  PauseIcon,
+  PlayIcon,
   Plus,
+  QrCodeIcon,
+  Refresh,
+  Rollback,
+  RowActionButton,
+  RowActionsGroup,
   Skeleton,
   StatusBadge,
   SubHeaderStrip,
+  Trash,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n, useStatusLabel } from '@/i18n';
@@ -169,49 +178,46 @@ export function UserDetailPage() {
       stickyLast: true,
       className: 'w-[1%] whitespace-nowrap pl-2 last:pr-3',
       renderCell: (sub) => (
-        <div
-          className="flex flex-nowrap items-center justify-end gap-1.5"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <Button
-            variant="primary"
-            size="sm"
-            className="whitespace-nowrap"
+        <RowActionsGroup>
+          <RowActionButton
+            tone={detail.deliverySub?.id === sub.id ? 'active' : 'default'}
+            icon={<QrCodeIcon size={14} />}
+            label={t('subscriptions.delivery')}
             onClick={() => detail.setDeliverySub(sub)}
-          >
-            {t('subscriptions.delivery')}
-          </Button>
+          />
           {canMutate ? (
             <DropdownMenu
               trigger={
-                <Button
-                  variant="icon-only"
-                  size="sm"
-                  aria-label={t('subscriptions.rowMoreActionsAria', { name: sub.name })}
-                >
-                  <MoreVertical size={14} />
-                </Button>
+                <RowActionButton
+                  icon={<MoreHorizontal size={14} />}
+                  label={t('subscriptions.rowMoreActionsAria', { name: sub.name })}
+                  title={t('common.moreActions')}
+                />
               }
               items={[
                 {
                   id: `user-sub-edit-${sub.id}`,
                   label: t('common.edit'),
+                  icon: <EditIcon size={14} />,
                   onSelect: () => detail.setSubFormState({ open: true, mode: 'edit', subscription: sub }),
                 },
                 {
                   id: `user-sub-rotate-${sub.id}`,
                   label: t('subscriptions.rotateToken'),
+                  icon: <Refresh size={14} />,
                   onSelect: () => detail.setRotateSubTarget(sub),
                 },
                 {
                   id: `user-sub-reset-${sub.id}`,
                   label: t('subscriptions.resetTraffic'),
+                  icon: <Rollback size={14} />,
                   disabled: detail.resettingSubId === sub.id && detail.resettingTraffic,
                   onSelect: () => detail.resetSubTraffic(sub),
                 },
                 {
                   id: `user-sub-delete-${sub.id}`,
                   label: t('common.delete'),
+                  icon: <Trash size={14} />,
                   tone: 'danger',
                   separatorBefore: true,
                   onSelect: () => detail.setDeleteSubTarget(sub),
@@ -219,7 +225,7 @@ export function UserDetailPage() {
               ]}
             />
           ) : null}
-        </div>
+        </RowActionsGroup>
       ),
     },
   ];
@@ -235,17 +241,28 @@ export function UserDetailPage() {
             <StatusBadge variant={user.status} label={statusLabel(user.status)} />
             {canMutate ? (
               <>
-                <Button variant="secondary" size="sm" onClick={() => detail.setEditProfileOpen(true)}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<EditIcon size={14} />}
+                  onClick={() => detail.setEditProfileOpen(true)}
+                >
                   {t('users.detail.editProfile')}
                 </Button>
                 {user.status === 'active' ? (
-                  <Button variant="secondary" size="sm" onClick={() => detail.setDisableConfirmOpen(true)}>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<PauseIcon size={14} />}
+                    onClick={() => detail.setDisableConfirmOpen(true)}
+                  >
                     {t('users.detail.disableUser')}
                   </Button>
                 ) : (
                   <Button
                     variant="primary"
                     size="sm"
+                    leftIcon={<PlayIcon size={14} />}
                     loading={detail.togglingStatus}
                     onClick={detail.enableUser}
                   >
@@ -255,6 +272,7 @@ export function UserDetailPage() {
                 <Button
                   variant="danger-ghost"
                   size="sm"
+                  leftIcon={<Trash size={14} />}
                   onClick={() => detail.setDeleteUserConfirmOpen(true)}
                 >
                   {t('users.detail.deleteUser')}

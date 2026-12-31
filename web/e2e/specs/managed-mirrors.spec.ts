@@ -441,8 +441,10 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await expect(page).toHaveURL(/\/subscriptions\?tab=mirrors/);
       await expect(mirrorsTable).toContainText(expectedOrigin);
 
-      // Click table row to open Edit drawer; test Replace Cert cancel toggle and edit port without self-conflict
+      // Click table row to open read-only detail drawer, transition to Edit, test Replace Cert cancel toggle and edit port without self-conflict
       await mirrorsTable.locator('tbody tr', { hasText: mirrorDomain }).click();
+      await expect(page.getByTestId('mirror-detail-drawer')).toBeVisible();
+      await page.getByTestId('mirror-detail-edit-button').click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await page.getByTestId('mirror-replace-cert-button').click();
       await expect(page.locator('#mirror-cert-pem')).toBeVisible();
@@ -514,13 +516,15 @@ test.describe('Managed Subscription Mirrors (#216)', () => {
       await page.setViewportSize({ width: 1280, height: 800 });
       await page.reload();
 
-      // Node overview Associations card on reverse node lists the bound mirror, opens edit drawer on click, and preserves 4-tab invariant
+      // Node overview Associations card on reverse node lists the bound mirror, opens read-only detail drawer on click, transitions to edit drawer, and preserves 4-tab invariant
       await page.goto(`${isolated.baseURL}/nodes/${reverseNodeId}`);
       await expect(page.getByRole('tab', { name: /Mirrors/i })).toHaveCount(0);
       const nodeMirrorsCard = page.getByTestId('node-mirrors-card');
       await expect(nodeMirrorsCard).toBeVisible();
       await expect(nodeMirrorsCard).toContainText(mirrorDomain);
       await nodeMirrorsCard.getByRole('button', { name: mirrorDomain }).click();
+      await expect(page.getByTestId('mirror-detail-drawer')).toBeVisible();
+      await page.getByTestId('mirror-detail-edit-button').click();
       await expect(page.getByRole('dialog')).toBeVisible();
       await expect(page.locator('#mirror-listen-port')).toHaveValue(String(editPort));
       await page.keyboard.press('Escape');

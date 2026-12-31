@@ -231,6 +231,22 @@ export function formatUtcTimestamp(iso: string | null | undefined): string {
   return `${d.toISOString().replace('T', ' ').slice(0, 19)} UTC`;
 }
 
+export interface SplitUtcTimestamp {
+  date: string;
+  time?: string;
+}
+
+export function splitUtcTimestamp(iso: string | null | undefined, fallback = '—'): SplitUtcTimestamp {
+  if (!iso) return { date: fallback };
+  const d = toValidDate(iso);
+  if (!d) return { date: iso };
+  const str = d.toISOString();
+  return {
+    date: str.slice(0, 10),
+    time: `${str.slice(11, 19)} UTC`,
+  };
+}
+
 export function formatDateTime(iso: string | null | undefined): string {
   return formatUtcTimestamp(iso);
 }

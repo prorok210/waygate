@@ -142,4 +142,15 @@ export const webhooksRu = {
     testFailedDescription: 'Доставка на «{{name}}» завершилась ошибкой: {{error}}',
     toggleErrorTitle: 'Ошибка обновления',
   },
+  detail: {
+    tileTimeout: 'Таймаут',
+    tileLastDelivery: 'Последняя доставка',
+    sectionEndpoint: 'Эндпоинт и доставка',
+    sectionEvents: 'Подписанные события',
+    sectionMeta: 'Метаданные',
+    fieldUrl: 'URL',
+    fieldCreated: 'Создан',
+    fieldUpdated: 'Обновлён',
+    lastErrorTitle: 'Ошибка последней доставки',
+  },
 } as const satisfies DeepStringify<typeof webhooksEn>;

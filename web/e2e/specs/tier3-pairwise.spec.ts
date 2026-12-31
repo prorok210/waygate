@@ -299,8 +299,10 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(gwRow.getByText('Probe Failed')).toBeVisible();
 
       await mockAgent.setOptions({ failProbe: false });
-      await expect(gwRow.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+      await expect(gwRow.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
       await gwRow.getByText(seed.gateway.name, { exact: true }).click();
+      await expect(page.getByTestId('gateway-detail-drawer')).toBeVisible();
+      await page.getByTestId('gateway-detail-edit-button').click();
       await page.locator('#gw-raw-config').fill(buildGatewayRawConfig('socks', '203.0.113.55'));
       await page.getByRole('button', { name: 'Save Gateway' }).click();
       await expectToast(page, `Gateway ${seed.gateway.name} updated`);
@@ -349,6 +351,8 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page.getByTestId('provider-bound-nodes-popover')).toContainText(node.name);
       await page.keyboard.press('Escape');
       await provRow.getByText(provider.name).click();
+      await expect(page.getByTestId('provider-detail-drawer')).toBeVisible();
+      await page.getByTestId('provider-detail-edit-button').click();
 
       const editDialog = page.getByRole('dialog');
       await editDialog.locator('#edit-prov-name').fill(updatedProvName);

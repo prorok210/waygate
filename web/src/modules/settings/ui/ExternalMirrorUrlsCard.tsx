@@ -6,6 +6,8 @@ import {
   FormField,
   InlineAlertBanner,
   Plus,
+  RowActionButton,
+  RowActionsGroup,
   Skeleton,
   TextInput,
   Trash,
@@ -190,30 +192,23 @@ export function ExternalMirrorUrlsCard({ onDirtyChange }: ExternalMirrorUrlsCard
                 <span translate="no" className="type-mono-sm min-w-0 break-all whitespace-normal text-fg">
                   {url}
                 </span>
-                <div className="flex shrink-0 items-center gap-1">
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="sm"
-                    aria-label={isCopied ? t('mirrors.actions.copied') : t('mirrors.actions.copyUrl')}
+                <RowActionsGroup className="shrink-0">
+                  <RowActionButton
+                    icon={isCopied ? <Check size={14} /> : <Copy size={14} />}
+                    label={isCopied ? t('mirrors.actions.copied') : t('mirrors.actions.copyUrl')}
                     onClick={() => void handleCopy(url)}
-                  >
-                    {isCopied ? <Check size={13} /> : <Copy size={13} />}
-                  </Button>
+                  />
                   {canMutate ? (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
+                    <RowActionButton
+                      tone="danger"
+                      icon={<Trash size={14} />}
                       disabled={state.isSaving}
-                      aria-label={t('mirrors.external.removeUrlAria', { url })}
-                      className="text-fg-secondary hover:text-crit"
+                      label={t('mirrors.external.removeUrlAria', { url })}
+                      title={t('common.delete')}
                       onClick={() => handleRemoveUrl(url)}
-                    >
-                      <Trash size={14} />
-                    </Button>
+                    />
                   ) : null}
-                </div>
+                </RowActionsGroup>
               </div>
             );
           })}

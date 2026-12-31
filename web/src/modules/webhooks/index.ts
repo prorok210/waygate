@@ -16,4 +16,6 @@ export type {
   WebhookFormDraft,
   WebhookFormValidationResult,
 } from './model/webhookUtils';
+export { WebhookDetailDrawer } from './ui/WebhookDetailDrawer';
+export type { WebhookDetailDrawerProps } from './ui/WebhookDetailDrawer';
 export { WebhooksSettingsTab } from './ui/WebhooksSettingsTab';

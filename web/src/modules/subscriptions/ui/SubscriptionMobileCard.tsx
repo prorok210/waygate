@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
-import { Button, StatusBadge } from '@/common/ui';
+import { Button, EditIcon, QrCodeIcon, Refresh, Rollback, StatusBadge, Trash } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { extractSubscriptionOnlineIps, formatDateShortUTC } from '../model/formatters';
 import { OnlineIpsList } from './OnlineIpsList';
@@ -103,11 +103,12 @@ export function SubscriptionMobileCard({
         <OnlineIpsList ips={extractSubscriptionOnlineIps(sub)} />
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 pt-1">
+      <div className="flex flex-wrap items-center gap-2 pt-1" onClick={(e) => e.stopPropagation()}>
         <Button
           variant={isSelected ? 'primary' : 'secondary'}
           size="sm"
           className="min-h-11 flex-1"
+          leftIcon={<QrCodeIcon size={13} />}
           onClick={() => onOpenDelivery(sub.id)}
         >
           {t('subscriptions.delivery')}
@@ -118,20 +119,39 @@ export function SubscriptionMobileCard({
               variant="ghost"
               size="sm"
               className="min-h-11"
+              leftIcon={<Rollback size={13} />}
               loading={resetting}
               onClick={() => onResetTraffic(sub)}
             >
               {t('subscriptions.resetTraffic')}
             </Button>
-            <Button variant="ghost" size="sm" className="min-h-11" onClick={() => onEdit(sub)}>
+            <Button
+              variant="ghost"
+              size="sm"
+              className="min-h-11"
+              leftIcon={<EditIcon size={13} />}
+              onClick={() => onEdit(sub)}
+            >
               {t('common.edit')}
             </Button>
             {onRotateToken ? (
-              <Button variant="ghost" size="sm" className="min-h-11" onClick={() => onRotateToken(sub)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="min-h-11"
+                leftIcon={<Refresh size={13} />}
+                onClick={() => onRotateToken(sub)}
+              >
                 {t('subscriptions.rotateToken')}
               </Button>
             ) : null}
-            <Button variant="danger-ghost" size="sm" className="min-h-11" onClick={() => onDelete(sub)}>
+            <Button
+              variant="danger-ghost"
+              size="sm"
+              className="min-h-11"
+              leftIcon={<Trash size={13} />}
+              onClick={() => onDelete(sub)}
+            >
               {t('common.delete')}
             </Button>
           </>

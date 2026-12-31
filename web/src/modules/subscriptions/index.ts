@@ -19,6 +19,8 @@ export type { UseSubscriptionFormOptions } from './hooks/useSubscriptionForm';
 export { useSubscriptionsBulk } from './hooks/useSubscriptionsBulk';
 export { useSubscriptionsPage } from './hooks/useSubscriptionsPage';
 export type { SubscriptionStatusFilter, SubscriptionsTab } from './hooks/useSubscriptionsPage';
+export { AccessGroupDetailDrawer } from './ui/AccessGroupDetailDrawer';
+export type { AccessGroupDetailDrawerProps } from './ui/AccessGroupDetailDrawer';
 export { AccessGroupFormDrawer } from './ui/AccessGroupFormDrawer';
 export { AccessGroupsTab } from './ui/AccessGroupsTab';
 export { SubscriptionsBulkBar } from './ui/SubscriptionsBulkBar';

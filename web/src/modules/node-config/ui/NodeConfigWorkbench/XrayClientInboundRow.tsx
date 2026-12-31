@@ -1,19 +1,20 @@
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
-  Button,
   EditIcon,
   HoverPopover,
   NavChains,
   Pill,
   ProtocolBadge,
+  RowActionButton,
+  RowActionsGroup,
   Trash,
   isInteractiveDescendant,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export const EDITOR_INBOUNDS_GRID_COLS_CLASS =
-  'lg:grid-cols-[minmax(130px,1fr)_84px_112px_minmax(130px,1.2fr)_minmax(140px,1.2fr)_minmax(120px,1fr)_76px]';
+  'lg:grid-cols-[minmax(112px,1fr)_72px_100px_minmax(116px,1.2fr)_minmax(120px,1.2fr)_minmax(104px,1fr)_64px]';
 
 export interface XrayClientInboundRowProps {
   rowTestId: string;
@@ -173,18 +174,13 @@ export function XrayClientInboundRow({
         )}
       </div>
 
-      <div className="flex items-center justify-end gap-1" onClick={(event) => event.stopPropagation()}>
-        <Button
-          variant="icon-only"
-          size="sm"
-          className="size-8 p-0"
-          data-testid={editTestId}
-          aria-label={t('cores.xrayForm.inboundsEditRowAria', { tag })}
-          title={t('cores.xrayForm.inboundsEditRowAria', { tag })}
+      <RowActionsGroup>
+        <RowActionButton
+          icon={<EditIcon size={14} />}
+          testId={editTestId}
+          label={t('cores.xrayForm.inboundsEditRowAria', { tag })}
           onClick={onEdit}
-        >
-          <EditIcon size={14} />
-        </Button>
+        />
         {deleteDisabled ? (
           <div>
             <HoverPopover
@@ -201,7 +197,7 @@ export function XrayClientInboundRow({
                   data-testid={deleteTestId}
                   aria-label={deleteAriaLabel}
                   title={deleteTooltip}
-                  className="waygate-touch-target inline-flex size-8 shrink-0 cursor-not-allowed items-center justify-center rounded-md border border-transparent bg-transparent text-fg-secondary opacity-55 focus-visible:outline-2 focus-visible:outline-focus-ring"
+                  className="waygate-touch-target inline-flex size-9 shrink-0 cursor-not-allowed items-center justify-center rounded-md border border-transparent bg-transparent text-crit/45 focus-visible:outline-2 focus-visible:outline-focus-ring md:size-7"
                 >
                   <Trash size={14} />
                 </button>
@@ -216,19 +212,16 @@ export function XrayClientInboundRow({
             </HoverPopover>
           </div>
         ) : (
-          <Button
-            variant="danger-ghost"
-            size="sm"
-            className="size-8 p-0 text-fg-secondary hover:text-crit"
-            data-testid={deleteTestId}
-            aria-label={deleteAriaLabel}
+          <RowActionButton
+            tone="danger"
+            icon={<Trash size={14} />}
+            testId={deleteTestId}
+            label={deleteAriaLabel}
             title={deleteTooltip}
             onClick={onDelete}
-          >
-            <Trash size={14} />
-          </Button>
+          />
         )}
-      </div>
+      </RowActionsGroup>
     </div>
   );
 }
