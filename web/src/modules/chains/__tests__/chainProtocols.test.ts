@@ -260,6 +260,10 @@ describe('chainProtocols model helpers', () => {
     const route = formatChainRouteParts(haproxyGwChain, nodesById, gatewaysById);
     expect(route).toEqual({
       hopNames: ['edge-haproxy', 'exit'],
+      hopEntries: [
+        { id: 1, kind: 'node', name: 'edge-haproxy' },
+        { id: 2, kind: 'node', name: 'exit' },
+      ],
       egressGatewayName: 'gw-socks-01',
       isBlackhole: false,
       fullText: 'edge-haproxy → exit → gw-socks-01',
@@ -294,9 +298,127 @@ describe('chainProtocols model helpers', () => {
 
     expect(formatChainRouteParts(blackholeChain, nodesById, gatewaysById)).toEqual({
       hopNames: ['exit'],
+      hopEntries: [{ id: 1, kind: 'node', name: 'exit' }],
       egressGatewayName: null,
       isBlackhole: true,
       fullText: 'exit',
     });
+  });
+
+  it('picks compatible sing-box -> Xray Auto transit inbound, includes backup transit protocol, and avoids stale named client fallback', () => {
+    const xrayWithCompatibleTransit: Schemas['NodeDTO'] = {
+      ...xrayExit,
+      id: 4,
+      name: 'exit-compatible',
+      transit_transport: 'xhttp',
+      transit_inbounds: [
+        {
+          tag: '',
+          label: 'Primary XHTTP',
+          is_default: true,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'xhttp',
+          security_mode: 'reality',
+          listen_port: 8444,
+          listen_scope: 'public',
+          published_port: 8444,
+          wire_tag_prefix: 'transit',
+        },
+        {
+          tag: 'tr-grpc',
+          label: 'gRPC Transit',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'grpc',
+          security_mode: 'reality',
+          listen_port: 8445,
+          listen_scope: 'public',
+          published_port: 8445,
+          wire_tag_prefix: 'transit-tr-grpc',
+        },
+        {
+          tag: 'tr-ws-backup',
+          label: 'WS Backup',
+          is_default: false,
+          enabled: true,
+          protocol: 'vless',
+          network: 'tcp',
+          transport: 'ws',
+          security_mode: 'tls',
+          listen_port: 8446,
+          listen_scope: 'public',
+          published_port: 8446,
+          wire_tag_prefix: 'transit-tr-ws-backup',
+        },
+      ],
+    };
+    const extendedNodes = new Map(nodesById);
+    extendedNodes.set(xrayWithCompatibleTransit.id, xrayWithCompatibleTransit);
+
+    // sing-box -> Xray Auto transit selects compatible `grpc` instead of incompatible `xhttp`,
+    // and also surfaces the `ws` backup transit inbound.
+    const crossCoreChain = baseChain({
+      name: 'sb-to-xray-auto',
+      client_inbound_tag: 'hy2-443',
+      hops: [
+        {
+          id: 1,
+          hop_order: 0,
+          kind: 'node',
+          node_id: singboxRelay.id,
+          node_name: singboxRelay.name,
+          gateway_id: null,
+          gateway_name: '',
+          transit_family: 'ipv4',
+          transit_inbound_tag: '',
+          fallback_transit_inbound_tag: '',
+          transit_uuid: '',
+        },
+        {
+          id: 2,
+          hop_order: 1,
+          kind: 'node',
+          node_id: xrayWithCompatibleTransit.id,
+          node_name: xrayWithCompatibleTransit.name,
+          gateway_id: null,
+          gateway_name: '',
+          transit_family: 'ipv4',
+          transit_inbound_tag: '',
+          fallback_transit_inbound_tag: 'tr-ws-backup',
+          transit_uuid: 'uuid-cross',
+        },
+      ],
+    });
+    expect(getChainProtocolBadges(crossCoreChain, extendedNodes, gatewaysById)).toEqual([
+      { key: 'hysteria2', protocol: 'hysteria2' },
+      { key: 'grpc', protocol: 'grpc', baseProtocol: 'vless' },
+      { key: 'ws', protocol: 'ws', baseProtocol: 'vless' },
+    ]);
+
+    // Missing named client inbound must NOT erroneously fall back to primary `client_transport`.
+    const staleTagChain = baseChain({
+      name: 'stale-client-tag',
+      client_inbound_tag: 'deleted-inbound-tag',
+      hops: [
+        {
+          id: 1,
+          hop_order: 0,
+          kind: 'node',
+          node_id: xrayExit.id,
+          node_name: xrayExit.name,
+          gateway_id: null,
+          gateway_name: '',
+          transit_family: 'ipv4',
+          transit_inbound_tag: '',
+          fallback_transit_inbound_tag: '',
+          transit_uuid: '',
+        },
+      ],
+    });
+    expect(getChainProtocolBadges(staleTagChain, extendedNodes, gatewaysById)).toEqual([]);
   });
 });

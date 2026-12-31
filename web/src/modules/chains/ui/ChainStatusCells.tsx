@@ -5,7 +5,11 @@ import { useI18n } from '@/i18n';
 import type { ChainProbeError } from '../hooks/useChainProbes';
 import { summarizeProbeFailure } from '../model/canvasProbeView';
 import { formatChainRouteParts, getChainProtocolBadges } from '../model/chainProtocols';
-import { computeTotalProbeRtt, isProbeResultDegraded } from '../model/probeStates';
+import {
+  computeTotalProbeRtt,
+  isProbeResultDegraded,
+  summarizeDegradedProbeError,
+} from '../model/probeStates';
 
 const MAX_VISIBLE_PROTOCOLS = 2;
 
@@ -86,12 +90,14 @@ export function ChainHopsCell({
   gatewaysById: ReadonlyMap<number, Schemas['GatewayDTO']>;
 }) {
   const { t } = useI18n();
-  const sorted = [...chain.hops].sort((a, b) => a.hop_order - b.hop_order);
   const route = formatChainRouteParts(chain, nodesById, gatewaysById);
   const blackholeLabel = t('chains.egressBlackhole');
-  const tooltip = route.isBlackhole
+  const routeSummary = route.isBlackhole
     ? [route.fullText, blackholeLabel].filter(Boolean).join(' → ')
     : route.fullText;
+  const triggerAriaLabel = routeSummary
+    ? `${chain.hops.length} — ${t('chains.colRoute')}: ${routeSummary}`
+    : `${chain.hops.length} — ${t('chains.colHops')}`;
 
   return (
     <HoverPopover
@@ -103,13 +109,15 @@ export function ChainHopsCell({
       contentTestId={`chain-hops-popover-${chain.id}`}
       onContentClick={(e) => e.stopPropagation()}
       trigger={
-        <span
+        <button
+          type="button"
           data-testid={`chain-hops-${chain.id}`}
-          title={tooltip || undefined}
-          className="type-mono-sm inline-flex cursor-help items-center whitespace-nowrap tabular-nums text-fg underline decoration-line-control/70 decoration-dotted underline-offset-4 transition-colors hover:text-accent-signal hover:decoration-accent-signal"
+          aria-label={triggerAriaLabel}
+          onClick={(e) => e.stopPropagation()}
+          className="type-mono-sm inline-flex cursor-pointer items-center rounded-sm whitespace-nowrap tabular-nums text-fg underline decoration-line-control/70 decoration-dotted underline-offset-4 transition-colors hover:text-accent-signal hover:decoration-accent-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
         >
           {chain.hops.length}
-        </span>
+        </button>
       }
     >
       <div className="mb-1.5 flex items-center justify-between gap-2 border-b border-line-divider pb-1.5">
@@ -117,23 +125,19 @@ export function ChainHopsCell({
         <span className="type-mono-sm text-fg-muted tabular-nums">{chain.hops.length}</span>
       </div>
       <ol className="flex flex-col gap-1">
-        {sorted.map((hop, idx) => {
-          const isGateway = hop.kind === 'gateway';
-          const name = route.hopNames[idx] ?? '—';
-          return (
-            <li key={hop.id || idx} className="flex items-center gap-2 text-[0.75rem]">
-              <span className="type-mono-sm w-4 shrink-0 text-fg-muted tabular-nums">{idx + 1}.</span>
-              {isGateway ? (
-                <GatewayHex size={12} className="shrink-0 text-series-orchid" aria-hidden="true" />
-              ) : (
-                <NavNodes size={12} className="shrink-0 text-fg-muted" aria-hidden="true" />
-              )}
-              <span translate="no" className="type-mono-sm truncate text-fg">
-                {name}
-              </span>
-            </li>
-          );
-        })}
+        {route.hopEntries.map((entry, idx) => (
+          <li key={entry.id} className="flex items-center gap-2 text-[0.75rem]">
+            <span className="type-mono-sm w-4 shrink-0 text-fg-muted tabular-nums">{idx + 1}.</span>
+            {entry.kind === 'gateway' ? (
+              <GatewayHex size={12} className="shrink-0 text-series-orchid" aria-hidden="true" />
+            ) : (
+              <NavNodes size={12} className="shrink-0 text-fg-muted" aria-hidden="true" />
+            )}
+            <span translate="no" className="type-mono-sm truncate text-fg">
+              {entry.name}
+            </span>
+          </li>
+        ))}
         {route.egressGatewayName ? (
           <li className="mt-0.5 flex items-center gap-2 border-t border-line-divider pt-1 text-[0.75rem]">
             <span className="type-meta shrink-0 text-fg-muted">{t('chains.colEgress')}:</span>
@@ -163,7 +167,6 @@ type PersistedChainProbe = Pick<
 
 interface ResolvedLastProbeView {
   status: 'ok' | 'degraded' | 'fail';
-  failLabel: string;
   rttMs: number;
   error: string;
   probedAt: string | null;
@@ -174,43 +177,33 @@ function resolveLastProbeView({
   persisted,
   result,
   requestError,
-  t,
 }: {
   persisted?: PersistedChainProbe;
   result?: Schemas['ChainProbeResultDTO'];
   requestError?: ChainProbeError;
-  t: ReturnType<typeof useI18n>['t'];
 }): ResolvedLastProbeView | null {
   if (result) {
     if (result.ok) {
       const degraded = isProbeResultDegraded(result);
-      const degradedDetail = degraded
-        ? result.error ||
-          result.hops.find((h) => h.ok && (h.degraded || h.status === 'degraded'))?.error ||
-          ''
-        : '';
       return {
         status: degraded ? 'degraded' : 'ok',
-        failLabel: '',
         rttMs: computeTotalProbeRtt(result),
-        error: degradedDetail,
+        error: summarizeDegradedProbeError(result),
         probedAt: result.probed_at ?? persisted?.last_probe_at ?? null,
         egressIp: result.gateway_probe?.egress_ip?.trim() || null,
       };
     }
 
     const failure = summarizeProbeFailure(result, requestError);
-    const failLabel =
-      failure?.kind === 'hop'
-        ? t('chains.probeFailedAtHop', { index: failure.hopOrder })
-        : failure?.kind === 'egress'
-          ? t('chains.probeFailedAtEgress')
-          : t('chains.lastProbeFailed');
+    const rawFailErr = failure?.error || result.error || '';
+    const failErr =
+      failure?.kind === 'hop' && rawFailErr && !rawFailErr.toLowerCase().startsWith('hop ')
+        ? `hop ${failure.hopOrder}: ${rawFailErr}`
+        : rawFailErr;
     return {
       status: 'fail',
-      failLabel,
       rttMs: 0,
-      error: failure?.error || result.error || '',
+      error: failErr,
       probedAt: result.probed_at ?? persisted?.last_probe_at ?? null,
       egressIp: null,
     };
@@ -219,7 +212,6 @@ function resolveLastProbeView({
   if (requestError) {
     return {
       status: 'fail',
-      failLabel: t('chains.lastProbeFailed'),
       rttMs: 0,
       error: requestError.message,
       probedAt: null,
@@ -249,7 +241,6 @@ function resolveLastProbeView({
 
   return {
     status: normalizedStatus,
-    failLabel: normalizedStatus === 'fail' ? t('chains.lastProbeFailed') : '',
     rttMs: normalizedStatus === 'fail' ? 0 : (persisted.last_probe_rtt_ms ?? 0),
     error: persisted.last_probe_error ?? '',
     probedAt: persisted.last_probe_at ?? null,
@@ -284,7 +275,7 @@ export function ChainLastProbeCell({
     );
   }
 
-  const view = resolveLastProbeView({ persisted, result, requestError, t });
+  const view = resolveLastProbeView({ persisted, result, requestError });
   if (!view) {
     return (
       <span
@@ -300,36 +291,59 @@ export function ChainLastProbeCell({
   const fullTimestamp = view.probedAt ? formatUtcTimestamp(view.probedAt) : '';
   const hasPopover = Boolean(view.error || fullTimestamp || view.egressIp);
 
+  const labelText =
+    view.status === 'ok'
+      ? `${view.rttMs} ${t('common.unitMs')} ✓`
+      : view.status === 'degraded'
+        ? `${view.rttMs} ${t('common.unitMs')} ⚠`
+        : t('chains.probeFailedShort');
+
   const inlineLabel =
     view.status === 'ok' ? (
       <span
         translate="no"
         className="type-mono-sm inline-flex items-center whitespace-nowrap tabular-nums text-ok"
       >
-        {view.rttMs} {t('common.unitMs')} ✓
+        {labelText}
       </span>
     ) : view.status === 'degraded' ? (
       <span
         translate="no"
         className="type-mono-sm inline-flex items-center whitespace-nowrap tabular-nums text-warn"
       >
-        {view.rttMs} {t('common.unitMs')} ⚠
+        {labelText}
       </span>
     ) : (
       <span className="type-meta inline-flex items-center font-medium whitespace-nowrap text-crit">
-        {view.failLabel} ✗
+        {labelText}
       </span>
     );
+
+  const triggerAriaLabel = view.error
+    ? `${t('chains.colLastProbe')}: ${labelText} — ${view.error}`
+    : `${t('chains.colLastProbe')}: ${labelText}`;
 
   return (
     <span
       data-testid={`chain-last-probe-${chainId}`}
       data-probe-status={view.status}
-      title={view.error || fullTimestamp || undefined}
       className="inline-flex min-w-0 items-center"
     >
       {hasPopover ? (
-        <HoverPopover trigger={<span className="inline-flex cursor-help">{inlineLabel}</span>}>
+        <HoverPopover
+          contentTestId={`chain-last-probe-popover-${chainId}`}
+          onContentClick={(e) => e.stopPropagation()}
+          trigger={
+            <button
+              type="button"
+              onClick={(e) => e.stopPropagation()}
+              aria-label={triggerAriaLabel}
+              className="inline-flex cursor-pointer items-center rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+            >
+              {inlineLabel}
+            </button>
+          }
+        >
           <div className="flex max-w-[280px] flex-col gap-1">
             {view.error ? (
               <span

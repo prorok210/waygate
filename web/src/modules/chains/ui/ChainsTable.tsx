@@ -5,7 +5,6 @@ import {
   DataTable,
   EmptyState,
   NavChains,
-  Pill,
   PillLabel,
   Plus,
   Probe,
@@ -18,7 +17,6 @@ import {
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 import type { ChainProbeError } from '../hooks/useChainProbes';
-import { formatChainRouteParts } from '../model/chainProtocols';
 import { ChainHopsCell, ChainLastProbeCell, ChainProtocolBadges } from './ChainStatusCells';
 
 export type ChainStatusFilter = 'all' | 'enabled' | 'disabled';
@@ -193,7 +191,6 @@ export function ChainsTable({
 
   const renderMobileCard = (chain: Schemas['ChainDTO']) => {
     const isProbing = probingChainIds.has(chain.id);
-    const route = formatChainRouteParts(chain, nodesById, gatewaysById);
 
     return (
       <div className="flex flex-col gap-2" data-testid={`chain-mobile-card-${chain.id}`}>
@@ -202,14 +199,16 @@ export function ChainsTable({
             <span translate="no" className="type-table truncate font-semibold text-fg">
               {chain.name}
             </span>
+            {chain.label ? <span className="type-meta truncate text-fg-secondary">{chain.label}</span> : null}
             <div className="flex flex-wrap items-center gap-1.5">
               <StatusBadge
                 variant={chain.enabled ? 'active' : 'disabled'}
                 label={chain.enabled ? t('common.enabled') : t('common.disabled')}
                 size="sm"
               />
-              <span className="type-meta tabular-nums text-fg-secondary">
-                {t('chains.colHops')}: {chain.hops.length}
+              <span className="type-meta inline-flex items-center gap-1 tabular-nums text-fg-secondary">
+                <span>{t('chains.colHops')}:</span>
+                <ChainHopsCell chain={chain} nodesById={nodesById} gatewaysById={gatewaysById} />
               </span>
             </div>
           </div>
@@ -222,17 +221,6 @@ export function ChainsTable({
               requestError={probeErrorByChainId[chain.id]}
             />
           </div>
-        </div>
-
-        <div className="flex min-w-0 items-center gap-1.5">
-          <span translate="no" className="type-mono-sm min-w-0 truncate text-fg-secondary">
-            {route.fullText || '—'}
-          </span>
-          {route.isBlackhole ? (
-            <Pill size="xs" className="shrink-0 border-transparent bg-muted-tint text-fg-secondary">
-              {t('chains.egressBlackhole')}
-            </Pill>
-          ) : null}
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">

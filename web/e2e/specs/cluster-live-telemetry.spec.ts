@@ -248,7 +248,7 @@ test.describe('Live Cluster Telemetry, Core Switching, Probes & Localization', (
     );
     await expect(chainsTable.getByTestId(`chain-hops-${brokenChain.id}`)).toHaveText('2');
     await expect(chainsTable.getByTestId(`chain-hops-${brokenChain.id}`)).toHaveAttribute(
-      'title',
+      'aria-label',
       new RegExp(`${haproxyNode.name} → ${xrayNode.name}`),
     );
     await expect(chainsTable.getByTestId(`chain-protocols-${healthyChain.id}`)).toContainText(

@@ -823,8 +823,11 @@ func (s *StoreSuite) TestChainLastProbePersistence() {
 	s.Require().NotNil(listedMatch.LastProbeAt)
 	s.True(failedAt.Equal(*listedMatch.LastProbeAt))
 
-	// Invalid status and unknown chain ID are rejected.
+	// Invalid status, contradictory (ok, status) pairs, and unknown chain ID are rejected.
 	s.Require().ErrorIs(s.store.UpdateChainProbe(s.ctx, c.ID, true, "invalid", 10, "", failedAt), ErrInvalidInput)
+	s.Require().ErrorIs(s.store.UpdateChainProbe(s.ctx, c.ID, false, "ok", 10, "", failedAt), ErrInvalidInput)
+	s.Require().ErrorIs(s.store.UpdateChainProbe(s.ctx, c.ID, false, "degraded", 10, "", failedAt), ErrInvalidInput)
+	s.Require().ErrorIs(s.store.UpdateChainProbe(s.ctx, c.ID, true, "failed", 0, "err", failedAt), ErrInvalidInput)
 	s.Require().ErrorIs(s.store.UpdateChainProbe(s.ctx, 999999, true, "ok", 10, "", failedAt), ErrNotFound)
 
 	// Delete + RestoreChainWithBindings preserves persisted probe summary.

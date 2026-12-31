@@ -1,13 +1,12 @@
 import { useLocation } from '@tanstack/react-router';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Schemas } from '@/api/types';
 import { gatewaysApi } from '@/modules/gateways';
 import { nodesApi } from '@/modules/nodes';
 import { subscriptionsApi } from '@/modules/subscriptions';
 import { ChainsPage } from '@/pages/ChainsPage';
-import { mockMatchMedia, renderWithRoutes } from '@/test/testUtils';
+import { createUser, mockMatchMedia, renderWithRoutes } from '@/test/testUtils';
 import { chainsApi } from '../api/chains.queries';
 import { SAMPLE_CHAINS, SAMPLE_GATEWAYS, SAMPLE_NODES } from './fixtures';
 
@@ -89,11 +88,11 @@ describe('ChainsPage (redesigned inventory list, protocols, route, persisted Las
     expect(within(row1).getByTestId('chain-protocols-1')).toHaveTextContent('xhttp');
     const hops1 = within(row1).getByTestId('chain-hops-1');
     expect(hops1).toHaveTextContent(/^2$/);
-    expect(hops1).toHaveAttribute('title', 'edge-eu-01 → core-de-02 → gw-egress-01');
+    expect(hops1).toHaveAttribute('aria-label', '2 — Route: edge-eu-01 → core-de-02 → gw-egress-01');
 
     const row2 = within(table).getByText('apac-backup').closest('tr')!;
     expect(within(row2).getByTestId('chain-hops-2')).toHaveTextContent(/^1$/);
-    expect(within(row2).getByTestId('chain-hops-2')).toHaveAttribute('title', 'core-de-02');
+    expect(within(row2).getByTestId('chain-hops-2')).toHaveAttribute('aria-label', '1 — Route: core-de-02');
 
     // Click desktop row -> navigates directly to /chains/1
     fireEvent.click(row1);
@@ -231,7 +230,14 @@ describe('ChainsPage (redesigned inventory list, protocols, route, persisted Las
     const failCell = within(table).getByTestId('chain-last-probe-3');
     expect(failCell).toHaveAttribute('data-probe-status', 'fail');
     expect(failCell).toHaveTextContent('Failed ✗');
-    expect(failCell).toHaveAttribute('title', 'hop 1: handshake timeout');
+
+    // Clicking the Last Probe trigger & clicking inside its popover must NOT trigger row navigation.
+    const user = createUser();
+    await user.click(within(failCell).getByRole('button'));
+    const failPopover = await screen.findByTestId('chain-last-probe-popover-3');
+    expect(failPopover).toHaveTextContent('hop 1: handshake timeout');
+    await user.click(failPopover);
+    expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains');
 
     const idleCell = within(table).getByTestId('chain-last-probe-4');
     expect(idleCell).toHaveAttribute('data-probe-status', 'idle');
@@ -239,7 +245,7 @@ describe('ChainsPage (redesigned inventory list, protocols, route, persisted Las
   });
 
   it('collapses 3+ chain protocols into +N overflow pill with HoverPopover showing all protocols', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const singboxNode: Schemas['NodeDTO'] = {
       ...SAMPLE_NODES[1]!,
       id: 20,
@@ -430,9 +436,14 @@ describe('ChainsPage (redesigned inventory list, protocols, route, persisted Las
     });
 
     await waitFor(() => {
-      expect(within(row3).getByTestId('chain-last-probe-3')).toHaveTextContent('Hop 1 failed ✗');
+      expect(within(row3).getByTestId('chain-last-probe-3')).toHaveTextContent('Failed ✗');
     });
-    expect(within(row3).getByTestId('chain-last-probe-3')).toHaveAttribute('title', 'connection refused');
+    expect(within(row3).getByTestId('chain-last-probe-3')).toHaveAttribute('data-probe-status', 'fail');
+    const user = createUser();
+    await user.click(within(within(row3).getByTestId('chain-last-probe-3')).getByRole('button'));
+    expect(await screen.findByTestId('chain-last-probe-popover-3')).toHaveTextContent(
+      'hop 1: connection refused',
+    );
     expect(await screen.findByRole('button', { name: 'Probe All' })).toBeEnabled();
 
     expect(probeSpy).toHaveBeenCalledTimes(2);
@@ -442,7 +453,7 @@ describe('ChainsPage (redesigned inventory list, protocols, route, persisted Las
   });
 
   it('supports direct inline Probe and Delete -> ConfirmDialog without row navigation, while clicking row opens canvas', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
     const probeSpy = vi.spyOn(chainsApi, 'probe').mockResolvedValue({
       chain_id: 1,
@@ -484,7 +495,7 @@ describe('ChainsPage (redesigned inventory list, protocols, route, persisted Las
   });
 
   it('localizes Route blackhole pill, column headers, and fallback probe errors in RU mode (desktop + mobile)', async () => {
-    const user = userEvent.setup({ delay: null });
+    const user = createUser();
     const blackholeChain: Schemas['ChainDTO'] = {
       ...SAMPLE_CHAINS[1]!,
       id: 3,
@@ -507,10 +518,13 @@ describe('ChainsPage (redesigned inventory list, protocols, route, persisted Las
 
     expect(within(table).getByTestId('chain-hops-1')).toHaveTextContent(/^2$/);
     expect(within(table).getByTestId('chain-hops-1')).toHaveAttribute(
-      'title',
-      'edge-eu-01 → core-de-02 → gw-egress-01',
+      'aria-label',
+      '2 — Маршрут: edge-eu-01 → core-de-02 → gw-egress-01',
     );
-    expect(within(table).getByTestId('chain-hops-3')).toHaveAttribute('title', 'core-de-02 → Блокировка');
+    expect(within(table).getByTestId('chain-hops-3')).toHaveAttribute(
+      'aria-label',
+      '1 — Маршрут: core-de-02 → Блокировка',
+    );
 
     // Localized egress search still matches blackhole/direct in RU
     fireEvent.change(screen.getByLabelText('Поиск цепочек'), { target: { value: 'Блокировка' } });
@@ -527,11 +541,17 @@ describe('ChainsPage (redesigned inventory list, protocols, route, persisted Las
     try {
       renderChainsPage('/chains', 'ru');
       await screen.findByText('Настроенные цепочки (3)');
-      expect(screen.getByTestId('chain-mobile-card-1')).toHaveTextContent(
-        'edge-eu-01 → core-de-02 → gw-egress-01',
+      const card1 = screen.getByTestId('chain-mobile-card-1');
+      expect(card1).not.toHaveTextContent('edge-eu-01 → core-de-02');
+      expect(within(card1).getByTestId('chain-hops-1')).toHaveTextContent(/^2$/);
+      expect(within(card1).getByTestId('chain-hops-1')).toHaveAttribute(
+        'aria-label',
+        '2 — Маршрут: edge-eu-01 → core-de-02 → gw-egress-01',
       );
-      expect(screen.getByTestId('chain-mobile-card-3')).toHaveTextContent('Блокировка');
-      expect(screen.getByTestId('chain-mobile-card-2')).toHaveTextContent('Хопы: 1');
+      const card3 = screen.getByTestId('chain-mobile-card-3');
+      await user.click(within(card3).getByTestId('chain-hops-3'));
+      expect(await screen.findByTestId('chain-hops-popover-3')).toHaveTextContent('Блокировка');
+      expect(screen.getByTestId('chain-mobile-card-2')).toHaveTextContent('Хопы:1');
     } finally {
       restoreMedia();
     }

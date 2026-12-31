@@ -981,12 +981,16 @@ func TestProbeChainStepwisePolymorphicAndFailureIsolation(t *testing.T) {
 
 	t.Run("trailing gateway hop before chains.gateway_id passes dialer chain and skips on failure", func(t *testing.T) {
 		var failGW1 atomic.Bool
+		var failGW2 atomic.Bool
 		var calls []*proto.ProbeUpstreamRequest
 		factory := &scriptedAgentFactory{
 			probeUpstreamFn: func(_ context.Context, _ store.Node, req *proto.ProbeUpstreamRequest) (*proto.ProbeUpstreamResponse, error) {
 				calls = append(calls, req)
 				if failGW1.Load() {
 					return &proto.ProbeUpstreamResponse{OK: false, Error: "gw1 down"}, nil
+				}
+				if failGW2.Load() && len(req.DialerChainJSON) > 0 {
+					return &proto.ProbeUpstreamResponse{OK: false, Error: "gw2 egress timeout"}, nil
 				}
 				return &proto.ProbeUpstreamResponse{OK: true, RTTMs: 9, EgressIP: "198.51.100.99"}, nil
 			},
@@ -1052,6 +1056,23 @@ func TestProbeChainStepwisePolymorphicAndFailureIsolation(t *testing.T) {
 		assert.Equal(t, int64(0), storedFail.LastProbeRTTMs)
 		assert.Contains(t, storedFail.LastProbeError, "gw1 down")
 		assert.NotNil(t, storedFail.LastProbeAt)
+
+		// Partial multi-hop failure (hop 1 succeeds with 9 ms, egress gw2 fails):
+		// persisted last_probe_rtt_ms must still be 0, never partial hop latency.
+		calls = nil
+		failGW1.Store(false)
+		failGW2.Store(true)
+		resPartialFail, err := chSvc.ProbeChain(ctx, "admin", ch.ID, "http://198.51.100.99/ip")
+		require.NoError(t, err)
+		assert.False(t, resPartialFail.OK)
+		require.Len(t, calls, 2)
+		storedPartialFail, err := st.GetChainByID(ctx, ch.ID)
+		require.NoError(t, err)
+		require.NotNil(t, storedPartialFail.LastProbeOK)
+		assert.False(t, *storedPartialFail.LastProbeOK)
+		assert.Equal(t, "failed", storedPartialFail.LastProbeStatus)
+		assert.Equal(t, int64(0), storedPartialFail.LastProbeRTTMs)
+		assert.Contains(t, storedPartialFail.LastProbeError, "gw2 egress timeout")
 	})
 }
 

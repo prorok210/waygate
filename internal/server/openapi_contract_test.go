@@ -2118,35 +2118,64 @@ func testOpenAPIGatewaysAndChains(t *testing.T, h *contractHarness) {
 		"label": "Updated Route",
 	}, sess, http.StatusOK)
 
-	// POST /api/v1/chains/{id}/probe
+	// POST /api/v1/chains/{id}/probe — persist populated last_probe_* and validate both
+	// ChainProbeResultDTO.probed_at and subsequent ChainDTO last_probe_* fields against OpenAPI.
+	probeAt := env.currentTime()
 	mockChains.EXPECT().ProbeChain(mock.Anything, "admin", chainDTO.ID, "").
-		Return(&ChainProbeResult{
-			ChainID: chainDTO.ID,
-			OK:      true,
-			Hops: []ChainHopProbeResult{
-				{
-					HopOrder:      1,
-					FromKind:      "node",
-					ToKind:        "node",
-					FromNodeID:    &n1.ID,
-					FromNodeName:  &n1.Name,
-					ToNodeID:      &n2.ID,
-					ToNodeName:    &n2.Name,
-					TransitFamily: "wg0",
-					Target:        "10.250.0.42:8444",
-					OK:            true,
-					RTTMs:         0,
-					Skipped:       true,
-				},
-			},
-			GatewayProbe: &upstream.ProbeResult{
+		RunAndReturn(func(callCtx context.Context, _ string, id int64, _ string) (*ChainProbeResult, error) {
+			if err := env.st.UpdateChainProbe(callCtx, id, true, "ok", 31, "", probeAt); err != nil {
+				return nil, err
+			}
+			return &ChainProbeResult{
+				ChainID:  id,
 				OK:       true,
-				RTTMs:    31,
-				EgressIP: "198.51.100.77",
-				ProbedAt: env.currentTime(),
-			},
-		}, nil).Once()
+				Status:   "ok",
+				ProbedAt: &probeAt,
+				Hops: []ChainHopProbeResult{
+					{
+						HopOrder:      1,
+						FromKind:      "node",
+						ToKind:        "node",
+						FromNodeID:    &n1.ID,
+						FromNodeName:  &n1.Name,
+						ToNodeID:      &n2.ID,
+						ToNodeName:    &n2.Name,
+						TransitFamily: "wg0",
+						Target:        "10.250.0.42:8444",
+						OK:            true,
+						RTTMs:         0,
+						Skipped:       true,
+					},
+				},
+				GatewayProbe: &upstream.ProbeResult{
+					OK:       true,
+					RTTMs:    31,
+					EgressIP: "198.51.100.77",
+					ProbedAt: probeAt,
+				},
+			}, nil
+		}).Once()
 	h.do(env, http.MethodPost, "/api/v1/chains/"+chainIDStr+"/probe", map[string]any{}, sess, http.StatusOK)
+
+	// Re-fetch GET /api/v1/chains and GET /api/v1/chains/{id} with populated last_probe_* fields.
+	mockChains.EXPECT().ListChains(mock.Anything).
+		RunAndReturn(func(callCtx context.Context) ([]store.Chain, error) {
+			return env.st.ListChains(callCtx)
+		}).Once()
+	h.do(env, http.MethodGet, "/api/v1/chains", nil, sess, http.StatusOK)
+
+	mockChains.EXPECT().GetChain(mock.Anything, chainDTO.ID).
+		RunAndReturn(func(callCtx context.Context, id int64) (*store.Chain, error) {
+			return env.st.GetChainByID(callCtx, id)
+		}).Once()
+	probedChainRec := h.do(env, http.MethodGet, "/api/v1/chains/"+chainIDStr, nil, sess, http.StatusOK)
+	var probedChainDTO ChainDTO
+	require.NoError(t, json.Unmarshal(probedChainRec.Body.Bytes(), &probedChainDTO))
+	require.NotNil(t, probedChainDTO.LastProbeOK)
+	assert.True(t, *probedChainDTO.LastProbeOK)
+	assert.Equal(t, "ok", probedChainDTO.LastProbeStatus)
+	assert.Equal(t, int64(31), probedChainDTO.LastProbeRTTMs)
+	assert.NotNil(t, probedChainDTO.LastProbeAt)
 
 	// POST /api/v1/chains/validate
 	h.do(env, http.MethodPost, "/api/v1/chains/validate", map[string]any{

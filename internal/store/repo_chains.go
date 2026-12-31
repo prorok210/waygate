@@ -1016,7 +1016,14 @@ func (s *Store) UpdateChainProbe(
 		return fmt.Errorf("%w: chain id must be > 0", ErrInvalidInput)
 	}
 	switch status {
-	case "ok", "degraded", "failed":
+	case "ok", "degraded":
+		if !ok {
+			return fmt.Errorf("%w: last_probe_ok must be true when last_probe_status is %q", ErrInvalidInput, status)
+		}
+	case "failed":
+		if ok {
+			return fmt.Errorf("%w: last_probe_ok must be false when last_probe_status is 'failed'", ErrInvalidInput)
+		}
 	default:
 		return fmt.Errorf("%w: last_probe_status must be 'ok', 'degraded', or 'failed'", ErrInvalidInput)
 	}

@@ -94,7 +94,9 @@ func (c *Service) ProbeChainWithOptions(ctx context.Context, actor string, id in
 	res.ProbedAt = &probedAt
 	totalRTT := computeChainProbeTotalRTT(res)
 	probeErr := summarizeChainProbeError(res)
-	if uErr := c.Store.UpdateChainProbe(ctx, ch.ID, res.OK, res.Status, totalRTT, probeErr, probedAt); uErr != nil {
+	persistCtx, cancelPersist := detachedTimeoutContext(ctx, postCommitAuditTimeout)
+	defer cancelPersist()
+	if uErr := c.Store.UpdateChainProbe(persistCtx, ch.ID, res.OK, res.Status, totalRTT, probeErr, probedAt); uErr != nil {
 		return res, fmt.Errorf("persist chain probe result: %w", uErr)
 	}
 
@@ -111,7 +113,7 @@ func (c *Service) ProbeChainWithOptions(ctx context.Context, actor string, id in
 }
 
 func computeChainProbeTotalRTT(res *ChainProbeResult) int64 {
-	if res == nil {
+	if res == nil || !res.OK {
 		return 0
 	}
 	if res.GatewayProbe != nil && res.GatewayProbe.RTTMs > 0 {

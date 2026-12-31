@@ -3,6 +3,7 @@ import { getNodeCoreType } from './chainDraft';
 import { resolveNodeClientInbound } from './clientInboundValidation';
 import { resolveTerminatingHopIdx } from './graphValidation';
 import { resolveNodeTransitInbound } from './transitInboundDescriptors';
+import { resolveEffectiveNodeTransitInbound } from './transitInboundValidation';
 
 export interface ChainProtocolBadgeItem {
   key: string;
@@ -12,8 +13,15 @@ export interface ChainProtocolBadgeItem {
   baseProtocol?: string;
 }
 
+export interface ChainRouteHopEntry {
+  id: number;
+  kind: 'node' | 'gateway';
+  name: string;
+}
+
 export interface ChainRouteParts {
   hopNames: string[];
+  hopEntries: ChainRouteHopEntry[];
   egressGatewayName: string | null;
   isBlackhole: boolean;
   fullText: string;
@@ -43,8 +51,8 @@ function resolveCanonicalProtocolToken(
 
 /**
  * Extracts unique proxy protocols/transports used across a chain in hop order:
- * client entry on the terminating node, transit hops after it, and egress gateway.
- * Uses the exact same canonical token encoding as `/nodes` (`ProtocolBadge`).
+ * client entry on the terminating node, primary and backup transit hops after it,
+ * and egress gateway. Uses the same canonical token encoding as `/nodes` (`ProtocolBadge`).
  */
 export function getChainProtocolBadges(
   chain: Schemas['ChainDTO'],
@@ -92,9 +100,11 @@ export function getChainProtocolBadges(
         : undefined;
     if (termNode) {
       const clientInbound = resolveNodeClientInbound(termNode, chain.client_inbound_tag);
+      const hasNamedTag = Boolean(chain.client_inbound_tag?.trim());
+      const primaryDisabled = termNode.core_config?.primary_inbound_enabled === false;
       if (clientInbound) {
         pushBadge(clientInbound.protocol || 'vless', clientInbound.transport);
-      } else if (getNodeCoreType(termNode) === 'xray') {
+      } else if (!hasNamedTag && !primaryDisabled && getNodeCoreType(termNode) === 'xray') {
         pushBadge('vless', termNode.client_transport);
       }
     }
@@ -111,14 +121,32 @@ export function getChainProtocolBadges(
       continue;
     }
     const targetNode = hop.node_id !== null ? nodesById.get(hop.node_id) : undefined;
+    const prevHop = i > 0 ? sorted[i - 1] : undefined;
+    const prevNode =
+      prevHop && prevHop.kind === 'node' && prevHop.node_id !== null
+        ? nodesById.get(prevHop.node_id)
+        : undefined;
     const explicitProto = (hop.transit_protocol ?? '').trim().toLowerCase();
-    const transitInbound = resolveNodeTransitInbound(targetNode, hop.transit_inbound_tag);
+    const effectiveTransit = resolveEffectiveNodeTransitInbound({
+      prevNode,
+      targetNode,
+      transitFamily: hop.transit_family,
+      tag: hop.transit_inbound_tag,
+    }).descriptor;
     if (explicitProto) {
-      pushBadge(explicitProto, explicitProto === 'vless' ? transitInbound?.transport : undefined);
-    } else if (transitInbound) {
-      pushBadge(transitInbound.protocol || 'vless', transitInbound.transport);
-    } else if (targetNode && getNodeCoreType(targetNode) === 'xray') {
+      pushBadge(explicitProto, explicitProto === 'vless' ? effectiveTransit?.transport : undefined);
+    } else if (effectiveTransit) {
+      pushBadge(effectiveTransit.protocol || 'vless', effectiveTransit.transport);
+    } else if (targetNode && !hop.transit_inbound_tag?.trim() && getNodeCoreType(targetNode) === 'xray') {
       pushBadge('vless', targetNode.transit_transport);
+    }
+
+    const fallbackTag = hop.fallback_transit_inbound_tag?.trim() || '';
+    if (fallbackTag && targetNode) {
+      const fallbackInbound = resolveNodeTransitInbound(targetNode, fallbackTag);
+      if (fallbackInbound) {
+        pushBadge(fallbackInbound.protocol || 'vless', fallbackInbound.transport);
+      }
     }
   }
 
@@ -142,14 +170,23 @@ export function formatChainRouteParts(
   gatewaysById: ReadonlyMap<number, Schemas['GatewayDTO']>,
 ): ChainRouteParts {
   const sorted = [...chain.hops].sort((a, b) => a.hop_order - b.hop_order);
-  const hopNames = sorted.map((hop) => {
+  const hopEntries: ChainRouteHopEntry[] = sorted.map((hop, idx) => {
     if (hop.kind === 'gateway') {
       const gw = hop.gateway_id !== null ? gatewaysById.get(hop.gateway_id) : undefined;
-      return gw?.name || hop.gateway_name || `gw#${hop.gateway_id ?? '?'}`;
+      return {
+        id: hop.id || idx,
+        kind: 'gateway',
+        name: gw?.name || hop.gateway_name || `gw#${hop.gateway_id ?? '?'}`,
+      };
     }
     const node = hop.node_id !== null ? nodesById.get(hop.node_id) : undefined;
-    return node?.name || hop.node_name || `node#${hop.node_id ?? '?'}`;
+    return {
+      id: hop.id || idx,
+      kind: 'node',
+      name: node?.name || hop.node_name || `node#${hop.node_id ?? '?'}`,
+    };
   });
+  const hopNames = hopEntries.map((entry) => entry.name);
 
   let egressGatewayName: string | null = null;
   if (chain.egress_mode === 'gateway' && chain.gateway_id !== null) {
@@ -160,6 +197,7 @@ export function formatChainRouteParts(
   const parts = egressGatewayName ? [...hopNames, egressGatewayName] : hopNames;
   return {
     hopNames,
+    hopEntries,
     egressGatewayName,
     isBlackhole: chain.egress_mode === 'blackhole',
     fullText: parts.join(' → '),
