@@ -1,0 +1,29 @@
+{
+  "components": {
+    "ui-pill": {
+      "id": "ui-pill",
+      "name": "Pill",
+      "path": "./src/common/ui/Pill.stories.tsx",
+      "import": "import { CoreHaproxy, CoreXray, GatewayHex, StatusOk } from './icons';\nimport { Pill, PillLabel } from './Pill';",
+      "stories": {
+        "ui-pill--sizes-and-typography": {
+          "id": "ui-pill--sizes-and-typography",
+          "name": "Sizes And Typography",
+          "snippet": "const SizesAndTypography = () => (\n  <div className=\"flex flex-col gap-4\">\n    <div className=\"flex flex-wrap items-center gap-2\">\n      <Pill size=\"xs\" className=\"border-line-hairline bg-input text-fg-secondary\">\n        12\n      </Pill>\n      <Pill\n        size=\"sm\"\n        icon={<CoreXray size={14} />}\n        className=\"border-series-teal/35 bg-surface text-series-teal\"\n      >\n        xray\n      </Pill>\n      <Pill\n        size=\"sm\"\n        icon={<CoreHaproxy size={14} />}\n        className=\"border-series-orchid/35 bg-surface text-series-orchid\"\n      >\n        haproxy\n      </Pill>\n      <Pill\n        size=\"sm\"\n        icon={<GatewayHex size={14} />}\n        className=\"border-accent-signal/35 bg-violet-tint text-accent-signal\"\n      >\n        gateway\n      </Pill>\n      <Pill size=\"md\" icon={<StatusOk size={14} />} className=\"border-ok/35 bg-ok-tint text-ok\">\n        VLESS REALITY\n      </Pill>\n    </div>\n    <div className=\"flex max-w-44 items-center gap-2 rounded-md border border-line-hairline bg-surface p-2\">\n      <Pill size=\"sm\" truncate className=\"border-line-rim bg-input text-fg\">\n        very-long-node-hostname-that-truncates.example.com\n      </Pill>\n    </div>\n    <div className=\"flex items-center gap-2\">\n      <span className=\"waygate-pill inline-flex h-6 items-center rounded-sm border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none text-fg\">\n        <PillLabel>http</PillLabel>\n      </span>\n      <span className=\"waygate-pill inline-flex h-6 items-center rounded-sm border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none text-fg\">\n        <PillLabel>Mixed Case 443</PillLabel>\n      </span>\n    </div>\n  </div>\n);",
+          "template": [
+            "const SizesAndTypography = () => (\n  <div className=\"flex flex-col gap-4\">\n    <div className=\"flex flex-wrap items-center gap-2\">\n      <Pill size=\"xs\" className=\"border-line-hairline bg-input text-fg-secondary\">\n        12\n      </Pill>\n      <Pill\n        size=\"sm\"\n        icon={<CoreXray size={14} />}\n        className=\"border-series-teal/35 bg-surface text-series-teal\"\n      >\n        xray\n      </Pill>\n      <Pill\n        size=\"sm\"\n        icon={<CoreHaproxy size={14} />}\n        className=\"border-series-orchid/35 bg-surface text-series-orchid\"\n      >\n        haproxy\n      </Pill>\n      <Pill\n        size=\"sm\"\n        icon={<GatewayHex size={14} />}\n        className=\"border-accent-signal/35 bg-violet-tint text-accent-signal\"\n      >\n        gateway\n      </Pill>\n      <Pill size=\"md\" icon={<StatusOk size={14} />} className=\"border-ok/35 bg-ok-tint text-ok\">\n        VLESS REALITY\n      </Pill>\n    </div>\n    <div className=\"flex max-w-44 items-center gap-2 rounded-md border border-line-hairline bg-surface p-2\">\n      <Pill size=\"sm\" truncate className=\"border-line-rim bg-input text-fg\">\n        very-long-node-hostname-that-truncates.example.com\n      </Pill>\n    </div>\n    <div className=\"flex items-center gap-2\">\n      <span className=\"waygate-pill inline-flex h-6 items-center rounded-sm border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none text-fg\">\n        <PillLabel>http</PillLabel>\n      </span>\n      <span className=\"waygate-pill inline-flex h-6 items-center rounded-sm border border-line-hairline bg-input px-2.5 text-[0.75rem] leading-none text-fg\">\n        <PillLabel>Mixed Case 443</PillLabel>\n      </span>\n    </div>\n  </div>\n);"
+          ]
+        },
+        "ui-pill--russian-locale": {
+          "id": "ui-pill--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <div className=\"flex flex-wrap items-center gap-2\">\n    <Pill size=\"sm\" icon={<StatusOk size={14} />} className=\"border-ok/35 bg-ok-tint text-ok\">\n      В сети\n    </Pill>\n    <Pill size=\"xs\" className=\"border-line-hairline bg-input text-fg-secondary\">\n      по умолч.\n    </Pill>\n    <Pill size=\"md\" className=\"border-accent-signal/35 bg-violet-tint text-accent-signal\">\n      {4}\n    </Pill>\n  </div>\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <div className=\"flex flex-wrap items-center gap-2\">\n    <Pill size=\"sm\" icon={<StatusOk size={14} />} className=\"border-ok/35 bg-ok-tint text-ok\">\n      В сети\n    </Pill>\n    <Pill size=\"xs\" className=\"border-line-hairline bg-input text-fg-secondary\">\n      по умолч.\n    </Pill>\n    <Pill size=\"md\" className=\"border-accent-signal/35 bg-violet-tint text-accent-signal\">\n      {4}\n    </Pill>\n  </div>\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

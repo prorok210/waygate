@@ -1,0 +1,239 @@
+{
+  "components": {
+    "nodes-optioncardgroup": {
+      "id": "nodes-optioncardgroup",
+      "path": "./src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.stories.tsx",
+      "name": "OptionCardGroup",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "OptionCardGroup",
+        "exportName": "OptionCardGroup",
+        "filePath": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx",
+        "props": {
+          "value": {
+            "name": "value",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OptionCardGroupProps",
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OptionCardGroupProps",
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+              }
+            ]
+          },
+          "onValueChange": {
+            "name": "onValueChange",
+            "required": true,
+            "type": {
+              "name": "(value: string) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OptionCardGroupProps",
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OptionCardGroupProps",
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+              }
+            ]
+          },
+          "options": {
+            "name": "options",
+            "required": true,
+            "type": {
+              "name": "readonly OptionCardItem<string>[]",
+              "element": {
+                "name": "OptionCardItem<string>"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OptionCardGroupProps",
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OptionCardGroupProps",
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+              }
+            ]
+          },
+          "aria-label": {
+            "name": "aria-label",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OptionCardGroupProps",
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OptionCardGroupProps",
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+              }
+            ]
+          },
+          "columns": {
+            "name": "columns",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "2 | 3",
+              "value": [
+                {
+                  "value": "2"
+                },
+                {
+                  "value": "3"
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "3"
+            },
+            "parent": {
+              "name": "OptionCardGroupProps",
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OptionCardGroupProps",
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+              }
+            ]
+          },
+          "className": {
+            "name": "className",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OptionCardGroupProps",
+              "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OptionCardGroupProps",
+                "fileName": "src/modules/node-config/ui/NodeConfigWorkbench/OptionCardGroup.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "value": {
+          "name": "value",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "onValueChange": {
+          "name": "onValueChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(value: string) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(value: string) => void"
+            }
+          }
+        },
+        "options": {
+          "name": "options",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "readonly OptionCardItem<string>[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "OptionCardItem<string>"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly OptionCardItem<string>[]"
+            }
+          }
+        },
+        "aria-label": {
+          "name": "aria-label",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "columns": {
+          "name": "columns",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "2 | 3",
+            "name": "enum",
+            "value": [
+              2,
+              3
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "2 | 3"
+            },
+            "defaultValue": {
+              "summary": "3"
+            }
+          }
+        },
+        "className": {
+          "name": "className",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

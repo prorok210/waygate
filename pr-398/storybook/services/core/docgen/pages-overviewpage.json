@@ -1,0 +1,52 @@
+{
+  "components": {
+    "pages-overviewpage": {
+      "id": "pages-overviewpage",
+      "path": "./src/pages/OverviewPage.stories.tsx",
+      "name": "OverviewPage",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "OverviewPage",
+        "exportName": "OverviewPage",
+        "filePath": "src/pages/OverviewPage.tsx",
+        "props": {
+          "onAddNode": {
+            "name": "onAddNode",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "OverviewPageProps",
+              "fileName": "src/pages/OverviewPage.tsx"
+            },
+            "declarations": [
+              {
+                "name": "OverviewPageProps",
+                "fileName": "src/pages/OverviewPage.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "onAddNode": {
+          "name": "onAddNode",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}

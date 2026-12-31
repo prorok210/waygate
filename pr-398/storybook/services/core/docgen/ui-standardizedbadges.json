@@ -1,0 +1,277 @@
+{
+  "components": {
+    "ui-standardizedbadges": {
+      "id": "ui-standardizedbadges",
+      "path": "./src/common/ui/StandardizedBadges.stories.tsx",
+      "name": "ProtocolBadge",
+      "description": "Standardized protocol and transport badge guaranteeing consistent color encoding across the app.",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "ProtocolBadge",
+        "exportName": "ProtocolBadge",
+        "filePath": "src/common/ui/index.ts",
+        "props": {
+          "protocol": {
+            "name": "protocol",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProtocolBadgeProps",
+              "fileName": "src/common/ui/ProtocolBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProtocolBadgeProps",
+                "fileName": "src/common/ui/ProtocolBadge.tsx"
+              }
+            ]
+          },
+          "suffix": {
+            "name": "suffix",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "Optional secondary transport suffix rendered inline (e.g. `vless · vision`).",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProtocolBadgeProps",
+              "fileName": "src/common/ui/ProtocolBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProtocolBadgeProps",
+                "fileName": "src/common/ui/ProtocolBadge.tsx"
+              }
+            ]
+          },
+          "label": {
+            "name": "label",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "Optional display label override (defaults to `protocol`, or `${protocol} · ${suffix}`).",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProtocolBadgeProps",
+              "fileName": "src/common/ui/ProtocolBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProtocolBadgeProps",
+                "fileName": "src/common/ui/ProtocolBadge.tsx"
+              }
+            ]
+          },
+          "showIcon": {
+            "name": "showIcon",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "Show protocol glyph icon when available (e.g. gateway ingress badges).",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ProtocolBadgeProps",
+              "fileName": "src/common/ui/ProtocolBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProtocolBadgeProps",
+                "fileName": "src/common/ui/ProtocolBadge.tsx"
+              }
+            ]
+          },
+          "mono": {
+            "name": "mono",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "Use monospace typography (defaults to true unless `showIcon` is set without explicit `mono`).",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProtocolBadgeProps",
+              "fileName": "src/common/ui/ProtocolBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProtocolBadgeProps",
+                "fileName": "src/common/ui/ProtocolBadge.tsx"
+              }
+            ]
+          },
+          "size": {
+            "name": "size",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"xs\" | \"sm\" | \"md\"",
+              "value": [
+                {
+                  "value": "\"xs\""
+                },
+                {
+                  "value": "\"sm\""
+                },
+                {
+                  "value": "\"md\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'sm'"
+            },
+            "parent": {
+              "name": "ProtocolBadgeProps",
+              "fileName": "src/common/ui/ProtocolBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProtocolBadgeProps",
+                "fileName": "src/common/ui/ProtocolBadge.tsx"
+              }
+            ]
+          },
+          "truncate": {
+            "name": "truncate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ProtocolBadgeProps",
+              "fileName": "src/common/ui/ProtocolBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProtocolBadgeProps",
+                "fileName": "src/common/ui/ProtocolBadge.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "protocol": {
+          "name": "protocol",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "suffix": {
+          "name": "suffix",
+          "description": "Optional secondary transport suffix rendered inline (e.g. `vless · vision`).",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "label": {
+          "name": "label",
+          "description": "Optional display label override (defaults to `protocol`, or `${protocol} · ${suffix}`).",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "showIcon": {
+          "name": "showIcon",
+          "description": "Show protocol glyph icon when available (e.g. gateway ingress badges).",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "mono": {
+          "name": "mono",
+          "description": "Use monospace typography (defaults to true unless `showIcon` is set without explicit `mono`).",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "size": {
+          "name": "size",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"xs\" | \"sm\" | \"md\"",
+            "name": "enum",
+            "value": [
+              "xs",
+              "sm",
+              "md"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"xs\" | \"sm\" | \"md\""
+            },
+            "defaultValue": {
+              "summary": "'sm'"
+            }
+          }
+        },
+        "truncate": {
+          "name": "truncate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        }
+      }
+    }
+  }
+}
