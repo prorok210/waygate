@@ -122,6 +122,8 @@ export { resolveDnsSyncPreviewForForm, runPostSaveDnsSync } from './hooks/dnsSyn
 export { useNodeDetail, parseNodeDetailTab } from './hooks/useNodeDetail';
 export type { NodeDetailTab } from './hooks/useNodeDetail';
 export { useNodeHostDiagnostics } from './hooks/useNodeHostDiagnostics';
+export { useNodeIPAndProviders } from './hooks/useNodeIPAndProviders';
+export type { UseNodeIPAndProvidersOptions } from './hooks/useNodeIPAndProviders';
 export { useNodePkiRevoke } from './hooks/useNodePkiRevoke';
 export { useNodeProviderBindings } from './hooks/useNodeProviderBindings';
 export { useNodesInventory } from './hooks/useNodesInventory';
@@ -145,6 +147,8 @@ export type {
   NodeDetailHeaderProps,
   NodeDetailNoticesProps,
 } from './ui/NodeDetailHeader';
+export { NodeDnsProviderDrawer } from './ui/NodeDnsProviderDrawer';
+export type { NodeDnsProviderDrawerProps } from './ui/NodeDnsProviderDrawer';
 export { NodeDnsProviderEditor } from './ui/NodeDnsProviderEditor';
 export type { NodeDnsProviderEditorProps } from './ui/NodeDnsProviderEditor';
 export { NodeDnsSyncDialog } from './ui/NodeDnsSyncDialog';
@@ -155,6 +159,10 @@ export { NodeIPAndProvidersTab } from './ui/NodeIPAndProvidersTab';
 export type { NodeIPAndProvidersTabProps } from './ui/NodeIPAndProvidersTab';
 export { NodeIPStatusCard } from './ui/NodeIPStatusCard';
 export type { NodeIPStatusCardProps } from './ui/NodeIPStatusCard';
+export { NodeIpChecksDrawer } from './ui/NodeIpChecksDrawer';
+export type { NodeIpChecksDrawerProps } from './ui/NodeIpChecksDrawer';
+export { NodeIpDriftBanner } from './ui/NodeIpDriftBanner';
+export type { NodeIpDriftBannerProps } from './ui/NodeIpDriftBanner';
 export { NodeOptionalSettingsSection } from './ui/NodeOptionalSettingsSection';
 export { NodeOverviewTab } from './ui/NodeOverviewTab';
 export type { NodeOverviewTabProps } from './ui/NodeOverviewTab';

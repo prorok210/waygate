@@ -580,7 +580,7 @@ describe('NodesPage (S04)', () => {
     }
   });
 
-  it('surfaces clickable IP Drift badge linking to ?tab=ip alongside failing probe badge and direct row actions', async () => {
+  it('surfaces clickable IP Drift badge linking to node Overview alongside failing probe badge and direct row actions including Edit', async () => {
     vi.spyOn(nodesApi, 'list').mockResolvedValue({
       items: [
         makeNode({ id: 1, name: 'core-de-02' }),
@@ -639,14 +639,12 @@ describe('NodesPage (S04)', () => {
     expect(screen.queryByRole('button', { name: 'Change IP' })).not.toBeInTheDocument();
 
     const row3 = within(table).getByText('exit-us-03').closest('tr') as HTMLElement;
-    expect(await within(row3).findByRole('link', { name: /IP Drift/i })).toHaveAttribute(
-      'href',
-      '/nodes/3?tab=ip',
-    );
+    expect(await within(row3).findByRole('link', { name: /IP Drift/i })).toHaveAttribute('href', '/nodes/3');
     expect(within(row3).getByTestId('node-error-trigger-3')).toHaveAttribute(
       'aria-label',
       expect.stringContaining('IP probe failed (IPV4)'),
     );
+    expect(within(row3).getByTestId('node-action-edit-3')).toBeInTheDocument();
     expect(within(row3).getByRole('button', { name: 'Sync' })).toBeInTheDocument();
     await user.click(within(row3).getByTestId('node-actions-menu-3'));
     expect(await screen.findByRole('menuitem', { name: 'Restart' })).toBeInTheDocument();
@@ -656,6 +654,11 @@ describe('NodesPage (S04)', () => {
       'true',
     );
     expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    await user.click(within(row3).getByTestId('node-action-edit-3'));
+    expect(await screen.findByRole('dialog', { name: 'Edit exit-us-03' })).toBeInTheDocument();
+    expect(screen.getByTestId('location-probe')).toHaveTextContent('/nodes');
   });
 
   it('configures DNS zone, subdomain, synced Public Hostname, and Proxied switch inside AddNodeDrawer', async () => {

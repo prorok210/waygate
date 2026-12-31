@@ -3,7 +3,7 @@ import { DragOverlay, type DropAnimation } from '@dnd-kit/core';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { useReducedMotion } from '@/common/hooks/useReducedMotion';
-import { CoreHaproxy, CoreSingbox, CoreXray, EgressBlackhole, GatewayHex, Pill } from '@/common/ui';
+import { CoreIcon, EgressBlackhole, GatewayHex, Pill } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { CANVAS_HOP_WIDTH } from '../model/canvasLayout';
 import type { ChainDraft, GraphAnalysis } from '../model/chainDraft';
@@ -18,13 +18,7 @@ const TRACK_DROP_ANIMATION: DropAnimation = {
 };
 
 function renderNodeCoreIcon(coreType: 'xray' | 'haproxy' | 'singbox', size: number) {
-  if (coreType === 'haproxy') {
-    return <CoreHaproxy size={size} className="shrink-0 text-series-orchid" />;
-  }
-  if (coreType === 'singbox') {
-    return <CoreSingbox size={size} className="shrink-0 text-series-violet" />;
-  }
-  return <CoreXray size={size} className="shrink-0 text-series-teal" />;
+  return <CoreIcon coreType={coreType} size={size} />;
 }
 
 export interface ChainDragOverlayProps {

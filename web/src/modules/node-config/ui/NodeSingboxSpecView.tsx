@@ -1,11 +1,10 @@
 import { useMemo } from 'react';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
-import { Pill } from '@/common/ui';
+import { Pill, ProtocolBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { resolveSingboxTelemetrySupport } from '@/modules/nodes';
 import { resolveSingboxGlobalValues } from '../model/singboxModel';
-import { getProtocolToneClass } from '@/modules/nodes';
 import { CopyableSpecValue, SpecCard, SpecRow } from './NodeCoreReadOnlyParts';
 import { NodeSingboxInboundsSpecCard } from './NodeSingboxInboundsSpecCard';
 import { NodeTransitInboundsSpecCard } from './NodeTransitInboundsSpecCard';
@@ -51,11 +50,9 @@ export function NodeSingboxSpecView({ node, snapshot, chains = [], nodes = [] }:
         : t('nodes.coreTab.singboxStatsDisabledConfigNote')
       : !telemetry.tagsKnown
         ? t('nodes.coreTab.singboxTagsPendingNote')
-        : telemetry.statsMode === 'clash_api'
-          ? t('nodes.coreTab.singboxClashStatsNote')
-          : !telemetry.clashApi
-            ? t('nodes.coreTab.singboxClashDisabledNote')
-            : null;
+        : telemetry.statsMode === 'v2ray_api' && !telemetry.clashApi
+          ? t('nodes.coreTab.singboxClashDisabledNote')
+          : null;
 
   const domainStrategyValue =
     globals.domain_strategy === 'auto' ? t('nodes.coreTab.autoValue') : globals.domain_strategy;
@@ -76,13 +73,7 @@ export function NodeSingboxSpecView({ node, snapshot, chains = [], nodes = [] }:
         <SpecCard title={t('cores.xrayForm.transitIdentityTitle')}>
           <dl className="flex flex-col">
             <SpecRow label={t('cores.xrayForm.transitTransport')}>
-              <Pill
-                size="sm"
-                translate="no"
-                className={cn('mono border-transparent', getProtocolToneClass(globals.transit_transport))}
-              >
-                {globals.transit_transport}
-              </Pill>
+              <ProtocolBadge protocol={globals.transit_transport} size="sm" />
             </SpecRow>
             <SpecRow label={t('cores.xrayForm.transitPort')}>
               <span translate="no" className="type-mono-sm text-fg tabular-nums">
@@ -111,23 +102,14 @@ export function NodeSingboxSpecView({ node, snapshot, chains = [], nodes = [] }:
               </span>
             </SpecRow>
             <SpecRow label={t('cores.xrayForm.realitySni')}>
-              {globals.reality_sni ? (
-                <span translate="no" className="type-mono-sm text-fg">
-                  {globals.reality_sni}
-                </span>
-              ) : (
-                <span className="type-meta text-fg-muted">—</span>
-              )}
+              <CopyableSpecValue label={t('cores.xrayForm.realitySni')} value={globals.reality_sni || ''} />
             </SpecRow>
             {globals.reality_mode === 'external' ? (
               <SpecRow label={t('cores.xrayForm.realityDest')}>
-                {globals.reality_dest ? (
-                  <span translate="no" className="type-mono-sm text-fg">
-                    {globals.reality_dest}
-                  </span>
-                ) : (
-                  <span className="type-meta text-fg-muted">—</span>
-                )}
+                <CopyableSpecValue
+                  label={t('cores.xrayForm.realityDest')}
+                  value={globals.reality_dest || ''}
+                />
               </SpecRow>
             ) : (
               <SpecRow label={t('cores.xrayForm.coverTlsPort')}>

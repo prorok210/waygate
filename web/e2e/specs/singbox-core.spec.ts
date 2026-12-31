@@ -297,7 +297,7 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
     await expect(page.getByTestId('singbox-stats-mode-badge')).toContainText('clash_api');
     await expect(page.getByTestId('node-singbox-spec-view')).not.toContainText('127.0.0.1:10085');
     await expect(page.getByTestId('node-singbox-spec-view')).toContainText('127.0.0.1:9090');
-    await expect(page.getByTestId('singbox-spec-telemetry-note')).toContainText('with_v2ray_api');
+    await expect(page.getByTestId('singbox-spec-telemetry-note')).toHaveCount(0);
 
     const chain = await createChainViaUI(page, {
       name: uniqueSuffix('sb-off-hy2'),
@@ -333,8 +333,7 @@ test.describe('sing-box Core Driver, Config Workbench & Multiprotocol Subscripti
       .toBe(true);
 
     await page.goto(`/nodes/${node.id}?tab=telemetry`);
-    await expect(page.getByTestId('singbox-telemetry-notice')).toContainText('with_v2ray_api');
-    await expect(page.getByTestId('singbox-telemetry-notice')).toContainText('clash_api');
+    await expect(page.getByTestId('singbox-telemetry-notice')).toHaveCount(0);
     await expect(page.getByText('Active Users')).toBeVisible();
 
     assertNoErrors();

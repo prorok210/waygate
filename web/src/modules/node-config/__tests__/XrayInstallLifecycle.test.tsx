@@ -405,12 +405,17 @@ describe('XrayInstallDialog & CoreInstallProgressBanner', () => {
       }).wrapper,
     );
 
-    expect(await screen.findByRole('heading', { name: 'relay-haproxy-01' })).toBeInTheDocument();
+    const user = userEvent.setup({ delay: null });
+    expect(await screen.findByText('relay-haproxy-01')).toBeInTheDocument();
     const runtimeCard = await screen.findByTestId('core-runtime-card');
-    expect(within(runtimeCard).getByText('HAProxy')).toBeInTheDocument();
+    expect(within(runtimeCard).getByRole('heading', { name: 'HAProxy' })).toBeInTheDocument();
     expect(within(runtimeCard).queryByText(/vpn-stack/i)).not.toBeInTheDocument();
     expect(screen.queryByTestId('core-xray-install-btn')).not.toBeInTheDocument();
     expect(screen.queryByTestId('header-xray-install-btn')).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('core-more-actions-btn'));
+    expect(await screen.findByRole('menuitem', { name: 'Restart Core' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: /Xray/i })).not.toBeInTheDocument();
   });
 });
 

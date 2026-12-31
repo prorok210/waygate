@@ -11,7 +11,7 @@ import { clusterKeys } from '@/modules/cluster';
 import { ensureNodeRealityIdentity } from '../api/ensureRealityIdentity';
 import { nodesApi, nodesKeys, nodesQueries } from '../api/nodes.queries';
 
-export type NodeDetailTab = 'overview' | 'telemetry' | 'core' | 'ip';
+export type NodeDetailTab = 'overview' | 'telemetry' | 'core';
 
 export function parseNodeDetailTab(raw: string | null): NodeDetailTab {
   if (raw === 'telemetry') {
@@ -19,9 +19,6 @@ export function parseNodeDetailTab(raw: string | null): NodeDetailTab {
   }
   if (raw === 'core' || raw === 'config') {
     return 'core';
-  }
-  if (raw === 'ip') {
-    return 'ip';
   }
   return 'overview';
 }

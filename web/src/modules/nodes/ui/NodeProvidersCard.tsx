@@ -41,6 +41,8 @@ export interface NodeProvidersCardProps {
   onDnsProviderChange: (id: string) => void;
   onDnsMetaChange: (meta: Record<string, string>) => void;
   dnsSync?: NodeProvidersDnsSyncState;
+  embedded?: boolean;
+  renderSyncDialog?: boolean;
   canMutate?: boolean;
 }
 
@@ -69,6 +71,8 @@ export function NodeProvidersCard({
   onDnsProviderChange,
   onDnsMetaChange,
   dnsSync,
+  embedded = false,
+  renderSyncDialog = true,
   canMutate = true,
 }: NodeProvidersCardProps) {
   const { t } = useI18n();
@@ -77,7 +81,11 @@ export function NodeProvidersCard({
     return (
       <form
         data-testid="node-providers-card"
-        className="waygate-card flex flex-col gap-4 rounded-lg border border-line-rim bg-surface p-5"
+        className={
+          embedded
+            ? 'flex flex-col gap-4'
+            : 'waygate-card flex flex-col gap-4 rounded-lg border border-line-rim bg-surface p-5'
+        }
         onSubmit={(e) => {
           e.preventDefault();
           onSave();
@@ -136,32 +144,52 @@ export function NodeProvidersCard({
     <section
       data-testid="node-providers-card"
       aria-label={t('nodes.ipTab.dnsProviderTitle')}
-      className="waygate-card flex flex-col gap-3 rounded-lg border border-line-hairline bg-surface p-5"
+      className={
+        embedded
+          ? 'flex flex-col gap-3'
+          : 'waygate-card flex flex-col gap-3 rounded-lg border border-line-hairline bg-surface p-5'
+      }
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h3 className="type-heading text-fg">{t('nodes.ipTab.dnsProviderTitle')}</h3>
+      {!embedded ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h3 className="type-heading text-fg">{t('nodes.ipTab.dnsProviderTitle')}</h3>
 
-        {canMutate ? (
-          <Button
-            type="button"
-            variant={!boundDnsProvider ? 'primary' : 'secondary'}
-            size="sm"
-            leftIcon={!boundDnsProvider ? <Plus size={14} /> : <EditIcon size={14} />}
-            data-testid="node-providers-edit-btn"
-            onClick={onStartEdit}
-          >
-            {!boundDnsProvider ? t('nodes.addDrawer.bindProviderButton') : t('common.edit')}
-          </Button>
-        ) : null}
-      </div>
+          {canMutate ? (
+            <Button
+              type="button"
+              variant={!boundDnsProvider ? 'primary' : 'secondary'}
+              size="sm"
+              leftIcon={!boundDnsProvider ? <Plus size={14} /> : <EditIcon size={14} />}
+              data-testid="node-providers-edit-btn"
+              onClick={onStartEdit}
+            >
+              {!boundDnsProvider ? t('nodes.addDrawer.bindProviderButton') : t('common.edit')}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
 
       {!boundDnsProvider ? (
-        <p className="type-meta text-fg-muted">{t('nodes.ipTab.noProvidersBound')}</p>
+        <div className="flex flex-col items-start gap-3">
+          <p className="type-meta text-fg-muted">{t('nodes.ipTab.noProvidersBound')}</p>
+          {embedded && canMutate ? (
+            <Button
+              type="button"
+              variant="primary"
+              size="sm"
+              leftIcon={<Plus size={14} />}
+              data-testid="node-providers-edit-btn"
+              onClick={onStartEdit}
+            >
+              {t('nodes.addDrawer.bindProviderButton')}
+            </Button>
+          ) : null}
+        </div>
       ) : (
         <div className="divide-y divide-line-divider rounded-md border border-line-hairline bg-canvas/35">
           <div
             data-testid={`bound-provider-summary-${boundDnsProvider.id}`}
-            className="flex flex-col gap-2.5 px-4 py-3.5"
+            className="flex flex-col gap-3 px-4 py-3.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -180,24 +208,37 @@ export function NodeProvidersCard({
                 </span>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2">
-                <ProviderCapabilityBadges capabilities={boundDnsProvider.capabilities} />
-                {canMutate && dnsSync && boundDnsProvider.capabilities.can_manage_dns ? (
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="sm"
-                    leftIcon={<Refresh size={13} />}
-                    loading={dnsSync.isPending}
-                    disabled={Boolean(dnsSync.disabledReason)}
-                    title={dnsSync.disabledReason}
-                    data-testid="node-sync-dns-btn"
-                    onClick={dnsSync.onOpenDialog}
-                  >
-                    {t('nodes.dnsSync.buttonLabel')}
-                  </Button>
-                ) : null}
-              </div>
+              {embedded && canMutate ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<EditIcon size={13} />}
+                  data-testid="node-providers-edit-btn"
+                  onClick={onStartEdit}
+                >
+                  {t('common.edit')}
+                </Button>
+              ) : null}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <ProviderCapabilityBadges capabilities={boundDnsProvider.capabilities} />
+              {canMutate && dnsSync && boundDnsProvider.capabilities.can_manage_dns ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  leftIcon={<Refresh size={13} />}
+                  loading={dnsSync.isPending}
+                  disabled={Boolean(dnsSync.disabledReason)}
+                  title={dnsSync.disabledReason}
+                  data-testid="node-sync-dns-btn"
+                  onClick={dnsSync.onOpenDialog}
+                >
+                  {t('nodes.dnsSync.buttonLabel')}
+                </Button>
+              ) : null}
             </div>
 
             <ProviderMetaStrip
@@ -223,7 +264,7 @@ export function NodeProvidersCard({
         </div>
       )}
 
-      {dnsSync && boundDnsProvider && boundDnsProvider.capabilities.can_manage_dns ? (
+      {renderSyncDialog && dnsSync && boundDnsProvider && boundDnsProvider.capabilities.can_manage_dns ? (
         <NodeDnsSyncDialog
           open={dnsSync.dialogOpen}
           onOpenChange={dnsSync.onDialogOpenChange}

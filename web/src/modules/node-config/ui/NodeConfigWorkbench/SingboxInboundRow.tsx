@@ -1,12 +1,20 @@
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
-import { Button, EditIcon, HoverPopover, NavChains, Pill, Trash, isInteractiveDescendant } from '@/common/ui';
+import {
+  Button,
+  EditIcon,
+  HoverPopover,
+  NavChains,
+  Pill,
+  ProtocolBadge,
+  Trash,
+  isInteractiveDescendant,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { isSingboxInboundUDP } from '../../model/singboxModel';
-import { getProtocolToneClass } from '@/modules/nodes';
 
 export const SINGBOX_INBOUNDS_GRID_COLS_CLASS =
-  'lg:grid-cols-[minmax(108px,1.1fr)_88px_90px_minmax(120px,1.35fr)_minmax(106px,1.1fr)_minmax(90px,0.85fr)_68px]';
+  'lg:grid-cols-[minmax(120px,1fr)_96px_124px_minmax(140px,1.25fr)_minmax(120px,1.1fr)_minmax(100px,0.9fr)_68px]';
 
 export interface SingboxInboundRowProps {
   inbound: Schemas['SingboxInboundConfig'];
@@ -55,10 +63,7 @@ export function SingboxInboundRow({
         ? t('cores.xrayForm.securityModeNone')
         : t('cores.xrayForm.securityModeReality');
   const securityFlags = buildSecurityFlags(inbound, t);
-  const protoLabel =
-    inbound.protocol === 'vless' && inbound.transport
-      ? `${inbound.protocol} · ${inbound.transport}`
-      : inbound.protocol;
+  const protoSuffix = inbound.protocol === 'vless' && inbound.transport ? inbound.transport : undefined;
 
   const deleteTooltip = isBound
     ? t('cores.xrayForm.inboundsDeleteBlockedTooltip', {
@@ -112,13 +117,7 @@ export function SingboxInboundRow({
       </div>
 
       <div className="flex items-center">
-        <Pill
-          size="xs"
-          translate="no"
-          className={cn('mono border-transparent', getProtocolToneClass(inbound.protocol))}
-        >
-          {protoLabel}
-        </Pill>
+        <ProtocolBadge protocol={inbound.protocol} suffix={protoSuffix} size="xs" />
       </div>
 
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">

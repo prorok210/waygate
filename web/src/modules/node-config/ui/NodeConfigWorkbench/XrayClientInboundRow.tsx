@@ -1,11 +1,19 @@
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
-import { Button, EditIcon, HoverPopover, NavChains, Pill, Trash, isInteractiveDescendant } from '@/common/ui';
+import {
+  Button,
+  EditIcon,
+  HoverPopover,
+  NavChains,
+  Pill,
+  ProtocolBadge,
+  Trash,
+  isInteractiveDescendant,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
-import { getProtocolToneClass } from '@/modules/nodes';
 
 export const EDITOR_INBOUNDS_GRID_COLS_CLASS =
-  'lg:grid-cols-[minmax(135px,1.25fr)_72px_92px_minmax(125px,1.05fr)_minmax(140px,1.3fr)_minmax(135px,1.1fr)_76px]';
+  'lg:grid-cols-[minmax(130px,1fr)_84px_112px_minmax(130px,1.2fr)_minmax(140px,1.2fr)_minmax(120px,1fr)_76px]';
 
 export interface XrayClientInboundRowProps {
   rowTestId: string;
@@ -116,13 +124,7 @@ export function XrayClientInboundRow({
       </div>
 
       <div className="flex items-center">
-        <Pill
-          size="xs"
-          translate="no"
-          className={cn('mono border-transparent', getProtocolToneClass(transport))}
-        >
-          {transport}
-        </Pill>
+        <ProtocolBadge protocol={transport} size="xs" />
       </div>
 
       <div className="flex min-w-0 flex-wrap items-center gap-1.5">

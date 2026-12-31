@@ -37,7 +37,11 @@ describe('MSW nodeStore', () => {
 
     const singboxNode = nodes.find((n) => n.name === 'edge-nl-05');
     expect(singboxNode?.core_type).toBe('singbox');
-    expect(singboxNode?.client_inbounds?.map((ib) => ib.tag)).toEqual(['hy2-8443', 'tuic-9443']);
+    expect(singboxNode?.client_inbounds?.map((ib) => ib.tag)).toEqual([
+      'anytls-443',
+      'hy2-8443',
+      'tuic-9443',
+    ]);
     const sbDetail = buildMockNodeDetail(singboxNode!.id);
     expect(sbDetail?.chains.map((c) => c.name)).toEqual(['nl-hy2-direct']);
 

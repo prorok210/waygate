@@ -261,6 +261,7 @@ const meta = preview.meta({
     onClearFilters: fn(),
     onAddNode: fn(),
     pendingActionNodeId: null,
+    onEdit: fn(),
     onSync: fn(),
     onRestart: fn(),
     onToggleEnabled: fn(),
@@ -398,9 +399,8 @@ export const WithIpShowcaseBadges = meta.story({
               title: 'IP probe failed (IPV4)',
               message: 'IPV4 203.0.113.77:8443 — tcp dial timeout',
               actionLink: {
-                label: 'IP tab',
+                label: 'Overview',
                 to: '/nodes/3',
-                search: { tab: 'ip' },
               },
             },
           ]

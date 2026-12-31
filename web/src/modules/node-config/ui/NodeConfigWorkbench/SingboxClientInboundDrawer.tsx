@@ -1,7 +1,15 @@
 import { useId, useMemo, useState } from 'react';
 import type { Schemas } from '@/api/types';
-import { cn } from '@/common/cn';
-import { Button, Drawer, FormField, InlineAlertBanner, Pill, Select, Switch, TextInput } from '@/common/ui';
+import {
+  Button,
+  Drawer,
+  FormField,
+  InlineAlertBanner,
+  ProtocolBadge,
+  Select,
+  Switch,
+  TextInput,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { stableJson } from '../../model/configSyntax';
 import {
@@ -10,7 +18,6 @@ import {
   validateSingboxInboundDraft,
 } from '../../model/singboxInboundDraft';
 import type { SingboxProtocol } from '../../model/singboxModel';
-import { getProtocolToneClass } from '@/modules/nodes';
 import { UnsignedIntInput } from './NumericFieldInput';
 import { SingboxInboundProtocolFields } from './SingboxInboundProtocolFields';
 import { SingboxInboundSecurityFields } from './SingboxInboundSecurityFields';
@@ -190,14 +197,11 @@ export function SingboxClientInboundDrawer({
                 id={`${idPrefix}-protocol-locked`}
                 className="flex h-10 items-center rounded-md border border-line-hairline bg-input/40 px-3"
               >
-                <Pill
+                <ProtocolBadge
+                  protocol={draft.protocol}
                   size="sm"
-                  translate="no"
                   data-testid="singbox-inbound-protocol-locked"
-                  className={cn('mono border-transparent', getProtocolToneClass(draft.protocol))}
-                >
-                  {draft.protocol}
-                </Pill>
+                />
               </div>
             </FormField>
           )}

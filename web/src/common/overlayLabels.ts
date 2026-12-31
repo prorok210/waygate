@@ -13,6 +13,9 @@ export interface OverlayLabels {
   dismissNotification: string;
   optionalField: string;
   breadcrumbAria: string;
+  copy: string;
+  formatCopied: (label: string) => string;
+  copyFailed: string;
 }
 
 export const DEFAULT_OVERLAY_LABELS: OverlayLabels = {
@@ -28,6 +31,9 @@ export const DEFAULT_OVERLAY_LABELS: OverlayLabels = {
   dismissNotification: 'Dismiss notification',
   optionalField: 'Optional',
   breadcrumbAria: 'Breadcrumb',
+  copy: 'Copy',
+  formatCopied: (label) => `Copied ${label}`,
+  copyFailed: 'Could not copy to clipboard',
 };
 
 export const OverlayLabelsContext = createContext<OverlayLabels>(DEFAULT_OVERLAY_LABELS);

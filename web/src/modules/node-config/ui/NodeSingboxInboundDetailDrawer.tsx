@@ -1,13 +1,10 @@
-import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
-import { cn } from '@/common/cn';
 import { formatHostPort } from '@/common/format';
-import { Drawer, NavChains, Pill } from '@/common/ui';
+import { Drawer, Pill, ProtocolBadge, SecurityBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { formatSingboxMasqueradeSummary } from '../model/singboxMasquerade';
 import { resolveSingboxInboundDisplay } from '../model/singboxModel';
-import { getProtocolToneClass } from '@/modules/nodes';
-import { CopyableSpecValue, SpecRow } from './NodeCoreReadOnlyParts';
+import { ChainLinkPill, CopyableSpecValue, SpecBlockRow, SpecRow } from './NodeCoreReadOnlyParts';
 
 function formatEndpoint(host: string, port?: number): string {
   const trimmed = host.trim();
@@ -74,38 +71,17 @@ export function NodeSingboxInboundDetailDrawer({
           </SpecRow>
 
           <SpecRow label={t('cores.singboxForm.protocolLabel')}>
-            <Pill
-              size="sm"
-              translate="no"
-              className={cn('mono border-transparent', getProtocolToneClass(inbound.protocol))}
-            >
-              {inbound.protocol}
-            </Pill>
+            <ProtocolBadge protocol={inbound.protocol} size="sm" />
           </SpecRow>
 
           {protoTransport ? (
             <SpecRow label={t('cores.xrayForm.clientTransport')}>
-              <Pill
-                size="sm"
-                translate="no"
-                className={cn('mono border-transparent', getProtocolToneClass(protoTransport))}
-              >
-                {protoTransport}
-              </Pill>
+              <ProtocolBadge protocol={protoTransport} size="sm" />
             </SpecRow>
           ) : null}
 
           <SpecRow label={t('cores.xrayForm.securityModeLabel')}>
-            <Pill
-              size="sm"
-              className={
-                secMode === 'none'
-                  ? 'border-transparent bg-warn-tint text-warn'
-                  : 'border-line-hairline bg-input text-fg'
-              }
-            >
-              {securityLabel}
-            </Pill>
+            <SecurityBadge mode={secMode} label={securityLabel} size="sm" />
           </SpecRow>
 
           {secMode === 'reality' ? (
@@ -292,11 +268,11 @@ export function NodeSingboxInboundDetailDrawer({
           ) : inbound.protocol === 'anytls' ? (
             <>
               {inbound.padding_scheme?.length ? (
-                <SpecRow label={t('cores.singboxForm.paddingSchemeLabel')}>
-                  <span translate="no" className="type-mono-sm text-fg">
-                    {inbound.padding_scheme.join(', ')}
-                  </span>
-                </SpecRow>
+                <SpecBlockRow
+                  label={t('cores.singboxForm.paddingSchemeLabel')}
+                  lines={inbound.padding_scheme}
+                  testId="singbox-padding-scheme-block"
+                />
               ) : null}
               {inbound.idle_session_check_interval ? (
                 <SpecRow label={t('cores.singboxForm.idleCheckIntervalLabel')}>
@@ -385,15 +361,7 @@ export function NodeSingboxInboundDetailDrawer({
             ) : (
               <div className="flex flex-wrap justify-end gap-1.5">
                 {boundChains.map((chain) => (
-                  <Link
-                    key={chain.id}
-                    to="/chains/$id"
-                    params={{ id: String(chain.id) }}
-                    className="waygate-pill inline-flex h-6 items-center gap-1.5 rounded-sm bg-accent-tint px-2 text-[0.75rem] font-medium text-accent-signal hover:bg-elevated-hover"
-                  >
-                    <NavChains size={12} className="shrink-0 opacity-85" aria-hidden="true" />
-                    <span translate="no">{chain.name}</span>
-                  </Link>
+                  <ChainLinkPill key={chain.id} chain={chain} />
                 ))}
               </div>
             )}

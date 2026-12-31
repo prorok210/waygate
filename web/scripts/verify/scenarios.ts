@@ -158,14 +158,43 @@ export const scenarios: Scenario[] = [
       await page.getByTestId('node-host-network-settings').waitFor({ state: 'visible' });
     },
   },
-  { name: 'node-detail-ip', path: '/nodes/1?tab=ip', viewports: ['desktop', 'mobile'] },
+  {
+    name: 'node-ip-checks-drawer',
+    path: '/nodes/1',
+    viewports: ['desktop', 'mobile'],
+    steps: async (page) => {
+      const historyBtn = page.getByTestId('node-ip-checks-history-btn');
+      await historyBtn.waitFor({ state: 'visible' });
+      await historyBtn.click();
+      await page.getByTestId('node-ip-checks-drawer').waitFor({ state: 'visible' });
+    },
+  },
+  {
+    name: 'node-tls-certs-drawer',
+    path: '/nodes/5',
+    viewports: ['desktop', 'mobile'],
+    steps: async (page) => {
+      const certChip = page
+        .locator('[data-testid^="node-tls-cert-chip-"], [data-testid="node-tls-certs-open-btn"]')
+        .first();
+      await certChip.waitFor({ state: 'visible' });
+      await certChip.click();
+      await page.getByTestId('node-tls-certs-card').waitFor({ state: 'visible' });
+    },
+  },
   {
     name: 'xray-install-dialog',
     path: '/nodes/1?tab=core',
     steps: async (page) => {
-      const btn = page.getByTestId('core-xray-install-btn');
-      await btn.waitFor({ state: 'visible' });
-      await btn.click();
+      const moreBtn = page.getByTestId('core-more-actions-btn');
+      const directBtn = page.getByTestId('core-xray-install-btn');
+      await moreBtn.or(directBtn).first().waitFor({ state: 'visible' });
+      if (await moreBtn.isVisible()) {
+        await moreBtn.click();
+        await page.getByRole('menuitem', { name: /Update Xray|Install Xray/i }).click();
+      } else {
+        await directBtn.click();
+      }
       await page.getByRole('dialog').waitFor({ state: 'visible' });
     },
   },
@@ -314,18 +343,27 @@ export const scenarios: Scenario[] = [
   },
   {
     name: 'node-detail-ip-drift',
-    path: '/nodes/3?tab=ip',
+    path: '/nodes/3',
     viewports: ['desktop', 'mobile'],
   },
   {
     name: 'node-detail-sync-dns-dialog',
-    path: '/nodes/1?tab=ip',
+    path: '/nodes/1',
     viewports: ['desktop'],
     steps: async (page) => {
+      const dnsChip = page.getByTestId('node-dns-provider-chip');
+      const ipTab = page.locator('#node-tab-ip');
+      await dnsChip.or(ipTab).first().waitFor({ state: 'visible' });
+      if (await dnsChip.isVisible()) {
+        await dnsChip.click();
+        await page.getByTestId('node-dns-provider-drawer').waitFor({ state: 'visible' });
+      } else {
+        await ipTab.click();
+      }
       const btn = page.getByTestId('node-sync-dns-btn');
       await btn.waitFor({ state: 'visible' });
       await btn.click();
-      await page.getByRole('dialog').waitFor({ state: 'visible' });
+      await page.getByTestId('node-sync-dns-confirm-btn').waitFor({ state: 'visible' });
     },
   },
   { name: 'audit', path: '/audit', viewports: ['desktop'] },

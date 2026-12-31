@@ -524,7 +524,7 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
-      await page.getByRole('button', { name: 'Validate', exact: true }).click();
+      await page.getByRole('button', { name: 'Test on Agent', exact: true }).click();
       await expectToast(page, 'Validation Failed');
       await expectToast(page, /simulated agent validation failure/);
     });

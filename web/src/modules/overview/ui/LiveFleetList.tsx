@@ -3,9 +3,7 @@ import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
   Button,
-  CoreHaproxy,
-  CoreSingbox,
-  CoreXray,
+  CoreIcon,
   InlineAlertBanner,
   LiveDot,
   LiveMeterBar,
@@ -186,13 +184,7 @@ export function LiveFleetList({
                       </Link>
                       {!isAgentOnly ? (
                         <span className="inline-flex shrink-0 items-center" title={coreIconTitle}>
-                          {coreType === 'haproxy' ? (
-                            <CoreHaproxy size={14} className="text-series-orchid" title={coreIconTitle} />
-                          ) : coreType === 'singbox' ? (
-                            <CoreSingbox size={14} className="text-series-violet" title={coreIconTitle} />
-                          ) : (
-                            <CoreXray size={14} className="text-series-teal" title={coreIconTitle} />
-                          )}
+                          <CoreIcon coreType={coreType} size={14} title={coreIconTitle} />
                         </span>
                       ) : null}
                     </div>

@@ -1,12 +1,9 @@
 import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
-import { cn } from '@/common/cn';
 import { formatHostPort, formatUtcTimestamp } from '@/common/format';
-import { useCopyFeedback } from '@/common/hooks/useCopyFeedback';
 import {
   Button,
-  Check,
-  Copy,
+  CopyableValue,
   DataTable,
   EmptyState,
   GatewayHex,
@@ -14,15 +11,15 @@ import {
   PillLabel,
   Plus,
   Probe,
+  ProtocolBadge,
+  SecurityBadge,
   Select,
   StatusBadge,
   TextInput,
   Trash,
-  useToast,
 } from '@/common/ui';
 import type { DataTableColumn, SelectOption } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
-import { getProtocolToneClass } from '@/modules/nodes';
 import { IngressProtocolBadge } from './IngressProtocolBadge';
 
 const PROTOCOLS: ReadonlyArray<Schemas['UpstreamProtocol']> = [
@@ -75,14 +72,8 @@ export function GatewaysTable({
   canMutate = true,
 }: GatewaysTableProps) {
   const { t } = useI18n();
-  const { toast } = useToast();
-  const { copiedKey, copy } = useCopyFeedback({
-    onSuccess: (label) => toast({ severity: 'success', title: t('common.copied', { label }) }),
-    onError: () => toast({ severity: 'error', title: t('common.copyFailed') }),
-  });
   const tableLabels = useDataTableLabels();
   const isFiltered = protocolFilter !== 'all' || search.trim().length > 0;
-  const copyLabel = t('common.copy');
 
   const columns: DataTableColumn<Schemas['GatewayDTO']>[] = [
     {
@@ -100,36 +91,12 @@ export function GatewaysTable({
       key: 'endpoint',
       header: t('gateways.colEndpoint'),
       className: 'w-[22%]',
-      renderCell: (gw) => {
-        const endpoint = formatHostPort(gw.summary?.host, gw.summary?.port);
-        if (!endpoint) return <span className="type-mono-sm text-fg-muted">—</span>;
-        const key = `gw-ep-${gw.id}`;
-        const copied = copiedKey === key;
-        return (
-          <button
-            type="button"
-            translate="no"
-            title={`${copyLabel}: ${endpoint}`}
-            aria-label={`${copyLabel} ${endpoint}`}
-            onClick={(e) => {
-              e.stopPropagation();
-              void copy(key, endpoint, endpoint);
-            }}
-            className="waygate-touch-target group type-mono-sm -mx-1 inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-sm px-1 py-0.5 text-left whitespace-nowrap text-fg-secondary tabular-nums transition-colors hover:bg-elevated/70 hover:text-accent-signal focus-visible:text-accent-signal"
-          >
-            <span className="truncate">{endpoint}</span>
-            {copied ? (
-              <Check size={11} className="shrink-0 text-ok" aria-hidden="true" />
-            ) : (
-              <Copy
-                size={11}
-                className="shrink-0 text-fg-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
-                aria-hidden="true"
-              />
-            )}
-          </button>
-        );
-      },
+      renderCell: (gw) => (
+        <CopyableValue
+          value={formatHostPort(gw.summary?.host, gw.summary?.port) || ''}
+          className="text-fg-secondary tabular-nums"
+        />
+      ),
     },
     {
       key: 'protocol',
@@ -147,24 +114,11 @@ export function GatewaysTable({
         return (
           <div className="flex flex-wrap items-center gap-1.5">
             {transport ? (
-              <span
-                translate="no"
-                className={cn(
-                  'mono inline-flex h-5 items-center rounded-sm px-1.5 text-[0.75rem] leading-none font-medium whitespace-nowrap',
-                  getProtocolToneClass(transport),
-                )}
-              >
-                <PillLabel>{transport}</PillLabel>
-              </span>
+              <ProtocolBadge protocol={transport} size="xs" />
             ) : (
               <span className="type-mono-sm text-fg-muted">—</span>
             )}
-            <span
-              translate="no"
-              className="mono inline-flex h-5 items-center rounded-sm bg-capsule px-1.5 text-[0.75rem] leading-none font-medium whitespace-nowrap text-fg-secondary"
-            >
-              <PillLabel>{security}</PillLabel>
-            </span>
+            <SecurityBadge mode={security} label={security} size="xs" className="mono" />
           </div>
         );
       },

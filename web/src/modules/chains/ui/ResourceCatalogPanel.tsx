@@ -3,9 +3,8 @@ import { useDraggable } from '@dnd-kit/core';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
-  CoreHaproxy,
-  CoreSingbox,
-  CoreXray,
+  CoreIcon,
+  getCoreDisplayName,
   GatewayHex,
   NavNodes,
   Pill,
@@ -115,22 +114,8 @@ function CatalogNodeItem({ node, inUse, canMutate, onInsert }: CatalogNodeItemPr
           ) : (
             <>
               <span className="inline-flex shrink-0 items-center gap-1">
-                {coreType === 'haproxy' ? (
-                  <>
-                    <CoreHaproxy size={11} className="text-series-orchid" />
-                    <span translate="no">HAProxy</span>
-                  </>
-                ) : coreType === 'singbox' ? (
-                  <>
-                    <CoreSingbox size={11} className="text-series-violet" />
-                    <span translate="no">sing-box</span>
-                  </>
-                ) : (
-                  <>
-                    <CoreXray size={11} className="text-series-teal" />
-                    <span translate="no">Xray</span>
-                  </>
-                )}
+                <CoreIcon coreType={coreType} size={11} />
+                <span translate="no">{getCoreDisplayName(coreType)}</span>
               </span>
               <span translate="no" title={addrTitle} className="mono break-all">
                 · {addr}

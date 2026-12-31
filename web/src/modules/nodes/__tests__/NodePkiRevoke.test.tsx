@@ -105,9 +105,12 @@ describe('Node PKI revocation & re-enroll UI', () => {
 
     renderNodeDetailWithAdmin({ id: 1, username: 'owner', role: 'owner', totp_enabled: false });
 
-    expect(await screen.findByTestId('node-cert-meta')).toHaveTextContent('04a1b201');
-    const revokeBtn = await screen.findByTestId('node-revoke-cert-btn');
-    await user.click(revokeBtn);
+    const certMeta = await screen.findByTestId('node-cert-meta');
+    expect(certMeta).toHaveTextContent('2027-06-01');
+    expect(certMeta).toHaveAttribute('title', expect.stringContaining('04a1b201'));
+
+    await user.click(screen.getByTestId('node-more-actions-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Revoke Agent mTLS Cert' }));
 
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByTestId('revoke-pki-known-serial')).toHaveTextContent('04a1b201');
@@ -163,7 +166,8 @@ describe('Node PKI revocation & re-enroll UI', () => {
 
     renderNodeDetailWithAdmin({ id: 1, username: 'owner', role: 'owner', totp_enabled: false });
 
-    await user.click(await screen.findByTestId('node-revoke-cert-btn'));
+    await user.click(await screen.findByTestId('node-more-actions-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Revoke Agent mTLS Cert' }));
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByTestId('confirm-revoke-pki-btn'));
 
@@ -203,7 +207,8 @@ describe('Node PKI revocation & re-enroll UI', () => {
 
     renderNodeDetailWithAdmin({ id: 1, username: 'owner', role: 'owner', totp_enabled: false });
 
-    await user.click(await screen.findByTestId('node-revoke-cert-btn'));
+    await user.click(await screen.findByTestId('node-more-actions-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Revoke Agent mTLS Cert' }));
     const dialog = await screen.findByRole('dialog');
     const serialInput = within(dialog).getByTestId('revoke-pki-serial-input');
     await user.type(serialInput, '04:A1:B2:01');
@@ -213,6 +218,7 @@ describe('Node PKI revocation & re-enroll UI', () => {
   });
 
   it('hides the Revoke certificate action for non-Owner roles (operator and viewer)', async () => {
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
         node: makeNode({
@@ -228,13 +234,22 @@ describe('Node PKI revocation & re-enroll UI', () => {
       role: 'operator',
       totp_enabled: false,
     });
-    expect(await screen.findByTestId('node-cert-meta')).toHaveTextContent('04a1b202');
-    expect(screen.queryByTestId('node-revoke-cert-btn')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('node-cert-meta')).toHaveAttribute(
+      'title',
+      expect.stringContaining('04a1b202'),
+    );
+    await user.click(screen.getByTestId('node-more-actions-btn'));
+    expect(await screen.findByRole('menuitem', { name: 'Delete Node' })).toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Revoke Agent mTLS Cert' })).not.toBeInTheDocument();
     unmount();
 
     renderNodeDetailWithAdmin({ id: 3, username: 'viewer', role: 'viewer', totp_enabled: false });
-    expect(await screen.findByTestId('node-cert-meta')).toHaveTextContent('04a1b202');
-    expect(screen.queryByTestId('node-revoke-cert-btn')).not.toBeInTheDocument();
+    expect(await screen.findByTestId('node-cert-meta')).toHaveAttribute(
+      'title',
+      expect.stringContaining('04a1b202'),
+    );
+    expect(screen.queryByTestId('node-more-actions-btn')).not.toBeInTheDocument();
+    expect(screen.queryByRole('menuitem', { name: 'Revoke Agent mTLS Cert' })).not.toBeInTheDocument();
   });
 
   it('shows manual serial input when neither live mtls_cert nor persisted last_cert_serial_hex is present', async () => {

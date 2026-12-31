@@ -270,6 +270,8 @@ export interface TabsProps<T extends string = string> {
   items: readonly TabItem<T>[];
   variant?: TabsVariant;
   size?: 'sm' | 'md';
+  endSlot?: ReactNode;
+  beforeContent?: ReactNode;
   'aria-label'?: string;
   className?: string;
   listClassName?: string;
@@ -283,12 +285,39 @@ export function Tabs<T extends string = string>({
   items,
   variant = 'pill',
   size = 'md',
+  endSlot,
+  beforeContent,
   'aria-label': ariaLabel,
   className,
   listClassName,
   contentClassName,
 }: TabsProps<T>) {
   const hasContent = items.some((item) => item.content !== undefined);
+
+  const listNode = (
+    <TabsList
+      variant={variant}
+      size={size}
+      aria-label={ariaLabel}
+      className={cn(endSlot && variant === 'underline' && 'border-b-0', listClassName)}
+    >
+      {items.map((item) => (
+        <TabsTrigger
+          key={item.value}
+          id={item.id}
+          aria-controls={item.panelId}
+          value={item.value}
+          variant={variant}
+          size={size}
+          icon={item.icon}
+          badge={item.badge}
+          disabled={item.disabled}
+        >
+          {item.label}
+        </TabsTrigger>
+      ))}
+    </TabsList>
+  );
 
   return (
     <TabsRoot
@@ -297,23 +326,22 @@ export function Tabs<T extends string = string>({
       onValueChange={onValueChange ? (next) => onValueChange(next as T) : undefined}
       className={cn('flex flex-col gap-4', className)}
     >
-      <TabsList variant={variant} size={size} aria-label={ariaLabel} className={listClassName}>
-        {items.map((item) => (
-          <TabsTrigger
-            key={item.value}
-            id={item.id}
-            aria-controls={item.panelId}
-            value={item.value}
-            variant={variant}
-            size={size}
-            icon={item.icon}
-            badge={item.badge}
-            disabled={item.disabled}
-          >
-            {item.label}
-          </TabsTrigger>
-        ))}
-      </TabsList>
+      {endSlot ? (
+        <div
+          className={cn(
+            'flex flex-wrap items-center justify-between gap-x-4 gap-y-2',
+            variant === 'underline' && 'border-b border-line-hairline',
+          )}
+        >
+          {listNode}
+          <div className={cn('flex flex-wrap items-center gap-2', variant === 'underline' && 'pb-1.5')}>
+            {endSlot}
+          </div>
+        </div>
+      ) : (
+        listNode
+      )}
+      {beforeContent}
       {hasContent
         ? items.map((item) =>
             item.content !== undefined ? (

@@ -365,7 +365,10 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       expect(bodyHtml).not.toContain(legacySecret);
       expect(bodyHtml).not.toContain(rotatedSecret);
 
-      await page.goto(`/nodes/${node.id}?tab=ip`);
+      await page.goto(`/nodes/${node.id}`);
+      const dnsChip = page.getByTestId('node-dns-provider-chip');
+      await expect(dnsChip).toContainText(updatedProvName);
+      await dnsChip.click();
       await expect(page.getByTestId('node-providers-card')).toContainText(updatedProvName);
     });
 
@@ -390,10 +393,13 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page.getByRole('button', { name: 'Run IP Checks' })).toHaveCount(0);
       await expect(page.getByText(/probes reachable/)).toHaveCount(0);
 
-      await page.goto(`/nodes/${node.id}?tab=ip`);
-      await page.getByRole('button', { name: 'Run IP Check' }).click();
+      await page.goto(`/nodes/${node.id}`);
+      await page.getByTestId('node-run-ip-check-btn').click();
       await expectToast(page, 'IP health check completed');
-      await expect(page.locator('table').getByText('198.51.100.10:8443').first()).toBeVisible();
+      await page.getByTestId('node-ip-checks-history-btn').click();
+      await expect(
+        page.getByTestId('node-ip-checks-drawer').locator('table').getByText('198.51.100.10:8443').first(),
+      ).toBeVisible();
 
       await page.goto('/');
       await expect(page.getByRole('button', { name: 'Run IP Checks' })).toHaveCount(0);
@@ -453,16 +459,16 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         .toBe(true);
 
       await injectSessionCookies(page, api);
-      await page.goto(`/nodes/${node.id}?tab=ip`);
+      await page.goto(`/nodes/${node.id}`);
 
       await expect(page.getByTestId('host-ip-drift-banner')).toContainText('198.51.100.44 → 203.0.113.44');
       await page.getByTestId('apply-detected-ip-btn').click();
       await expectToast(page, 'Detected IP applied');
-      await expect(page.getByText('Host IP in sync')).toBeVisible();
+      await expect(page.getByTestId('host-ip-drift-banner')).toHaveCount(0);
 
-      // Duplicate Edit IP button is removed; header Edit opens EditNodeDrawer with updated IP.
+      // Duplicate Edit IP button is removed; header Edit Node opens EditNodeDrawer with updated IP.
       await expect(page.getByTestId('node-edit-ip-btn')).toHaveCount(0);
-      await page.getByRole('button', { name: 'Edit', exact: true }).click();
+      await page.getByTestId('node-edit-button').click();
       const editDialog = page.getByRole('dialog');
       await expect(editDialog.getByLabel(/Public IPv4/i)).toHaveValue('203.0.113.44');
       await editDialog.getByRole('button', { name: 'Cancel' }).click();
@@ -494,16 +500,16 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
       await expect(page.getByRole('alertdialog')).toContainText(node.name);
       await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
 
-      await page.goto(`/nodes/${node.id}?tab=ip`);
+      await page.goto(`/nodes/${node.id}`);
+      await page.getByTestId('node-dns-provider-chip').click();
       await page.getByTestId('node-providers-edit-btn').click();
       await page.getByTestId('node-detail-providers-unbind-dns-provider').click();
       await page.getByTestId('node-providers-save-btn').click();
       await expectToast(page, 'DNS provider binding updated');
 
       await page.reload();
-      await expect(page.getByTestId('node-providers-card')).toContainText(
-        'No DNS provider bound to this node yet.',
-      );
+      await expect(page.getByTestId('node-dns-provider-chip')).toHaveCount(0);
+      await expect(page.getByTestId('node-bind-provider-button')).toBeVisible();
 
       await page.goto('/settings?tab=dns');
       const unboundRow = page.locator('tr', { hasText: provider.name });
@@ -754,7 +760,7 @@ test.describe('Tier 3 — Cross-Feature Pairwise Matrix', () => {
         'vision',
       );
       await page.getByTestId('xray-inbound-drawer-apply-btn').click();
-      await page.getByRole('button', { name: 'Validate', exact: true }).click();
+      await page.getByRole('button', { name: 'Test on Agent', exact: true }).click();
       await expectToast(page, 'Validation passed');
 
       await page.getByRole('button', { name: 'Apply Now' }).click();

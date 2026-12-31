@@ -1,14 +1,12 @@
 import { useMemo } from 'react';
 import type { Schemas } from '@/api/types';
-import { cn } from '@/common/cn';
-import { Pill } from '@/common/ui';
+import { Pill, ProtocolBadge, SecurityBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
   computeActiveHAProxyRoutes,
   resolveHAProxyFormValues,
   resolveXrayFormValues,
 } from '../model/nodeCoreModel';
-import { getProtocolToneClass } from '@/modules/nodes';
 import { HAProxyActiveRoutesTable } from './NodeConfigWorkbench/HAProxyRoutingSection';
 import { CopyableSpecValue, SpecCard, SpecRow } from './NodeCoreReadOnlyParts';
 import { NodeTransitInboundsSpecCard } from './NodeTransitInboundsSpecCard';
@@ -77,18 +75,10 @@ export function NodeXraySpecView({ node, snapshot, chains = [], nodes = [] }: No
         <SpecCard title={t('cores.xrayForm.transitIdentityTitle')}>
           <dl className="flex flex-col">
             <SpecRow label={t('cores.xrayForm.transitTransport')}>
-              <Pill
-                size="sm"
-                translate="no"
-                className={cn('mono border-transparent', getProtocolToneClass(values.transit_transport))}
-              >
-                {values.transit_transport}
-              </Pill>
+              <ProtocolBadge protocol={values.transit_transport} size="sm" />
             </SpecRow>
             <SpecRow label={t('cores.xrayForm.transitSecurityModeLabel')}>
-              <Pill size="sm" translate="no" className="mono border-transparent bg-capsule text-fg">
-                {values.transit_security_mode}
-              </Pill>
+              <SecurityBadge mode={values.transit_security_mode} size="sm" />
             </SpecRow>
             <SpecRow label={t('cores.xrayForm.transitPort')}>
               <span translate="no" className="type-mono-sm text-fg tabular-nums">
@@ -131,9 +121,10 @@ export function NodeXraySpecView({ node, snapshot, chains = [], nodes = [] }: No
             ) : null}
             {values.transit_security_mode === 'none' ? (
               <SpecRow label={t('cores.xrayForm.transitNoneListenAddr')}>
-                <span translate="no" className="type-mono-sm text-fg">
-                  {values.transit_none_listen_addr}
-                </span>
+                <CopyableSpecValue
+                  label={t('cores.xrayForm.transitNoneListenAddr')}
+                  value={values.transit_none_listen_addr}
+                />
               </SpecRow>
             ) : null}
             {values.transit_security_mode !== 'reality' && values.transit_sni ? (

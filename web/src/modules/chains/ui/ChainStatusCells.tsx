@@ -1,5 +1,5 @@
 import type { Schemas } from '@/api/types';
-import { CoreHaproxy, CoreSingbox, CoreXray, GatewayHex, Pill, StatusBadge } from '@/common/ui';
+import { CoreBadge, GatewayHex, Pill, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainProbeError } from '../hooks/useChainProbes';
 import { summarizeProbeFailure } from '../model/canvasProbeView';
@@ -18,30 +18,8 @@ export function ChainCoreBadges({
   return (
     <div className="flex flex-wrap items-center gap-1.5">
       {badges.map((kind) => {
-        if (kind === 'haproxy') {
-          return (
-            <StatusBadge
-              key="haproxy"
-              tone="orchid"
-              icon={<CoreHaproxy size={14} />}
-              label="HAProxy"
-              size="sm"
-            />
-          );
-        }
-        if (kind === 'xray') {
-          return <StatusBadge key="xray" tone="teal" icon={<CoreXray size={14} />} label="Xray" size="sm" />;
-        }
-        if (kind === 'singbox') {
-          return (
-            <StatusBadge
-              key="singbox"
-              tone="violet"
-              icon={<CoreSingbox size={14} />}
-              label="sing-box"
-              size="sm"
-            />
-          );
+        if (kind === 'haproxy' || kind === 'xray' || kind === 'singbox') {
+          return <CoreBadge key={kind} coreType={kind} size="sm" />;
         }
         return (
           <StatusBadge

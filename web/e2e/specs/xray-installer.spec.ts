@@ -179,9 +179,10 @@ test.describe('Core Binary Installer Lifecycle (#180)', () => {
     await setupView.getByTestId('activate-core-xray').click();
     await expect(page.getByRole('heading', { level: 1, name: 'Configure Xray' })).toBeVisible();
     await page.getByRole('button', { name: 'Activate & Apply' }).click();
-    await expect(page.getByTestId('core-xray-install-btn')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('core-more-actions-btn')).toBeVisible({ timeout: 15_000 });
 
-    await page.getByTestId('core-xray-install-btn').click();
+    await page.getByTestId('core-more-actions-btn').click();
+    await page.getByRole('menuitem', { name: 'Update Xray' }).click();
     const upgradeDialog = page.getByRole('dialog');
     await expect(upgradeDialog).toBeVisible();
     await expect(upgradeDialog.getByTestId('xray-install-submit-btn')).toHaveText('Reinstall Xray v25.6.0');
@@ -200,7 +201,8 @@ test.describe('Core Binary Installer Lifecycle (#180)', () => {
       installOutcome: 'rolled_back',
       installError: 'candidate xray -test failed with exit status 23',
     });
-    await page.getByTestId('core-xray-install-btn').click();
+    await page.getByTestId('core-more-actions-btn').click();
+    await page.getByRole('menuitem', { name: 'Update Xray' }).click();
     const rollbackDialog = page.getByRole('dialog');
     await expect(rollbackDialog).toBeVisible();
     await expect(rollbackDialog).toContainText('Could not load releases from GitHub');
@@ -221,12 +223,16 @@ test.describe('Core Binary Installer Lifecycle (#180)', () => {
     await expect(rollbackBanner).toContainText('v25.6.0');
     await expect(rollbackBanner).toContainText('candidate xray -test failed with exit status 23');
 
-    // 4. Inspect HAProxy node Core tab -> HAProxy runtime card and NO binary install button
+    // 4. Inspect HAProxy node Core tab -> HAProxy runtime card and NO binary install menu item
     await page.goto(`${harness.baseURL}/nodes/${haproxyNode.id}?tab=core`);
     await expect(page.getByTestId('core-runtime-card')).toContainText('HAProxy');
     await expect(page.getByTestId('core-runtime-card')).not.toContainText('vpn-stack');
     await expect(page.getByTestId('core-xray-install-btn')).toHaveCount(0);
     await expect(page.getByTestId('header-xray-install-btn')).toHaveCount(0);
+    await page.getByTestId('core-more-actions-btn').click();
+    await expect(page.getByRole('menuitem', { name: 'Restart Core' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: /Xray/i })).toHaveCount(0);
+    await page.keyboard.press('Escape');
 
     expect(consoleErrors).toEqual([]);
     expect(pageErrors).toEqual([]);

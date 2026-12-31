@@ -1,8 +1,6 @@
-import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
-import { cn } from '@/common/cn';
 import { formatHostPort } from '@/common/format';
-import { Drawer, NavChains, Pill } from '@/common/ui';
+import { Drawer, Pill, ProtocolBadge, SecurityBadge } from '@/common/ui';
 import { useI18n, type TranslateFn } from '@/i18n';
 import { isDomainHostname } from '../model/clientInboundsModel';
 import {
@@ -10,8 +8,7 @@ import {
   type XrayResolvedConfig,
   type XraySplitDownloadValues,
 } from '../model/nodeCoreModel';
-import { getProtocolToneClass } from '@/modules/nodes';
-import { CopyableSpecValue, SpecRow } from './NodeCoreReadOnlyParts';
+import { ChainLinkPill, CopyableSpecValue, SpecRow } from './NodeCoreReadOnlyParts';
 
 export interface NodeXrayInboundDetailDrawerProps {
   open: boolean;
@@ -134,25 +131,10 @@ export function NodeXrayInboundDetailDrawer({
             </span>
           </SpecRow>
           <SpecRow label={t('cores.xrayForm.clientTransport')}>
-            <Pill
-              size="sm"
-              translate="no"
-              className={cn('mono border-transparent', getProtocolToneClass(transport))}
-            >
-              {transport}
-            </Pill>
+            <ProtocolBadge protocol={transport} size="sm" />
           </SpecRow>
           <SpecRow label={t('cores.xrayForm.securityModeLabel')}>
-            <Pill
-              size="sm"
-              className={
-                secMode === 'none'
-                  ? 'border-transparent bg-warn-tint text-warn'
-                  : 'border-line-hairline bg-input text-fg'
-              }
-            >
-              {securityLabel}
-            </Pill>
+            <SecurityBadge mode={secMode} label={securityLabel} size="sm" />
           </SpecRow>
 
           {secMode === 'reality' ? (
@@ -353,15 +335,7 @@ export function NodeXrayInboundDetailDrawer({
             ) : (
               <div className="flex flex-wrap justify-end gap-1.5">
                 {boundChains.map((chain) => (
-                  <Link
-                    key={chain.id}
-                    to="/chains/$id"
-                    params={{ id: String(chain.id) }}
-                    className="waygate-pill inline-flex h-6 items-center gap-1.5 rounded-sm bg-accent-tint px-2 text-[0.75rem] font-medium text-accent-signal hover:bg-elevated-hover"
-                  >
-                    <NavChains size={12} className="shrink-0 opacity-85" aria-hidden="true" />
-                    <span translate="no">{chain.name}</span>
-                  </Link>
+                  <ChainLinkPill key={chain.id} chain={chain} />
                 ))}
               </div>
             )}

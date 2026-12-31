@@ -35,6 +35,7 @@ export function DataTable<T>({
   columns,
   rows,
   getRowKey,
+  getRowTestId,
   variant = 'dense',
   tableLayout = 'auto',
   tableClassName,
@@ -245,6 +246,7 @@ export function DataTable<T>({
             return (
               <div
                 key={key}
+                data-testid={getRowTestId ? getRowTestId(row) : undefined}
                 tabIndex={onRowClick ? 0 : undefined}
                 data-selected={isSelected ? 'true' : undefined}
                 onClick={
@@ -357,6 +359,7 @@ export function DataTable<T>({
                 return (
                   <Fragment key={key}>
                     <tr
+                      data-testid={getRowTestId ? getRowTestId(row) : undefined}
                       tabIndex={onRowClick ? 0 : undefined}
                       data-selected={isSelected ? 'true' : undefined}
                       aria-selected={selectedRowKey !== undefined ? isSelected : undefined}
