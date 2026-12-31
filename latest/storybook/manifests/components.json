@@ -133,6 +133,17 @@
         "$ref": "../services/core/story-docs/ui-pill.json#/components/ui-pill"
       }
     },
+    "ui-protocolbadge": {
+      "id": "ui-protocolbadge",
+      "name": "ProtocolBadge",
+      "description": "Standardized protocol and transport badge guaranteeing consistent color encoding across the app.",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-protocolbadge.json#/components/ui-protocolbadge"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-protocolbadge.json#/components/ui-protocolbadge"
+      }
+    },
     "ui-ringgauge": {
       "id": "ui-ringgauge",
       "name": "RingGauge",

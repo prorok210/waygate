@@ -14,9 +14,9 @@
             "name": "chains",
             "required": true,
             "type": {
-              "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]",
+              "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; }[]",
               "element": {
-                "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+                "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; }"
               }
             },
             "description": "",
@@ -36,9 +36,9 @@
             "name": "filteredChains",
             "required": true,
             "type": {
-              "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]",
+              "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; }[]",
               "element": {
-                "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+                "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; }"
               }
             },
             "description": "",
@@ -134,7 +134,7 @@
             "name": "probeResultsByChainId",
             "required": true,
             "type": {
-              "name": "Readonly<Record<number, { chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 4 more ...; status?: \"failed\" | ... 2 more ... | undefi..."
+              "name": "Readonly<Record<number, { chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 5 more ...; status?: \"failed\" | ... 2 more ... | undefi..."
             },
             "description": "",
             "defaultValue": null,
@@ -393,7 +393,7 @@
             "name": "onDeleteChain",
             "required": true,
             "type": {
-              "name": "(chain: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }) => void"
+              "name": "(chain: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 9 more ...; updated_at: string; }) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -437,16 +437,16 @@
           "description": "",
           "type": {
             "required": true,
-            "raw": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]",
+            "raw": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; }[]",
             "name": "array",
             "value": {
               "name": "other",
-              "value": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+              "value": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; }"
             }
           },
           "table": {
             "type": {
-              "summary": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]"
+              "summary": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; }[]"
             }
           }
         },
@@ -455,16 +455,16 @@
           "description": "",
           "type": {
             "required": true,
-            "raw": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]",
+            "raw": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; }[]",
             "name": "array",
             "value": {
               "name": "other",
-              "value": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }"
+              "value": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; }"
             }
           },
           "table": {
             "type": {
-              "summary": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; id: number; label: string; name: string; updated_at: string; }[]"
+              "summary": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; }[]"
             }
           }
         },
@@ -529,11 +529,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "Readonly<Record<number, { chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 4 more ...; status?: \"failed\" | ... 2 more ... | undefi..."
+            "value": "Readonly<Record<number, { chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 5 more ...; status?: \"failed\" | ... 2 more ... | undefi..."
           },
           "table": {
             "type": {
-              "summary": "Readonly<Record<number, { chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 4 more ...; status?: \"failed\" | ... 2 more ... | undefi..."
+              "summary": "Readonly<Record<number, { chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 5 more ...; status?: \"failed\" | ... 2 more ... | undefi..."
             }
           }
         },
@@ -714,11 +714,11 @@
           "type": {
             "required": true,
             "name": "function",
-            "value": "(chain: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }) => void"
+            "value": "(chain: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 9 more ...; updated_at: string; }) => void"
           },
           "table": {
             "type": {
-              "summary": "(chain: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 4 more ...; updated_at: string; }) => void"
+              "summary": "(chain: { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; ... 9 more ...; updated_at: string; }) => void"
             }
           }
         },
