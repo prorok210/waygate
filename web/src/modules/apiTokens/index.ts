@@ -8,6 +8,8 @@ export {
   parseAllowedCidrs,
   validateCreateApiTokenForm,
 } from './model/apiTokenUtils';
+export { ApiTokenDetailDrawer } from './ui/ApiTokenDetailDrawer';
+export type { ApiTokenDetailDrawerProps } from './ui/ApiTokenDetailDrawer';
 export { ApiTokensSettingsTab } from './ui/ApiTokensSettingsTab';
 export { CreateApiTokenDialog } from './ui/CreateApiTokenDialog';
 export type { CreateApiTokenDialogProps } from './ui/CreateApiTokenDialog';

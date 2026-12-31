@@ -2,10 +2,11 @@ import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import {
-  ArrowUpRight,
   Button,
   DataTable,
   EmptyState,
+  NavNodes,
+  RowActionsGroup,
   StatusBadge,
   StatusOk,
   TwoLineEntityCell,
@@ -188,10 +189,7 @@ export function AlertEventsTab({
       renderCell: (ev) => {
         const mutedLabel = getMutedLabel(ev);
         return (
-          <div
-            className="inline-flex flex-nowrap items-center justify-end gap-1.5"
-            onClick={(e) => e.stopPropagation()}
-          >
+          <RowActionsGroup className="gap-1.5">
             {ev.state === 'firing' ? (
               mutedLabel ? (
                 <StatusBadge variant="muted" size="sm" label={mutedLabel} />
@@ -220,12 +218,12 @@ export function AlertEventsTab({
                 params={{ id: String(ev.node_id) }}
                 aria-label={t('alerts.events.actionInspectNode')}
                 title={t('alerts.events.actionInspectNode')}
-                className="waygate-touch-target grid size-9 shrink-0 place-items-center rounded-md text-fg-secondary transition-[background-color,color] duration-150 ease-out hover:bg-elevated-hover hover:text-fg md:size-8"
+                className="waygate-touch-target grid size-9 shrink-0 place-items-center rounded-md border border-line-hairline bg-elevated/75 text-fg-secondary transition-[background-color,border-color,color] duration-150 ease-out hover:border-line-rim hover:bg-elevated-hover hover:text-fg md:size-7"
               >
-                <ArrowUpRight size={14} aria-hidden="true" />
+                <NavNodes size={14} aria-hidden="true" />
               </Link>
             ) : null}
-          </div>
+          </RowActionsGroup>
         );
       },
     },

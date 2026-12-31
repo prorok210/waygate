@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
-import { BentoDrillButton, Button, Copy, Pill, Refresh, Skeleton, StatusBadge } from '@/common/ui';
+import { Button, Copy, Pill, Refresh, Skeleton, StatusBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { DeliverySourceOption } from '../hooks/useSubscriptionDelivery';
 import { formatBytesGiBNumber, formatDateShortUTC, formatLimitDisplay } from '../model/formatters';
@@ -73,16 +73,18 @@ export function SubscriptionDeliveryHero({
       <div className="relative flex flex-col gap-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-2">
-            <span translate="no" className="type-heading truncate text-fg">
-              {sub.username} / {sub.name}
-            </span>
+            <Link
+              to="/users/$id"
+              params={{ id: String(sub.user_id) }}
+              aria-label={t('subscriptions.deliveryDrawer.openUserAria', { username: sub.username })}
+              onClick={onNavigateUser}
+              translate="no"
+              className="type-heading truncate text-fg transition-colors hover:text-accent-signal hover:underline"
+            >
+              {sub.username}
+            </Link>
             <StatusBadge variant={sub.status} label={t(`subscriptions.statuses.${sub.status}`)} size="sm" />
           </div>
-          <BentoDrillButton
-            to={`/users/${sub.user_id}`}
-            aria-label={t('subscriptions.deliveryDrawer.openUserAria', { username: sub.username })}
-            onClick={onNavigateUser}
-          />
         </div>
 
         <div className="flex flex-col-reverse items-start justify-between gap-4 sm:flex-row sm:items-center">

@@ -1,6 +1,5 @@
 import type { Schemas } from '@/api/types';
 import {
-  Button,
   DropdownMenu,
   DropdownMenuItem,
   DropdownMenuSeparator,
@@ -11,6 +10,8 @@ import {
   PlayIcon,
   Refresh,
   Rollback,
+  RowActionButton,
+  RowActionsGroup,
   Trash,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -55,49 +56,33 @@ export function NodeRowActions({
   const moreActionsLabel = `${t('common.moreActions')} ${node.name}`;
 
   return (
-    <div
-      data-testid={`node-actions-${node.id}`}
-      className="flex w-full flex-nowrap items-center justify-end gap-1"
-      onClick={(event) => event.stopPropagation()}
-    >
+    <RowActionsGroup testId={`node-actions-${node.id}`} className="w-full">
       {onEdit ? (
-        <Button
-          variant="icon-only"
-          size="sm"
-          className="size-9 p-0 md:h-7 md:w-7"
-          aria-label={t('nodes.editNode')}
-          title={t('nodes.editNode')}
-          data-testid={`node-action-edit-${node.id}`}
+        <RowActionButton
+          icon={<EditIcon size={14} />}
+          label={t('nodes.editNode')}
+          testId={`node-action-edit-${node.id}`}
           onClick={() => onEdit(node)}
-        >
-          <EditIcon size={14} />
-        </Button>
+        />
       ) : null}
       <span title={coreActionTitle ?? t('nodes.sync')} className="inline-flex">
-        <Button
-          variant="icon-only"
-          size="sm"
-          className="size-9 p-0 md:h-7 md:w-7"
-          aria-label={t('nodes.sync')}
+        <RowActionButton
+          icon={<Refresh size={14} />}
+          label={t('nodes.sync')}
+          title={coreActionTitle ?? t('nodes.sync')}
           disabled={!node.enabled || !coreConfigured || isBusy}
           onClick={() => onSync(node.id)}
-        >
-          <Refresh size={14} />
-        </Button>
+        />
       </span>
       <DropdownMenu
         align="end"
         trigger={
-          <Button
-            variant="icon-only"
-            size="sm"
-            className="size-9 p-0 md:h-7 md:w-7"
-            aria-label={moreActionsLabel}
+          <RowActionButton
+            icon={<MoreHorizontal size={14} />}
+            label={moreActionsLabel}
             title={t('common.moreActions')}
-            data-testid={`node-actions-menu-${node.id}`}
-          >
-            <MoreHorizontal size={14} />
-          </Button>
+            testId={`node-actions-menu-${node.id}`}
+          />
         }
       >
         <DropdownMenuItem
@@ -141,6 +126,6 @@ export function NodeRowActions({
           {t('nodes.delete')}
         </DropdownMenuItem>
       </DropdownMenu>
-    </div>
+    </RowActionsGroup>
   );
 }

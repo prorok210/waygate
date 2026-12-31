@@ -1,12 +1,13 @@
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
-  Button,
   EditIcon,
   HoverPopover,
   NavChains,
   Pill,
   ProtocolBadge,
+  RowActionButton,
+  RowActionsGroup,
   Trash,
   isInteractiveDescendant,
 } from '@/common/ui';
@@ -166,18 +167,13 @@ export function SingboxInboundRow({
         )}
       </div>
 
-      <div className="flex items-center justify-end gap-1" onClick={(event) => event.stopPropagation()}>
-        <Button
-          variant="icon-only"
-          size="sm"
-          className="size-9 p-0 md:size-8"
-          data-testid={`singbox-inbound-edit-${inbound.tag}`}
-          aria-label={t('cores.xrayForm.inboundsEditRowAria', { tag: inbound.tag })}
-          title={t('cores.xrayForm.inboundsEditRowAria', { tag: inbound.tag })}
+      <RowActionsGroup>
+        <RowActionButton
+          icon={<EditIcon size={14} />}
+          testId={`singbox-inbound-edit-${inbound.tag}`}
+          label={t('cores.xrayForm.inboundsEditRowAria', { tag: inbound.tag })}
           onClick={onEdit}
-        >
-          <EditIcon size={14} />
-        </Button>
+        />
         {isBound ? (
           <div>
             <HoverPopover
@@ -194,7 +190,7 @@ export function SingboxInboundRow({
                   data-testid={`singbox-inbound-delete-${inbound.tag}`}
                   aria-label={`${t('cores.xrayForm.inboundsDeleteAction')} ${inbound.tag}`}
                   title={deleteTooltip}
-                  className="waygate-touch-target inline-flex size-9 shrink-0 cursor-not-allowed items-center justify-center rounded-md border border-transparent bg-transparent text-fg-secondary opacity-55 focus-visible:outline-2 focus-visible:outline-focus-ring md:size-8"
+                  className="waygate-touch-target inline-flex size-9 shrink-0 cursor-not-allowed items-center justify-center rounded-md border border-transparent bg-transparent text-crit/45 focus-visible:outline-2 focus-visible:outline-focus-ring md:size-7"
                 >
                   <Trash size={14} />
                 </button>
@@ -209,19 +205,16 @@ export function SingboxInboundRow({
             </HoverPopover>
           </div>
         ) : (
-          <Button
-            variant="danger-ghost"
-            size="sm"
-            className="size-9 p-0 text-fg-secondary hover:text-crit md:size-8"
-            data-testid={`singbox-inbound-delete-${inbound.tag}`}
-            aria-label={`${t('cores.xrayForm.inboundsDeleteAction')} ${inbound.tag}`}
+          <RowActionButton
+            tone="danger"
+            icon={<Trash size={14} />}
+            testId={`singbox-inbound-delete-${inbound.tag}`}
+            label={`${t('cores.xrayForm.inboundsDeleteAction')} ${inbound.tag}`}
             title={deleteTooltip}
             onClick={onDelete}
-          >
-            <Trash size={14} />
-          </Button>
+          />
         )}
-      </div>
+      </RowActionsGroup>
     </div>
   );
 }

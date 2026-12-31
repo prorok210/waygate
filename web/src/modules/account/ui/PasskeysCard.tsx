@@ -146,7 +146,7 @@ export function PasskeysCard() {
               </div>
               <Button
                 type="button"
-                variant="danger"
+                variant="danger-ghost"
                 size="sm"
                 className="min-h-9 shrink-0 self-start sm:self-center"
                 aria-label={t('account.passkeys.removeAria', { label: pk.label })}

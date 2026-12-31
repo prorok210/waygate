@@ -106,9 +106,11 @@ describe('Mirrors UI flows (MSW)', () => {
     expect(createdRow).not.toBeNull();
     expect(within(createdRow!).getByText('Provisioning')).toBeInTheDocument();
 
-    // Click table row directly to edit existing custom_pem row (#1): can toggle Replace TLS cert on and back off
+    // Click table row to inspect existing custom_pem row (#1), then transition to Edit Drawer
     const customPemRow = within(table).getByText('https://sub-fi.example.com').closest('tr')!;
     await user.click(customPemRow);
+    expect(await screen.findByTestId('mirror-detail-drawer')).toBeInTheDocument();
+    await user.click(screen.getByTestId('mirror-detail-edit-button'));
     expect(
       await screen.findByText('Existing encrypted certificate & private key are stored on server.'),
     ).toBeInTheDocument();
@@ -154,9 +156,11 @@ describe('Mirrors UI flows (MSW)', () => {
 
     const table = await screen.findByRole('table');
 
-    // Click row #2 (ACME DNS-01) -> Renew TLS is available inside the Edit Drawer
+    // Click row #2 (ACME DNS-01) -> opens read-only detail drawer, then Edit opens Edit Drawer with Renew TLS
     const acmeRow = within(table).getByText('https://backup-fi.example.com').closest('tr')!;
     await user.click(acmeRow);
+    expect(await screen.findByTestId('mirror-detail-drawer')).toBeInTheDocument();
+    await user.click(screen.getByTestId('mirror-detail-edit-button'));
     await user.click(await screen.findByTestId('mirror-drawer-renew-tls'));
     expect(await screen.findByText(/TLS certificate renewal completed/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));

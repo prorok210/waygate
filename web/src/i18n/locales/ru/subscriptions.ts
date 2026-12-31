@@ -260,6 +260,15 @@ export const subscriptionsRu = {
     inheritedChainsHint: 'Итоговые цепочки объединяют явные привязки и цепочки группы.',
     validationNameRequired: 'Укажите название группы.',
     validationLimitInvalid: 'Введите неотрицательное число.',
+    detail: {
+      tileSubscriptions: 'Подписки',
+      tileDefaultLimit: 'Лимит по умолчанию',
+      sectionChains: 'Наследуемые цепочки',
+      sectionMeta: 'Метаданные',
+      fieldCreated: 'Создана',
+      fieldUpdated: 'Обновлена',
+      inspectChainAria: 'Открыть цепочку {{name}}',
+    },
   },
   bulk: {
     selectedCount: 'Выбрано: {{count}}',

@@ -18,6 +18,8 @@ export {
   serializeIngressConfig,
 } from './model/ingressSerializer';
 export type { IngressBuilderState } from './model/ingressSerializer';
+export { GatewayDetailDrawer } from './ui/GatewayDetailDrawer';
+export type { GatewayDetailDrawerProps } from './ui/GatewayDetailDrawer';
 export { GatewayFormDrawer } from './ui/GatewayFormDrawer';
 export type { GatewayFormDrawerProps } from './ui/GatewayFormDrawer';
 export { GatewaysTable } from './ui/GatewaysTable';

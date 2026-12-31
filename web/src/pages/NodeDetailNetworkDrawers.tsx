@@ -1,4 +1,12 @@
+import { useQuery } from '@tanstack/react-query';
 import type { Schemas } from '@/api/types';
+import {
+  MirrorDetailDrawer,
+  MirrorFormDrawer,
+  type MirrorRecordDTO,
+  mirrorsQueries,
+  useMirrorActions,
+} from '@/modules/mirrors';
 import { NodeTlsCertsDrawer } from '@/modules/node-config';
 import {
   NodeDnsProviderDrawer,
@@ -16,6 +24,12 @@ export interface NodeDetailNetworkDrawersProps {
   onDnsDrawerOpenChange: (open: boolean) => void;
   tlsCertsDrawerOpen: boolean;
   onTlsCertsDrawerOpenChange: (open: boolean) => void;
+  inspectedMirror: MirrorRecordDTO | null;
+  onCloseInspectedMirror: () => void;
+  mirrorFormOpen: boolean;
+  editingMirror: MirrorRecordDTO | null;
+  onMirrorFormOpenChange: (open: boolean) => void;
+  onEditMirror: (mirror: MirrorRecordDTO) => void;
   canMutate: boolean;
 }
 
@@ -28,9 +42,24 @@ export function NodeDetailNetworkDrawers({
   onDnsDrawerOpenChange,
   tlsCertsDrawerOpen,
   onTlsCertsDrawerOpenChange,
+  inspectedMirror,
+  onCloseInspectedMirror,
+  mirrorFormOpen,
+  editingMirror,
+  onMirrorFormOpenChange,
+  onEditMirror,
   canMutate,
 }: NodeDetailNetworkDrawersProps) {
   const { node, dns_provider } = detail;
+  const isReverseNode = (node.connection_mode ?? 'direct').trim().toLowerCase() === 'reverse';
+  const mirrorActions = useMirrorActions();
+  const nodeMirrorsQuery = useQuery({
+    ...mirrorsQueries.list(node.id),
+    enabled: isReverseNode && Boolean(inspectedMirror),
+  });
+  const liveInspectedMirror = inspectedMirror
+    ? (nodeMirrorsQuery.data?.items.find((m) => m.id === inspectedMirror.id) ?? inspectedMirror)
+    : null;
 
   return (
     <>
@@ -95,6 +124,33 @@ export function NodeDetailNetworkDrawers({
         node={node}
         canMutate={canMutate}
       />
+
+      {isReverseNode ? (
+        <>
+          <MirrorDetailDrawer
+            mirror={liveInspectedMirror}
+            busy={Boolean(liveInspectedMirror && mirrorActions.busyMirrorId === liveInspectedMirror.id)}
+            canMutate={canMutate}
+            onClose={onCloseInspectedMirror}
+            onCheck={mirrorActions.checkMirror}
+            onRenew={mirrorActions.renewMirror}
+            onToggleEnabled={mirrorActions.toggleMirror}
+            onEdit={(mirror) => {
+              onCloseInspectedMirror();
+              onEditMirror(mirror);
+            }}
+          />
+          <MirrorFormDrawer
+            open={mirrorFormOpen}
+            onOpenChange={onMirrorFormOpenChange}
+            editingMirror={editingMirror}
+            defaultNodeId={node.id}
+            nodes={[node]}
+            onRenew={mirrorActions.renewMirror}
+            renewBusy={Boolean(editingMirror && mirrorActions.busyMirrorId === editingMirror.id)}
+          />
+        </>
+      ) : null}
     </>
   );
 }

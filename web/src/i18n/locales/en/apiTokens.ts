@@ -104,4 +104,12 @@ export const apiTokensEn = {
     revokedTitle: 'API token revoked',
     revokedDescription: 'Token "{{name}}" has been revoked immediately.',
   },
+  detail: {
+    sectionOverview: 'Token Details',
+    sectionScopes: 'Permission Scopes',
+    sectionCidrs: 'Allowed IP / CIDR Ranges',
+    fieldPrefix: 'Token Prefix',
+    fieldCreated: 'Created',
+    fieldRevokedAt: 'Revoked At',
+  },
 } as const;

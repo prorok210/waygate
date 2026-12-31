@@ -199,10 +199,12 @@ test.describe('R2 Security: Offline PKI Revoke UI, RBAC & Allowlisted Custom API
     await createDialog.getByRole('button', { name: 'Create Provider' }).click();
     await expect(createDialog).toBeHidden();
 
-    // Open EditProviderDrawer -> Advanced -> change base_url -> API Token expands as required -> Save with fresh token.
+    // Open read-only detail drawer -> EditProviderDrawer -> Advanced -> change base_url -> API Token expands as required -> Save with fresh token.
     const cfProxyBaseUrl = `${cfProxy}/client/v4`;
     zoneRequests.length = 0;
     await page.locator('tr', { hasText: 'cf-proxy-e2e' }).getByText('cf-proxy-e2e').click();
+    await expect(page.getByTestId('provider-detail-drawer')).toBeVisible();
+    await page.getByTestId('provider-detail-edit-button').click();
     const editDialog = page.getByRole('dialog');
     await expect(editDialog.getByTestId('saved-secret-api_token')).toBeVisible();
     await expect.poll(() => zoneRequests.length).toBe(1);
@@ -224,6 +226,8 @@ test.describe('R2 Security: Offline PKI Revoke UI, RBAC & Allowlisted Custom API
     // Re-opening EditProviderDrawer with a saved custom base_url loads zones with provider_id only (no config -> no step-up).
     zoneRequests.length = 0;
     await page.locator('tr', { hasText: 'cf-proxy-e2e' }).getByText('cf-proxy-e2e').click();
+    await expect(page.getByTestId('provider-detail-drawer')).toBeVisible();
+    await page.getByTestId('provider-detail-edit-button').click();
     await expect(editDialog.getByTestId('saved-secret-api_token')).toBeVisible();
     await expect.poll(() => zoneRequests.length).toBe(1);
     expect(zoneRequests[0]).not.toHaveProperty('config');

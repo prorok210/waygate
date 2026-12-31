@@ -62,6 +62,7 @@ const meta = preview.meta({
     onSearchChange: fn(),
     probeNodeLabel: 'core-de-02',
     onAdd: fn(),
+    onInspect: fn(),
     onProbe: fn(),
     onEdit: fn(),
     onDelete: fn(),
@@ -73,11 +74,8 @@ export const AllSevenProtocols = meta.story({
     const firstRow = canvasElement.querySelector('tbody tr');
     await expect(firstRow).not.toBeNull();
     await expect(firstRow?.querySelector('button[aria-label="Probe"]')).not.toBeNull();
+    await expect(firstRow?.querySelector('button[aria-label="Edit"]')).not.toBeNull();
     await expect(firstRow?.querySelector('button[aria-label="Delete"]')).not.toBeNull();
-    const editButtons = Array.from(firstRow?.querySelectorAll('button') ?? []).filter(
-      (btn) => btn.textContent?.trim() === 'Edit' || btn.getAttribute('aria-label') === 'Edit',
-    );
-    await expect(editButtons).toHaveLength(0);
   },
 });
 

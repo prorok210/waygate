@@ -1,12 +1,13 @@
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import {
-  Button,
   EditIcon,
   HoverPopover,
   NavChains,
   Pill,
   ProtocolBadge,
+  RowActionButton,
+  RowActionsGroup,
   Trash,
   isInteractiveDescendant,
 } from '@/common/ui';
@@ -151,18 +152,13 @@ export function TransitInboundRow({
         )}
       </div>
 
-      <div className="flex items-center justify-end gap-1" onClick={(event) => event.stopPropagation()}>
-        <Button
-          variant="icon-only"
-          size="sm"
-          className="size-8 p-0"
-          data-testid={editTestId}
-          aria-label={t('transitInbounds.editRowAria', { tag })}
-          title={t('transitInbounds.editRowAria', { tag })}
+      <RowActionsGroup>
+        <RowActionButton
+          icon={<EditIcon size={14} />}
+          testId={editTestId}
+          label={t('transitInbounds.editRowAria', { tag })}
           onClick={onEdit}
-        >
-          <EditIcon size={14} />
-        </Button>
+        />
         {isBound ? (
           <div>
             <HoverPopover
@@ -179,7 +175,7 @@ export function TransitInboundRow({
                   data-testid={deleteTestId}
                   aria-label={t('transitInbounds.deleteBtnAria', { tag })}
                   title={deleteTooltip}
-                  className="waygate-touch-target inline-flex size-8 shrink-0 cursor-not-allowed items-center justify-center rounded-md border border-transparent bg-transparent text-fg-secondary opacity-55 focus-visible:outline-2 focus-visible:outline-focus-ring"
+                  className="waygate-touch-target inline-flex size-9 shrink-0 cursor-not-allowed items-center justify-center rounded-md border border-transparent bg-transparent text-crit/45 focus-visible:outline-2 focus-visible:outline-focus-ring md:size-7"
                 >
                   <Trash size={14} />
                 </button>
@@ -194,19 +190,16 @@ export function TransitInboundRow({
             </HoverPopover>
           </div>
         ) : (
-          <Button
-            variant="danger-ghost"
-            size="sm"
-            className="size-8 p-0 text-fg-secondary hover:text-crit"
-            data-testid={deleteTestId}
-            aria-label={t('transitInbounds.deleteBtnAria', { tag })}
+          <RowActionButton
+            tone="danger"
+            icon={<Trash size={14} />}
+            testId={deleteTestId}
+            label={t('transitInbounds.deleteBtnAria', { tag })}
             title={deleteTooltip}
             onClick={onDelete}
-          >
-            <Trash size={14} />
-          </Button>
+          />
         )}
-      </div>
+      </RowActionsGroup>
     </div>
   );
 }

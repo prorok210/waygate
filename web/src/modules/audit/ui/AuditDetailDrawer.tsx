@@ -1,7 +1,17 @@
 import { useState } from 'react';
 import type { Schemas } from '@/api/types';
-import { formatUtcTimestamp } from '@/common/format';
-import { Button, Copy, Drawer, InsetMiniTile, StatusBadge, useToast } from '@/common/ui';
+import {
+  Button,
+  Copy,
+  DetailCodeBlock,
+  DetailMetricGrid,
+  DetailSection,
+  DetailTimestampTile,
+  EntityDetailDrawer,
+  InsetMiniTile,
+  StatusBadge,
+  useToast,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { classifyAuditActionTone } from '../model/auditFormat';
 
@@ -31,7 +41,7 @@ export function AuditDetailDrawer({ entry, onClose }: AuditDetailDrawerProps) {
   };
 
   return (
-    <Drawer
+    <EntityDetailDrawer
       open={Boolean(entry)}
       onOpenChange={(next) => {
         if (!next) {
@@ -39,66 +49,49 @@ export function AuditDetailDrawer({ entry, onClose }: AuditDetailDrawerProps) {
           onClose();
         }
       }}
-      side="right"
       width={480}
       title={entry ? t('audit.drawer.title', { id: entry.id }) : t('audit.drawer.titleFallback')}
-      subtitle={entry ? entry.action : undefined}
       closeLabel={t('audit.drawer.closeLabel')}
-      footer={
+      closeButtonLabel={t('audit.drawer.close')}
+      hideFooter={!entry}
+      leadingActions={
         entry ? (
-          <>
-            <Button
-              variant="secondary"
-              leftIcon={<Copy size={14} />}
-              onClick={() => {
-                void handleCopyMeta(entry.meta);
-              }}
-            >
-              {copiedMeta ? t('audit.drawer.copied') : t('audit.drawer.copyMeta')}
-            </Button>
-            <Button
-              variant="primary"
-              onClick={() => {
-                setCopiedMeta(false);
-                onClose();
-              }}
-            >
-              {t('audit.drawer.close')}
-            </Button>
-          </>
+          <Button
+            variant="secondary"
+            size="md"
+            leftIcon={<Copy size={14} />}
+            onClick={() => {
+              void handleCopyMeta(entry.meta);
+            }}
+          >
+            {copiedMeta ? t('audit.drawer.copied') : t('audit.drawer.copyMeta')}
+          </Button>
         ) : undefined
+      }
+      badges={
+        entry ? <StatusBadge tone={classifyAuditActionTone(entry.action)} label={entry.action} /> : undefined
       }
     >
       {entry ? (
-        <div className="flex flex-col gap-4">
-          <div className="flex items-center gap-2">
-            <StatusBadge tone={classifyAuditActionTone(entry.action)} label={entry.action} />
-          </div>
-
-          <div className="grid grid-cols-2 gap-3">
+        <>
+          <DetailMetricGrid>
             <InsetMiniTile label={t('audit.drawer.tileActor')} value={entry.actor} />
-            <InsetMiniTile label={t('audit.drawer.tileAction')} value={entry.action} />
             <InsetMiniTile
               label={t('audit.drawer.tileTarget')}
               value={`${entry.target_kind}${entry.target_id ? `:${entry.target_id}` : ''}`}
             />
-            <InsetMiniTile
+            <DetailTimestampTile
               label={t('audit.drawer.tileTimestamp')}
-              value={formatUtcTimestamp(entry.created_at)}
+              iso={entry.created_at}
+              className="col-span-2"
             />
-          </div>
+          </DetailMetricGrid>
 
-          <div className="flex flex-col gap-2">
-            <span className="type-header text-fg-secondary">{t('audit.drawer.metaPayloadHeading')}</span>
-            <pre
-              translate="no"
-              className="type-mono overflow-x-auto rounded-md border border-line-hairline bg-input p-4 text-fg"
-            >
-              <code>{JSON.stringify(entry.meta ?? {}, null, 2)}</code>
-            </pre>
-          </div>
-        </div>
+          <DetailSection title={t('audit.drawer.metaPayloadHeading')}>
+            <DetailCodeBlock code={JSON.stringify(entry.meta ?? {}, null, 2)} />
+          </DetailSection>
+        </>
       ) : null}
-    </Drawer>
+    </EntityDetailDrawer>
   );
 }

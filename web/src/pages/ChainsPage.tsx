@@ -8,6 +8,7 @@ import { useI18n, usePlural } from '@/i18n';
 import { useOptionalAuth } from '@/modules/auth';
 import {
   type ChainDeleteError,
+  ChainDetailDrawer,
   type ChainStatusFilter,
   ChainsTable,
   chainsQueries,
@@ -31,6 +32,7 @@ export function ChainsPage() {
 
   const [statusFilter, setStatusFilter] = useState<ChainStatusFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [inspectedChainId, setInspectedChainId] = useState<number | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<Schemas['ChainDTO'] | null>(null);
   const [deleteError, setDeleteError] = useState<ChainDeleteError | null>(null);
 
@@ -70,6 +72,7 @@ export function ChainsPage() {
         title: t('chains.toastDeleted'),
         description: t('chains.toastDeletedDesc'),
       });
+      if (deleteTarget && inspectedChainId === deleteTarget.id) setInspectedChainId(null);
       setDeleteTarget(null);
       setDeleteError(null);
     },
@@ -108,6 +111,10 @@ export function ChainsPage() {
   });
 
   const deleteBoundSubs = deleteTarget ? (subCountByChainId.get(deleteTarget.id) ?? 0) : 0;
+  const inspectedChain = useMemo(
+    () => (inspectedChainId !== null ? (chains.find((c) => c.id === inspectedChainId) ?? null) : null),
+    [chains, inspectedChainId],
+  );
 
   const {
     running: probeAllRunning,
@@ -186,6 +193,8 @@ export function ChainsPage() {
         }
         onRetry={() => void chainsQuery.refetch()}
         onCreate={() => void navigate({ to: '/chains/new' })}
+        onInspectChain={(chainId) => setInspectedChainId(chainId)}
+        selectedChainId={inspectedChain?.id ?? null}
         onOpenChain={(chainId) => void navigate({ to: '/chains/$id', params: { id: String(chainId) } })}
         onProbeChain={(chainId) => void probes.runProbe({ chainId })}
         onDeleteChain={(chain) => {
@@ -193,6 +202,25 @@ export function ChainsPage() {
           setDeleteTarget(chain);
         }}
         canMutate={canMutate}
+      />
+
+      <ChainDetailDrawer
+        chain={inspectedChain}
+        nodesById={nodesById}
+        gatewaysById={gatewaysById}
+        subCount={
+          inspectedChain && !subsQuery.isError ? (subCountByChainId.get(inspectedChain.id) ?? 0) : null
+        }
+        probeResult={inspectedChain ? probes.probeResultsByChainId[inspectedChain.id] : undefined}
+        probeError={inspectedChain ? probes.probeErrorByChainId[inspectedChain.id] : undefined}
+        probing={Boolean(inspectedChain && probes.probingChainIds.has(inspectedChain.id))}
+        canMutate={canMutate}
+        onClose={() => setInspectedChainId(null)}
+        onProbe={(chainId) => void probes.runProbe({ chainId })}
+        onOpenEditor={(chainId) => {
+          setInspectedChainId(null);
+          void navigate({ to: '/chains/$id', params: { id: String(chainId) } });
+        }}
       />
 
       <ConfirmDialog

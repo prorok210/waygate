@@ -120,4 +120,10 @@ export const adminsRu = {
   mobile: {
     createdPrefix: 'Создан',
   },
+  detail: {
+    sectionAccount: 'Метаданные',
+    sectionRoleScope: 'Права роли',
+    fieldCreated: 'Создан',
+    fieldUpdated: 'Обновлён',
+  },
 } as const satisfies DeepStringify<typeof adminsEn>;

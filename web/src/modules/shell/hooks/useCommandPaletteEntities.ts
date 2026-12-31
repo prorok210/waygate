@@ -88,7 +88,7 @@ export function useCommandPaletteEntities({
           group: 'Gateways',
           title: gw.name,
           subtitle: `${gw.protocol} · ${gw.endpoint || t('nav.commandEntityGatewayFallback')}`,
-          to: '/gateways',
+          to: `/gateways?gateway=${gw.id}`,
         });
       }
 

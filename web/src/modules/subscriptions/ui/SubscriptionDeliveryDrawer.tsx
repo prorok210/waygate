@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
-import { ArrowUpRight, Button, ConfirmDialog, Drawer, InlineAlertBanner, Skeleton } from '@/common/ui';
+import { Button, ConfirmDialog, Drawer, EditIcon, InlineAlertBanner, Skeleton } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { useSubscriptionDelivery } from '../hooks/useSubscriptionDelivery';
 import { extractSubscriptionOnlineIps } from '../model/formatters';
@@ -57,14 +57,19 @@ export function SubscriptionDeliveryDrawer({
         footer={
           sub ? (
             <>
+              <Button variant="ghost" size="md" onClick={() => onOpenChange(false)}>
+                {t('common.close')}
+              </Button>
               {onEditSubscription && delivery.canViewLinks ? (
-                <Button variant="secondary" size="sm" onClick={() => onEditSubscription(sub)}>
+                <Button
+                  variant="primary"
+                  size="md"
+                  leftIcon={<EditIcon size={14} />}
+                  onClick={() => onEditSubscription(sub)}
+                >
                   {t('subscriptions.deliveryDrawer.editSubscription')}
                 </Button>
               ) : null}
-              <Button variant="ghost" size="sm" onClick={() => onOpenChange(false)}>
-                {t('common.close')}
-              </Button>
             </>
           ) : undefined
         }
@@ -155,11 +160,19 @@ export function SubscriptionDeliveryDrawer({
                       key={chain.chain_id}
                       className="flex items-center justify-between gap-3 rounded-md border border-line-divider bg-input px-3 py-2.5"
                     >
-                      <div className="flex min-w-0 flex-col gap-0.5">
+                      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                         <div className="flex flex-wrap items-center gap-1.5">
-                          <span translate="no" className="type-table text-fg">
-                            {chain.chain_name}
-                          </span>
+                          <Link
+                            to="/chains/$id"
+                            params={{ id: String(chain.chain_id) }}
+                            aria-label={t('subscriptions.deliveryDrawer.inspectChainAria', {
+                              name: chain.chain_name,
+                            })}
+                            onClick={() => onOpenChange(false)}
+                            className="type-table text-fg transition-colors hover:text-accent-signal hover:underline"
+                          >
+                            <span translate="no">{chain.chain_name}</span>
+                          </Link>
                           {chain.chain_label ? (
                             <span className="type-meta text-fg-muted">· {chain.chain_label}</span>
                           ) : null}
@@ -190,17 +203,6 @@ export function SubscriptionDeliveryDrawer({
                           </div>
                         ) : null}
                       </div>
-                      <Link
-                        to="/chains/$id"
-                        params={{ id: String(chain.chain_id) }}
-                        aria-label={t('subscriptions.deliveryDrawer.inspectChainAria', {
-                          name: chain.chain_name,
-                        })}
-                        onClick={() => onOpenChange(false)}
-                        className="waygate-touch-target inline-grid size-8 shrink-0 place-items-center rounded-full border border-line-rim bg-elevated text-fg hover:border-focus-ring hover:bg-elevated-hover"
-                      >
-                        <ArrowUpRight size={14} />
-                      </Link>
                     </li>
                   ))}
                 </ul>

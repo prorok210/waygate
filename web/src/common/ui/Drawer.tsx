@@ -191,9 +191,7 @@ export function Drawer({
                   <BaseDialog.Description className="type-meta truncate text-fg-secondary">
                     {subtitle}
                   </BaseDialog.Description>
-                ) : (
-                  <BaseDialog.Description className="sr-only">{title}</BaseDialog.Description>
-                )}
+                ) : null}
               </div>
               {headerActions ? (
                 <div className="flex shrink-0 items-center gap-2">

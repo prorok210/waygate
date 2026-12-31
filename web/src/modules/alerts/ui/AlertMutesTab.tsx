@@ -1,8 +1,8 @@
+import { useState } from 'react';
 import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
 import {
-  ArrowUpRight,
   Button,
   DataTable,
   EmptyState,
@@ -14,6 +14,7 @@ import {
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
+import { AlertMuteDetailDrawer } from './AlertMuteDetailDrawer';
 
 export interface AlertMutesTabProps {
   mutes: Schemas['AlertMuteDTO'][];
@@ -36,6 +37,9 @@ export function AlertMutesTab({
 }: AlertMutesTabProps) {
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
+  const [inspectedMuteId, setInspectedMuteId] = useState<number | null>(null);
+  const inspectedMute =
+    inspectedMuteId !== null ? (mutes.find((m) => m.id === inspectedMuteId) ?? null) : null;
 
   const columns: DataTableColumn<Schemas['AlertMuteDTO']>[] = [
     {
@@ -101,9 +105,11 @@ export function AlertMutesTab({
             header: t('alerts.mutes.colActions'),
             align: 'right' as const,
             renderCell: (mute: Schemas['AlertMuteDTO']) => (
-              <Button variant="danger-ghost" size="sm" onClick={() => onRequestUnmute(mute)}>
-                {t('alerts.mutes.actionUnmuteNow')}
-              </Button>
+              <div onClick={(e) => e.stopPropagation()}>
+                <Button variant="danger-ghost" size="sm" onClick={() => onRequestUnmute(mute)}>
+                  {t('alerts.mutes.actionUnmuteNow')}
+                </Button>
+              </div>
             ),
           },
         ]
@@ -120,10 +126,9 @@ export function AlertMutesTab({
         <Link
           to="/audit"
           search={{ target_kind: 'alert_mute' }}
-          className="waygate-touch-target waygate-pill inline-flex h-8 items-center gap-1 rounded-md bg-surface/80 px-3 text-[0.75rem] leading-none font-medium text-info transition-colors duration-150 ease-out hover:bg-surface hover:text-fg"
+          className="waygate-touch-target waygate-pill inline-flex h-8 items-center rounded-md bg-surface/80 px-3 text-[0.75rem] leading-none font-medium text-info transition-colors duration-150 ease-out hover:bg-surface hover:text-fg"
         >
           <PillLabel>{t('alerts.mutes.openAuditLog')}</PillLabel>
-          <ArrowUpRight size={13} aria-hidden="true" />
         </Link>
       </div>
 
@@ -132,6 +137,8 @@ export function AlertMutesTab({
         rows={mutes}
         columns={columns}
         getRowKey={(mute) => mute.id}
+        onRowClick={(mute) => setInspectedMuteId(mute.id)}
+        selectedRowKey={inspectedMute?.id ?? null}
         labels={tableLabels}
         loading={loading}
         error={error}
@@ -164,7 +171,7 @@ export function AlertMutesTab({
             </p>
             {mute.reason ? <p className="type-meta text-fg-secondary">{mute.reason}</p> : null}
             {canMutate ? (
-              <div className="flex justify-end pt-1">
+              <div className="flex justify-end pt-1" onClick={(e) => e.stopPropagation()}>
                 <Button variant="danger-ghost" size="sm" onClick={() => onRequestUnmute(mute)}>
                   {t('alerts.mutes.actionUnmuteNow')}
                 </Button>
@@ -195,6 +202,13 @@ export function AlertMutesTab({
             }
           />
         }
+      />
+
+      <AlertMuteDetailDrawer
+        mute={inspectedMute}
+        canMutate={canMutate}
+        onClose={() => setInspectedMuteId(null)}
+        onRequestUnmute={onRequestUnmute}
       />
     </div>
   );

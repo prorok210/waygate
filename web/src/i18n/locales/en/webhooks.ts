@@ -139,4 +139,15 @@ export const webhooksEn = {
     testFailedDescription: 'Delivery to "{{name}}" failed: {{error}}',
     toggleErrorTitle: 'Update failed',
   },
+  detail: {
+    tileTimeout: 'Timeout',
+    tileLastDelivery: 'Last Delivery',
+    sectionEndpoint: 'Endpoint & Delivery',
+    sectionEvents: 'Subscribed Events',
+    sectionMeta: 'Metadata',
+    fieldUrl: 'URL',
+    fieldCreated: 'Created',
+    fieldUpdated: 'Updated',
+    lastErrorTitle: 'Last delivery error',
+  },
 } as const;

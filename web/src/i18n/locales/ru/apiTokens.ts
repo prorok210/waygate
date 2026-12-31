@@ -108,4 +108,12 @@ export const apiTokensRu = {
     revokedTitle: 'API-токен отозван',
     revokedDescription: 'Токен «{{name}}» немедленно отозван.',
   },
+  detail: {
+    sectionOverview: 'Сведения о токене',
+    sectionScopes: 'Области доступа (scopes)',
+    sectionCidrs: 'Разрешённые IP / CIDR',
+    fieldPrefix: 'Префикс токена',
+    fieldCreated: 'Создан',
+    fieldRevokedAt: 'Отозван',
+  },
 } as const satisfies DeepStringify<typeof apiTokensEn>;

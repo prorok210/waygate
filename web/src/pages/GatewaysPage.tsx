@@ -9,6 +9,7 @@ import { useI18n } from '@/i18n';
 import { useOptionalAuth } from '@/modules/auth';
 import { chainsQueries } from '@/modules/chains';
 import {
+  GatewayDetailDrawer,
   GatewayFormDrawer,
   GatewaysTable,
   gatewaysQueries,
@@ -43,6 +44,12 @@ export function GatewaysPage() {
   const { toast } = useToast();
   const [searchParams, updateParams] = useSyncedSearchParams();
   const actionNew = searchParams.get('action') === 'new';
+  const gatewayParamRaw = searchParams.get('gateway');
+  const inspectedGatewayId =
+    gatewayParamRaw && /^\d+$/.test(gatewayParamRaw) ? Number(gatewayParamRaw) : null;
+  const setInspectedGatewayId = (next: number | null) => {
+    updateParams({ gateway: next === null ? null : String(next) }, { replace: true });
+  };
 
   const [protocolFilter, setProtocolFilter] = useState<'all' | Schemas['UpstreamProtocol']>('all');
   const [search, setSearch] = useState('');
@@ -80,6 +87,7 @@ export function GatewaysPage() {
   const deleteMutation = useDeleteGatewayMutation({
     onSuccess: (gw) => {
       setDeleteTarget(null);
+      if (inspectedGatewayId === gw.id) setInspectedGatewayId(null);
       toast({ severity: 'success', title: t('gateways.toastDeleted', { name: gw.name }) });
     },
     onConflict: (gw, errorMessage) => {
@@ -107,6 +115,20 @@ export function GatewaysPage() {
   });
 
   const allGateways = useMemo(() => gatewaysQuery.data?.items ?? [], [gatewaysQuery.data]);
+  const allChains = useMemo(() => chainsQuery.data?.items ?? [], [chainsQuery.data]);
+  const inspectedGateway = useMemo(
+    () =>
+      inspectedGatewayId !== null ? (allGateways.find((g) => g.id === inspectedGatewayId) ?? null) : null,
+    [allGateways, inspectedGatewayId],
+  );
+  const inspectedLinkedChains = useMemo(() => {
+    if (!inspectedGateway) return [];
+    return allChains.filter(
+      (chain) =>
+        chain.gateway_id === inspectedGateway.id ||
+        chain.hops.some((h) => h.kind === 'gateway' && h.gateway_id === inspectedGateway.id),
+    );
+  }, [allChains, inspectedGateway]);
   const filteredGateways = useMemo(() => {
     const q = search.trim().toLowerCase();
     return allGateways.filter((gw) => {
@@ -121,6 +143,7 @@ export function GatewaysPage() {
   }, [allGateways, protocolFilter, search]);
 
   const handleOpenAdd = () => {
+    setInspectedGatewayId(null);
     setEditingGateway(null);
     setFormOpen(true);
   };
@@ -153,13 +176,31 @@ export function GatewaysPage() {
         probeErrorsById={directProbe.probeErrorsById}
         probeNodeLabel={activeProbeNodeLabel}
         onAdd={handleOpenAdd}
+        onInspect={(gw) => setInspectedGatewayId(gw.id)}
+        selectedGatewayId={inspectedGateway?.id ?? null}
         onProbe={(gw) => void directProbe.runProbe(gw)}
         onEdit={(gw) => {
+          setInspectedGatewayId(null);
           setEditingGateway(gw);
           setFormOpen(true);
         }}
         onDelete={setDeleteTarget}
         canMutate={canMutate}
+      />
+
+      <GatewayDetailDrawer
+        gateway={inspectedGateway}
+        linkedChains={inspectedLinkedChains}
+        isProbing={Boolean(inspectedGateway && directProbe.probingIds.has(inspectedGateway.id))}
+        probeError={inspectedGateway ? directProbe.probeErrorsById[inspectedGateway.id] : undefined}
+        canMutate={canMutate}
+        onClose={() => setInspectedGatewayId(null)}
+        onProbe={(gw) => void directProbe.runProbe(gw)}
+        onEdit={(gw) => {
+          setInspectedGatewayId(null);
+          setEditingGateway(gw);
+          setFormOpen(true);
+        }}
       />
 
       <GatewayFormDrawer

@@ -34,6 +34,7 @@ export const E2E_UNIT_WEIGHT_SECONDS: Readonly<Record<string, number>> = {
   'ip-history.spec.ts': 6.6,
   'node-core-inbounds.spec.ts': 6.5,
   'online-ips-multi.spec.ts': 5.1,
+  'readonly-detail-cards.spec.ts': 5.0,
   'security-ux-balance.spec.ts': 4.5,
   'node-dns-sync.spec.ts': 4.4,
   'xray-flexible-transit.spec.ts': 2.9,

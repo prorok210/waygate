@@ -18,6 +18,8 @@ import {
   PauseIcon,
   PlayIcon,
   Probe,
+  RowActionButton,
+  RowActionsGroup,
   StatusBadge,
   TextInput,
   Trash,
@@ -39,6 +41,8 @@ export interface MirrorsTableProps {
   onCopyUrl: (mirror: MirrorRecordDTO) => void;
   onCheck: (mirror: MirrorRecordDTO) => void;
   onToggleEnabled: (mirror: MirrorRecordDTO, enabled: boolean) => void;
+  onInspect: (mirror: MirrorRecordDTO) => void;
+  selectedMirrorId?: number | null;
   onEdit: (mirror: MirrorRecordDTO) => void;
   onDelete: (mirror: MirrorRecordDTO) => void;
   onAddMirror?: () => void;
@@ -57,6 +61,8 @@ export function MirrorsTable({
   onCopyUrl,
   onCheck,
   onToggleEnabled,
+  onInspect,
+  selectedMirrorId = null,
   onEdit,
   onDelete,
   onAddMirror,
@@ -218,39 +224,25 @@ export function MirrorsTable({
               const isBusy = busyMirrorId === mirror.id;
               const toggleLabel = mirror.enabled ? t('mirrors.actions.disable') : t('mirrors.actions.enable');
               return (
-                <div
-                  data-testid={`mirror-actions-${mirror.id}`}
-                  className="flex w-full flex-nowrap items-center justify-end gap-1"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Button
-                    type="button"
-                    variant="icon-only"
-                    size="sm"
-                    className="size-9 p-0 md:size-7"
+                <RowActionsGroup testId={`mirror-actions-${mirror.id}`} className="w-full">
+                  <RowActionButton
+                    icon={<Probe size={14} />}
                     loading={isBusy}
                     disabled={!mirror.enabled || isBusy}
                     onClick={() => onCheck(mirror)}
-                    aria-label={`${t('mirrors.actions.checkNow')} ${mirror.domain}`}
+                    label={`${t('mirrors.actions.checkNow')} ${mirror.domain}`}
                     title={t('mirrors.actions.checkNow')}
-                    data-testid={`mirror-check-${mirror.id}`}
-                  >
-                    {!isBusy ? <Probe size={14} /> : null}
-                  </Button>
+                    testId={`mirror-check-${mirror.id}`}
+                  />
                   <DropdownMenu
                     align="end"
                     trigger={
-                      <Button
-                        type="button"
-                        variant="icon-only"
-                        size="sm"
-                        className="size-9 p-0 md:size-7"
-                        aria-label={t('mirrors.actions.moreActions', { domain: mirror.domain })}
+                      <RowActionButton
+                        icon={<MoreHorizontal size={14} />}
+                        label={t('mirrors.actions.moreActions', { domain: mirror.domain })}
                         title={t('common.moreActions')}
-                        data-testid={`mirror-actions-menu-${mirror.id}`}
-                      >
-                        <MoreHorizontal size={14} />
-                      </Button>
+                        testId={`mirror-actions-menu-${mirror.id}`}
+                      />
                     }
                   >
                     <DropdownMenuItem
@@ -284,7 +276,7 @@ export function MirrorsTable({
                       {t('mirrors.actions.delete')}
                     </DropdownMenuItem>
                   </DropdownMenu>
-                </div>
+                </RowActionsGroup>
               );
             },
           },
@@ -313,7 +305,8 @@ export function MirrorsTable({
       mobileSkeletonHeight={184}
       mobileSkeletonCount={3}
       getRowKey={(m) => m.id}
-      onRowClick={canMutate ? (mirror) => onEdit(mirror) : undefined}
+      onRowClick={onInspect}
+      selectedRowKey={selectedMirrorId}
       labels={tableLabels}
       loading={loading}
       error={error}
@@ -325,7 +318,6 @@ export function MirrorsTable({
           <div
             className="flex min-w-0 cursor-pointer flex-col gap-2.5"
             data-testid={`mobile-mirror-card-${mirror.id}`}
-            onClick={canMutate ? () => onEdit(mirror) : undefined}
           >
             <div className="flex min-w-0 items-center justify-between gap-2">
               <div className="flex min-w-0 items-center gap-1.5">
@@ -379,7 +371,7 @@ export function MirrorsTable({
                   type="button"
                   variant="secondary"
                   size="sm"
-                  leftIcon={<Probe size={12} />}
+                  leftIcon={<Probe size={13} />}
                   disabled={!mirror.enabled || isBusy}
                   onClick={() => onCheck(mirror)}
                 >
@@ -389,7 +381,7 @@ export function MirrorsTable({
                   type="button"
                   variant="ghost"
                   size="sm"
-                  leftIcon={mirror.enabled ? <PauseIcon size={12} /> : <PlayIcon size={12} />}
+                  leftIcon={mirror.enabled ? <PauseIcon size={13} /> : <PlayIcon size={13} />}
                   disabled={isBusy}
                   onClick={() => onToggleEnabled(mirror, !mirror.enabled)}
                 >
@@ -397,8 +389,19 @@ export function MirrorsTable({
                 </Button>
                 <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
+                  leftIcon={<EditIcon size={13} />}
+                  disabled={isBusy}
+                  onClick={() => onEdit(mirror)}
+                >
+                  {t('mirrors.actions.edit')}
+                </Button>
+                <Button
+                  type="button"
                   variant="danger-ghost"
                   size="sm"
+                  leftIcon={<Trash size={13} />}
                   disabled={isBusy}
                   onClick={() => onDelete(mirror)}
                 >

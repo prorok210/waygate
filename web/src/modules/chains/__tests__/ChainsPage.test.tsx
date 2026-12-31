@@ -94,13 +94,16 @@ describe('ChainsPage (redesigned inventory list, protocols, route, persisted Las
     expect(within(row2).getByTestId('chain-hops-2')).toHaveTextContent(/^1$/);
     expect(within(row2).getByTestId('chain-hops-2')).toHaveAttribute('aria-label', '1 — Route: core-de-02');
 
-    // Click desktop row -> navigates directly to /chains/1
+    // Click desktop row -> opens read-only ChainDetailDrawer, then Edit Chain navigates to /chains/1
     fireEvent.click(row1);
+    expect(await screen.findByTestId('chain-detail-drawer')).toBeInTheDocument();
+    expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains');
+    fireEvent.click(screen.getByTestId('chain-detail-edit-button'));
     expect(await screen.findByTestId('chain-detail-route')).toBeInTheDocument();
     expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/1');
   });
 
-  it('navigates on mobile card tap and keyboard Enter, and opens /chains/new from Create Chain button', async () => {
+  it('opens read-only card on mobile card tap and keyboard Enter, transitions to editor, and opens /chains/new from Create Chain button', async () => {
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
 
     const restoreMedia = mockMatchMedia(true);
@@ -109,6 +112,8 @@ describe('ChainsPage (redesigned inventory list, protocols, route, persisted Las
       view1 = renderChainsPage('/chains');
       await screen.findByText('Configured Chains (2)');
       fireEvent.click(screen.getByTestId('chain-mobile-card-2'));
+      expect(await screen.findByTestId('chain-detail-drawer')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('chain-detail-edit-button'));
       expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/2');
       view1.unmount();
     } finally {
@@ -120,6 +125,8 @@ describe('ChainsPage (redesigned inventory list, protocols, route, persisted Las
     const table = screen.getByRole('table');
     const row2 = within(table).getByText('apac-backup').closest('tr')!;
     fireEvent.keyDown(row2, { key: 'Enter' });
+    expect(await screen.findByTestId('chain-detail-drawer')).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('chain-detail-edit-button'));
     expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/2');
     view2.unmount();
 
@@ -472,7 +479,7 @@ describe('ChainsPage (redesigned inventory list, protocols, route, persisted Las
     const row = within(table).getByText('eu-xhttp-relay').closest('tr')!;
 
     expect(within(row).queryByRole('button', { name: /More actions/i })).not.toBeInTheDocument();
-    expect(within(row).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Edit chain' })).toBeInTheDocument();
 
     await user.click(within(row).getByRole('button', { name: 'Probe' }));
     await waitFor(() => {
@@ -490,6 +497,8 @@ describe('ChainsPage (redesigned inventory list, protocols, route, persisted Las
     });
 
     await user.click(within(row).getByText('eu-xhttp-relay'));
+    expect(await screen.findByTestId('chain-detail-drawer')).toBeInTheDocument();
+    await user.click(screen.getByTestId('chain-detail-edit-button'));
     expect(await screen.findByTestId('chain-detail-route')).toBeInTheDocument();
     expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/1');
   });

@@ -1,13 +1,20 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '@/api/errors';
+import { cn } from '@/common/cn';
 import {
   Button,
   ConfirmDialog,
+  CoreBadge,
+  EditIcon,
   EmptyState,
   InlineAlertBanner,
+  RowActionButton,
+  RowActionsGroup,
   Skeleton,
   StatusBadge,
+  Trash,
+  isInteractiveDescendant,
   useToast,
 } from '@/common/ui';
 import { useI18n } from '@/i18n';
@@ -21,6 +28,7 @@ import {
   useUpdateRoutingProfileMutation,
 } from '../hooks/useRoutingProfiles';
 import type { RoutingCoreType, RoutingProfileDTO } from '../model/routingProfileModel';
+import { RoutingProfileDetailDrawer } from './RoutingProfileDetailDrawer';
 import { RoutingProfileDrawer } from './RoutingProfileDrawer';
 
 export function RoutingProfilesTab() {
@@ -32,16 +40,20 @@ export function RoutingProfilesTab() {
   const updateMut = useUpdateRoutingProfileMutation();
   const deleteMut = useDeleteRoutingProfileMutation();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [inspectedId, setInspectedId] = useState<number | null>(null);
   const [editing, setEditing] = useState<RoutingProfileDTO | null>(null);
   const [deleting, setDeleting] = useState<RoutingProfileDTO | null>(null);
   const [drawerError, setDrawerError] = useState<string | null>(null);
   const [drawerKey, setDrawerKey] = useState(0);
 
-  const gatewaysQuery = useQuery({ ...gatewaysQueries.list(), enabled: canMutate && drawerOpen });
-  const nodesQuery = useQuery({ ...nodesQueries.list(), enabled: canMutate && drawerOpen });
+  const needsRelations = drawerOpen || inspectedId !== null;
+  const gatewaysQuery = useQuery({ ...gatewaysQueries.list(), enabled: needsRelations });
+  const nodesQuery = useQuery({ ...nodesQueries.list(), enabled: needsRelations });
   const items = query.data?.items ?? [];
+  const inspectedProfile = inspectedId !== null ? (items.find((p) => p.id === inspectedId) ?? null) : null;
 
   const openCreate = () => {
+    setInspectedId(null);
     setEditing(null);
     setDrawerError(null);
     setDrawerKey((k) => k + 1);
@@ -49,6 +61,7 @@ export function RoutingProfilesTab() {
   };
 
   const openEdit = (profile: RoutingProfileDTO) => {
+    setInspectedId(null);
     setEditing(profile);
     setDrawerError(null);
     setDrawerKey((k) => k + 1);
@@ -81,6 +94,7 @@ export function RoutingProfilesTab() {
     if (!deleting) return;
     try {
       await deleteMut.mutateAsync(deleting.id);
+      if (inspectedId === deleting.id) setInspectedId(null);
       toast({ title: t('routingProfiles.toastDeleted'), severity: 'success' });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) {
@@ -122,59 +136,92 @@ export function RoutingProfilesTab() {
 
       {items.length > 0 ? (
         <div className="flex flex-col gap-2">
-          {items.map((p) => (
-            <div
-              key={p.id}
-              data-testid={`routing-profile-row-${p.name}`}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-md border border-line-divider bg-surface px-4 py-3"
-            >
-              <div className="flex min-w-0 flex-col gap-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="type-mono-sm font-semibold text-fg">{p.name}</span>
-                  <StatusBadge
-                    size="sm"
-                    variant={p.core_type}
-                    label={
-                      p.core_type === 'xray'
-                        ? t('routingProfiles.coreXray')
-                        : p.core_type === 'singbox'
-                          ? t('routingProfiles.coreSingbox')
-                          : t('routingProfiles.coreHaproxy')
-                    }
-                  />
-                  <StatusBadge
-                    size="sm"
-                    variant={p.enabled ? 'active' : 'disabled'}
-                    label={
-                      p.enabled ? t('routingProfiles.statusEnabled') : t('routingProfiles.statusDisabled')
-                    }
-                  />
+          {items.map((p) => {
+            const isSelected = inspectedProfile?.id === p.id;
+            return (
+              <div
+                key={p.id}
+                tabIndex={0}
+                data-testid={`routing-profile-row-${p.name}`}
+                onClick={(event) => {
+                  if (isInteractiveDescendant(event.target, event.currentTarget)) return;
+                  setInspectedId(p.id);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  if (isInteractiveDescendant(event.target, event.currentTarget)) return;
+                  event.preventDefault();
+                  setInspectedId(p.id);
+                }}
+                className={cn(
+                  'flex cursor-pointer flex-wrap items-center justify-between gap-3 rounded-md border bg-surface px-4 py-3 transition-colors hover:border-line-control-hover hover:bg-elevated/60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring',
+                  isSelected ? 'border-accent-signal/50 bg-elevated/70' : 'border-line-divider',
+                )}
+              >
+                <div className="flex min-w-0 flex-col gap-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span translate="no" className="type-mono-sm font-semibold text-fg">
+                      {p.name}
+                    </span>
+                    <CoreBadge
+                      coreType={p.core_type}
+                      size="sm"
+                      label={
+                        p.core_type === 'xray'
+                          ? t('routingProfiles.coreXray')
+                          : p.core_type === 'singbox'
+                            ? t('routingProfiles.coreSingbox')
+                            : t('routingProfiles.coreHaproxy')
+                      }
+                    />
+                    <StatusBadge
+                      size="sm"
+                      variant={p.enabled ? 'active' : 'disabled'}
+                      label={
+                        p.enabled ? t('routingProfiles.statusEnabled') : t('routingProfiles.statusDisabled')
+                      }
+                    />
+                  </div>
+                  {p.description ? (
+                    <p className="type-meta truncate text-fg-secondary">{p.description}</p>
+                  ) : null}
+                  <div className="type-meta flex flex-wrap gap-3 text-fg-muted">
+                    <span>{t('routingProfiles.rulesCountLabel', { count: p.rules.length })}</span>
+                    <span>
+                      {t('routingProfiles.boundNodesLabel')}: {p.bound_nodes}
+                    </span>
+                  </div>
                 </div>
-                {p.description ? (
-                  <p className="type-meta truncate text-fg-secondary">{p.description}</p>
-                ) : null}
-                <div className="type-meta flex flex-wrap gap-3 text-fg-muted">
-                  <span>{t('routingProfiles.rulesCountLabel', { count: p.rules.length })}</span>
-                  <span>
-                    {t('routingProfiles.boundNodesLabel')}: {p.bound_nodes}
-                  </span>
-                </div>
-              </div>
 
-              {canMutate ? (
-                <div className="flex items-center gap-2">
-                  <Button variant="secondary" size="sm" className="min-h-9" onClick={() => openEdit(p)}>
-                    {t('common.edit')}
-                  </Button>
-                  <Button variant="danger" size="sm" className="min-h-9" onClick={() => setDeleting(p)}>
-                    {t('routingProfiles.deleteConfirm')}
-                  </Button>
-                </div>
-              ) : null}
-            </div>
-          ))}
+                {canMutate ? (
+                  <RowActionsGroup>
+                    <RowActionButton
+                      icon={<EditIcon size={14} />}
+                      label={t('common.edit')}
+                      onClick={() => openEdit(p)}
+                    />
+                    <RowActionButton
+                      tone="danger"
+                      icon={<Trash size={14} />}
+                      label={t('routingProfiles.deleteConfirm')}
+                      onClick={() => setDeleting(p)}
+                    />
+                  </RowActionsGroup>
+                ) : null}
+              </div>
+            );
+          })}
         </div>
       ) : null}
+
+      <RoutingProfileDetailDrawer
+        profile={inspectedProfile}
+        gateways={gatewaysQuery.data?.items ?? []}
+        nodes={nodesQuery.data?.items ?? []}
+        canMutate={canMutate}
+        onClose={() => setInspectedId(null)}
+        onEdit={openEdit}
+      />
 
       <RoutingProfileDrawer
         key={drawerKey}

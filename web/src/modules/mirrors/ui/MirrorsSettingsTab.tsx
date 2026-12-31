@@ -8,6 +8,7 @@ import { useMirrorActions } from '../hooks/useMirrorActions';
 import { DEFAULT_MIRROR_SETTINGS, getDefaultBoundZone } from '../model/mirrorSettings';
 import { MirrorDefaultsSettingsTab } from './MirrorDefaultsSettingsTab';
 import { MirrorDeleteDialog } from './MirrorDeleteDialog';
+import { MirrorDetailDrawer } from './MirrorDetailDrawer';
 import { MirrorFormDrawer } from './MirrorFormDrawer';
 import { MirrorsTable } from './MirrorsTable';
 
@@ -44,6 +45,7 @@ export function MirrorsSettingsTab({
   const [localSection, setLocalSection] = useState<MirrorsSectionView>('managed');
   const [search, setSearch] = useState('');
   const [localDrawerOpen, setLocalDrawerOpen] = useState(false);
+  const [inspectedMirrorId, setInspectedMirrorId] = useState<number | null>(null);
   const [editingMirror, setEditingMirror] = useState<MirrorRecordDTO | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<MirrorRecordDTO | null>(null);
 
@@ -61,6 +63,10 @@ export function MirrorsSettingsTab({
   const drawerOpen = Boolean(editingMirror) || (isCreateControlled ? Boolean(createOpen) : localDrawerOpen);
 
   const allMirrors = useMemo(() => mirrorsQuery.data?.items ?? [], [mirrorsQuery.data?.items]);
+  const inspectedMirror = useMemo(
+    () => (inspectedMirrorId !== null ? (allMirrors.find((m) => m.id === inspectedMirrorId) ?? null) : null),
+    [allMirrors, inspectedMirrorId],
+  );
   const filteredMirrors = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return allMirrors;
@@ -84,6 +90,7 @@ export function MirrorsSettingsTab({
   };
 
   const openEdit = (m: MirrorRecordDTO) => {
+    setInspectedMirrorId(null);
     setEditingMirror(m);
     if (isCreateControlled) {
       onCreateOpenChange(false);
@@ -231,12 +238,25 @@ export function MirrorsSettingsTab({
           onCopyUrl={(m) => void actions.copyMirrorUrl(m)}
           onCheck={actions.checkMirror}
           onToggleEnabled={actions.toggleMirror}
+          onInspect={(m) => setInspectedMirrorId(m.id)}
+          selectedMirrorId={inspectedMirror?.id ?? null}
           onEdit={openEdit}
           onDelete={setDeleteTarget}
           onAddMirror={canMutate ? openCreate : undefined}
           canMutate={canMutate}
         />
       )}
+
+      <MirrorDetailDrawer
+        mirror={inspectedMirror}
+        busy={Boolean(inspectedMirror && actions.busyMirrorId === inspectedMirror.id)}
+        canMutate={canMutate}
+        onClose={() => setInspectedMirrorId(null)}
+        onCheck={actions.checkMirror}
+        onRenew={actions.renewMirror}
+        onToggleEnabled={actions.toggleMirror}
+        onEdit={openEdit}
+      />
 
       <MirrorFormDrawer
         open={drawerOpen}
@@ -256,6 +276,7 @@ export function MirrorsSettingsTab({
         loading={actions.deletePending}
         onConfirm={async (mirror, cleanupDns) => {
           await actions.deleteMirror(mirror, cleanupDns);
+          if (inspectedMirrorId === mirror.id) setInspectedMirrorId(null);
           setDeleteTarget(null);
         }}
       />

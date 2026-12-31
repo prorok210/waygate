@@ -119,4 +119,16 @@ export const providersEn = {
   },
   testUnsupportedTooltip: 'Connection testing is unavailable for this provider type',
   loadingSchema: 'Loading provider schema…',
+  detail: {
+    tileLastTested: 'Last Tested',
+    sectionConfig: 'Configuration & Credentials',
+    sectionBoundNodes: 'Bound Nodes',
+    sectionMeta: 'Metadata',
+    noConfigValues: 'No configuration fields stored for this provider.',
+    noBoundNodes: 'No nodes are bound to this provider yet.',
+    fieldCategory: 'Category',
+    fieldCreated: 'Created',
+    fieldUpdated: 'Updated',
+    inspectNodeAria: 'Open node {{name}}',
+  },
 } as const;

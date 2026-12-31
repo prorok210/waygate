@@ -4,6 +4,7 @@ export interface OverlayLabels {
   confirm: string;
   cancel: string;
   close: string;
+  edit: string;
   closeDialog: string;
   closeInspector: string;
   blockingItemsHeading: string;
@@ -22,6 +23,7 @@ export const DEFAULT_OVERLAY_LABELS: OverlayLabels = {
   confirm: 'Confirm',
   cancel: 'Cancel',
   close: 'Close',
+  edit: 'Edit',
   closeDialog: 'Close dialog',
   closeInspector: 'Close inspector',
   blockingItemsHeading: 'Active references blocking deletion:',

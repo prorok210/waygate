@@ -8,7 +8,7 @@ import type { TabItem } from '@/common/ui';
 import { useI18n, useTelemetryChartLabels } from '@/i18n';
 import { chainsQueries } from '@/modules/chains';
 import { clusterQueries } from '@/modules/cluster';
-import { MirrorFormDrawer, NodeMirrorsCompactList } from '@/modules/mirrors';
+import { NodeMirrorsCompactList, type MirrorRecordDTO } from '@/modules/mirrors';
 import {
   NodeCoreStatusMeta,
   NodeCoreTab,
@@ -54,7 +54,8 @@ export function NodeDetailLoadedView({ detail, state, isOwner, canMutate }: Node
   const [editOpen, setEditOpen] = useState(false);
   const [installCoreTarget, setInstallCoreTarget] = useState<'xray' | 'singbox' | null>(null);
   const [mirrorDrawerOpen, setMirrorDrawerOpen] = useState(false);
-  const [editingMirror, setEditingMirror] = useState<Schemas['MirrorDTO'] | null>(null);
+  const [inspectedMirror, setInspectedMirror] = useState<MirrorRecordDTO | null>(null);
+  const [editingMirror, setEditingMirror] = useState<MirrorRecordDTO | null>(null);
   const [checksDrawerOpen, setChecksDrawerOpen] = useState(false);
   const [dnsDrawerOpen, setDnsDrawerOpen] = useState(false);
   const [tlsCertsDrawerOpen, setTlsCertsDrawerOpen] = useState(false);
@@ -89,7 +90,6 @@ export function NodeDetailLoadedView({ detail, state, isOwner, canMutate }: Node
     enabled: state.activeTab === 'core',
   });
 
-  const isReverseNode = (node.connection_mode ?? 'direct').trim().toLowerCase() === 'reverse';
   const isNodePendingApply =
     Array.isArray(pendingQuery.data?.nodes) &&
     pendingQuery.data.nodes.some((entry) => entry.node_id === node.id);
@@ -122,13 +122,11 @@ export function NodeDetailLoadedView({ detail, state, isOwner, canMutate }: Node
     <NodeMirrorsCompactList
       node={node}
       onAddMirror={() => {
+        setInspectedMirror(null);
         setEditingMirror(null);
         setMirrorDrawerOpen(true);
       }}
-      onEditMirror={(mirror) => {
-        setEditingMirror(mirror);
-        setMirrorDrawerOpen(true);
-      }}
+      onSelectMirror={(mirror) => setInspectedMirror(mirror)}
       canMutate={canMutate}
     />
   );
@@ -389,6 +387,15 @@ export function NodeDetailLoadedView({ detail, state, isOwner, canMutate }: Node
         onDnsDrawerOpenChange={setDnsDrawerOpen}
         tlsCertsDrawerOpen={tlsCertsDrawerOpen}
         onTlsCertsDrawerOpenChange={setTlsCertsDrawerOpen}
+        inspectedMirror={inspectedMirror}
+        onCloseInspectedMirror={() => setInspectedMirror(null)}
+        mirrorFormOpen={mirrorDrawerOpen}
+        editingMirror={editingMirror}
+        onMirrorFormOpenChange={setMirrorDrawerOpen}
+        onEditMirror={(mirror) => {
+          setEditingMirror(mirror);
+          setMirrorDrawerOpen(true);
+        }}
         canMutate={canMutate}
       />
 
@@ -401,16 +408,6 @@ export function NodeDetailLoadedView({ detail, state, isOwner, canMutate }: Node
         coreReleases={coreReleases}
         onSubmitCoreInstall={handleSubmitCoreInstall}
       />
-
-      {isReverseNode ? (
-        <MirrorFormDrawer
-          open={mirrorDrawerOpen}
-          onOpenChange={setMirrorDrawerOpen}
-          editingMirror={editingMirror}
-          defaultNodeId={node.id}
-          nodes={[node]}
-        />
-      ) : null}
 
       {isOwner ? (
         <NodeDetailPkiDialogs node={node} mtlsCert={detail.mtls_cert} pkiRevoke={pkiRevoke} />

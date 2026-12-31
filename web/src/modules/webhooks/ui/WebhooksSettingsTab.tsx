@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import type { Schemas } from '@/api/types';
 import { formatDateTime } from '@/common/format';
 import {
@@ -12,6 +13,8 @@ import {
   Plus,
   Probe,
   Refresh,
+  RowActionButton,
+  RowActionsGroup,
   StatusBadge,
   Switch,
   Terminal,
@@ -22,12 +25,16 @@ import { useDataTableLabels, useI18n } from '@/i18n';
 import { useWebhooksTab } from '../hooks/useWebhooksTab';
 import { RevealWebhookSecretDialog } from './RevealWebhookSecretDialog';
 import { WebhookDeliveriesDrawer } from './WebhookDeliveriesDrawer';
+import { WebhookDetailDrawer } from './WebhookDetailDrawer';
 import { WebhookFormDialog } from './WebhookFormDialog';
 
 export function WebhooksSettingsTab() {
   const { t } = useI18n();
   const tableLabels = useDataTableLabels();
   const state = useWebhooksTab();
+  const [inspectedWebhookId, setInspectedWebhookId] = useState<number | null>(null);
+  const inspectedWebhook =
+    inspectedWebhookId !== null ? (state.webhooks.find((w) => w.id === inspectedWebhookId) ?? null) : null;
 
   if (!state.isOwner) {
     return (
@@ -72,63 +79,44 @@ export function WebhooksSettingsTab() {
     const isTesting = state.testingIds.has(row.id);
     if (!mobile) {
       return (
-        <div className="flex flex-nowrap items-center justify-end gap-1">
-          <Button
-            variant="icon-only"
-            size="sm"
-            className="size-9 p-0 md:size-7"
+        <RowActionsGroup>
+          <RowActionButton
+            icon={<Probe size={14} />}
             loading={isTesting}
-            aria-label={t('webhooks.actions.testAria', { name: row.name })}
+            label={t('webhooks.actions.testAria', { name: row.name })}
             title={t('webhooks.actions.test')}
             onClick={() => state.sendTest(row)}
-          >
-            {!isTesting ? <Probe size={14} /> : null}
-          </Button>
-          <Button
-            variant="icon-only"
-            size="sm"
-            className="size-9 p-0 md:size-7"
-            aria-label={t('webhooks.actions.deliveriesAria', { name: row.name })}
+          />
+          <RowActionButton
+            icon={<Terminal size={14} />}
+            label={t('webhooks.actions.deliveriesAria', { name: row.name })}
             title={t('webhooks.actions.deliveries')}
             onClick={() => state.openDeliveries(row)}
-          >
-            <Terminal size={14} />
-          </Button>
-          <Button
-            variant="icon-only"
-            size="sm"
-            className="size-9 p-0 md:size-7"
-            aria-label={t('webhooks.actions.editAria', { name: row.name })}
+          />
+          <RowActionButton
+            icon={<EditIcon size={14} />}
+            label={t('webhooks.actions.editAria', { name: row.name })}
             title={t('webhooks.actions.edit')}
             onClick={() => state.openEditDialog(row)}
-          >
-            <EditIcon size={14} />
-          </Button>
-          <Button
-            variant="icon-only"
-            size="sm"
-            className="size-9 p-0 md:size-7"
-            aria-label={t('webhooks.actions.rotateAria', { name: row.name })}
+          />
+          <RowActionButton
+            icon={<Refresh size={14} />}
+            label={t('webhooks.actions.rotateAria', { name: row.name })}
             title={t('webhooks.actions.rotateSecret')}
             onClick={() => state.openRotateDialog(row)}
-          >
-            <Refresh size={14} />
-          </Button>
-          <Button
-            variant="danger-ghost"
-            size="sm"
-            className="size-9 p-0 md:size-7"
-            aria-label={t('webhooks.actions.deleteAria', { name: row.name })}
+          />
+          <RowActionButton
+            tone="danger"
+            icon={<Trash size={14} />}
+            label={t('webhooks.actions.deleteAria', { name: row.name })}
             title={t('webhooks.actions.delete')}
             onClick={() => state.openDeleteDialog(row)}
-          >
-            <Trash size={14} />
-          </Button>
-        </div>
+          />
+        </RowActionsGroup>
       );
     }
     return (
-      <div className="flex flex-wrap items-center justify-end gap-1.5">
+      <div className="flex flex-wrap items-center justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
         <Button
           variant="secondary"
           size="sm"
@@ -223,12 +211,14 @@ export function WebhooksSettingsTab() {
       key: 'enabled',
       header: t('webhooks.columns.enabled'),
       renderCell: (row) => (
-        <Switch
-          checked={row.enabled}
-          disabled={state.togglingIds.has(row.id)}
-          aria-label={t('webhooks.enabledAria', { name: row.name })}
-          onCheckedChange={(checked) => state.toggleEnabled(row, checked)}
-        />
+        <div onClick={(e) => e.stopPropagation()}>
+          <Switch
+            checked={row.enabled}
+            disabled={state.togglingIds.has(row.id)}
+            aria-label={t('webhooks.enabledAria', { name: row.name })}
+            onCheckedChange={(checked) => state.toggleEnabled(row, checked)}
+          />
+        </div>
       ),
     },
     {
@@ -255,12 +245,14 @@ export function WebhooksSettingsTab() {
             {row.url}
           </code>
         </div>
-        <Switch
-          checked={row.enabled}
-          disabled={state.togglingIds.has(row.id)}
-          aria-label={t('webhooks.enabledAria', { name: row.name })}
-          onCheckedChange={(checked) => state.toggleEnabled(row, checked)}
-        />
+        <div onClick={(e) => e.stopPropagation()}>
+          <Switch
+            checked={row.enabled}
+            disabled={state.togglingIds.has(row.id)}
+            aria-label={t('webhooks.enabledAria', { name: row.name })}
+            onCheckedChange={(checked) => state.toggleEnabled(row, checked)}
+          />
+        </div>
       </div>
 
       <div className="flex flex-wrap gap-1">
@@ -298,6 +290,8 @@ export function WebhooksSettingsTab() {
         columns={columns}
         rows={state.webhooks}
         getRowKey={(row) => row.id}
+        onRowClick={(row) => setInspectedWebhookId(row.id)}
+        selectedRowKey={inspectedWebhook?.id ?? null}
         labels={tableLabels}
         loading={state.isLoading}
         error={state.errorMessage}
@@ -315,6 +309,19 @@ export function WebhooksSettingsTab() {
             }}
           />
         }
+      />
+
+      <WebhookDetailDrawer
+        webhook={inspectedWebhook}
+        testing={Boolean(inspectedWebhook && state.testingIds.has(inspectedWebhook.id))}
+        onClose={() => setInspectedWebhookId(null)}
+        onTest={state.sendTest}
+        onOpenDeliveries={state.openDeliveries}
+        onRotateSecret={state.openRotateDialog}
+        onEdit={(wh) => {
+          setInspectedWebhookId(null);
+          state.openEditDialog(wh);
+        }}
       />
 
       <WebhookFormDialog

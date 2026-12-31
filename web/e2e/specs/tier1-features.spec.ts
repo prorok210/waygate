@@ -1339,9 +1339,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/gateways`);
       const row = page.locator('tr', { hasText: gw.name });
       await expect(row.getByRole('button', { name: 'Probe', exact: true })).toBeVisible();
+      await expect(row.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
       await expect(row.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
-      await expect(row.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
       await row.getByText(gw.name, { exact: true }).click();
+      await expect(page.getByTestId('gateway-detail-drawer')).toBeVisible();
+      await page.getByTestId('gateway-detail-edit-button').click();
       const updatedName = uniqueSuffix('gw-renamed');
       await page.locator('#gw-name').fill(updatedName);
       await page.getByRole('button', { name: 'Save Gateway' }).click();
@@ -1425,8 +1427,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.locator('table').getByText(gwName)).toBeVisible();
       await expect(page.locator('tr', { hasText: gwName })).toContainText(':1088');
 
-      // Edit mode: clicking gateway row opens edit dialog; Probe without entering replacement config tests saved gateway
+      // Edit mode: clicking gateway row opens read-only detail drawer -> Edit opens form; Probe without entering replacement config tests saved gateway
       await page.locator('tr', { hasText: gwName }).getByText(gwName, { exact: true }).click();
+      await expect(page.getByTestId('gateway-detail-drawer')).toBeVisible();
+      await page.getByTestId('gateway-detail-edit-button').click();
       const editDialog = page.getByRole('dialog');
       await editDialog.getByRole('button', { name: 'Probe', exact: true }).click();
       await expect(editDialog.getByTestId('gateway-probe-result')).toContainText('203.0.113.77');
@@ -1475,7 +1479,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const row = page.locator('tr', { hasText: 'cloudflare-1' });
       await expect(row).toBeVisible();
       await expect(row.getByTestId('provider-logo-cloudflare')).toBeVisible();
-      await expect(row.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
+      await expect(row.getByRole('button', { name: 'Edit', exact: true })).toBeVisible();
       await expect(page.getByText('Configured Keys')).toHaveCount(0);
       await expect(page.getByText('Category / Source')).toHaveCount(0);
       await expect(page.getByText('synthetic-cf-auto-secret')).toHaveCount(0);
@@ -1595,8 +1599,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       });
 
       await page.goto(`${harness.baseURL}/settings?tab=dns`);
-      // Clickable table row opens EditProviderDrawer directly
+      // Clickable table row opens read-only ProviderDetailDrawer, then Edit opens EditProviderDrawer
       await page.locator('tr', { hasText: prov.name }).getByText(prov.name).click();
+      await expect(page.getByTestId('provider-detail-drawer')).toBeVisible();
+      await page.getByTestId('provider-detail-edit-button').click();
 
       const editDialog = page.getByRole('dialog');
       await expect(editDialog).toBeVisible();
@@ -1633,6 +1639,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       // Clearing optional non-secret zone_id via dropdown removes it from public_config while keeping stored secret intact.
       await editedRow.getByText(editedName).click();
+      await expect(page.getByTestId('provider-detail-drawer')).toBeVisible();
+      await page.getByTestId('provider-detail-edit-button').click();
       await expect(editDialog.locator('#edit-provider-field-zone_id')).toBeEnabled();
       await selectRadixOption(page, editDialog.locator('#edit-provider-field-zone_id'), '');
       await editDialog.getByRole('button', { name: 'Save Changes' }).click();
@@ -1714,6 +1722,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       const cfRow = page.locator('tr', { hasText: 'cloudflare-1' });
       await expect(cfRow).toBeVisible();
       await cfRow.getByText('cloudflare-1').click();
+      await expect(page.getByTestId('provider-detail-drawer')).toBeVisible();
+      await page.getByTestId('provider-detail-edit-button').click();
 
       const editDialog = page.getByRole('dialog');
       await expect(editDialog.getByTestId('saved-secret-api_token')).toBeVisible();
@@ -1781,6 +1791,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/chains`);
       await expect(page.locator('table').getByText(chain.name)).toBeVisible();
       await page.locator('tr', { hasText: chain.name }).click();
+      await expect(page.getByTestId('chain-detail-drawer')).toBeVisible();
+      await page.getByTestId('chain-detail-edit-button').click();
       await expect(page).toHaveURL(new RegExp(`/chains/${chain.id}$`));
 
       const canvas = page.getByTestId('chain-canvas-section');
@@ -1815,6 +1827,8 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
       await expect(page).toHaveURL(/\/chains$/);
       await page.locator('tr', { hasText: c1.name }).click();
+      await expect(page.getByTestId('chain-detail-drawer')).toBeVisible();
+      await page.getByTestId('chain-detail-edit-button').click();
       await expect(page).toHaveURL(new RegExp(`/chains/${c1.id}$`));
       await expect(page.getByRole('heading', { level: 1, name: c1.name })).toBeVisible();
       assertNoErrors();
@@ -1865,9 +1879,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/chains`);
       const editRow = page.locator('tr', { hasText: chain.name });
       await expect(editRow.getByRole('button', { name: 'Probe', exact: true })).toBeVisible();
+      await expect(editRow.getByRole('button', { name: 'Edit chain', exact: true })).toBeVisible();
       await expect(editRow.getByRole('button', { name: 'Delete', exact: true })).toBeVisible();
-      await expect(editRow.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0);
       await editRow.getByText(chain.name, { exact: true }).click();
+      await expect(page.getByTestId('chain-detail-drawer')).toBeVisible();
+      await page.getByTestId('chain-detail-edit-button').click();
       await expect(page).toHaveURL(new RegExp(`/chains/${chain.id}$`));
 
       await page.locator('#chain-label-input').fill('Updated Route Label');

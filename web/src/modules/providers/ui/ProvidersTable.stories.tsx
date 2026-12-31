@@ -62,6 +62,7 @@ const meta = preview.meta({
     error: null,
     onRetry: fn(),
     onAdd: fn(),
+    onInspect: fn(),
     onTestConnection: fn(),
     onEdit: fn(),
     onDelete: fn(),
@@ -73,7 +74,7 @@ export const PopulatedWithPublicConfig = meta.story({
     const canvas = within(canvasElement);
     await expect(canvas.getAllByText('Connected').length).toBeGreaterThan(0);
     await expect(canvas.getAllByText('Failed to connect').length).toBeGreaterThan(0);
-    await expect(canvas.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    await expect(canvas.getAllByRole('button', { name: 'Edit' }).length).toBeGreaterThan(0);
     await expect(canvas.queryByText(/\d+\s*ms/i)).not.toBeInTheDocument();
 
     const table = canvas.queryByRole('table');

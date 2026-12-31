@@ -936,6 +936,8 @@ test.describe('Tier 2 — Boundaries, Validation, Error Envelopes & Security', (
 
       await page.goto(`${harness.baseURL}/settings?tab=dns`);
       await page.locator('tr', { hasText: provB.name }).getByText(provB.name).click();
+      await expect(page.getByTestId('provider-detail-drawer')).toBeVisible();
+      await page.getByTestId('provider-detail-edit-button').click();
 
       const dialog = page.getByRole('dialog');
       await dialog.locator('#edit-prov-name').fill(provA.name);
