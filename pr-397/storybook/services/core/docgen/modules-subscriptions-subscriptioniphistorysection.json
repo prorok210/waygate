@@ -1,0 +1,84 @@
+{
+  "components": {
+    "modules-subscriptions-subscriptioniphistorysection": {
+      "id": "modules-subscriptions-subscriptioniphistorysection",
+      "path": "./src/modules/subscriptions/ui/SubscriptionIpHistorySection.stories.tsx",
+      "name": "SubscriptionIpHistorySection",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "SubscriptionIpHistorySection",
+        "exportName": "SubscriptionIpHistorySection",
+        "filePath": "src/modules/subscriptions/ui/SubscriptionIpHistorySection.tsx",
+        "props": {
+          "subscriptionId": {
+            "name": "subscriptionId",
+            "required": true,
+            "type": {
+              "name": "number | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionIpHistorySectionProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionIpHistorySection.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionIpHistorySectionProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionIpHistorySection.tsx"
+              }
+            ]
+          },
+          "open": {
+            "name": "open",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SubscriptionIpHistorySectionProps",
+              "fileName": "src/modules/subscriptions/ui/SubscriptionIpHistorySection.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SubscriptionIpHistorySectionProps",
+                "fileName": "src/modules/subscriptions/ui/SubscriptionIpHistorySection.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "subscriptionId": {
+          "name": "subscriptionId",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "number | null"
+          },
+          "table": {
+            "type": {
+              "summary": "number | null"
+            }
+          }
+        },
+        "open": {
+          "name": "open",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        }
+      }
+    }
+  }
+}

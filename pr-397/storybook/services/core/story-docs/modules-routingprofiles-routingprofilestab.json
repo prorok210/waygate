@@ -1,0 +1,149 @@
+{
+  "components": {
+    "modules-routingprofiles-routingprofilestab": {
+      "id": "modules-routingprofiles-routingprofilestab",
+      "name": "RoutingProfilesTab",
+      "path": "./src/modules/routing-profiles/ui/RoutingProfilesTab.stories.tsx",
+      "import": "import { RoutingProfilesTab } from './RoutingProfilesTab';",
+      "stories": {
+        "modules-routingprofiles-routingprofilestab--default": {
+          "id": "modules-routingprofiles-routingprofilestab--default",
+          "name": "Default",
+          "snippet": "const Default = () => <RoutingProfilesTab />;",
+          "template": [
+            "const Default = () => <RoutingProfilesTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "modules-routingprofiles-routingprofilestab--empty": {
+          "id": "modules-routingprofiles-routingprofilestab--empty",
+          "name": "Empty",
+          "snippet": "const Empty = () => <RoutingProfilesTab />;",
+          "template": [
+            "const Empty = () => <RoutingProfilesTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "modules-routingprofiles-routingprofilestab--load-error": {
+          "id": "modules-routingprofiles-routingprofilestab--load-error",
+          "name": "Load Error",
+          "snippet": "const LoadError = () => <RoutingProfilesTab />;",
+          "template": [
+            "const LoadError = () => <RoutingProfilesTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "modules-routingprofiles-routingprofilestab--russian-locale": {
+          "id": "modules-routingprofiles-routingprofilestab--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => <RoutingProfilesTab />;",
+          "template": [
+            "const RussianLocale = () => <RoutingProfilesTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "modules-routingprofiles-routingprofilestab--light-theme": {
+          "id": "modules-routingprofiles-routingprofilestab--light-theme",
+          "name": "Light Theme",
+          "snippet": "const LightTheme = () => <RoutingProfilesTab />;",
+          "template": [
+            "const LightTheme = () => <RoutingProfilesTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "modules-routingprofiles-routingprofilestab--mobile-viewport": {
+          "id": "modules-routingprofiles-routingprofilestab--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => <RoutingProfilesTab />;",
+          "template": [
+            "const MobileViewport = () => <RoutingProfilesTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "modules-routingprofiles-routingprofilestab--drawer-combobox-and-dirty-guard": {
+          "id": "modules-routingprofiles-routingprofilestab--drawer-combobox-and-dirty-guard",
+          "name": "Drawer Combobox And Dirty Guard",
+          "snippet": "const DrawerComboboxAndDirtyGuard = () => <RoutingProfilesTab />;",
+          "template": [
+            "const DrawerComboboxAndDirtyGuard = () => <RoutingProfilesTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "modules-routingprofiles-routingprofilestab--singbox-profile-drawer": {
+          "id": "modules-routingprofiles-routingprofilestab--singbox-profile-drawer",
+          "name": "Singbox Profile Drawer",
+          "snippet": "const SingboxProfileDrawer = () => <RoutingProfilesTab />;",
+          "template": [
+            "const SingboxProfileDrawer = () => <RoutingProfilesTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

@@ -1,0 +1,256 @@
+{
+  "components": {
+    "nodes-nodecoreavailabilitystrip": {
+      "id": "nodes-nodecoreavailabilitystrip",
+      "name": "NodeCoreAvailabilityStrip",
+      "path": "./src/modules/nodes/ui/NodeCoreAvailabilityStrip.stories.tsx",
+      "import": "import { NodeCoreAvailabilityStrip } from './NodeCoreAvailabilityStrip';\nimport { buildCoreAvailabilityBuckets, classifyCoreUptime, computeCoreUptimePct } from '../model/nodeTelemetry';",
+      "stories": {
+        "nodes-nodecoreavailabilitystrip--healthy-100-pct": {
+          "id": "nodes-nodecoreavailabilitystrip--healthy-100-pct",
+          "name": "Healthy 100 Pct",
+          "snippet": "const Healthy100Pct = () => (\n  <NodeCoreAvailabilityStrip\n    buckets={buildCoreAvailabilityBuckets(healthyPoints)}\n    summary={classifyCoreUptime(computeCoreUptimePct(healthyPoints), healthyBuckets)}\n    range=\"24h\"\n    coreLabel=\"Xray\"\n    loading={false}\n    error={null}\n  />\n);",
+          "template": [
+            "const Healthy100Pct = () => (\n  <NodeCoreAvailabilityStrip",
+            {
+              "kind": "attr",
+              "arg": "buckets",
+              "text": "\n    buckets={buildCoreAvailabilityBuckets(healthyPoints)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "summary",
+              "text": "\n    summary={classifyCoreUptime(computeCoreUptimePct(healthyPoints), healthyBuckets)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"24h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreLabel",
+              "text": "\n    coreLabel=\"Xray\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "buckets",
+                "summary",
+                "range",
+                "coreLabel",
+                "loading",
+                "error"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `healthyPoints`, `healthyBuckets` could not be resolved statically."
+        },
+        "nodes-nodecoreavailabilitystrip--with-incidents": {
+          "id": "nodes-nodecoreavailabilitystrip--with-incidents",
+          "name": "With Incidents",
+          "snippet": "const WithIncidents = () => (\n  <NodeCoreAvailabilityStrip\n    buckets={buildCoreAvailabilityBuckets(incidentPoints)}\n    summary={classifyCoreUptime(computeCoreUptimePct(incidentPoints), incidentBuckets)}\n    range=\"24h\"\n    coreLabel=\"Xray\"\n    loading={false}\n    error={null}\n  />\n);",
+          "template": [
+            "const WithIncidents = () => (\n  <NodeCoreAvailabilityStrip",
+            {
+              "kind": "attr",
+              "arg": "buckets",
+              "text": "\n    buckets={buildCoreAvailabilityBuckets(incidentPoints)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "summary",
+              "text": "\n    summary={classifyCoreUptime(computeCoreUptimePct(incidentPoints), incidentBuckets)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"24h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreLabel",
+              "text": "\n    coreLabel=\"Xray\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "buckets",
+                "summary",
+                "range",
+                "coreLabel",
+                "loading",
+                "error"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `incidentPoints`, `incidentBuckets` could not be resolved statically."
+        },
+        "nodes-nodecoreavailabilitystrip--loading": {
+          "id": "nodes-nodecoreavailabilitystrip--loading",
+          "name": "Loading",
+          "snippet": "const Loading = () => (\n  <NodeCoreAvailabilityStrip\n    buckets={[]}\n    summary={null}\n    range=\"24h\"\n    coreLabel=\"Xray\"\n    loading\n    error={null}\n  />\n);",
+          "template": [
+            "const Loading = () => (\n  <NodeCoreAvailabilityStrip",
+            {
+              "kind": "attr",
+              "arg": "buckets",
+              "text": "\n    buckets={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "summary",
+              "text": "\n    summary={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"24h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreLabel",
+              "text": "\n    coreLabel=\"Xray\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "buckets",
+                "summary",
+                "range",
+                "coreLabel",
+                "loading",
+                "error"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-nodecoreavailabilitystrip--russian-locale": {
+          "id": "nodes-nodecoreavailabilitystrip--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <NodeCoreAvailabilityStrip\n    buckets={buildCoreAvailabilityBuckets(incidentPoints)}\n    summary={classifyCoreUptime(computeCoreUptimePct(incidentPoints), incidentBuckets)}\n    range=\"24h\"\n    coreLabel=\"Xray\"\n    loading={false}\n    error={null}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <NodeCoreAvailabilityStrip",
+            {
+              "kind": "attr",
+              "arg": "buckets",
+              "text": "\n    buckets={buildCoreAvailabilityBuckets(incidentPoints)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "summary",
+              "text": "\n    summary={classifyCoreUptime(computeCoreUptimePct(incidentPoints), incidentBuckets)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"24h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreLabel",
+              "text": "\n    coreLabel=\"Xray\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "buckets",
+                "summary",
+                "range",
+                "coreLabel",
+                "loading",
+                "error"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `incidentPoints`, `incidentBuckets` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

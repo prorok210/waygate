@@ -1,0 +1,640 @@
+{
+  "components": {
+    "ui-combobox": {
+      "id": "ui-combobox",
+      "path": "./src/common/ui/Combobox.stories.tsx",
+      "name": "Combobox",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "Combobox",
+        "exportName": "Combobox",
+        "filePath": "src/common/ui/Combobox.tsx",
+        "props": {
+          "id": {
+            "name": "id",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "name": {
+            "name": "name",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "value": {
+            "name": "value",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "''"
+            },
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "selectedLabel": {
+            "name": "selectedLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "onValueChange": {
+            "name": "onValueChange",
+            "required": false,
+            "type": {
+              "name": "(value: string) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "onOpenChange": {
+            "name": "onOpenChange",
+            "required": false,
+            "type": {
+              "name": "(open: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "options": {
+            "name": "options",
+            "required": true,
+            "type": {
+              "name": "readonly ComboboxOption[]",
+              "element": {
+                "name": "ComboboxOption"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "placeholder": {
+            "name": "placeholder",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "emptyText": {
+            "name": "emptyText",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'No matches found.'"
+            },
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "clearLabel": {
+            "name": "clearLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'Clear selection'"
+            },
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "toggleLabel": {
+            "name": "toggleLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'Toggle options'"
+            },
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "ariaLabel": {
+            "name": "ariaLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "aria-label": {
+            "name": "aria-label",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "hasError": {
+            "name": "hasError",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "disabled": {
+            "name": "disabled",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "required": {
+            "name": "required",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "className": {
+            "name": "className",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          },
+          "contentClassName": {
+            "name": "contentClassName",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ComboboxProps",
+              "fileName": "src/common/ui/Combobox.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ComboboxProps",
+                "fileName": "src/common/ui/Combobox.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "id": {
+          "name": "id",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "name": {
+          "name": "name",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "value": {
+          "name": "value",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            },
+            "defaultValue": {
+              "summary": "''"
+            }
+          }
+        },
+        "selectedLabel": {
+          "name": "selectedLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "onValueChange": {
+          "name": "onValueChange",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(value: string) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(value: string) => void"
+            }
+          }
+        },
+        "onOpenChange": {
+          "name": "onOpenChange",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(open: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(open: boolean) => void"
+            }
+          }
+        },
+        "options": {
+          "name": "options",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "readonly ComboboxOption[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "ComboboxOption"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly ComboboxOption[]"
+            }
+          }
+        },
+        "placeholder": {
+          "name": "placeholder",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "emptyText": {
+          "name": "emptyText",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            },
+            "defaultValue": {
+              "summary": "'No matches found.'"
+            }
+          }
+        },
+        "clearLabel": {
+          "name": "clearLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            },
+            "defaultValue": {
+              "summary": "'Clear selection'"
+            }
+          }
+        },
+        "toggleLabel": {
+          "name": "toggleLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            },
+            "defaultValue": {
+              "summary": "'Toggle options'"
+            }
+          }
+        },
+        "ariaLabel": {
+          "name": "ariaLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "aria-label": {
+          "name": "aria-label",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "hasError": {
+          "name": "hasError",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "disabled": {
+          "name": "disabled",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "required": {
+          "name": "required",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "className": {
+          "name": "className",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "contentClassName": {
+          "name": "contentClassName",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,185 @@
+{
+  "components": {
+    "nodes-nodesyncdnsonsavefield": {
+      "id": "nodes-nodesyncdnsonsavefield",
+      "path": "./src/modules/nodes/ui/NodeSyncDnsOnSaveField.stories.tsx",
+      "name": "NodeSyncDnsOnSaveField",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "NodeSyncDnsOnSaveField",
+        "exportName": "NodeSyncDnsOnSaveField",
+        "filePath": "src/modules/nodes/ui/NodeSyncDnsOnSaveField.tsx",
+        "props": {
+          "idPrefix": {
+            "name": "idPrefix",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeSyncDnsOnSaveFieldProps",
+              "fileName": "src/modules/nodes/ui/NodeSyncDnsOnSaveField.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeSyncDnsOnSaveFieldProps",
+                "fileName": "src/modules/nodes/ui/NodeSyncDnsOnSaveField.tsx"
+              }
+            ]
+          },
+          "checked": {
+            "name": "checked",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeSyncDnsOnSaveFieldProps",
+              "fileName": "src/modules/nodes/ui/NodeSyncDnsOnSaveField.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeSyncDnsOnSaveFieldProps",
+                "fileName": "src/modules/nodes/ui/NodeSyncDnsOnSaveField.tsx"
+              }
+            ]
+          },
+          "disabled": {
+            "name": "disabled",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "NodeSyncDnsOnSaveFieldProps",
+              "fileName": "src/modules/nodes/ui/NodeSyncDnsOnSaveField.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeSyncDnsOnSaveFieldProps",
+                "fileName": "src/modules/nodes/ui/NodeSyncDnsOnSaveField.tsx"
+              }
+            ]
+          },
+          "disabledReason": {
+            "name": "disabledReason",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeSyncDnsOnSaveFieldProps",
+              "fileName": "src/modules/nodes/ui/NodeSyncDnsOnSaveField.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeSyncDnsOnSaveFieldProps",
+                "fileName": "src/modules/nodes/ui/NodeSyncDnsOnSaveField.tsx"
+              }
+            ]
+          },
+          "onChange": {
+            "name": "onChange",
+            "required": true,
+            "type": {
+              "name": "(checked: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeSyncDnsOnSaveFieldProps",
+              "fileName": "src/modules/nodes/ui/NodeSyncDnsOnSaveField.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeSyncDnsOnSaveFieldProps",
+                "fileName": "src/modules/nodes/ui/NodeSyncDnsOnSaveField.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "idPrefix": {
+          "name": "idPrefix",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "checked": {
+          "name": "checked",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "disabled": {
+          "name": "disabled",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "disabledReason": {
+          "name": "disabledReason",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "onChange": {
+          "name": "onChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(checked: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(checked: boolean) => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}

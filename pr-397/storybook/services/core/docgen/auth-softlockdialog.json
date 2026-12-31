@@ -1,0 +1,181 @@
+{
+  "components": {
+    "auth-softlockdialog": {
+      "id": "auth-softlockdialog",
+      "path": "./src/modules/auth/ui/SoftLockDialog.stories.tsx",
+      "name": "SoftLockDialog",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "SoftLockDialog",
+        "exportName": "SoftLockDialog",
+        "filePath": "src/modules/auth/ui/SoftLockDialog.tsx",
+        "props": {
+          "open": {
+            "name": "open",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SoftLockDialogProps",
+              "fileName": "src/modules/auth/ui/SoftLockDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SoftLockDialogProps",
+                "fileName": "src/modules/auth/ui/SoftLockDialog.tsx"
+              }
+            ]
+          },
+          "username": {
+            "name": "username",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SoftLockDialogProps",
+              "fileName": "src/modules/auth/ui/SoftLockDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SoftLockDialogProps",
+                "fileName": "src/modules/auth/ui/SoftLockDialog.tsx"
+              }
+            ]
+          },
+          "passkeysEnabled": {
+            "name": "passkeysEnabled",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SoftLockDialogProps",
+              "fileName": "src/modules/auth/ui/SoftLockDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SoftLockDialogProps",
+                "fileName": "src/modules/auth/ui/SoftLockDialog.tsx"
+              }
+            ]
+          },
+          "onUnlock": {
+            "name": "onUnlock",
+            "required": true,
+            "type": {
+              "name": "(admin: { id: number; role: \"owner\" | \"operator\" | \"viewer\"; totp_enabled: boolean; username: string; }, csrfToken: string) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SoftLockDialogProps",
+              "fileName": "src/modules/auth/ui/SoftLockDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SoftLockDialogProps",
+                "fileName": "src/modules/auth/ui/SoftLockDialog.tsx"
+              }
+            ]
+          },
+          "onSignOut": {
+            "name": "onSignOut",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "SoftLockDialogProps",
+              "fileName": "src/modules/auth/ui/SoftLockDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "SoftLockDialogProps",
+                "fileName": "src/modules/auth/ui/SoftLockDialog.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "open": {
+          "name": "open",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "username": {
+          "name": "username",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "passkeysEnabled": {
+          "name": "passkeysEnabled",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onUnlock": {
+          "name": "onUnlock",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(admin: { id: number; role: \"owner\" | \"operator\" | \"viewer\"; totp_enabled: boolean; username: string; }, csrfToken: string) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(admin: { id: number; role: \"owner\" | \"operator\" | \"viewer\"; totp_enabled: boolean; username: string; }, csrfToken: string) => void"
+            }
+          }
+        },
+        "onSignOut": {
+          "name": "onSignOut",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}

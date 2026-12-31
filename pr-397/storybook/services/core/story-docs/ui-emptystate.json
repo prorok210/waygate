@@ -1,0 +1,126 @@
+{
+  "components": {
+    "ui-emptystate": {
+      "id": "ui-emptystate",
+      "name": "EmptyState",
+      "path": "./src/common/ui/EmptyState.stories.tsx",
+      "import": "import { EmptyState, NavNodes, Plus } from './index';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "ui-emptystate--default": {
+          "id": "ui-emptystate--default",
+          "name": "Default",
+          "snippet": "const Default = () => (\n  <EmptyState\n    icon={<NavNodes size={20} />}\n    title=\"No cluster nodes registered\"\n    description=\"Register your first edge or exit node over the WireGuard overlay to start routing.\"\n    primaryAction={{\n      label: 'Add Node',\n      leftIcon: <Plus size={14} />,\n      onClick: fn(),\n    }}\n    secondaryAction={{\n      label: 'Read Setup Guide',\n      onClick: fn(),\n    }}\n  />\n);",
+          "template": [
+            "const Default = () => (\n  <EmptyState",
+            {
+              "kind": "attr",
+              "arg": "icon",
+              "text": "\n    icon={<NavNodes size={20} />}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "title",
+              "text": "\n    title=\"No cluster nodes registered\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "description",
+              "text": "\n    description=\"Register your first edge or exit node over the WireGuard overlay to start routing.\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "primaryAction",
+              "text": "\n    primaryAction={{\n      label: 'Add Node',\n      leftIcon: <Plus size={14} />,\n      onClick: fn(),\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "secondaryAction",
+              "text": "\n    secondaryAction={{\n      label: 'Read Setup Guide',\n      onClick: fn(),\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "icon",
+                "title",
+                "description",
+                "primaryAction",
+                "secondaryAction"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "ui-emptystate--heading-level-h-2": {
+          "id": "ui-emptystate--heading-level-h-2",
+          "name": "Heading Level H 2",
+          "snippet": "const HeadingLevelH2 = () => (\n  <EmptyState\n    icon={<NavNodes size={20} />}\n    title=\"No cluster nodes registered\"\n    description=\"Register your first edge or exit node over the WireGuard overlay to start routing.\"\n    primaryAction={{\n      label: 'Add Node',\n      leftIcon: <Plus size={14} />,\n      onClick: fn(),\n    }}\n    secondaryAction={{\n      label: 'Read Setup Guide',\n      onClick: fn(),\n    }}\n    headingLevel=\"h2\"\n  />\n);",
+          "template": [
+            "const HeadingLevelH2 = () => (\n  <EmptyState",
+            {
+              "kind": "attr",
+              "arg": "icon",
+              "text": "\n    icon={<NavNodes size={20} />}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "title",
+              "text": "\n    title=\"No cluster nodes registered\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "description",
+              "text": "\n    description=\"Register your first edge or exit node over the WireGuard overlay to start routing.\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "primaryAction",
+              "text": "\n    primaryAction={{\n      label: 'Add Node',\n      leftIcon: <Plus size={14} />,\n      onClick: fn(),\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "secondaryAction",
+              "text": "\n    secondaryAction={{\n      label: 'Read Setup Guide',\n      onClick: fn(),\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "headingLevel",
+              "text": "\n    headingLevel=\"h2\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "icon",
+                "title",
+                "description",
+                "primaryAction",
+                "secondaryAction",
+                "headingLevel"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

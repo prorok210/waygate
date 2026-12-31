@@ -1,0 +1,317 @@
+{
+  "components": {
+    "chains-hopcapsule": {
+      "id": "chains-hopcapsule",
+      "name": "HopCapsule",
+      "path": "./src/modules/chains/ui/HopCapsule.stories.tsx",
+      "import": "import { HopCapsule } from './HopCapsule';",
+      "stories": {
+        "chains-hopcapsule--xray-default-port": {
+          "id": "chains-hopcapsule--xray-default-port",
+          "name": "Xray Default Port",
+          "snippet": "const XrayDefaultPort = () => (\n  <HopCapsule\n    hopIndex={0}\n    kind=\"node\"\n    role=\"client_termination\"\n    name=\"exit-us-03\"\n    coreOrProtocol=\"xray\"\n    port={0}\n    isDefaultPort\n    address=\"203.0.113.77\"\n  />\n);",
+          "template": [
+            "const XrayDefaultPort = () => (\n  <HopCapsule",
+            {
+              "kind": "attr",
+              "arg": "hopIndex",
+              "text": "\n    hopIndex={0}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "kind",
+              "text": "\n    kind=\"node\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "role",
+              "text": "\n    role=\"client_termination\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "name",
+              "text": "\n    name=\"exit-us-03\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreOrProtocol",
+              "text": "\n    coreOrProtocol=\"xray\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "port",
+              "text": "\n    port={0}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isDefaultPort",
+              "text": "\n    isDefaultPort",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "address",
+              "text": "\n    address=\"203.0.113.77\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "hopIndex",
+                "kind",
+                "role",
+                "name",
+                "coreOrProtocol",
+                "port",
+                "isDefaultPort",
+                "address"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "chains-hopcapsule--haproxy-custom-default-port": {
+          "id": "chains-hopcapsule--haproxy-custom-default-port",
+          "name": "Haproxy Custom Default Port",
+          "snippet": "const HaproxyCustomDefaultPort = () => (\n  <HopCapsule\n    hopIndex={0}\n    kind=\"node\"\n    role=\"entry_relay\"\n    name=\"edge-eu-ha\"\n    coreOrProtocol=\"haproxy\"\n    port={8443}\n    isDefaultPort\n    address=\"198.51.100.42\"\n  />\n);",
+          "template": [
+            "const HaproxyCustomDefaultPort = () => (\n  <HopCapsule",
+            {
+              "kind": "attr",
+              "arg": "hopIndex",
+              "text": "\n    hopIndex={0}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "kind",
+              "text": "\n    kind=\"node\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "role",
+              "text": "\n    role=\"entry_relay\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "name",
+              "text": "\n    name=\"edge-eu-ha\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreOrProtocol",
+              "text": "\n    coreOrProtocol=\"haproxy\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "port",
+              "text": "\n    port={8443}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isDefaultPort",
+              "text": "\n    isDefaultPort",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "address",
+              "text": "\n    address=\"198.51.100.42\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "hopIndex",
+                "kind",
+                "role",
+                "name",
+                "coreOrProtocol",
+                "port",
+                "isDefaultPort",
+                "address"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "chains-hopcapsule--explicit-custom-port": {
+          "id": "chains-hopcapsule--explicit-custom-port",
+          "name": "Explicit Custom Port",
+          "snippet": "const ExplicitCustomPort = () => (\n  <HopCapsule\n    hopIndex={0}\n    kind=\"node\"\n    role=\"client_termination\"\n    name=\"core-de-02\"\n    coreOrProtocol=\"xray\"\n    port={9443}\n    isDefaultPort={false}\n    address=\"192.0.2.10\"\n  />\n);",
+          "template": [
+            "const ExplicitCustomPort = () => (\n  <HopCapsule",
+            {
+              "kind": "attr",
+              "arg": "hopIndex",
+              "text": "\n    hopIndex={0}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "kind",
+              "text": "\n    kind=\"node\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "role",
+              "text": "\n    role=\"client_termination\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "name",
+              "text": "\n    name=\"core-de-02\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreOrProtocol",
+              "text": "\n    coreOrProtocol=\"xray\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "port",
+              "text": "\n    port={9443}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isDefaultPort",
+              "text": "\n    isDefaultPort={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "address",
+              "text": "\n    address=\"192.0.2.10\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "hopIndex",
+                "kind",
+                "role",
+                "name",
+                "coreOrProtocol",
+                "port",
+                "isDefaultPort",
+                "address"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "chains-hopcapsule--all-roles-and-edge-cases": {
+          "id": "chains-hopcapsule--all-roles-and-edge-cases",
+          "name": "All Roles And Edge Cases",
+          "snippet": "const AllRolesAndEdgeCases = () => (\n  <div className=\"grid max-w-3xl grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3\">\n    <div className=\"h-[108px]\">\n      <HopCapsule\n        hopIndex={0}\n        kind=\"node\"\n        role=\"entry_relay\"\n        name=\"edge-eu-01\"\n        coreOrProtocol=\"haproxy\"\n        port={8443}\n        isDefaultPort\n        address=\"198.51.100.42\"\n      />\n    </div>\n    <div className=\"h-[108px]\">\n      <HopCapsule\n        hopIndex={1}\n        kind=\"node\"\n        role=\"client_termination\"\n        name=\"core-de-02-very-long-hostname-truncates\"\n        coreOrProtocol=\"xray\"\n        port={8444}\n        address=\"192.0.2.10\"\n      />\n    </div>\n    <div className=\"h-[108px]\">\n      <HopCapsule\n        hopIndex={2}\n        kind=\"gateway\"\n        role=\"egress\"\n        name=\"gw-egress-01\"\n        coreOrProtocol=\"vless\"\n        port={443}\n        address=\"203.0.113.55\"\n      />\n    </div>\n    <div className=\"h-[108px]\">\n      <HopCapsule\n        hopIndex={2}\n        kind=\"node\"\n        role=\"egress\"\n        name=\"drop-blackhole-exit\"\n        coreOrProtocol=\"xray\"\n        port={null}\n        isBlackhole\n        address=\"blackhole\"\n      />\n    </div>\n    <div className=\"h-[108px]\">\n      <HopCapsule\n        hopIndex={1}\n        kind=\"node\"\n        role=\"client_termination\"\n        name=\"target\"\n        coreOrProtocol=\"xray\"\n        port={443}\n        address=\"192.0.2.10\"\n        isDropTarget\n      />\n    </div>\n    <div className=\"h-[108px]\">\n      <HopCapsule\n        hopIndex={0}\n        kind=\"node\"\n        role=\"client_termination\"\n        name=\"dragging-node\"\n        coreOrProtocol=\"xray\"\n        port={9443}\n        address=\"192.0.2.10\"\n        isDragging\n      />\n    </div>\n  </div>\n);",
+          "template": [
+            "const AllRolesAndEdgeCases = () => (\n  <div className=\"grid max-w-3xl grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3\">\n    <div className=\"h-[108px]\">\n      <HopCapsule\n        hopIndex={0}\n        kind=\"node\"\n        role=\"entry_relay\"\n        name=\"edge-eu-01\"\n        coreOrProtocol=\"haproxy\"\n        port={8443}\n        isDefaultPort\n        address=\"198.51.100.42\"\n      />\n    </div>\n    <div className=\"h-[108px]\">\n      <HopCapsule\n        hopIndex={1}\n        kind=\"node\"\n        role=\"client_termination\"\n        name=\"core-de-02-very-long-hostname-truncates\"\n        coreOrProtocol=\"xray\"\n        port={8444}\n        address=\"192.0.2.10\"\n      />\n    </div>\n    <div className=\"h-[108px]\">\n      <HopCapsule\n        hopIndex={2}\n        kind=\"gateway\"\n        role=\"egress\"\n        name=\"gw-egress-01\"\n        coreOrProtocol=\"vless\"\n        port={443}\n        address=\"203.0.113.55\"\n      />\n    </div>\n    <div className=\"h-[108px]\">\n      <HopCapsule\n        hopIndex={2}\n        kind=\"node\"\n        role=\"egress\"\n        name=\"drop-blackhole-exit\"\n        coreOrProtocol=\"xray\"\n        port={null}\n        isBlackhole\n        address=\"blackhole\"\n      />\n    </div>\n    <div className=\"h-[108px]\">\n      <HopCapsule\n        hopIndex={1}\n        kind=\"node\"\n        role=\"client_termination\"\n        name=\"target\"\n        coreOrProtocol=\"xray\"\n        port={443}\n        address=\"192.0.2.10\"\n        isDropTarget\n      />\n    </div>\n    <div className=\"h-[108px]\">\n      <HopCapsule\n        hopIndex={0}\n        kind=\"node\"\n        role=\"client_termination\"\n        name=\"dragging-node\"\n        coreOrProtocol=\"xray\"\n        port={9443}\n        address=\"192.0.2.10\"\n        isDragging\n      />\n    </div>\n  </div>\n);"
+          ]
+        },
+        "chains-hopcapsule--russian-locale": {
+          "id": "chains-hopcapsule--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <HopCapsule\n    hopIndex={0}\n    kind=\"node\"\n    role=\"client_termination\"\n    name=\"exit-us-03\"\n    coreOrProtocol=\"xray\"\n    port={443}\n    isDefaultPort\n    address=\"203.0.113.77\"\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <HopCapsule",
+            {
+              "kind": "attr",
+              "arg": "hopIndex",
+              "text": "\n    hopIndex={0}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "kind",
+              "text": "\n    kind=\"node\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "role",
+              "text": "\n    role=\"client_termination\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "name",
+              "text": "\n    name=\"exit-us-03\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "coreOrProtocol",
+              "text": "\n    coreOrProtocol=\"xray\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "port",
+              "text": "\n    port={443}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isDefaultPort",
+              "text": "\n    isDefaultPort",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "address",
+              "text": "\n    address=\"203.0.113.77\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "hopIndex",
+                "kind",
+                "role",
+                "name",
+                "coreOrProtocol",
+                "port",
+                "isDefaultPort",
+                "address"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
