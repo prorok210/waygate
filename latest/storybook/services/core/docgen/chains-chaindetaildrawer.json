@@ -1,0 +1,390 @@
+{
+  "components": {
+    "chains-chaindetaildrawer": {
+      "id": "chains-chaindetaildrawer",
+      "path": "./src/modules/chains/ui/ChainDetailDrawer.stories.tsx",
+      "name": "ChainDetailDrawer",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "ChainDetailDrawer",
+        "exportName": "ChainDetailDrawer",
+        "filePath": "src/modules/chains/ui/ChainDetailDrawer.tsx",
+        "props": {
+          "chain": {
+            "name": "chain",
+            "required": true,
+            "type": {
+              "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; } | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainDetailDrawerProps",
+              "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainDetailDrawerProps",
+                "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+              }
+            ]
+          },
+          "nodesById": {
+            "name": "nodesById",
+            "required": true,
+            "type": {
+              "name": "ReadonlyMap<number, { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainDetailDrawerProps",
+              "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainDetailDrawerProps",
+                "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+              }
+            ]
+          },
+          "gatewaysById": {
+            "name": "gatewaysById",
+            "required": true,
+            "type": {
+              "name": "ReadonlyMap<number, { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainDetailDrawerProps",
+              "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainDetailDrawerProps",
+                "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+              }
+            ]
+          },
+          "subCount": {
+            "name": "subCount",
+            "required": true,
+            "type": {
+              "name": "number | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainDetailDrawerProps",
+              "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainDetailDrawerProps",
+                "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+              }
+            ]
+          },
+          "probeResult": {
+            "name": "probeResult",
+            "required": false,
+            "type": {
+              "name": "{ chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 5 more ...; status?: \"failed\" | ... 2 more ... | undefined; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainDetailDrawerProps",
+              "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainDetailDrawerProps",
+                "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+              }
+            ]
+          },
+          "probeError": {
+            "name": "probeError",
+            "required": false,
+            "type": {
+              "name": "ChainProbeError"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainDetailDrawerProps",
+              "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainDetailDrawerProps",
+                "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+              }
+            ]
+          },
+          "probing": {
+            "name": "probing",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ChainDetailDrawerProps",
+              "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainDetailDrawerProps",
+                "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+              }
+            ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "ChainDetailDrawerProps",
+              "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainDetailDrawerProps",
+                "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onClose": {
+            "name": "onClose",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainDetailDrawerProps",
+              "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainDetailDrawerProps",
+                "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onProbe": {
+            "name": "onProbe",
+            "required": false,
+            "type": {
+              "name": "(chainId: number) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainDetailDrawerProps",
+              "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainDetailDrawerProps",
+                "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onOpenEditor": {
+            "name": "onOpenEditor",
+            "required": true,
+            "type": {
+              "name": "(chainId: number) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainDetailDrawerProps",
+              "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainDetailDrawerProps",
+                "fileName": "src/modules/chains/ui/ChainDetailDrawer.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "chain": {
+          "name": "chain",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; } | null"
+          },
+          "table": {
+            "type": {
+              "summary": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; } | null"
+            }
+          }
+        },
+        "nodesById": {
+          "name": "nodesById",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "ReadonlyMap<number, { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }>"
+          },
+          "table": {
+            "type": {
+              "summary": "ReadonlyMap<number, { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }>"
+            }
+          }
+        },
+        "gatewaysById": {
+          "name": "gatewaysById",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "ReadonlyMap<number, { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }>"
+          },
+          "table": {
+            "type": {
+              "summary": "ReadonlyMap<number, { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }>"
+            }
+          }
+        },
+        "subCount": {
+          "name": "subCount",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "number | null"
+          },
+          "table": {
+            "type": {
+              "summary": "number | null"
+            }
+          }
+        },
+        "probeResult": {
+          "name": "probeResult",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 5 more ...; status?: \"failed\" | ... 2 more ... | undefined; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ chain_id: number; degraded?: boolean | undefined; error?: string | undefined; gateway_probe?: { egress_ip?: string | undefined; error?: string | undefined; ok: boolean; probed_at?: string | undefined; rtt_ms: number; } | undefined; ... 5 more ...; status?: \"failed\" | ... 2 more ... | undefined; }"
+            }
+          }
+        },
+        "probeError": {
+          "name": "probeError",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ChainProbeError"
+          },
+          "table": {
+            "type": {
+              "summary": "ChainProbeError"
+            }
+          }
+        },
+        "probing": {
+          "name": "probing",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
+            }
+          }
+        },
+        "onClose": {
+          "name": "onClose",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onProbe": {
+          "name": "onProbe",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(chainId: number) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(chainId: number) => void"
+            }
+          }
+        },
+        "onOpenEditor": {
+          "name": "onOpenEditor",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(chainId: number) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(chainId: number) => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}

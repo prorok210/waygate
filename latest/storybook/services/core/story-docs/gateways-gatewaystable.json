@@ -9,7 +9,7 @@
         "gateways-gatewaystable--all-seven-protocols": {
           "id": "gateways-gatewaystable--all-seven-protocols",
           "name": "All Seven Protocols",
-          "snippet": "const AllSevenProtocols = () => (\n  <GatewaysTable\n    gateways={[\n      makeStoryGateway(1, 'vless', 'healthy'),\n      makeStoryGateway(2, 'shadowsocks', 'healthy'),\n      makeStoryGateway(3, 'vmess', 'unprobed'),\n      makeStoryGateway(4, 'trojan', 'failed'),\n      makeStoryGateway(5, 'wireguard', 'healthy'),\n      makeStoryGateway(6, 'socks', 'unprobed'),\n      makeStoryGateway(7, 'http', 'healthy'),\n    ]}\n    totalCount={ALL_PROTOCOL_ROWS.length}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "snippet": "const AllSevenProtocols = () => (\n  <GatewaysTable\n    gateways={[\n      makeStoryGateway(1, 'vless', 'healthy'),\n      makeStoryGateway(2, 'shadowsocks', 'healthy'),\n      makeStoryGateway(3, 'vmess', 'unprobed'),\n      makeStoryGateway(4, 'trojan', 'failed'),\n      makeStoryGateway(5, 'wireguard', 'healthy'),\n      makeStoryGateway(6, 'socks', 'unprobed'),\n      makeStoryGateway(7, 'http', 'healthy'),\n    ]}\n    totalCount={ALL_PROTOCOL_ROWS.length}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onInspect={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
           "template": [
             "const AllSevenProtocols = () => (\n  <GatewaysTable",
             {
@@ -80,6 +80,12 @@
             },
             {
               "kind": "attr",
+              "arg": "onInspect",
+              "text": "\n    onInspect={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
               "arg": "onProbe",
               "text": "\n    onProbe={fn()}",
               "space": "\n    "
@@ -111,6 +117,7 @@
                 "onSearchChange",
                 "probeNodeLabel",
                 "onAdd",
+                "onInspect",
                 "onProbe",
                 "onEdit",
                 "onDelete"
@@ -126,7 +133,7 @@
         "gateways-gatewaystable--loading": {
           "id": "gateways-gatewaystable--loading",
           "name": "Loading",
-          "snippet": "const Loading = () => (\n  <GatewaysTable\n    gateways={[]}\n    totalCount={0}\n    loading\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "snippet": "const Loading = () => (\n  <GatewaysTable\n    gateways={[]}\n    totalCount={0}\n    loading\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onInspect={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
           "template": [
             "const Loading = () => (\n  <GatewaysTable",
             {
@@ -197,6 +204,12 @@
             },
             {
               "kind": "attr",
+              "arg": "onInspect",
+              "text": "\n    onInspect={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
               "arg": "onProbe",
               "text": "\n    onProbe={fn()}",
               "space": "\n    "
@@ -228,6 +241,7 @@
                 "onSearchChange",
                 "probeNodeLabel",
                 "onAdd",
+                "onInspect",
                 "onProbe",
                 "onEdit",
                 "onDelete"
@@ -242,7 +256,7 @@
         "gateways-gatewaystable--empty": {
           "id": "gateways-gatewaystable--empty",
           "name": "Empty",
-          "snippet": "const Empty = () => (\n  <GatewaysTable\n    gateways={[]}\n    totalCount={0}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "snippet": "const Empty = () => (\n  <GatewaysTable\n    gateways={[]}\n    totalCount={0}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onInspect={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
           "template": [
             "const Empty = () => (\n  <GatewaysTable",
             {
@@ -313,6 +327,12 @@
             },
             {
               "kind": "attr",
+              "arg": "onInspect",
+              "text": "\n    onInspect={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
               "arg": "onProbe",
               "text": "\n    onProbe={fn()}",
               "space": "\n    "
@@ -344,6 +364,7 @@
                 "onSearchChange",
                 "probeNodeLabel",
                 "onAdd",
+                "onInspect",
                 "onProbe",
                 "onEdit",
                 "onDelete"
@@ -358,7 +379,7 @@
         "gateways-gatewaystable--filtered-empty": {
           "id": "gateways-gatewaystable--filtered-empty",
           "name": "Filtered Empty",
-          "snippet": "const FilteredEmpty = () => (\n  <GatewaysTable\n    gateways={[]}\n    totalCount={ALL_PROTOCOL_ROWS.length}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"wireguard\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "snippet": "const FilteredEmpty = () => (\n  <GatewaysTable\n    gateways={[]}\n    totalCount={ALL_PROTOCOL_ROWS.length}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"wireguard\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onInspect={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
           "template": [
             "const FilteredEmpty = () => (\n  <GatewaysTable",
             {
@@ -429,6 +450,12 @@
             },
             {
               "kind": "attr",
+              "arg": "onInspect",
+              "text": "\n    onInspect={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
               "arg": "onProbe",
               "text": "\n    onProbe={fn()}",
               "space": "\n    "
@@ -460,6 +487,7 @@
                 "onSearchChange",
                 "probeNodeLabel",
                 "onAdd",
+                "onInspect",
                 "onProbe",
                 "onEdit",
                 "onDelete"
@@ -475,7 +503,7 @@
         "gateways-gatewaystable--error-state": {
           "id": "gateways-gatewaystable--error-state",
           "name": "Error State",
-          "snippet": "const ErrorState = () => (\n  <GatewaysTable\n    gateways={[]}\n    totalCount={0}\n    loading={false}\n    error=\"Failed to load external gateways.\"\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "snippet": "const ErrorState = () => (\n  <GatewaysTable\n    gateways={[]}\n    totalCount={0}\n    loading={false}\n    error=\"Failed to load external gateways.\"\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onInspect={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
           "template": [
             "const ErrorState = () => (\n  <GatewaysTable",
             {
@@ -546,6 +574,12 @@
             },
             {
               "kind": "attr",
+              "arg": "onInspect",
+              "text": "\n    onInspect={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
               "arg": "onProbe",
               "text": "\n    onProbe={fn()}",
               "space": "\n    "
@@ -577,6 +611,7 @@
                 "onSearchChange",
                 "probeNodeLabel",
                 "onAdd",
+                "onInspect",
                 "onProbe",
                 "onEdit",
                 "onDelete"
@@ -591,7 +626,7 @@
         "gateways-gatewaystable--long-gateway-and-host-overflow": {
           "id": "gateways-gatewaystable--long-gateway-and-host-overflow",
           "name": "Long Gateway And Host Overflow",
-          "snippet": "const LongGatewayAndHostOverflow = () => (\n  <GatewaysTable\n    gateways={[{\n      ...makeStoryGateway(8, 'vless', 'healthy'),\n      name: 'eu-central-frankfurt-primary-upstream-ingress-redundancy-pair-01',\n      summary: {\n        protocol: 'vless',\n        host: 'very-long-external-upstream-endpoint-gateway.eu-central.example.com',\n        port: 443,\n        transport: 'xhttp',\n        security: 'reality',\n        sni: 'cdn-assets-very-long-sni-hostname.eu-central.example.com',\n      },\n    }]}\n    totalCount={1}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "snippet": "const LongGatewayAndHostOverflow = () => (\n  <GatewaysTable\n    gateways={[{\n      ...makeStoryGateway(8, 'vless', 'healthy'),\n      name: 'eu-central-frankfurt-primary-upstream-ingress-redundancy-pair-01',\n      summary: {\n        protocol: 'vless',\n        host: 'very-long-external-upstream-endpoint-gateway.eu-central.example.com',\n        port: 443,\n        transport: 'xhttp',\n        security: 'reality',\n        sni: 'cdn-assets-very-long-sni-hostname.eu-central.example.com',\n      },\n    }]}\n    totalCount={1}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onInspect={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
           "template": [
             "const LongGatewayAndHostOverflow = () => (\n  <GatewaysTable",
             {
@@ -662,6 +697,12 @@
             },
             {
               "kind": "attr",
+              "arg": "onInspect",
+              "text": "\n    onInspect={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
               "arg": "onProbe",
               "text": "\n    onProbe={fn()}",
               "space": "\n    "
@@ -693,6 +734,7 @@
                 "onSearchChange",
                 "probeNodeLabel",
                 "onAdd",
+                "onInspect",
                 "onProbe",
                 "onEdit",
                 "onDelete"
@@ -708,7 +750,7 @@
         "gateways-gatewaystable--i-pv-6-endpoints": {
           "id": "gateways-gatewaystable--i-pv-6-endpoints",
           "name": "I Pv 6 Endpoints",
-          "snippet": "const IPv6Endpoints = () => (\n  <GatewaysTable\n    gateways={[{\n      ...makeStoryGateway(11, 'vless', 'healthy'),\n      name: 'gw-v6-primary-01',\n      summary: {\n        protocol: 'vless',\n        host: '2001:db8::55',\n        port: 443,\n        transport: 'xhttp',\n        security: 'reality',\n        sni: 'up.example.com',\n      },\n      last_probe_egress_ip: '2001:db8::55',\n    }, {\n      ...makeStoryGateway(12, 'socks', 'unprobed'),\n      name: 'gw-v6-compressed-02',\n      summary: {\n        protocol: 'socks',\n        host: '2001:db8::',\n        port: 1080,\n        transport: 'tcp',\n        security: 'none',\n      },\n    }]}\n    totalCount={2}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "snippet": "const IPv6Endpoints = () => (\n  <GatewaysTable\n    gateways={[{\n      ...makeStoryGateway(11, 'vless', 'healthy'),\n      name: 'gw-v6-primary-01',\n      summary: {\n        protocol: 'vless',\n        host: '2001:db8::55',\n        port: 443,\n        transport: 'xhttp',\n        security: 'reality',\n        sni: 'up.example.com',\n      },\n      last_probe_egress_ip: '2001:db8::55',\n    }, {\n      ...makeStoryGateway(12, 'socks', 'unprobed'),\n      name: 'gw-v6-compressed-02',\n      summary: {\n        protocol: 'socks',\n        host: '2001:db8::',\n        port: 1080,\n        transport: 'tcp',\n        security: 'none',\n      },\n    }]}\n    totalCount={2}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onInspect={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
           "template": [
             "const IPv6Endpoints = () => (\n  <GatewaysTable",
             {
@@ -779,6 +821,12 @@
             },
             {
               "kind": "attr",
+              "arg": "onInspect",
+              "text": "\n    onInspect={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
               "arg": "onProbe",
               "text": "\n    onProbe={fn()}",
               "space": "\n    "
@@ -810,6 +858,7 @@
                 "onSearchChange",
                 "probeNodeLabel",
                 "onAdd",
+                "onInspect",
                 "onProbe",
                 "onEdit",
                 "onDelete"
@@ -825,7 +874,7 @@
         "gateways-gatewaystable--mobile-viewport": {
           "id": "gateways-gatewaystable--mobile-viewport",
           "name": "Mobile Viewport",
-          "snippet": "const MobileViewport = () => (\n  <GatewaysTable\n    gateways={[\n      makeStoryGateway(1, 'vless', 'healthy'),\n      makeStoryGateway(2, 'shadowsocks', 'healthy'),\n      makeStoryGateway(3, 'vmess', 'unprobed'),\n      makeStoryGateway(4, 'trojan', 'failed'),\n      makeStoryGateway(5, 'wireguard', 'healthy'),\n      makeStoryGateway(6, 'socks', 'unprobed'),\n      makeStoryGateway(7, 'http', 'healthy'),\n    ]}\n    totalCount={ALL_PROTOCOL_ROWS.length}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "snippet": "const MobileViewport = () => (\n  <GatewaysTable\n    gateways={[\n      makeStoryGateway(1, 'vless', 'healthy'),\n      makeStoryGateway(2, 'shadowsocks', 'healthy'),\n      makeStoryGateway(3, 'vmess', 'unprobed'),\n      makeStoryGateway(4, 'trojan', 'failed'),\n      makeStoryGateway(5, 'wireguard', 'healthy'),\n      makeStoryGateway(6, 'socks', 'unprobed'),\n      makeStoryGateway(7, 'http', 'healthy'),\n    ]}\n    totalCount={ALL_PROTOCOL_ROWS.length}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onInspect={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
           "template": [
             "const MobileViewport = () => (\n  <GatewaysTable",
             {
@@ -896,6 +945,12 @@
             },
             {
               "kind": "attr",
+              "arg": "onInspect",
+              "text": "\n    onInspect={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
               "arg": "onProbe",
               "text": "\n    onProbe={fn()}",
               "space": "\n    "
@@ -927,6 +982,7 @@
                 "onSearchChange",
                 "probeNodeLabel",
                 "onAdd",
+                "onInspect",
                 "onProbe",
                 "onEdit",
                 "onDelete"
@@ -942,7 +998,7 @@
         "gateways-gatewaystable--russian-locale": {
           "id": "gateways-gatewaystable--russian-locale",
           "name": "Russian Locale",
-          "snippet": "const RussianLocale = () => (\n  <GatewaysTable\n    gateways={[\n      makeStoryGateway(1, 'vless', 'healthy'),\n      makeStoryGateway(2, 'shadowsocks', 'healthy'),\n      makeStoryGateway(3, 'vmess', 'unprobed'),\n      makeStoryGateway(4, 'trojan', 'failed'),\n      makeStoryGateway(5, 'wireguard', 'healthy'),\n      makeStoryGateway(6, 'socks', 'unprobed'),\n      makeStoryGateway(7, 'http', 'healthy'),\n    ]}\n    totalCount={ALL_PROTOCOL_ROWS.length}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
+          "snippet": "const RussianLocale = () => (\n  <GatewaysTable\n    gateways={[\n      makeStoryGateway(1, 'vless', 'healthy'),\n      makeStoryGateway(2, 'shadowsocks', 'healthy'),\n      makeStoryGateway(3, 'vmess', 'unprobed'),\n      makeStoryGateway(4, 'trojan', 'failed'),\n      makeStoryGateway(5, 'wireguard', 'healthy'),\n      makeStoryGateway(6, 'socks', 'unprobed'),\n      makeStoryGateway(7, 'http', 'healthy'),\n    ]}\n    totalCount={ALL_PROTOCOL_ROWS.length}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    protocolFilter=\"all\"\n    onProtocolFilterChange={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    probeNodeLabel=\"core-de-02\"\n    onAdd={fn()}\n    onInspect={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n  />\n);",
           "template": [
             "const RussianLocale = () => (\n  <GatewaysTable",
             {
@@ -1013,6 +1069,12 @@
             },
             {
               "kind": "attr",
+              "arg": "onInspect",
+              "text": "\n    onInspect={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
               "arg": "onProbe",
               "text": "\n    onProbe={fn()}",
               "space": "\n    "
@@ -1044,6 +1106,7 @@
                 "onSearchChange",
                 "probeNodeLabel",
                 "onAdd",
+                "onInspect",
                 "onProbe",
                 "onEdit",
                 "onDelete"

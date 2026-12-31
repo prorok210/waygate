@@ -35,18 +35,18 @@
         "mirrors-managedmirrors--table-all-statuses": {
           "id": "mirrors-managedmirrors--table-all-statuses",
           "name": "Table All Statuses",
-          "snippet": "const TableAllStatuses = () => (\n  <MirrorsTable\n    mirrors={ALL_STATUS_MIRRORS}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);",
+          "snippet": "const TableAllStatuses = () => (\n  <MirrorsTable\n    mirrors={ALL_STATUS_MIRRORS}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onToggleEnabled={fn()}\n    onInspect={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);",
           "template": [
-            "const TableAllStatuses = () => (\n  <MirrorsTable\n    mirrors={ALL_STATUS_MIRRORS}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);"
+            "const TableAllStatuses = () => (\n  <MirrorsTable\n    mirrors={ALL_STATUS_MIRRORS}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onToggleEnabled={fn()}\n    onInspect={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);"
           ],
           "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
         },
         "mirrors-managedmirrors--table-empty": {
           "id": "mirrors-managedmirrors--table-empty",
           "name": "Table Empty",
-          "snippet": "const TableEmpty = () => (\n  <MirrorsTable\n    mirrors={[]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);",
+          "snippet": "const TableEmpty = () => (\n  <MirrorsTable\n    mirrors={[]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onToggleEnabled={fn()}\n    onInspect={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);",
           "template": [
-            "const TableEmpty = () => (\n  <MirrorsTable\n    mirrors={[]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);"
+            "const TableEmpty = () => (\n  <MirrorsTable\n    mirrors={[]}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n    search=\"\"\n    onSearchChange={fn()}\n    busyMirrorId={null}\n    copiedId={null}\n    onCopyUrl={fn()}\n    onCheck={fn()}\n    onToggleEnabled={fn()}\n    onInspect={fn()}\n    onEdit={fn()}\n    onDelete={fn()}\n    onAddMirror={fn()}\n  />\n);"
           ],
           "warning": "Incomplete snippet: `DIRECT_NODE`, `REVERSE_NODE` could not be resolved statically."
         },

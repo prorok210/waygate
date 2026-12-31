@@ -351,6 +351,46 @@
               }
             ]
           },
+          "onInspectChain": {
+            "name": "onInspectChain",
+            "required": false,
+            "type": {
+              "name": "(chainId: number) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ChainsTableProps",
+              "fileName": "src/modules/chains/ui/ChainsTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainsTableProps",
+                "fileName": "src/modules/chains/ui/ChainsTable.tsx"
+              }
+            ]
+          },
+          "selectedChainId": {
+            "name": "selectedChainId",
+            "required": false,
+            "type": {
+              "name": "number | null | undefined"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "null"
+            },
+            "parent": {
+              "name": "ChainsTableProps",
+              "fileName": "src/modules/chains/ui/ChainsTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ChainsTableProps",
+                "fileName": "src/modules/chains/ui/ChainsTable.tsx"
+              }
+            ]
+          },
           "onOpenChain": {
             "name": "onOpenChain",
             "required": true,
@@ -677,6 +717,34 @@
           "table": {
             "type": {
               "summary": "() => void"
+            }
+          }
+        },
+        "onInspectChain": {
+          "name": "onInspectChain",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(chainId: number) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(chainId: number) => void"
+            }
+          }
+        },
+        "selectedChainId": {
+          "name": "selectedChainId",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "number | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "number | null | undefined"
             }
           }
         },

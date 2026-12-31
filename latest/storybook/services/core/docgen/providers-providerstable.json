@@ -264,6 +264,46 @@
               }
             ]
           },
+          "onInspect": {
+            "name": "onInspect",
+            "required": true,
+            "type": {
+              "name": "(provider: { category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
+          "selectedProviderId": {
+            "name": "selectedProviderId",
+            "required": false,
+            "type": {
+              "name": "number | null | undefined"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "null"
+            },
+            "parent": {
+              "name": "ProvidersTableProps",
+              "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProvidersTableProps",
+                "fileName": "src/modules/providers/ui/ProvidersTable.tsx"
+              }
+            ]
+          },
           "onSelectNode": {
             "name": "onSelectNode",
             "required": false,
@@ -549,6 +589,34 @@
           "table": {
             "type": {
               "summary": "() => void"
+            }
+          }
+        },
+        "onInspect": {
+          "name": "onInspect",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(provider: { category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(provider: { category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+            }
+          }
+        },
+        "selectedProviderId": {
+          "name": "selectedProviderId",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "number | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "number | null | undefined"
             }
           }
         },

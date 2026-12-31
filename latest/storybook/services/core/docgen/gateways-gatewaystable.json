@@ -287,6 +287,46 @@
               }
             ]
           },
+          "onInspect": {
+            "name": "onInspect",
+            "required": true,
+            "type": {
+              "name": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
+          "selectedGatewayId": {
+            "name": "selectedGatewayId",
+            "required": false,
+            "type": {
+              "name": "number | null | undefined"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "null"
+            },
+            "parent": {
+              "name": "GatewaysTableProps",
+              "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewaysTableProps",
+                "fileName": "src/modules/gateways/ui/GatewaysTable.tsx"
+              }
+            ]
+          },
           "onProbe": {
             "name": "onProbe",
             "required": true,
@@ -557,6 +597,34 @@
           "table": {
             "type": {
               "summary": "() => void"
+            }
+          }
+        },
+        "onInspect": {
+          "name": "onInspect",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+            }
+          }
+        },
+        "selectedGatewayId": {
+          "name": "selectedGatewayId",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "number | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "number | null | undefined"
             }
           }
         },

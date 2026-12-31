@@ -71,6 +71,17 @@
         "$ref": "../services/core/story-docs/ui-emptystate.json#/components/ui-emptystate"
       }
     },
+    "ui-entitydetaildrawer": {
+      "id": "ui-entitydetaildrawer",
+      "name": "EntityDetailDrawer",
+      "description": "Standardized read-only slide-over inspector for Waygate entities.\nComposes Drawer with a consistent badge strip, optional status banner,\nscrollable sections body, and unified footer (quick actions + Close + Edit).",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-entitydetaildrawer.json#/components/ui-entitydetaildrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-entitydetaildrawer.json#/components/ui-entitydetaildrawer"
+      }
+    },
     "ui-formfield": {
       "id": "ui-formfield",
       "name": "FormField",
@@ -255,6 +266,46 @@
         "$ref": "../services/core/story-docs/account-totpsecuritycard.json#/components/account-totpsecuritycard"
       }
     },
+    "admins-admindetaildrawer": {
+      "id": "admins-admindetaildrawer",
+      "name": "AdminDetailDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/admins-admindetaildrawer.json#/components/admins-admindetaildrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/admins-admindetaildrawer.json#/components/admins-admindetaildrawer"
+      }
+    },
+    "alerts-alertmutedetaildrawer": {
+      "id": "alerts-alertmutedetaildrawer",
+      "name": "AlertMuteDetailDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/alerts-alertmutedetaildrawer.json#/components/alerts-alertmutedetaildrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/alerts-alertmutedetaildrawer.json#/components/alerts-alertmutedetaildrawer"
+      }
+    },
+    "alerts-alertruledetaildrawer": {
+      "id": "alerts-alertruledetaildrawer",
+      "name": "AlertRuleDetailDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/alerts-alertruledetaildrawer.json#/components/alerts-alertruledetaildrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/alerts-alertruledetaildrawer.json#/components/alerts-alertruledetaildrawer"
+      }
+    },
+    "apitokens-apitokendetaildrawer": {
+      "id": "apitokens-apitokendetaildrawer",
+      "name": "ApiTokenDetailDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/apitokens-apitokendetaildrawer.json#/components/apitokens-apitokendetaildrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/apitokens-apitokendetaildrawer.json#/components/apitokens-apitokendetaildrawer"
+      }
+    },
     "settings-apitokenssettingstab": {
       "id": "settings-apitokenssettingstab",
       "name": "ApiTokensSettingsTab",
@@ -313,6 +364,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/chains-chaincanvas.json#/components/chains-chaincanvas"
+      }
+    },
+    "chains-chaindetaildrawer": {
+      "id": "chains-chaindetaildrawer",
+      "name": "ChainDetailDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/chains-chaindetaildrawer.json#/components/chains-chaindetaildrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/chains-chaindetaildrawer.json#/components/chains-chaindetaildrawer"
       }
     },
     "modules-chains-chainprobetable": {
@@ -385,6 +446,16 @@
         "$ref": "../services/core/story-docs/cluster-pendingchangesbar.json#/components/cluster-pendingchangesbar"
       }
     },
+    "gateways-gatewaydetaildrawer": {
+      "id": "gateways-gatewaydetaildrawer",
+      "name": "GatewayDetailDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/gateways-gatewaydetaildrawer.json#/components/gateways-gatewaydetaildrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/gateways-gatewaydetaildrawer.json#/components/gateways-gatewaydetaildrawer"
+      }
+    },
     "gateways-gatewayformdrawer": {
       "id": "gateways-gatewayformdrawer",
       "name": "GatewayFormDrawer",
@@ -433,6 +504,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/live-livestatuspill.json#/components/live-livestatuspill"
+      }
+    },
+    "mirrors-mirrordetaildrawer": {
+      "id": "mirrors-mirrordetaildrawer",
+      "name": "MirrorDetailDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/mirrors-mirrordetaildrawer.json#/components/mirrors-mirrordetaildrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/mirrors-mirrordetaildrawer.json#/components/mirrors-mirrordetaildrawer"
       }
     },
     "mirrors-managedmirrors": {
@@ -835,6 +916,16 @@
         "$ref": "../services/core/story-docs/providers-providerconfigdialog.json#/components/providers-providerconfigdialog"
       }
     },
+    "providers-providerdetaildrawer": {
+      "id": "providers-providerdetaildrawer",
+      "name": "ProviderDetailDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/providers-providerdetaildrawer.json#/components/providers-providerdetaildrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/providers-providerdetaildrawer.json#/components/providers-providerdetaildrawer"
+      }
+    },
     "providers-providerlogo": {
       "id": "providers-providerlogo",
       "name": "ProviderLogo",
@@ -853,6 +944,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/providers-providerstable.json#/components/providers-providerstable"
+      }
+    },
+    "routingprofiles-routingprofiledetaildrawer": {
+      "id": "routingprofiles-routingprofiledetaildrawer",
+      "name": "RoutingProfileDetailDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/routingprofiles-routingprofiledetaildrawer.json#/components/routingprofiles-routingprofiledetaildrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/routingprofiles-routingprofiledetaildrawer.json#/components/routingprofiles-routingprofiledetaildrawer"
       }
     },
     "modules-routingprofiles-routingprofilestab": {
@@ -923,6 +1024,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/shell-appshell.json#/components/shell-appshell"
+      }
+    },
+    "subscriptions-accessgroupdetaildrawer": {
+      "id": "subscriptions-accessgroupdetaildrawer",
+      "name": "AccessGroupDetailDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/subscriptions-accessgroupdetaildrawer.json#/components/subscriptions-accessgroupdetaildrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/subscriptions-accessgroupdetaildrawer.json#/components/subscriptions-accessgroupdetaildrawer"
       }
     },
     "modules-subscriptions-accessgroupstab": {
@@ -1073,6 +1184,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/users-userstoolbar.json#/components/users-userstoolbar"
+      }
+    },
+    "webhooks-webhookdetaildrawer": {
+      "id": "webhooks-webhookdetaildrawer",
+      "name": "WebhookDetailDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/webhooks-webhookdetaildrawer.json#/components/webhooks-webhookdetaildrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/webhooks-webhookdetaildrawer.json#/components/webhooks-webhookdetaildrawer"
       }
     },
     "settings-webhookssettingstab": {

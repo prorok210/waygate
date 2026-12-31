@@ -1,0 +1,193 @@
+{
+  "components": {
+    "routingprofiles-routingprofiledetaildrawer": {
+      "id": "routingprofiles-routingprofiledetaildrawer",
+      "name": "RoutingProfileDetailDrawer",
+      "path": "./src/modules/routing-profiles/ui/RoutingProfileDetailDrawer.stories.tsx",
+      "import": "import { RoutingProfileDetailDrawer } from './RoutingProfileDetailDrawer';\nimport { MOCK_GATEWAYS, MOCK_NODES } from '@/app/mocks/fixtures';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "routingprofiles-routingprofiledetaildrawer--xray-profile": {
+          "id": "routingprofiles-routingprofiledetaildrawer--xray-profile",
+          "name": "Xray Profile",
+          "snippet": "const XrayProfile = () => (\n  <RoutingProfileDetailDrawer\n    profile={{\n      id: 1,\n      name: 'split-gateway-a',\n      description: 'Route streaming domains via EU gateway and block telemetry',\n      core_type: 'xray',\n      enabled: true,\n      bound_nodes: 2,\n      rules: [\n        {\n          name: 'Block ads',\n          action: 'block',\n          domains: ['geosite:category-ads'],\n        },\n        {\n          name: 'Streaming via gateway',\n          action: 'gateway',\n          gateway_id: MOCK_GATEWAYS[0]!.id,\n          domains: ['domain:stream.example.com'],\n          ports: '443',\n        },\n      ],\n      created_at: '2026-11-15T10:00:00Z',\n      updated_at: '2026-12-02T14:00:00Z',\n    }}\n    gateways={MOCK_GATEWAYS}\n    nodes={MOCK_NODES}\n    canMutate\n    onClose={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const XrayProfile = () => (\n  <RoutingProfileDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "profile",
+              "text": "\n    profile={{\n      id: 1,\n      name: 'split-gateway-a',\n      description: 'Route streaming domains via EU gateway and block telemetry',\n      core_type: 'xray',\n      enabled: true,\n      bound_nodes: 2,\n      rules: [\n        {\n          name: 'Block ads',\n          action: 'block',\n          domains: ['geosite:category-ads'],\n        },\n        {\n          name: 'Streaming via gateway',\n          action: 'gateway',\n          gateway_id: MOCK_GATEWAYS[0]!.id,\n          domains: ['domain:stream.example.com'],\n          ports: '443',\n        },\n      ],\n      created_at: '2026-11-15T10:00:00Z',\n      updated_at: '2026-12-02T14:00:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "gateways",
+              "text": "\n    gateways={MOCK_GATEWAYS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "profile",
+                "gateways",
+                "nodes",
+                "canMutate",
+                "onClose",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "routingprofiles-routingprofiledetaildrawer--empty-rules-viewer": {
+          "id": "routingprofiles-routingprofiledetaildrawer--empty-rules-viewer",
+          "name": "Empty Rules Viewer",
+          "snippet": "const EmptyRulesViewer = () => (\n  <RoutingProfileDetailDrawer\n    profile={{\n      id: 1,\n      name: 'split-gateway-a',\n      description: 'Route streaming domains via EU gateway and block telemetry',\n      core_type: 'xray',\n      enabled: false,\n      bound_nodes: 2,\n      rules: [],\n      created_at: '2026-11-15T10:00:00Z',\n      updated_at: '2026-12-02T14:00:00Z',\n    }}\n    gateways={MOCK_GATEWAYS}\n    nodes={MOCK_NODES}\n    canMutate={false}\n    onClose={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const EmptyRulesViewer = () => (\n  <RoutingProfileDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "profile",
+              "text": "\n    profile={{\n      id: 1,\n      name: 'split-gateway-a',\n      description: 'Route streaming domains via EU gateway and block telemetry',\n      core_type: 'xray',\n      enabled: false,\n      bound_nodes: 2,\n      rules: [],\n      created_at: '2026-11-15T10:00:00Z',\n      updated_at: '2026-12-02T14:00:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "gateways",
+              "text": "\n    gateways={MOCK_GATEWAYS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "profile",
+                "gateways",
+                "nodes",
+                "canMutate",
+                "onClose",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "routingprofiles-routingprofiledetaildrawer--russian-locale": {
+          "id": "routingprofiles-routingprofiledetaildrawer--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <RoutingProfileDetailDrawer\n    profile={{\n      id: 1,\n      name: 'split-gateway-a',\n      description: 'Route streaming domains via EU gateway and block telemetry',\n      core_type: 'xray',\n      enabled: true,\n      bound_nodes: 2,\n      rules: [\n        {\n          name: 'Block ads',\n          action: 'block',\n          domains: ['geosite:category-ads'],\n        },\n        {\n          name: 'Streaming via gateway',\n          action: 'gateway',\n          gateway_id: MOCK_GATEWAYS[0]!.id,\n          domains: ['domain:stream.example.com'],\n          ports: '443',\n        },\n      ],\n      created_at: '2026-11-15T10:00:00Z',\n      updated_at: '2026-12-02T14:00:00Z',\n    }}\n    gateways={MOCK_GATEWAYS}\n    nodes={MOCK_NODES}\n    canMutate\n    onClose={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <RoutingProfileDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "profile",
+              "text": "\n    profile={{\n      id: 1,\n      name: 'split-gateway-a',\n      description: 'Route streaming domains via EU gateway and block telemetry',\n      core_type: 'xray',\n      enabled: true,\n      bound_nodes: 2,\n      rules: [\n        {\n          name: 'Block ads',\n          action: 'block',\n          domains: ['geosite:category-ads'],\n        },\n        {\n          name: 'Streaming via gateway',\n          action: 'gateway',\n          gateway_id: MOCK_GATEWAYS[0]!.id,\n          domains: ['domain:stream.example.com'],\n          ports: '443',\n        },\n      ],\n      created_at: '2026-11-15T10:00:00Z',\n      updated_at: '2026-12-02T14:00:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "gateways",
+              "text": "\n    gateways={MOCK_GATEWAYS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "profile",
+                "gateways",
+                "nodes",
+                "canMutate",
+                "onClose",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
