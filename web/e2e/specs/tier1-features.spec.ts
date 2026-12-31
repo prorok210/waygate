@@ -2115,8 +2115,14 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.getByRole('button', { name: 'Save Draft' }).click();
       await expect(page).toHaveURL(/\/chains\/\d+$/);
       await page.locator('nav[aria-label="Breadcrumb"]').getByRole('link', { name: 'Chains' }).click();
-      await expect(page.locator('table').getByText(chainName)).toBeVisible();
-      await expect(page.locator('table').getByText('Blackhole', { exact: true })).toBeVisible();
+      const row = page.locator('table tbody tr', { hasText: chainName });
+      await expect(row).toBeVisible();
+      const hopsTrigger = row.locator('[data-testid^="chain-hops-"]');
+      await expect(hopsTrigger).toHaveText('1');
+      await hopsTrigger.hover();
+      const routePopover = page.locator('[data-testid^="chain-hops-popover-"]');
+      await expect(routePopover).toBeVisible();
+      await expect(routePopover.getByText('Blackhole', { exact: true })).toBeVisible();
       assertNoErrors();
     });
   });

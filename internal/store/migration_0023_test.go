@@ -18,7 +18,7 @@ func TestMigration0023WebhookIndexHygiene(t *testing.T) {
 
 	ver, err := st.SchemaVersion(ctx)
 	require.NoError(t, err)
-	assert.Equal(t, 24, ver)
+	assert.Equal(t, 25, ver)
 
 	var dueDef, createdDef string
 	require.NoError(t, st.pool.QueryRow(ctx, `

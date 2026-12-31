@@ -570,6 +570,11 @@ type Chain struct {
 	EgressMode       string // "direct" | "gateway" | "blackhole"
 	GatewayID        *int64
 	Enabled          bool
+	LastProbeOK      *bool
+	LastProbeStatus  string // "" | "ok" | "degraded" | "failed"
+	LastProbeRTTMs   int64
+	LastProbeError   string
+	LastProbeAt      *time.Time
 	Hops             []ChainHop
 	CreatedAt        time.Time
 	UpdatedAt        time.Time

@@ -981,12 +981,16 @@ func TestProbeChainStepwisePolymorphicAndFailureIsolation(t *testing.T) {
 
 	t.Run("trailing gateway hop before chains.gateway_id passes dialer chain and skips on failure", func(t *testing.T) {
 		var failGW1 atomic.Bool
+		var failGW2 atomic.Bool
 		var calls []*proto.ProbeUpstreamRequest
 		factory := &scriptedAgentFactory{
 			probeUpstreamFn: func(_ context.Context, _ store.Node, req *proto.ProbeUpstreamRequest) (*proto.ProbeUpstreamResponse, error) {
 				calls = append(calls, req)
 				if failGW1.Load() {
 					return &proto.ProbeUpstreamResponse{OK: false, Error: "gw1 down"}, nil
+				}
+				if failGW2.Load() && len(req.DialerChainJSON) > 0 {
+					return &proto.ProbeUpstreamResponse{OK: false, Error: "gw2 egress timeout"}, nil
 				}
 				return &proto.ProbeUpstreamResponse{OK: true, RTTMs: 9, EgressIP: "198.51.100.99"}, nil
 			},
@@ -1015,10 +1019,21 @@ func TestProbeChainStepwisePolymorphicAndFailureIsolation(t *testing.T) {
 		resOK, err := chSvc.ProbeChain(ctx, "admin", ch.ID, "http://198.51.100.99/ip")
 		require.NoError(t, err)
 		assert.True(t, resOK.OK)
+		assert.NotNil(t, resOK.ProbedAt)
 		require.Len(t, calls, 2)
 		assert.Empty(t, calls[0].DialerChainJSON)
 		require.Len(t, calls[1].DialerChainJSON, 1)
 		assert.Contains(t, string(calls[1].DialerChainJSON[0]), "203.0.113.51")
+
+		// Verify healthy probe summary was persisted to the chain row.
+		storedOK, err := st.GetChainByID(ctx, ch.ID)
+		require.NoError(t, err)
+		require.NotNil(t, storedOK.LastProbeOK)
+		assert.True(t, *storedOK.LastProbeOK)
+		assert.Equal(t, "ok", storedOK.LastProbeStatus)
+		assert.Equal(t, int64(9), storedOK.LastProbeRTTMs)
+		assert.Empty(t, storedOK.LastProbeError)
+		assert.NotNil(t, storedOK.LastProbeAt)
 
 		// Now fail Gw1 -> trailing egress Gw2 must be skipped without RPC.
 		calls = nil
@@ -1026,10 +1041,38 @@ func TestProbeChainStepwisePolymorphicAndFailureIsolation(t *testing.T) {
 		resFail, err := chSvc.ProbeChain(ctx, "admin", ch.ID, "http://198.51.100.99/ip")
 		require.NoError(t, err)
 		assert.False(t, resFail.OK)
+		assert.NotNil(t, resFail.ProbedAt)
 		require.Len(t, calls, 1, "trailing egress gateway must not invoke agent RPC when preceding gateway hop failed")
 		require.NotNil(t, resFail.GatewayProbe)
 		assert.False(t, resFail.GatewayProbe.OK)
 		assert.Equal(t, "skipped: previous gateway hop failed", resFail.GatewayProbe.Error)
+
+		// Verify failed probe summary overwrote the persisted chain row.
+		storedFail, err := st.GetChainByID(ctx, ch.ID)
+		require.NoError(t, err)
+		require.NotNil(t, storedFail.LastProbeOK)
+		assert.False(t, *storedFail.LastProbeOK)
+		assert.Equal(t, "failed", storedFail.LastProbeStatus)
+		assert.Equal(t, int64(0), storedFail.LastProbeRTTMs)
+		assert.Contains(t, storedFail.LastProbeError, "gw1 down")
+		assert.NotNil(t, storedFail.LastProbeAt)
+
+		// Partial multi-hop failure (hop 1 succeeds with 9 ms, egress gw2 fails):
+		// persisted last_probe_rtt_ms must still be 0, never partial hop latency.
+		calls = nil
+		failGW1.Store(false)
+		failGW2.Store(true)
+		resPartialFail, err := chSvc.ProbeChain(ctx, "admin", ch.ID, "http://198.51.100.99/ip")
+		require.NoError(t, err)
+		assert.False(t, resPartialFail.OK)
+		require.Len(t, calls, 2)
+		storedPartialFail, err := st.GetChainByID(ctx, ch.ID)
+		require.NoError(t, err)
+		require.NotNil(t, storedPartialFail.LastProbeOK)
+		assert.False(t, *storedPartialFail.LastProbeOK)
+		assert.Equal(t, "failed", storedPartialFail.LastProbeStatus)
+		assert.Equal(t, int64(0), storedPartialFail.LastProbeRTTMs)
+		assert.Contains(t, storedPartialFail.LastProbeError, "gw2 egress timeout")
 	})
 }
 

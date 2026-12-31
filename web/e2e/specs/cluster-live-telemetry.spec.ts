@@ -233,6 +233,30 @@ test.describe('Live Cluster Telemetry, Core Switching, Probes & Localization', (
       'idle',
     );
 
+    // Reload /chains to verify Last Probe results persist in PostgreSQL across full page reload,
+    // alongside Route, Protocols, and digit-only Hops cells.
+    await page.reload();
+    await expect(chainsTable.getByTestId(`chain-last-probe-${healthyChain.id}`)).toHaveAttribute(
+      'data-probe-status',
+      'ok',
+    );
+    await expect(chainsTable.getByTestId(`chain-last-probe-${brokenChain.id}`)).toHaveAttribute(
+      'data-probe-status',
+      'fail',
+    );
+    await expect(chainsTable.getByTestId(`chain-last-probe-${disabledChain.id}`)).toHaveAttribute(
+      'data-probe-status',
+      'idle',
+    );
+    await expect(chainsTable.getByTestId(`chain-hops-${brokenChain.id}`)).toHaveText('2');
+    await expect(chainsTable.getByTestId(`chain-hops-${brokenChain.id}`)).toHaveAttribute(
+      'aria-label',
+      new RegExp(`${haproxyNode.name} → ${xrayNode.name}`),
+    );
+    await expect(chainsTable.getByTestId(`chain-protocols-${healthyChain.id}`)).toContainText(
+      /xhttp|vision|vless/,
+    );
+
     await page.locator('tr', { hasText: brokenChain.name }).click();
     await expect(page).toHaveURL(new RegExp(`/chains/${brokenChain.id}$`));
     await page.getByRole('button', { name: 'Probe Chain' }).click();

@@ -761,3 +761,84 @@ func (s *StoreSuite) TestChainClientInboundTagPersistenceRestoreAndConstraints()
 	s.Require().NoError(err)
 	s.Equal("cdn-ws", restored.ClientInboundTag)
 }
+
+func (s *StoreSuite) TestChainLastProbePersistence() {
+	n := &Node{
+		Name:       "probe-persist-node",
+		AgentAddr:  "10.250.0.41:9223",
+		PublicIPv4: "198.51.100.41",
+		Enabled:    true,
+	}
+	s.Require().NoError(s.store.CreateNode(s.ctx, n))
+	c := &Chain{
+		Name:       "probe-persist-chain",
+		Label:      "Probe Persist",
+		EntryPort:  0,
+		EgressMode: "direct",
+		Enabled:    true,
+		Hops:       []ChainHop{{HopOrder: 0, Kind: ChainHopKindNode, NodeID: &n.ID}},
+	}
+	s.Require().NoError(s.store.CreateChain(s.ctx, c))
+
+	// Initially never probed.
+	got, err := s.store.GetChainByID(s.ctx, c.ID)
+	s.Require().NoError(err)
+	s.Nil(got.LastProbeOK)
+	s.Empty(got.LastProbeStatus)
+	s.Equal(int64(0), got.LastProbeRTTMs)
+	s.Empty(got.LastProbeError)
+	s.Nil(got.LastProbeAt)
+
+	// Record healthy probe result.
+	probedAt := time.Date(2026, 12, 15, 10, 30, 0, 0, time.UTC)
+	s.Require().NoError(s.store.UpdateChainProbe(s.ctx, c.ID, true, "ok", 42, "", probedAt))
+	gotOK, err := s.store.GetChainByID(s.ctx, c.ID)
+	s.Require().NoError(err)
+	s.Require().NotNil(gotOK.LastProbeOK)
+	s.True(*gotOK.LastProbeOK)
+	s.Equal("ok", gotOK.LastProbeStatus)
+	s.Equal(int64(42), gotOK.LastProbeRTTMs)
+	s.Empty(gotOK.LastProbeError)
+	s.Require().NotNil(gotOK.LastProbeAt)
+	s.True(probedAt.Equal(*gotOK.LastProbeAt))
+
+	// Record failed probe result and verify ListChains + RestoreChainWithBindings preserve it.
+	failedAt := probedAt.Add(2 * time.Minute)
+	s.Require().NoError(s.store.UpdateChainProbe(s.ctx, c.ID, false, "failed", 0, "hop 1: connection refused", failedAt))
+
+	listed, err := s.store.ListChains(s.ctx)
+	s.Require().NoError(err)
+	var listedMatch *Chain
+	for i := range listed {
+		if listed[i].ID == c.ID {
+			listedMatch = &listed[i]
+			break
+		}
+	}
+	s.Require().NotNil(listedMatch)
+	s.Require().NotNil(listedMatch.LastProbeOK)
+	s.False(*listedMatch.LastProbeOK)
+	s.Equal("failed", listedMatch.LastProbeStatus)
+	s.Equal("hop 1: connection refused", listedMatch.LastProbeError)
+	s.Require().NotNil(listedMatch.LastProbeAt)
+	s.True(failedAt.Equal(*listedMatch.LastProbeAt))
+
+	// Invalid status, contradictory (ok, status) pairs, and unknown chain ID are rejected.
+	s.Require().ErrorIs(s.store.UpdateChainProbe(s.ctx, c.ID, true, "invalid", 10, "", failedAt), ErrInvalidInput)
+	s.Require().ErrorIs(s.store.UpdateChainProbe(s.ctx, c.ID, false, "ok", 10, "", failedAt), ErrInvalidInput)
+	s.Require().ErrorIs(s.store.UpdateChainProbe(s.ctx, c.ID, false, "degraded", 10, "", failedAt), ErrInvalidInput)
+	s.Require().ErrorIs(s.store.UpdateChainProbe(s.ctx, c.ID, true, "failed", 0, "err", failedAt), ErrInvalidInput)
+	s.Require().ErrorIs(s.store.UpdateChainProbe(s.ctx, 999999, true, "ok", 10, "", failedAt), ErrNotFound)
+
+	// Delete + RestoreChainWithBindings preserves persisted probe summary.
+	s.Require().NoError(s.store.DeleteChain(s.ctx, c.ID))
+	s.Require().NoError(s.store.RestoreChainWithBindings(s.ctx, listedMatch, nil))
+	restored, err := s.store.GetChainByID(s.ctx, c.ID)
+	s.Require().NoError(err)
+	s.Require().NotNil(restored.LastProbeOK)
+	s.False(*restored.LastProbeOK)
+	s.Equal("failed", restored.LastProbeStatus)
+	s.Equal("hop 1: connection refused", restored.LastProbeError)
+	s.Require().NotNil(restored.LastProbeAt)
+	s.True(failedAt.Equal(*restored.LastProbeAt))
+}

@@ -16,6 +16,7 @@ import (
 	"github.com/prorok210/waygate/internal/core"
 	"github.com/prorok210/waygate/internal/crypto"
 	"github.com/prorok210/waygate/internal/proto"
+	"github.com/prorok210/waygate/internal/redact"
 	"github.com/prorok210/waygate/internal/store"
 	"github.com/prorok210/waygate/internal/topology"
 	"github.com/prorok210/waygate/internal/upstream"
@@ -89,6 +90,16 @@ func (c *Service) ProbeChainWithOptions(ctx context.Context, actor string, id in
 		res.Status = "ok"
 	}
 
+	probedAt := c.currentTime()
+	res.ProbedAt = &probedAt
+	totalRTT := computeChainProbeTotalRTT(res)
+	probeErr := summarizeChainProbeError(res)
+	persistCtx, cancelPersist := detachedTimeoutContext(ctx, postCommitAuditTimeout)
+	defer cancelPersist()
+	if uErr := c.Store.UpdateChainProbe(persistCtx, ch.ID, res.OK, res.Status, totalRTT, probeErr, probedAt); uErr != nil {
+		return res, fmt.Errorf("persist chain probe result: %w", uErr)
+	}
+
 	c.recordAudit(ctx, actor, "chain.probe", id, map[string]any{
 		"ok":            res.OK,
 		"status":        res.Status,
@@ -99,6 +110,69 @@ func (c *Service) ProbeChainWithOptions(ctx context.Context, actor string, id in
 		"hop_count":     len(resolved),
 	})
 	return res, nil
+}
+
+func computeChainProbeTotalRTT(res *ChainProbeResult) int64 {
+	if res == nil || !res.OK {
+		return 0
+	}
+	if res.GatewayProbe != nil && res.GatewayProbe.RTTMs > 0 {
+		return res.GatewayProbe.RTTMs
+	}
+	var total int64
+	for _, h := range res.Hops {
+		if h.RTTMs > 0 {
+			total += h.RTTMs
+		}
+	}
+	return total
+}
+
+func summarizeChainProbeError(res *ChainProbeResult) string {
+	if res == nil {
+		return ""
+	}
+	const maxDiagRunes = 512
+	if !res.OK {
+		return redact.MaskDiagnostic(resolveChainProbeFailureText(res), maxDiagRunes)
+	}
+	if res.Degraded {
+		return redact.MaskDiagnostic(resolveChainProbeDegradedText(res), maxDiagRunes)
+	}
+	return ""
+}
+
+func resolveChainProbeFailureText(res *ChainProbeResult) string {
+	for _, h := range res.Hops {
+		if h.OK || h.Skipped {
+			continue
+		}
+		msg := strings.TrimSpace(h.Error)
+		if msg == "" {
+			msg = strings.TrimSpace(res.Error)
+		}
+		if msg == "" {
+			return fmt.Sprintf("hop %d failed", h.HopOrder)
+		}
+		return fmt.Sprintf("hop %d: %s", h.HopOrder, msg)
+	}
+	if res.GatewayProbe != nil && !res.GatewayProbe.OK {
+		if msg := strings.TrimSpace(res.GatewayProbe.Error); msg != "" {
+			return msg
+		}
+	}
+	return strings.TrimSpace(res.Error)
+}
+
+func resolveChainProbeDegradedText(res *ChainProbeResult) string {
+	for _, h := range res.Hops {
+		if h.OK && (h.Degraded || h.Status == "degraded") {
+			if msg := strings.TrimSpace(h.Error); msg != "" {
+				return msg
+			}
+		}
+	}
+	return strings.TrimSpace(res.Error)
 }
 
 type chainPayloadProbeConfig struct {

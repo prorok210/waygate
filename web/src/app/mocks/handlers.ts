@@ -6,6 +6,7 @@ import {
   getMockChain,
   listMockChains,
   patchMockChain,
+  probeMockChain,
   resetMockChainStore,
 } from './chainStore';
 import {
@@ -265,33 +266,7 @@ const coreHandlers = [
       payload_probe?: boolean;
       payload_bytes?: number;
     };
-    const isPayload = Boolean(body.payload_probe || (body.payload_bytes && body.payload_bytes > 0));
-    const payloadBytes = isPayload ? (body.payload_bytes ?? 65536) : undefined;
-    return HttpResponse.json({
-      chain_id: parseId(params.id),
-      ok: true,
-      ...(isPayload ? { payload_probe: true, payload_bytes: payloadBytes } : {}),
-      hops: [
-        {
-          hop_order: 0,
-          ok: true,
-          rtt_ms: isPayload ? 34 : 12,
-          ...(isPayload ? { bytes_read: payloadBytes } : {}),
-          target: '10.250.0.2:8444',
-          from_kind: 'node',
-          from_node_id: 2,
-          from_node_name: 'edge-eu-01',
-          from_gateway_id: null,
-          from_gateway_name: null,
-          to_kind: 'node',
-          to_node_id: 1,
-          to_node_name: 'core-de-02',
-          to_gateway_id: null,
-          to_gateway_name: null,
-          transit_family: 'wg0',
-        },
-      ],
-    });
+    return HttpResponse.json(probeMockChain(parseId(params.id), body));
   }),
 
   // Users & Subscriptions

@@ -11,6 +11,7 @@ import {
   type ChainStatusFilter,
   ChainsTable,
   chainsQueries,
+  formatChainSearchableTokens,
   formatEgressLabel,
   formatLocalizedEgressLabel,
   useChainDelete,
@@ -88,11 +89,12 @@ export function ChainsPage() {
         chain.name.toLowerCase().includes(q) ||
         chain.label.toLowerCase().includes(q) ||
         (chain.client_inbound_tag ?? '').toLowerCase().includes(q) ||
+        formatChainSearchableTokens(chain, nodesById, gatewaysById).some((tok) => tok.includes(q)) ||
         formatLocalizedEgressLabel(chain, gatewaysById, t).toLowerCase().includes(q) ||
         formatEgressLabel(chain, gatewaysById).toLowerCase().includes(q)
       );
     });
-  }, [chains, statusFilter, searchQuery, gatewaysById, t]);
+  }, [chains, statusFilter, searchQuery, nodesById, gatewaysById, t]);
 
   const configuredChainsSummary = plural(chains.length, {
     one: t('chains.configuredSummaryOne'),
