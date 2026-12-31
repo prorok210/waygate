@@ -106,7 +106,7 @@
           },
           "onRangeChange": {
             "name": "onRangeChange",
-            "required": true,
+            "required": false,
             "type": {
               "name": "(next: \"1h\" | \"6h\" | \"24h\" | \"7d\") => void"
             },
@@ -171,6 +171,27 @@
             },
             "description": "",
             "defaultValue": null,
+            "parent": {
+              "name": "NodeTelemetryTabProps",
+              "fileName": "src/modules/nodes/ui/NodeTelemetryTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeTelemetryTabProps",
+                "fileName": "src/modules/nodes/ui/NodeTelemetryTab.tsx"
+              }
+            ]
+          },
+          "hideHeader": {
+            "name": "hideHeader",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
             "parent": {
               "name": "NodeTelemetryTabProps",
               "fileName": "src/modules/nodes/ui/NodeTelemetryTab.tsx"
@@ -255,7 +276,7 @@
           "name": "onRangeChange",
           "description": "",
           "type": {
-            "required": true,
+            "required": false,
             "name": "function",
             "value": "(next: \"1h\" | \"6h\" | \"24h\" | \"7d\") => void"
           },
@@ -303,6 +324,22 @@
           "table": {
             "type": {
               "summary": "() => void"
+            }
+          }
+        },
+        "hideHeader": {
+          "name": "hideHeader",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
             }
           }
         }

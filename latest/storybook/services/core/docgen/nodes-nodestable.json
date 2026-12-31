@@ -350,6 +350,25 @@
               }
             ]
           },
+          "onEdit": {
+            "name": "onEdit",
+            "required": false,
+            "type": {
+              "name": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodesTableProps",
+              "fileName": "src/modules/nodes/ui/NodesTable.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodesTableProps",
+                "fileName": "src/modules/nodes/ui/NodesTable.tsx"
+              }
+            ]
+          },
           "onRestart": {
             "name": "onRestart",
             "required": true,
@@ -761,6 +780,20 @@
           "table": {
             "type": {
               "summary": "(nodeId: number) => void"
+            }
+          }
+        },
+        "onEdit": {
+          "name": "onEdit",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(node: { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }) => void"
             }
           }
         },

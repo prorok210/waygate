@@ -92,6 +92,25 @@
               }
             ]
           },
+          "getRowTestId": {
+            "name": "getRowTestId",
+            "required": false,
+            "type": {
+              "name": "(row: DemoNodeRow) => string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "DataTableProps",
+              "fileName": "src/common/ui/DataTable.types.ts"
+            },
+            "declarations": [
+              {
+                "name": "DataTableProps",
+                "fileName": "src/common/ui/DataTable.types.ts"
+              }
+            ]
+          },
           "variant": {
             "name": "variant",
             "required": false,
@@ -582,6 +601,20 @@
           "table": {
             "type": {
               "summary": "(row: DemoNodeRow) => string | number"
+            }
+          }
+        },
+        "getRowTestId": {
+          "name": "getRowTestId",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(row: DemoNodeRow) => string"
+          },
+          "table": {
+            "type": {
+              "summary": "(row: DemoNodeRow) => string"
             }
           }
         },

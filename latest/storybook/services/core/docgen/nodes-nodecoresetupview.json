@@ -168,6 +168,27 @@
               }
             ]
           },
+          "hideHeading": {
+            "name": "hideHeading",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "NodeCoreSetupViewProps",
+              "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreSetupViewProps",
+                "fileName": "src/modules/node-config/ui/NodeCoreSetupView.tsx"
+              }
+            ]
+          },
           "canMutate": {
             "name": "canMutate",
             "required": false,
@@ -294,6 +315,22 @@
         },
         "refreshingNode": {
           "name": "refreshingNode",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "hideHeading": {
+          "name": "hideHeading",
           "description": "",
           "type": {
             "required": false,

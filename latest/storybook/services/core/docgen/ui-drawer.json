@@ -152,6 +152,25 @@
               }
             ]
           },
+          "headerActions": {
+            "name": "headerActions",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "DrawerProps",
+              "fileName": "src/common/ui/Drawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "DrawerProps",
+                "fileName": "src/common/ui/Drawer.tsx"
+              }
+            ]
+          },
           "hideHeader": {
             "name": "hideHeader",
             "required": false,
@@ -462,6 +481,20 @@
           "table": {
             "type": {
               "summary": "string"
+            }
+          }
+        },
+        "headerActions": {
+          "name": "headerActions",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
             }
           }
         },

@@ -48,6 +48,25 @@
               }
             ]
           },
+          "tlsCertsSlot": {
+            "name": "tlsCertsSlot",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeOverviewTabProps",
+              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeOverviewTabProps",
+                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+              }
+            ]
+          },
           "onOpenCoreTab": {
             "name": "onOpenCoreTab",
             "required": false,
@@ -67,11 +86,112 @@
               }
             ]
           },
-          "onOpenProvidersTab": {
-            "name": "onOpenProvidersTab",
+          "latestIpv4Check": {
+            "name": "latestIpv4Check",
+            "required": false,
+            "type": {
+              "name": "{ checked_at: string; detail: string; family: \"ipv4\" | \"ipv6\"; id: number; ip: string; node_id: number; node_name: string; ok: boolean; port: number; rtt_ms: number; } | null | undefined"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "null"
+            },
+            "parent": {
+              "name": "NodeOverviewTabProps",
+              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeOverviewTabProps",
+                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+              }
+            ]
+          },
+          "latestIpv6Check": {
+            "name": "latestIpv6Check",
+            "required": false,
+            "type": {
+              "name": "{ checked_at: string; detail: string; family: \"ipv4\" | \"ipv6\"; id: number; ip: string; node_id: number; node_name: string; ok: boolean; port: number; rtt_ms: number; } | null | undefined"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "null"
+            },
+            "parent": {
+              "name": "NodeOverviewTabProps",
+              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeOverviewTabProps",
+                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+              }
+            ]
+          },
+          "runCheckPending": {
+            "name": "runCheckPending",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "NodeOverviewTabProps",
+              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeOverviewTabProps",
+                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+              }
+            ]
+          },
+          "onRunIpCheck": {
+            "name": "onRunIpCheck",
             "required": false,
             "type": {
               "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeOverviewTabProps",
+              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeOverviewTabProps",
+                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+              }
+            ]
+          },
+          "onOpenChecksDrawer": {
+            "name": "onOpenChecksDrawer",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeOverviewTabProps",
+              "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeOverviewTabProps",
+                "fileName": "src/modules/nodes/ui/NodeOverviewTab.tsx"
+              }
+            ]
+          },
+          "onOpenDnsDrawer": {
+            "name": "onOpenDnsDrawer",
+            "required": false,
+            "type": {
+              "name": "(edit?: boolean | undefined) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -239,6 +359,20 @@
             }
           }
         },
+        "tlsCertsSlot": {
+          "name": "tlsCertsSlot",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        },
         "onOpenCoreTab": {
           "name": "onOpenCoreTab",
           "description": "",
@@ -253,8 +387,52 @@
             }
           }
         },
-        "onOpenProvidersTab": {
-          "name": "onOpenProvidersTab",
+        "latestIpv4Check": {
+          "name": "latestIpv4Check",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ checked_at: string; detail: string; family: \"ipv4\" | \"ipv6\"; id: number; ip: string; node_id: number; node_name: string; ok: boolean; port: number; rtt_ms: number; } | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "{ checked_at: string; detail: string; family: \"ipv4\" | \"ipv6\"; id: number; ip: string; node_id: number; node_name: string; ok: boolean; port: number; rtt_ms: number; } | null | undefined"
+            }
+          }
+        },
+        "latestIpv6Check": {
+          "name": "latestIpv6Check",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ checked_at: string; detail: string; family: \"ipv4\" | \"ipv6\"; id: number; ip: string; node_id: number; node_name: string; ok: boolean; port: number; rtt_ms: number; } | null | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "{ checked_at: string; detail: string; family: \"ipv4\" | \"ipv6\"; id: number; ip: string; node_id: number; node_name: string; ok: boolean; port: number; rtt_ms: number; } | null | undefined"
+            }
+          }
+        },
+        "runCheckPending": {
+          "name": "runCheckPending",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "onRunIpCheck": {
+          "name": "onRunIpCheck",
           "description": "",
           "type": {
             "required": false,
@@ -264,6 +442,34 @@
           "table": {
             "type": {
               "summary": "() => void"
+            }
+          }
+        },
+        "onOpenChecksDrawer": {
+          "name": "onOpenChecksDrawer",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onOpenDnsDrawer": {
+          "name": "onOpenDnsDrawer",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(edit?: boolean | undefined) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(edit?: boolean | undefined) => void"
             }
           }
         },

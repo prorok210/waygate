@@ -1,0 +1,154 @@
+{
+  "components": {
+    "nodes-nodetlscertsdrawer": {
+      "id": "nodes-nodetlscertsdrawer",
+      "path": "./src/modules/node-config/ui/NodeTlsCertsDrawer.stories.tsx",
+      "name": "NodeTlsCertsDrawer",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "NodeTlsCertsDrawer",
+        "exportName": "NodeTlsCertsDrawer",
+        "filePath": "src/modules/node-config/ui/NodeTlsCertsDrawer.tsx",
+        "props": {
+          "open": {
+            "name": "open",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeTlsCertsDrawerProps",
+              "fileName": "src/modules/node-config/ui/NodeTlsCertsDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeTlsCertsDrawerProps",
+                "fileName": "src/modules/node-config/ui/NodeTlsCertsDrawer.tsx"
+              }
+            ]
+          },
+          "onOpenChange": {
+            "name": "onOpenChange",
+            "required": true,
+            "type": {
+              "name": "(open: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeTlsCertsDrawerProps",
+              "fileName": "src/modules/node-config/ui/NodeTlsCertsDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeTlsCertsDrawerProps",
+                "fileName": "src/modules/node-config/ui/NodeTlsCertsDrawer.tsx"
+              }
+            ]
+          },
+          "node": {
+            "name": "node",
+            "required": true,
+            "type": {
+              "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeTlsCertsDrawerProps",
+              "fileName": "src/modules/node-config/ui/NodeTlsCertsDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeTlsCertsDrawerProps",
+                "fileName": "src/modules/node-config/ui/NodeTlsCertsDrawer.tsx"
+              }
+            ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "NodeTlsCertsDrawerProps",
+              "fileName": "src/modules/node-config/ui/NodeTlsCertsDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeTlsCertsDrawerProps",
+                "fileName": "src/modules/node-config/ui/NodeTlsCertsDrawer.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "open": {
+          "name": "open",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onOpenChange": {
+          "name": "onOpenChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(open: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(open: boolean) => void"
+            }
+          }
+        },
+        "node": {
+          "name": "node",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }"
+          },
+          "table": {
+            "type": {
+              "summary": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
+            }
+          }
+        }
+      }
+    }
+  }
+}

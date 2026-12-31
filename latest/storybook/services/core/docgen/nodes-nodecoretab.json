@@ -379,6 +379,65 @@
               }
             ]
           },
+          "hideRuntimeCard": {
+            "name": "hideRuntimeCard",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "NodeCoreTabProps",
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreTabProps",
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
+              }
+            ]
+          },
+          "previewOpen": {
+            "name": "previewOpen",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeCoreTabProps",
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreTabProps",
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
+              }
+            ]
+          },
+          "onPreviewOpenChange": {
+            "name": "onPreviewOpenChange",
+            "required": false,
+            "type": {
+              "name": "(open: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "NodeCoreTabProps",
+              "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeCoreTabProps",
+                "fileName": "src/modules/node-config/ui/NodeCoreTab.tsx"
+              }
+            ]
+          },
           "canMutate": {
             "name": "canMutate",
             "required": false,
@@ -672,6 +731,49 @@
           "table": {
             "type": {
               "summary": "(dirty: boolean) => void"
+            }
+          }
+        },
+        "hideRuntimeCard": {
+          "name": "hideRuntimeCard",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "previewOpen": {
+          "name": "previewOpen",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onPreviewOpenChange": {
+          "name": "onPreviewOpenChange",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(open: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(open: boolean) => void"
             }
           }
         },

@@ -9,7 +9,7 @@
         "nodes-nodeoverviewtab--xray-full-overview": {
           "id": "nodes-nodeoverviewtab--xray-full-overview",
           "name": "Xray Full Overview",
-          "snippet": "const XrayFullOverview = () => (\n  <NodeOverviewTab\n    detail={buildMockNodeDetail(1)}\n    hostInfo={buildMockNodeHostInfo(1)}\n    hostInfoLoading={false}\n    hostInfoFetching={false}\n    hostInfoError={null}\n    onRefreshHostInfo={fn()}\n    onOpenCoreTab={fn()}\n    onOpenProvidersTab={fn()}\n  />\n);",
+          "snippet": "const XrayFullOverview = () => (\n  <NodeOverviewTab\n    detail={buildMockNodeDetail(1)}\n    hostInfo={buildMockNodeHostInfo(1)}\n    hostInfoLoading={false}\n    hostInfoFetching={false}\n    hostInfoError={null}\n    onRefreshHostInfo={fn()}\n    onOpenCoreTab={fn()}\n    onRunIpCheck={fn()}\n    onOpenChecksDrawer={fn()}\n    onOpenDnsDrawer={fn()}\n  />\n);",
           "template": [
             "const XrayFullOverview = () => (\n  <NodeOverviewTab",
             {
@@ -56,8 +56,20 @@
             },
             {
               "kind": "attr",
-              "arg": "onOpenProvidersTab",
-              "text": "\n    onOpenProvidersTab={fn()}",
+              "arg": "onRunIpCheck",
+              "text": "\n    onRunIpCheck={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChecksDrawer",
+              "text": "\n    onOpenChecksDrawer={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenDnsDrawer",
+              "text": "\n    onOpenDnsDrawer={fn()}",
               "space": "\n    "
             },
             {
@@ -71,7 +83,9 @@
                 "hostInfoError",
                 "onRefreshHostInfo",
                 "onOpenCoreTab",
-                "onOpenProvidersTab"
+                "onRunIpCheck",
+                "onOpenChecksDrawer",
+                "onOpenDnsDrawer"
               ],
               "separator": "\n    ",
               "text": "",
@@ -83,7 +97,7 @@
         "nodes-nodeoverviewtab--ha-proxy-no-active-users": {
           "id": "nodes-nodeoverviewtab--ha-proxy-no-active-users",
           "name": "HA Proxy No Active Users",
-          "snippet": "const HAProxyNoActiveUsers = () => (\n  <NodeOverviewTab\n    detail={buildMockNodeDetail(2)}\n    hostInfo={buildMockNodeHostInfo(2)}\n    hostInfoLoading={false}\n    hostInfoFetching={false}\n    hostInfoError={null}\n    onRefreshHostInfo={fn()}\n    onOpenCoreTab={fn()}\n    onOpenProvidersTab={fn()}\n  />\n);",
+          "snippet": "const HAProxyNoActiveUsers = () => (\n  <NodeOverviewTab\n    detail={buildMockNodeDetail(2)}\n    hostInfo={buildMockNodeHostInfo(2)}\n    hostInfoLoading={false}\n    hostInfoFetching={false}\n    hostInfoError={null}\n    onRefreshHostInfo={fn()}\n    onOpenCoreTab={fn()}\n    onRunIpCheck={fn()}\n    onOpenChecksDrawer={fn()}\n    onOpenDnsDrawer={fn()}\n  />\n);",
           "template": [
             "const HAProxyNoActiveUsers = () => (\n  <NodeOverviewTab",
             {
@@ -130,8 +144,20 @@
             },
             {
               "kind": "attr",
-              "arg": "onOpenProvidersTab",
-              "text": "\n    onOpenProvidersTab={fn()}",
+              "arg": "onRunIpCheck",
+              "text": "\n    onRunIpCheck={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChecksDrawer",
+              "text": "\n    onOpenChecksDrawer={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenDnsDrawer",
+              "text": "\n    onOpenDnsDrawer={fn()}",
               "space": "\n    "
             },
             {
@@ -145,7 +171,9 @@
                 "hostInfoError",
                 "onRefreshHostInfo",
                 "onOpenCoreTab",
-                "onOpenProvidersTab"
+                "onRunIpCheck",
+                "onOpenChecksDrawer",
+                "onOpenDnsDrawer"
               ],
               "separator": "\n    ",
               "text": "",
@@ -157,7 +185,7 @@
         "nodes-nodeoverviewtab--agent-only-node": {
           "id": "nodes-nodeoverviewtab--agent-only-node",
           "name": "Agent Only Node",
-          "snippet": "const AgentOnlyNode = () => (\n  <NodeOverviewTab\n    detail={buildMockNodeDetail(4)}\n    hostInfo={buildMockNodeHostInfo(4)}\n    hostInfoLoading={false}\n    hostInfoFetching={false}\n    hostInfoError={null}\n    onRefreshHostInfo={fn()}\n    onOpenCoreTab={fn()}\n    onOpenProvidersTab={fn()}\n  />\n);",
+          "snippet": "const AgentOnlyNode = () => (\n  <NodeOverviewTab\n    detail={buildMockNodeDetail(4)}\n    hostInfo={buildMockNodeHostInfo(4)}\n    hostInfoLoading={false}\n    hostInfoFetching={false}\n    hostInfoError={null}\n    onRefreshHostInfo={fn()}\n    onOpenCoreTab={fn()}\n    onRunIpCheck={fn()}\n    onOpenChecksDrawer={fn()}\n    onOpenDnsDrawer={fn()}\n  />\n);",
           "template": [
             "const AgentOnlyNode = () => (\n  <NodeOverviewTab",
             {
@@ -204,8 +232,20 @@
             },
             {
               "kind": "attr",
-              "arg": "onOpenProvidersTab",
-              "text": "\n    onOpenProvidersTab={fn()}",
+              "arg": "onRunIpCheck",
+              "text": "\n    onRunIpCheck={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChecksDrawer",
+              "text": "\n    onOpenChecksDrawer={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenDnsDrawer",
+              "text": "\n    onOpenDnsDrawer={fn()}",
               "space": "\n    "
             },
             {
@@ -219,7 +259,9 @@
                 "hostInfoError",
                 "onRefreshHostInfo",
                 "onOpenCoreTab",
-                "onOpenProvidersTab"
+                "onRunIpCheck",
+                "onOpenChecksDrawer",
+                "onOpenDnsDrawer"
               ],
               "separator": "\n    ",
               "text": "",
@@ -231,7 +273,7 @@
         "nodes-nodeoverviewtab--host-info-loading": {
           "id": "nodes-nodeoverviewtab--host-info-loading",
           "name": "Host Info Loading",
-          "snippet": "const HostInfoLoading = () => (\n  <NodeOverviewTab\n    detail={buildMockNodeDetail(1)}\n    hostInfo={undefined}\n    hostInfoLoading\n    hostInfoFetching={false}\n    hostInfoError={null}\n    onRefreshHostInfo={fn()}\n    onOpenCoreTab={fn()}\n    onOpenProvidersTab={fn()}\n  />\n);",
+          "snippet": "const HostInfoLoading = () => (\n  <NodeOverviewTab\n    detail={buildMockNodeDetail(1)}\n    hostInfo={undefined}\n    hostInfoLoading\n    hostInfoFetching={false}\n    hostInfoError={null}\n    onRefreshHostInfo={fn()}\n    onOpenCoreTab={fn()}\n    onRunIpCheck={fn()}\n    onOpenChecksDrawer={fn()}\n    onOpenDnsDrawer={fn()}\n  />\n);",
           "template": [
             "const HostInfoLoading = () => (\n  <NodeOverviewTab",
             {
@@ -278,8 +320,20 @@
             },
             {
               "kind": "attr",
-              "arg": "onOpenProvidersTab",
-              "text": "\n    onOpenProvidersTab={fn()}",
+              "arg": "onRunIpCheck",
+              "text": "\n    onRunIpCheck={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChecksDrawer",
+              "text": "\n    onOpenChecksDrawer={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenDnsDrawer",
+              "text": "\n    onOpenDnsDrawer={fn()}",
               "space": "\n    "
             },
             {
@@ -293,7 +347,9 @@
                 "hostInfoError",
                 "onRefreshHostInfo",
                 "onOpenCoreTab",
-                "onOpenProvidersTab"
+                "onRunIpCheck",
+                "onOpenChecksDrawer",
+                "onOpenDnsDrawer"
               ],
               "separator": "\n    ",
               "text": "",
@@ -305,7 +361,7 @@
         "nodes-nodeoverviewtab--host-info-error": {
           "id": "nodes-nodeoverviewtab--host-info-error",
           "name": "Host Info Error",
-          "snippet": "const HostInfoError = () => (\n  <NodeOverviewTab\n    detail={buildMockNodeDetail(1)}\n    hostInfo={undefined}\n    hostInfoLoading={false}\n    hostInfoFetching={false}\n    hostInfoError={{\n      code: 'agent_unreachable',\n      message: 'Failed to reach node agent hostinfo endpoint (502 bad_gateway).',\n    }}\n    onRefreshHostInfo={fn()}\n    onOpenCoreTab={fn()}\n    onOpenProvidersTab={fn()}\n  />\n);",
+          "snippet": "const HostInfoError = () => (\n  <NodeOverviewTab\n    detail={buildMockNodeDetail(1)}\n    hostInfo={undefined}\n    hostInfoLoading={false}\n    hostInfoFetching={false}\n    hostInfoError={{\n      code: 'agent_unreachable',\n      message: 'Failed to reach node agent hostinfo endpoint (502 bad_gateway).',\n    }}\n    onRefreshHostInfo={fn()}\n    onOpenCoreTab={fn()}\n    onRunIpCheck={fn()}\n    onOpenChecksDrawer={fn()}\n    onOpenDnsDrawer={fn()}\n  />\n);",
           "template": [
             "const HostInfoError = () => (\n  <NodeOverviewTab",
             {
@@ -352,8 +408,20 @@
             },
             {
               "kind": "attr",
-              "arg": "onOpenProvidersTab",
-              "text": "\n    onOpenProvidersTab={fn()}",
+              "arg": "onRunIpCheck",
+              "text": "\n    onRunIpCheck={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChecksDrawer",
+              "text": "\n    onOpenChecksDrawer={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenDnsDrawer",
+              "text": "\n    onOpenDnsDrawer={fn()}",
               "space": "\n    "
             },
             {
@@ -367,7 +435,9 @@
                 "hostInfoError",
                 "onRefreshHostInfo",
                 "onOpenCoreTab",
-                "onOpenProvidersTab"
+                "onRunIpCheck",
+                "onOpenChecksDrawer",
+                "onOpenDnsDrawer"
               ],
               "separator": "\n    ",
               "text": "",
@@ -379,7 +449,7 @@
         "nodes-nodeoverviewtab--empty-metrics": {
           "id": "nodes-nodeoverviewtab--empty-metrics",
           "name": "Empty Metrics",
-          "snippet": "const EmptyMetrics = () => (\n  <NodeOverviewTab\n    detail={{\n      ...xrayDetail,\n      latest_metrics: null,\n    }}\n    hostInfo={buildMockNodeHostInfo(1)}\n    hostInfoLoading={false}\n    hostInfoFetching={false}\n    hostInfoError={null}\n    onRefreshHostInfo={fn()}\n    onOpenCoreTab={fn()}\n    onOpenProvidersTab={fn()}\n  />\n);",
+          "snippet": "const EmptyMetrics = () => (\n  <NodeOverviewTab\n    detail={{\n      ...xrayDetail,\n      latest_metrics: null,\n    }}\n    hostInfo={buildMockNodeHostInfo(1)}\n    hostInfoLoading={false}\n    hostInfoFetching={false}\n    hostInfoError={null}\n    onRefreshHostInfo={fn()}\n    onOpenCoreTab={fn()}\n    onRunIpCheck={fn()}\n    onOpenChecksDrawer={fn()}\n    onOpenDnsDrawer={fn()}\n  />\n);",
           "template": [
             "const EmptyMetrics = () => (\n  <NodeOverviewTab",
             {
@@ -426,8 +496,20 @@
             },
             {
               "kind": "attr",
-              "arg": "onOpenProvidersTab",
-              "text": "\n    onOpenProvidersTab={fn()}",
+              "arg": "onRunIpCheck",
+              "text": "\n    onRunIpCheck={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChecksDrawer",
+              "text": "\n    onOpenChecksDrawer={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenDnsDrawer",
+              "text": "\n    onOpenDnsDrawer={fn()}",
               "space": "\n    "
             },
             {
@@ -441,7 +523,9 @@
                 "hostInfoError",
                 "onRefreshHostInfo",
                 "onOpenCoreTab",
-                "onOpenProvidersTab"
+                "onRunIpCheck",
+                "onOpenChecksDrawer",
+                "onOpenDnsDrawer"
               ],
               "separator": "\n    ",
               "text": "",
@@ -454,7 +538,7 @@
         "nodes-nodeoverviewtab--mobile-viewport": {
           "id": "nodes-nodeoverviewtab--mobile-viewport",
           "name": "Mobile Viewport",
-          "snippet": "const MobileViewport = () => <div className=\"max-w-[358px]\">\n  <NodeOverviewTab\n    detail={buildMockNodeDetail(1)}\n    hostInfo={buildMockNodeHostInfo(1)}\n    hostInfoLoading={false}\n    hostInfoFetching={false}\n    hostInfoError={null}\n    onRefreshHostInfo={fn()}\n    onOpenCoreTab={fn()}\n    onOpenProvidersTab={fn()}\n  />\n</div>;",
+          "snippet": "const MobileViewport = () => <div className=\"max-w-[358px]\">\n  <NodeOverviewTab\n    detail={buildMockNodeDetail(1)}\n    hostInfo={buildMockNodeHostInfo(1)}\n    hostInfoLoading={false}\n    hostInfoFetching={false}\n    hostInfoError={null}\n    onRefreshHostInfo={fn()}\n    onOpenCoreTab={fn()}\n    onRunIpCheck={fn()}\n    onOpenChecksDrawer={fn()}\n    onOpenDnsDrawer={fn()}\n  />\n</div>;",
           "template": [
             "const MobileViewport = () => <div className=\"max-w-[358px]\">\n  <NodeOverviewTab",
             {
@@ -501,8 +585,20 @@
             },
             {
               "kind": "attr",
-              "arg": "onOpenProvidersTab",
-              "text": "\n    onOpenProvidersTab={fn()}",
+              "arg": "onRunIpCheck",
+              "text": "\n    onRunIpCheck={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChecksDrawer",
+              "text": "\n    onOpenChecksDrawer={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenDnsDrawer",
+              "text": "\n    onOpenDnsDrawer={fn()}",
               "space": "\n    "
             },
             {
@@ -516,7 +612,9 @@
                 "hostInfoError",
                 "onRefreshHostInfo",
                 "onOpenCoreTab",
-                "onOpenProvidersTab"
+                "onRunIpCheck",
+                "onOpenChecksDrawer",
+                "onOpenDnsDrawer"
               ],
               "separator": "\n    ",
               "text": "",
@@ -528,7 +626,7 @@
         "nodes-nodeoverviewtab--russian-locale": {
           "id": "nodes-nodeoverviewtab--russian-locale",
           "name": "Russian Locale",
-          "snippet": "const RussianLocale = () => (\n  <NodeOverviewTab\n    detail={buildMockNodeDetail(1)}\n    hostInfo={buildMockNodeHostInfo(1)}\n    hostInfoLoading={false}\n    hostInfoFetching={false}\n    hostInfoError={null}\n    onRefreshHostInfo={fn()}\n    onOpenCoreTab={fn()}\n    onOpenProvidersTab={fn()}\n  />\n);",
+          "snippet": "const RussianLocale = () => (\n  <NodeOverviewTab\n    detail={buildMockNodeDetail(1)}\n    hostInfo={buildMockNodeHostInfo(1)}\n    hostInfoLoading={false}\n    hostInfoFetching={false}\n    hostInfoError={null}\n    onRefreshHostInfo={fn()}\n    onOpenCoreTab={fn()}\n    onRunIpCheck={fn()}\n    onOpenChecksDrawer={fn()}\n    onOpenDnsDrawer={fn()}\n  />\n);",
           "template": [
             "const RussianLocale = () => (\n  <NodeOverviewTab",
             {
@@ -575,8 +673,20 @@
             },
             {
               "kind": "attr",
-              "arg": "onOpenProvidersTab",
-              "text": "\n    onOpenProvidersTab={fn()}",
+              "arg": "onRunIpCheck",
+              "text": "\n    onRunIpCheck={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChecksDrawer",
+              "text": "\n    onOpenChecksDrawer={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenDnsDrawer",
+              "text": "\n    onOpenDnsDrawer={fn()}",
               "space": "\n    "
             },
             {
@@ -590,7 +700,9 @@
                 "hostInfoError",
                 "onRefreshHostInfo",
                 "onOpenCoreTab",
-                "onOpenProvidersTab"
+                "onRunIpCheck",
+                "onOpenChecksDrawer",
+                "onOpenDnsDrawer"
               ],
               "separator": "\n    ",
               "text": "",

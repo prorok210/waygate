@@ -14,9 +14,9 @@
             "name": "gateways",
             "required": true,
             "type": {
-              "name": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]",
+              "name": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]",
               "element": {
-                "name": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }"
+                "name": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }"
               }
             },
             "description": "",
@@ -158,7 +158,7 @@
             "name": "onProtocolFilterChange",
             "required": true,
             "type": {
-              "name": "(next: \"all\" | \"vless\" | \"vmess\" | \"trojan\" | \"shadowsocks\" | \"socks\" | \"http\" | \"wireguard\") => void"
+              "name": "(next: \"all\" | \"vless\" | \"vmess\" | \"trojan\" | \"shadowsocks\" | \"socks\" | \"wireguard\" | \"http\") => void"
             },
             "description": "",
             "defaultValue": null,
@@ -291,7 +291,7 @@
             "name": "onProbe",
             "required": true,
             "type": {
-              "name": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+              "name": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -310,7 +310,7 @@
             "name": "onEdit",
             "required": true,
             "type": {
-              "name": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+              "name": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -329,7 +329,7 @@
             "name": "onDelete",
             "required": true,
             "type": {
-              "name": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+              "name": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
             },
             "description": "",
             "defaultValue": null,
@@ -373,16 +373,16 @@
           "description": "",
           "type": {
             "required": true,
-            "raw": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]",
+            "raw": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]",
             "name": "array",
             "value": {
               "name": "other",
-              "value": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }"
+              "value": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }"
             }
           },
           "table": {
             "type": {
-              "summary": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]"
+              "summary": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]"
             }
           }
         },
@@ -470,11 +470,11 @@
           "type": {
             "required": true,
             "name": "function",
-            "value": "(next: \"all\" | \"vless\" | \"vmess\" | \"trojan\" | \"shadowsocks\" | \"socks\" | \"http\" | \"wireguard\") => void"
+            "value": "(next: \"all\" | \"vless\" | \"vmess\" | \"trojan\" | \"shadowsocks\" | \"socks\" | \"wireguard\" | \"http\") => void"
           },
           "table": {
             "type": {
-              "summary": "(next: \"all\" | \"vless\" | \"vmess\" | \"trojan\" | \"shadowsocks\" | \"socks\" | \"http\" | \"wireguard\") => void"
+              "summary": "(next: \"all\" | \"vless\" | \"vmess\" | \"trojan\" | \"shadowsocks\" | \"socks\" | \"wireguard\" | \"http\") => void"
             }
           }
         },
@@ -566,11 +566,11 @@
           "type": {
             "required": true,
             "name": "function",
-            "value": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+            "value": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
           },
           "table": {
             "type": {
-              "summary": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+              "summary": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
             }
           }
         },
@@ -580,11 +580,11 @@
           "type": {
             "required": true,
             "name": "function",
-            "value": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+            "value": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
           },
           "table": {
             "type": {
-              "summary": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+              "summary": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
             }
           }
         },
@@ -594,11 +594,11 @@
           "type": {
             "required": true,
             "name": "function",
-            "value": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+            "value": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
           },
           "table": {
             "type": {
-              "summary": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+              "summary": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
             }
           }
         },

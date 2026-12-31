@@ -1,0 +1,102 @@
+{
+  "components": {
+    "nodes-nodetlscertsdrawer": {
+      "id": "nodes-nodetlscertsdrawer",
+      "name": "NodeTlsCertsDrawer",
+      "path": "./src/modules/node-config/ui/NodeTlsCertsDrawer.stories.tsx",
+      "import": "import { NodeTlsCertsCompactRow } from './NodeTlsCertsCompactRow';\nimport { NodeTlsCertsDrawer } from './NodeTlsCertsDrawer';\nimport { fn } from 'storybook/test';\nimport { MOCK_NODES } from '@/app/mocks/fixtures';",
+      "stories": {
+        "nodes-nodetlscertsdrawer--open-drawer": {
+          "id": "nodes-nodetlscertsdrawer--open-drawer",
+          "name": "Open Drawer",
+          "snippet": "const OpenDrawer = () => (\n  <NodeTlsCertsDrawer\n    open\n    onOpenChange={fn()}\n    node={{\n      ...MOCK_NODES[0]!,\n      id: 5,\n      name: 'edge-nl-05',\n      core_type: 'singbox',\n      core_config: {\n        client_inbounds: [\n          {\n            tag: 'anytls-443',\n            protocol: 'anytls',\n            port: 443,\n            tls_cert_source: 'managed_acme',\n            tls_acme_challenge: 'dns01',\n          },\n        ],\n      },\n    }}\n  />\n);",
+          "template": [
+            "const OpenDrawer = () => (\n  <NodeTlsCertsDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      id: 5,\n      name: 'edge-nl-05',\n      core_type: 'singbox',\n      core_config: {\n        client_inbounds: [\n          {\n            tag: 'anytls-443',\n            protocol: 'anytls',\n            port: 443,\n            tls_cert_source: 'managed_acme',\n            tls_acme_challenge: 'dns01',\n          },\n        ],\n      },\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "node"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!` could not be resolved statically."
+        },
+        "nodes-nodetlscertsdrawer--compact-association-row": {
+          "id": "nodes-nodetlscertsdrawer--compact-association-row",
+          "name": "Compact Association Row",
+          "snippet": "const CompactAssociationRow = () => (\n  <dl className=\"max-w-lg rounded-lg border border-line-hairline bg-surface p-5\">\n    <NodeTlsCertsCompactRow node={acmeNode} onOpenDrawer={fn()} />\n  </dl>\n);",
+          "template": [
+            "const CompactAssociationRow = () => (\n  <dl className=\"max-w-lg rounded-lg border border-line-hairline bg-surface p-5\">\n    <NodeTlsCertsCompactRow node={acmeNode} onOpenDrawer={fn()} />\n  </dl>\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!` could not be resolved statically."
+        },
+        "nodes-nodetlscertsdrawer--russian-locale": {
+          "id": "nodes-nodetlscertsdrawer--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <NodeTlsCertsDrawer\n    open\n    onOpenChange={fn()}\n    node={{\n      ...MOCK_NODES[0]!,\n      id: 5,\n      name: 'edge-nl-05',\n      core_type: 'singbox',\n      core_config: {\n        client_inbounds: [\n          {\n            tag: 'anytls-443',\n            protocol: 'anytls',\n            port: 443,\n            tls_cert_source: 'managed_acme',\n            tls_acme_challenge: 'dns01',\n          },\n        ],\n      },\n    }}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <NodeTlsCertsDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={{\n      ...MOCK_NODES[0]!,\n      id: 5,\n      name: 'edge-nl-05',\n      core_type: 'singbox',\n      core_config: {\n        client_inbounds: [\n          {\n            tag: 'anytls-443',\n            protocol: 'anytls',\n            port: 443,\n            tls_cert_source: 'managed_acme',\n            tls_acme_challenge: 'dns01',\n          },\n        ],\n      },\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "node"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_NODES[0]!` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

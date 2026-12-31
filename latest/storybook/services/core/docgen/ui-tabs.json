@@ -149,6 +149,44 @@
               }
             ]
           },
+          "endSlot": {
+            "name": "endSlot",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TabsProps",
+              "fileName": "src/common/ui/Tabs.tsx"
+            },
+            "declarations": [
+              {
+                "name": "TabsProps",
+                "fileName": "src/common/ui/Tabs.tsx"
+              }
+            ]
+          },
+          "beforeContent": {
+            "name": "beforeContent",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "TabsProps",
+              "fileName": "src/common/ui/Tabs.tsx"
+            },
+            "declarations": [
+              {
+                "name": "TabsProps",
+                "fileName": "src/common/ui/Tabs.tsx"
+              }
+            ]
+          },
           "aria-label": {
             "name": "aria-label",
             "required": false,
@@ -325,6 +363,34 @@
             },
             "defaultValue": {
               "summary": "'md'"
+            }
+          }
+        },
+        "endSlot": {
+          "name": "endSlot",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        },
+        "beforeContent": {
+          "name": "beforeContent",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
             }
           }
         },

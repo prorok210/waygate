@@ -184,6 +184,17 @@
         "$ref": "../services/core/story-docs/ui-select.json#/components/ui-select"
       }
     },
+    "ui-standardizedbadges": {
+      "id": "ui-standardizedbadges",
+      "name": "ProtocolBadge",
+      "description": "Standardized protocol and transport badge guaranteeing consistent color encoding across the app.",
+      "docgen": {
+        "$ref": "../services/core/docgen/ui-standardizedbadges.json#/components/ui-standardizedbadges"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/ui-standardizedbadges.json#/components/ui-standardizedbadges"
+      }
+    },
     "ui-statusbadge": {
       "id": "ui-statusbadge",
       "name": "StatusBadge",
@@ -544,6 +555,16 @@
         "$ref": "../services/core/story-docs/nodes-nodetlscertscard.json#/components/nodes-nodetlscertscard"
       }
     },
+    "nodes-nodetlscertsdrawer": {
+      "id": "nodes-nodetlscertsdrawer",
+      "name": "NodeTlsCertsDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodetlscertsdrawer.json#/components/nodes-nodetlscertsdrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodetlscertsdrawer.json#/components/nodes-nodetlscertsdrawer"
+      }
+    },
     "nodes-nodetransitinboundsspeccard": {
       "id": "nodes-nodetransitinboundsspeccard",
       "name": "NodeTransitInboundsSpecCard",
@@ -662,6 +683,16 @@
       },
       "stories": {
         "$ref": "../services/core/story-docs/nodes-nodeipandproviderstab.json#/components/nodes-nodeipandproviderstab"
+      }
+    },
+    "nodes-nodeipchecksdrawer": {
+      "id": "nodes-nodeipchecksdrawer",
+      "name": "NodeIpChecksDrawer",
+      "docgen": {
+        "$ref": "../services/core/docgen/nodes-nodeipchecksdrawer.json#/components/nodes-nodeipchecksdrawer"
+      },
+      "stories": {
+        "$ref": "../services/core/story-docs/nodes-nodeipchecksdrawer.json#/components/nodes-nodeipchecksdrawer"
       }
     },
     "nodes-nodeoverviewtab": {

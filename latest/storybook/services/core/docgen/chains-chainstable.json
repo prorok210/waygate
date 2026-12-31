@@ -77,7 +77,7 @@
             "name": "gatewaysById",
             "required": true,
             "type": {
-              "name": "ReadonlyMap<number, { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: stri..."
+              "name": "ReadonlyMap<number, { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }>"
             },
             "description": "",
             "defaultValue": null,
@@ -488,11 +488,11 @@
           "type": {
             "required": true,
             "name": "other",
-            "value": "ReadonlyMap<number, { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: stri..."
+            "value": "ReadonlyMap<number, { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }>"
           },
           "table": {
             "type": {
-              "summary": "ReadonlyMap<number, { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"wireguard\"; summary: ({ ...; } & { ...; }) | null; updated_at: stri..."
+              "summary": "ReadonlyMap<number, { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }>"
             }
           }
         },

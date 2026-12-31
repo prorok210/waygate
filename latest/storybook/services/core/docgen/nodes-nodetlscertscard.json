@@ -47,6 +47,48 @@
                 "fileName": "src/modules/node-config/ui/NodeTlsCertsCard.tsx"
               }
             ]
+          },
+          "embedded": {
+            "name": "embedded",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "NodeTlsCertsCardProps",
+              "fileName": "src/modules/node-config/ui/NodeTlsCertsCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeTlsCertsCardProps",
+                "fileName": "src/modules/node-config/ui/NodeTlsCertsCard.tsx"
+              }
+            ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "NodeTlsCertsCardProps",
+              "fileName": "src/modules/node-config/ui/NodeTlsCertsCard.tsx"
+            },
+            "declarations": [
+              {
+                "name": "NodeTlsCertsCardProps",
+                "fileName": "src/modules/node-config/ui/NodeTlsCertsCard.tsx"
+              }
+            ]
           }
         }
       },
@@ -76,6 +118,38 @@
           "table": {
             "type": {
               "summary": "Record<string, unknown>"
+            }
+          }
+        },
+        "embedded": {
+          "name": "embedded",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
             }
           }
         }
