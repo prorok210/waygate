@@ -34,6 +34,10 @@
   --color-series-violet: #a78bfa;
   --color-series-teal: #2dd4bf;
   --color-series-orchid: #c084fc;
+  --color-series-cyan: #22d3ee;
+  --color-series-indigo: #818cf8;
+  --color-series-rose: #fb7185;
+  --color-series-coral: #fb923c;
   --color-badge-inchart: #072227;
 
   /* 4-Tier Button Tokens */
@@ -63,6 +67,9 @@
   --color-teal-tint: #102d35;
   --color-cyan-tint: #122d3c;
   --color-orchid-tint: #2a1f3e;
+  --color-indigo-tint: #1c2143;
+  --color-rose-tint: #341a29;
+  --color-coral-tint: #332118;
   --color-muted-tint: #1c263b;
 
   /* Diff & Syntax */
@@ -170,6 +177,10 @@
   --accent-tint: rgba(20, 184, 166, 0.14);
   --accent-series-teal: #2dd4bf;
   --accent-series-orchid: #c084fc;
+  --accent-series-cyan: #22d3ee;
+  --accent-series-indigo: #818cf8;
+  --accent-series-rose: #fb7185;
+  --accent-series-coral: #fb923c;
   --focus-ring: #2dd4bf;
   --focus-ring-glow: rgba(45, 212, 191, 0.28);
 
@@ -198,6 +209,9 @@
   --tint-teal: #102d35;
   --tint-cyan: #122d3c;
   --tint-orchid: #2a1f3e;
+  --tint-indigo: #1c2143;
+  --tint-rose: #341a29;
+  --tint-coral: #332118;
   --status-muted: #94a3b8;
   --tint-muted: #1c263b;
 
@@ -293,6 +307,10 @@
   --color-series-violet: #6d28d9;
   --color-series-teal: #0f766e;
   --color-series-orchid: #7e22ce;
+  --color-series-cyan: #0e7490;
+  --color-series-indigo: #4338ca;
+  --color-series-rose: #be123c;
+  --color-series-coral: #c2410c;
   --color-badge-inchart: #e6f6f4;
   --color-btn-primary-start: #0f766e;
   --color-btn-primary-end: #0d6962;
@@ -318,6 +336,9 @@
   --color-teal-tint: #ccfbf1;
   --color-cyan-tint: #cffafe;
   --color-orchid-tint: #f3e8ff;
+  --color-indigo-tint: #e0e7ff;
+  --color-rose-tint: #ffe4e6;
+  --color-coral-tint: #ffedd5;
   --color-muted-tint: #e2e8f0;
   --color-diff-add: rgba(4, 120, 87, 0.1);
   --color-diff-del: rgba(185, 28, 28, 0.1);
@@ -367,6 +388,10 @@
   --accent-tint: rgba(15, 118, 110, 0.1);
   --accent-series-teal: #0f766e;
   --accent-series-orchid: #7e22ce;
+  --accent-series-cyan: #0e7490;
+  --accent-series-indigo: #4338ca;
+  --accent-series-rose: #be123c;
+  --accent-series-coral: #c2410c;
   --focus-ring: #0f766e;
   --focus-ring-glow: rgba(15, 118, 110, 0.24);
   --btn-primary-text: #ffffff;
@@ -391,6 +416,9 @@
   --tint-teal: #ccfbf1;
   --tint-cyan: #cffafe;
   --tint-orchid: #f3e8ff;
+  --tint-indigo: #e0e7ff;
+  --tint-rose: #ffe4e6;
+  --tint-coral: #ffedd5;
   --status-muted: #475569;
   --tint-muted: #e2e8f0;
   --live-glow-ok: rgba(4, 120, 87, 0.24);

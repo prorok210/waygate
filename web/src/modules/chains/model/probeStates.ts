@@ -58,6 +58,13 @@ export function isProbeResultDegraded(result?: Schemas['ChainProbeResultDTO'] | 
   );
 }
 
+export function summarizeDegradedProbeError(result?: Schemas['ChainProbeResultDTO'] | null): string {
+  if (!result || !isProbeResultDegraded(result)) return '';
+  return (
+    result.hops.find((h) => isProbeHopDegraded(h) && Boolean(h.error?.trim()))?.error || result.error || ''
+  );
+}
+
 export function resolveHopProbeState(
   probing: boolean,
   probe?: Schemas['ChainHopProbeResultDTO'],

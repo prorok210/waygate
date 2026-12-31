@@ -36,6 +36,24 @@ export function summarizeProbeFailure(
   return requestError ? { kind: 'generic', error: requestError.message } : null;
 }
 
+/**
+ * Formats a failed chain probe diagnostic identically to backend `resolveChainProbeFailureText`,
+ * including `"hop N failed"` when a failed hop carries no explicit error message.
+ */
+export function formatProbeFailureDiagnostic(
+  result?: Schemas['ChainProbeResultDTO'] | null,
+  requestError?: { message: string } | null,
+): string {
+  const failure = summarizeProbeFailure(result, requestError);
+  if (!failure) return '';
+  const msg = failure.error.trim();
+  if (failure.kind === 'hop') {
+    if (!msg) return `hop ${failure.hopOrder} failed`;
+    return msg.toLowerCase().startsWith('hop ') ? msg : `hop ${failure.hopOrder}: ${msg}`;
+  }
+  return msg;
+}
+
 export interface CanvasEdgeView {
   edgeIndex: number;
   state: InlineProbeState;

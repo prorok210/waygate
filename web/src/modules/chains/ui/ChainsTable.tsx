@@ -11,36 +11,15 @@ import {
   Search,
   StatusBadge,
   TextInput,
+  Trash,
   TwoLineEntityCell,
 } from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
-import { useDataTableLabels, useI18n, usePlural } from '@/i18n';
+import { useDataTableLabels, useI18n } from '@/i18n';
 import type { ChainProbeError } from '../hooks/useChainProbes';
-import { formatLocalizedEgressLabel } from '../model/chainDraft';
-import { ChainCoreBadges, ChainLastProbeCell } from './ChainStatusCells';
+import { ChainHopsCell, ChainLastProbeCell, ChainProtocolBadges } from './ChainStatusCells';
 
 export type ChainStatusFilter = 'all' | 'enabled' | 'disabled';
-
-function DeleteChainIcon() {
-  return (
-    <svg
-      width={14}
-      height={14}
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.6}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-      className="shrink-0"
-    >
-      <path d="M2.5 4h11" />
-      <path d="M6 4V2.75A.75.75 0 0 1 6.75 2h2.5a.75.75 0 0 1 .75.75V4" />
-      <path d="M4 4l.667 9.25A.75.75 0 0 0 5.415 14h5.17a.75.75 0 0 0 .748-.75L12 4" />
-    </svg>
-  );
-}
 
 export interface ChainsTableProps {
   chains: Schemas['ChainDTO'][];
@@ -64,27 +43,6 @@ export interface ChainsTableProps {
   onProbeChain: (chainId: number) => void;
   onDeleteChain: (chain: Schemas['ChainDTO']) => void;
   canMutate?: boolean;
-}
-
-function formatChainPathSummary(
-  chain: Schemas['ChainDTO'],
-  nodesById: ReadonlyMap<number, Schemas['NodeDTO']>,
-  gatewaysById: ReadonlyMap<number, Schemas['GatewayDTO']>,
-): string {
-  const sorted = [...chain.hops].sort((a, b) => a.hop_order - b.hop_order);
-  const parts = sorted.map((hop) => {
-    if (hop.kind === 'gateway') {
-      const gw = hop.gateway_id !== null ? gatewaysById.get(hop.gateway_id) : undefined;
-      return gw?.name ?? `gw#${hop.gateway_id ?? '?'}`;
-    }
-    const node = hop.node_id !== null ? nodesById.get(hop.node_id) : undefined;
-    return node?.name ?? `node#${hop.node_id ?? '?'}`;
-  });
-  if (chain.egress_mode === 'gateway' && chain.gateway_id !== null) {
-    const egressGw = gatewaysById.get(chain.gateway_id);
-    if (egressGw?.name) parts.push(egressGw.name);
-  }
-  return parts.join(' → ');
 }
 
 export function ChainsTable({
@@ -111,14 +69,6 @@ export function ChainsTable({
   canMutate = true,
 }: ChainsTableProps) {
   const { t } = useI18n();
-  const plural = usePlural();
-  const formatHops = (count: number) =>
-    plural(count, {
-      one: t('chains.hopCountSingle'),
-      few: t('chains.hopCountFew'),
-      many: t('chains.hopCountPlural'),
-      other: t('chains.hopCountPlural'),
-    });
   const tableLabels = useDataTableLabels();
   const enabledCount = chains.filter((c) => c.enabled).length;
   const disabledCount = chains.length - enabledCount;
@@ -133,27 +83,20 @@ export function ChainsTable({
     {
       key: 'name',
       header: t('chains.colName'),
-      renderCell: (chain) => {
-        const pathSummary = formatChainPathSummary(chain, nodesById, gatewaysById);
-        return (
-          <div className="flex max-w-[190px] flex-col gap-0.5 xl:max-w-[240px]">
-            <TwoLineEntityCell
-              title={chain.name}
-              subtitle={chain.label || t('chains.noDisplayLabel')}
-              subtitleMono={false}
-            />
-            {pathSummary ? (
-              <span translate="no" title={pathSummary} className="type-mono-sm truncate text-fg-muted">
-                {pathSummary}
-              </span>
-            ) : null}
-          </div>
-        );
-      },
+      stickyFirst: true,
+      className: 'w-[25%] pr-2 first:pl-4 xl:first:pl-5',
+      renderCell: (chain) => (
+        <TwoLineEntityCell
+          title={chain.name}
+          subtitle={chain.label || t('chains.noDisplayLabel')}
+          subtitleMono={false}
+        />
+      ),
     },
     {
       key: 'status',
       header: t('chains.colStatus'),
+      className: 'w-[14%] px-2',
       renderCell: (chain) => (
         <StatusBadge
           variant={chain.enabled ? 'active' : 'disabled'}
@@ -163,38 +106,30 @@ export function ChainsTable({
       ),
     },
     {
-      key: 'hops',
-      header: t('chains.colHops'),
+      key: 'protocols',
+      header: t('chains.colProtocols'),
+      className: 'w-[19%] px-2',
       renderCell: (chain) => (
-        <span className="type-table whitespace-nowrap tabular-nums text-fg-secondary inline-block">
-          {formatHops(chain.hops.length)}
-        </span>
+        <ChainProtocolBadges chain={chain} nodesById={nodesById} gatewaysById={gatewaysById} />
       ),
     },
     {
-      key: 'cores',
-      header: t('chains.colCores'),
-      renderCell: (chain) => <ChainCoreBadges chain={chain} nodesById={nodesById} />,
-    },
-    {
-      key: 'egress',
-      header: t('chains.colEgress'),
-      renderCell: (chain) => {
-        const label = formatLocalizedEgressLabel(chain, gatewaysById, t);
-        return (
-          <span title={label} className="type-table block max-w-[120px] truncate text-fg xl:max-w-[145px]">
-            {label}
-          </span>
-        );
-      },
+      key: 'hops',
+      header: t('chains.colHops'),
+      className: 'w-[10%] px-2 text-center',
+      renderCell: (chain) => (
+        <ChainHopsCell chain={chain} nodesById={nodesById} gatewaysById={gatewaysById} />
+      ),
     },
     {
       key: 'last_probe',
       header: t('chains.colLastProbe'),
+      className: 'w-[16%] px-2',
       renderCell: (chain) => (
         <ChainLastProbeCell
           chainId={chain.id}
           probing={probingChainIds.has(chain.id)}
+          persisted={chain}
           result={probeResultsByChainId[chain.id]}
           requestError={probeErrorByChainId[chain.id]}
         />
@@ -203,8 +138,9 @@ export function ChainsTable({
     {
       key: 'subs',
       header: t('chains.colSubs'),
+      className: 'w-[9%] px-2 text-center',
       renderCell: (chain) => (
-        <span className="type-mono-sm text-fg">
+        <span className="type-mono-sm inline-block whitespace-nowrap tabular-nums text-fg">
           {subsError ? '—' : (subCountByChainId.get(chain.id) ?? 0)}
         </span>
       ),
@@ -216,12 +152,12 @@ export function ChainsTable({
             header: t('chains.colActions'),
             align: 'right' as const,
             stickyLast: true,
-            className: 'w-[1%] whitespace-nowrap pl-2 last:pr-3',
+            className: 'w-[88px] whitespace-nowrap pl-1.5 last:pr-4 xl:last:pr-5',
             renderCell: (chain: Schemas['ChainDTO']) => {
               const isProbing = probingChainIds.has(chain.id);
               return (
                 <div
-                  className="flex flex-nowrap items-center justify-end gap-1"
+                  className="inline-flex flex-nowrap items-center justify-end gap-1"
                   onClick={(e) => e.stopPropagation()}
                 >
                   <Button
@@ -238,12 +174,12 @@ export function ChainsTable({
                   <Button
                     variant="danger-ghost"
                     size="sm"
-                    className="size-9 p-0 md:size-7"
+                    className="-mr-1.5 size-9 p-0 md:size-7"
                     aria-label={t('common.delete')}
                     title={t('common.delete')}
                     onClick={() => onDeleteChain(chain)}
                   >
-                    <DeleteChainIcon />
+                    <Trash size={14} />
                   </Button>
                 </div>
               );
@@ -254,7 +190,6 @@ export function ChainsTable({
   ];
 
   const renderMobileCard = (chain: Schemas['ChainDTO']) => {
-    const hopCountLabel = formatHops(chain.hops.length);
     const isProbing = probingChainIds.has(chain.id);
 
     return (
@@ -264,19 +199,24 @@ export function ChainsTable({
             <span translate="no" className="type-table truncate font-semibold text-fg">
               {chain.name}
             </span>
+            {chain.label ? <span className="type-meta truncate text-fg-secondary">{chain.label}</span> : null}
             <div className="flex flex-wrap items-center gap-1.5">
               <StatusBadge
                 variant={chain.enabled ? 'active' : 'disabled'}
                 label={chain.enabled ? t('common.enabled') : t('common.disabled')}
                 size="sm"
               />
-              <span className="type-meta tabular-nums text-fg-secondary">{hopCountLabel}</span>
+              <span className="type-meta inline-flex items-center gap-1 tabular-nums text-fg-secondary">
+                <span>{t('chains.colHops')}:</span>
+                <ChainHopsCell chain={chain} nodesById={nodesById} gatewaysById={gatewaysById} />
+              </span>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
             <ChainLastProbeCell
               chainId={chain.id}
               probing={isProbing}
+              persisted={chain}
               result={probeResultsByChainId[chain.id]}
               requestError={probeErrorByChainId[chain.id]}
             />
@@ -284,9 +224,9 @@ export function ChainsTable({
         </div>
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <ChainCoreBadges chain={chain} nodesById={nodesById} />
-          <span className="type-meta text-fg-muted">
-            {formatLocalizedEgressLabel(chain, gatewaysById, t)}
+          <ChainProtocolBadges chain={chain} nodesById={nodesById} gatewaysById={gatewaysById} />
+          <span className="type-meta tabular-nums text-fg-muted">
+            {t('chains.colSubs')}: {subsError ? '—' : (subCountByChainId.get(chain.id) ?? 0)}
           </span>
         </div>
 
@@ -314,7 +254,7 @@ export function ChainsTable({
               title={t('common.delete')}
               onClick={() => onDeleteChain(chain)}
             >
-              <DeleteChainIcon />
+              <Trash size={14} />
             </Button>
           </div>
         ) : null}
@@ -379,6 +319,7 @@ export function ChainsTable({
       title={t('chains.tableTitle', { count: chains.length })}
       columns={columns}
       rows={filteredChains}
+      tableClassName="min-w-[820px] table-fixed"
       getRowKey={(row) => row.id}
       labels={tableLabels}
       variant="dense"

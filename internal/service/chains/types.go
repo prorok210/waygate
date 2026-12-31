@@ -2,6 +2,7 @@ package chains
 
 import (
 	"errors"
+	"time"
 
 	"github.com/prorok210/waygate/internal/upstream"
 )
@@ -74,6 +75,7 @@ type ChainProbeResult struct {
 	PayloadBytes int                   `json:"payload_bytes,omitempty"`
 	Hops         []ChainHopProbeResult `json:"hops"`
 	GatewayProbe *upstream.ProbeResult `json:"gateway_probe,omitempty"`
+	ProbedAt     *time.Time            `json:"probed_at,omitempty"`
 	Error        string                `json:"error,omitempty"`
 }
 

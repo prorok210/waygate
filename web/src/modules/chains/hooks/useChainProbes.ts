@@ -1,11 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { ApiError } from '@/api/client';
 import type { Schemas } from '@/api/types';
 import { readProbePreferences } from '@/common/probePreferences';
 import { useToast } from '@/common/ui';
 import { useI18n, usePlural } from '@/i18n';
-import { chainsApi } from '../api/chains.queries';
-import { computeTotalProbeRtt, isProbeResultDegraded } from '../model/probeStates';
+import { chainsApi, chainsKeys } from '../api/chains.queries';
+import { formatProbeFailureDiagnostic } from '../model/canvasProbeView';
+import {
+  computeTotalProbeRtt,
+  isProbeResultDegraded,
+  summarizeDegradedProbeError,
+} from '../model/probeStates';
 
 export interface ChainProbeError {
   code?: string;
@@ -34,7 +40,24 @@ export interface RunProbeOutcome {
   error?: ChainProbeError;
 }
 
+function buildPersistedProbePatch(result: Schemas['ChainProbeResultDTO']) {
+  const degraded = isProbeResultDegraded(result);
+  const status: 'ok' | 'degraded' | 'failed' = !result.ok ? 'failed' : degraded ? 'degraded' : 'ok';
+  const rttMs = result.ok ? computeTotalProbeRtt(result) : 0;
+  const degradedErr = summarizeDegradedProbeError(result);
+  const error = !result.ok ? formatProbeFailureDiagnostic(result) : degradedErr;
+  const probedAt = result.probed_at ?? new Date().toISOString();
+  return {
+    last_probe_ok: result.ok,
+    last_probe_status: status,
+    last_probe_rtt_ms: rttMs,
+    last_probe_error: error,
+    last_probe_at: probedAt,
+  };
+}
+
 export function useChainProbes() {
+  const queryClient = useQueryClient();
   const { toast } = useToast();
   const { t } = useI18n();
   const plural = usePlural();
@@ -94,6 +117,17 @@ export function useChainProbes() {
           if (payloadProbe) body.payload_probe = true;
           if (typeof payloadBytes === 'number' && payloadBytes > 0) body.payload_bytes = payloadBytes;
           const result = await chainsApi.probe(chainId, Object.keys(body).length > 0 ? body : undefined);
+          const persistedPatch = buildPersistedProbePatch(result);
+          queryClient.setQueryData<Schemas['ChainListResponse']>(chainsKeys.all(), (old) => {
+            if (!old) return old;
+            return {
+              ...old,
+              items: old.items.map((item) => (item.id === chainId ? { ...item, ...persistedPatch } : item)),
+            };
+          });
+          queryClient.setQueryData<Schemas['ChainDTO']>(chainsKeys.detail(chainId), (old) =>
+            old ? { ...old, ...persistedPatch } : old,
+          );
           if (!mountedRef.current) {
             return { ok: result.ok, result };
           }
@@ -162,7 +196,7 @@ export function useChainProbes() {
       inFlightProbesRef.current.set(chainId, promise);
       return promise;
     },
-    [toast, t],
+    [queryClient, toast, t],
   );
 
   const runProbeAll = useCallback(
