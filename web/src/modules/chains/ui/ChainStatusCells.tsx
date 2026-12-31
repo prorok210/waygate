@@ -3,7 +3,7 @@ import { formatUtcTimestamp } from '@/common/format';
 import { GatewayHex, HoverPopover, NavNodes, Pill, PillLabel, ProtocolBadge } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainProbeError } from '../hooks/useChainProbes';
-import { summarizeProbeFailure } from '../model/canvasProbeView';
+import { formatProbeFailureDiagnostic } from '../model/canvasProbeView';
 import { formatChainRouteParts, getChainProtocolBadges } from '../model/chainProtocols';
 import {
   computeTotalProbeRtt,
@@ -194,16 +194,10 @@ function resolveLastProbeView({
       };
     }
 
-    const failure = summarizeProbeFailure(result, requestError);
-    const rawFailErr = failure?.error || result.error || '';
-    const failErr =
-      failure?.kind === 'hop' && rawFailErr && !rawFailErr.toLowerCase().startsWith('hop ')
-        ? `hop ${failure.hopOrder}: ${rawFailErr}`
-        : rawFailErr;
     return {
       status: 'fail',
       rttMs: 0,
-      error: failErr,
+      error: formatProbeFailureDiagnostic(result, requestError),
       probedAt: result.probed_at ?? persisted?.last_probe_at ?? null,
       egressIp: null,
     };

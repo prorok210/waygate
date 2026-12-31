@@ -6,7 +6,7 @@ import { readProbePreferences } from '@/common/probePreferences';
 import { useToast } from '@/common/ui';
 import { useI18n, usePlural } from '@/i18n';
 import { chainsApi, chainsKeys } from '../api/chains.queries';
-import { summarizeProbeFailure } from '../model/canvasProbeView';
+import { formatProbeFailureDiagnostic } from '../model/canvasProbeView';
 import {
   computeTotalProbeRtt,
   isProbeResultDegraded,
@@ -44,13 +44,8 @@ function buildPersistedProbePatch(result: Schemas['ChainProbeResultDTO']) {
   const degraded = isProbeResultDegraded(result);
   const status: 'ok' | 'degraded' | 'failed' = !result.ok ? 'failed' : degraded ? 'degraded' : 'ok';
   const rttMs = result.ok ? computeTotalProbeRtt(result) : 0;
-  const failure = summarizeProbeFailure(result);
   const degradedErr = summarizeDegradedProbeError(result);
-  const failErr =
-    failure?.kind === 'hop' && failure.error && !failure.error.toLowerCase().startsWith('hop ')
-      ? `hop ${failure.hopOrder}: ${failure.error}`
-      : failure?.error || result.error || '';
-  const error = !result.ok ? failErr : degradedErr;
+  const error = !result.ok ? formatProbeFailureDiagnostic(result) : degradedErr;
   const probedAt = result.probed_at ?? new Date().toISOString();
   return {
     last_probe_ok: result.ok,
