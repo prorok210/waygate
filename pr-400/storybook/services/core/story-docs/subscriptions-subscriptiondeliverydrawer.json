@@ -1,0 +1,149 @@
+{
+  "components": {
+    "subscriptions-subscriptiondeliverydrawer": {
+      "id": "subscriptions-subscriptiondeliverydrawer",
+      "name": "SubscriptionDeliveryDrawer",
+      "path": "./src/modules/subscriptions/ui/SubscriptionDeliveryDrawer.stories.tsx",
+      "import": "import { SubscriptionDeliveryDrawer } from './SubscriptionDeliveryDrawer';\nimport { fn } from 'storybook/test';\nimport { MOCK_SUBSCRIPTIONS, MOCK_CHAINS, MOCK_NODES } from '@/app/mocks/fixtures';",
+      "stories": {
+        "subscriptions-subscriptiondeliverydrawer--rotate-token-two-mode-dialog": {
+          "id": "subscriptions-subscriptiondeliverydrawer--rotate-token-two-mode-dialog",
+          "name": "Rotate Token Two Mode Dialog",
+          "snippet": "const RotateTokenTwoModeDialog = () => (\n  <SubscriptionDeliveryDrawer\n    open\n    onOpenChange={fn()}\n    subscriptionId={SAMPLE_SUB.id}\n    initialSubscription={MOCK_SUBSCRIPTIONS[0]}\n    chains={MOCK_CHAINS}\n    nodes={MOCK_NODES}\n    onEditSubscription={fn()}\n  />\n);",
+          "template": [
+            "const RotateTokenTwoModeDialog = () => (\n  <SubscriptionDeliveryDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "subscriptionId",
+              "text": "\n    subscriptionId={SAMPLE_SUB.id}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "initialSubscription",
+              "text": "\n    initialSubscription={MOCK_SUBSCRIPTIONS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={MOCK_CHAINS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEditSubscription",
+              "text": "\n    onEditSubscription={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "subscriptionId",
+                "initialSubscription",
+                "chains",
+                "nodes",
+                "onEditSubscription"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_SUB` could not be resolved statically."
+        },
+        "subscriptions-subscriptiondeliverydrawer--rotate-token-two-mode-dialog-russian": {
+          "id": "subscriptions-subscriptiondeliverydrawer--rotate-token-two-mode-dialog-russian",
+          "name": "Rotate Token Two Mode Dialog Russian",
+          "snippet": "const RotateTokenTwoModeDialogRussian = () => (\n  <SubscriptionDeliveryDrawer\n    open\n    onOpenChange={fn()}\n    subscriptionId={SAMPLE_SUB.id}\n    initialSubscription={MOCK_SUBSCRIPTIONS[0]}\n    chains={MOCK_CHAINS}\n    nodes={MOCK_NODES}\n    onEditSubscription={fn()}\n  />\n);",
+          "template": [
+            "const RotateTokenTwoModeDialogRussian = () => (\n  <SubscriptionDeliveryDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "subscriptionId",
+              "text": "\n    subscriptionId={SAMPLE_SUB.id}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "initialSubscription",
+              "text": "\n    initialSubscription={MOCK_SUBSCRIPTIONS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={MOCK_CHAINS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "nodes",
+              "text": "\n    nodes={MOCK_NODES}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEditSubscription",
+              "text": "\n    onEditSubscription={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "subscriptionId",
+                "initialSubscription",
+                "chains",
+                "nodes",
+                "onEditSubscription"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `SAMPLE_SUB` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

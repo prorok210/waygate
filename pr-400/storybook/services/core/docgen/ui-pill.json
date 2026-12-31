@@ -1,0 +1,178 @@
+{
+  "components": {
+    "ui-pill": {
+      "id": "ui-pill",
+      "path": "./src/common/ui/Pill.stories.tsx",
+      "name": "Pill",
+      "description": "Crisp 6px chip container with soft borderless default, `leading-none`, and optical label trimming.",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "Pill",
+        "exportName": "Pill",
+        "filePath": "src/common/ui/Pill.tsx",
+        "props": {
+          "size": {
+            "name": "size",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "\"xs\" | \"sm\" | \"md\"",
+              "value": [
+                {
+                  "value": "\"xs\""
+                },
+                {
+                  "value": "\"sm\""
+                },
+                {
+                  "value": "\"md\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "'sm'"
+            },
+            "parent": {
+              "name": "PillProps",
+              "fileName": "src/common/ui/Pill.tsx"
+            },
+            "declarations": [
+              {
+                "name": "PillProps",
+                "fileName": "src/common/ui/Pill.tsx"
+              }
+            ]
+          },
+          "icon": {
+            "name": "icon",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "PillProps",
+              "fileName": "src/common/ui/Pill.tsx"
+            },
+            "declarations": [
+              {
+                "name": "PillProps",
+                "fileName": "src/common/ui/Pill.tsx"
+              }
+            ]
+          },
+          "truncate": {
+            "name": "truncate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "PillProps",
+              "fileName": "src/common/ui/Pill.tsx"
+            },
+            "declarations": [
+              {
+                "name": "PillProps",
+                "fileName": "src/common/ui/Pill.tsx"
+              }
+            ]
+          },
+          "children": {
+            "name": "children",
+            "required": true,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "PillProps",
+              "fileName": "src/common/ui/Pill.tsx"
+            },
+            "declarations": [
+              {
+                "name": "PillProps",
+                "fileName": "src/common/ui/Pill.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "size": {
+          "name": "size",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "\"xs\" | \"sm\" | \"md\"",
+            "name": "enum",
+            "value": [
+              "xs",
+              "sm",
+              "md"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"xs\" | \"sm\" | \"md\""
+            },
+            "defaultValue": {
+              "summary": "'sm'"
+            }
+          }
+        },
+        "icon": {
+          "name": "icon",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        },
+        "truncate": {
+          "name": "truncate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "children": {
+          "name": "children",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        }
+      }
+    }
+  }
+}

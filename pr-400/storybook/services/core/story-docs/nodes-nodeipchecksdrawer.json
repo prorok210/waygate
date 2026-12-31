@@ -1,0 +1,462 @@
+{
+  "components": {
+    "nodes-nodeipchecksdrawer": {
+      "id": "nodes-nodeipchecksdrawer",
+      "name": "NodeIpChecksDrawer",
+      "path": "./src/modules/nodes/ui/NodeIpChecksDrawer.stories.tsx",
+      "import": "import { NodeIpChecksDrawer } from './NodeIpChecksDrawer';\nimport { NodeIpDriftBanner } from './NodeIpDriftBanner';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "nodes-nodeipchecksdrawer--progressive-history-with-failure": {
+          "id": "nodes-nodeipchecksdrawer--progressive-history-with-failure",
+          "name": "Progressive History With Failure",
+          "snippet": "const ProgressiveHistoryWithFailure = () => (\n  <NodeIpChecksDrawer\n    open\n    onOpenChange={fn()}\n    node={detail1.node}\n    checks={Array.from({ length: 42 }, (_, idx) => {\n      const isV6 = idx % 2 === 1;\n      const failed = idx === 1;\n      return {\n        id: 500 + idx,\n        node_id: detail1.node.id,\n        node_name: detail1.node.name,\n        family: isV6 ? 'ipv6' : 'ipv4',\n        ip: isV6 ? '2001:db8::10' : '192.0.2.10',\n        port: 8443,\n        ok: !failed,\n        rtt_ms: failed ? 0 : isV6 ? 19 : 14,\n        detail: failed\n          ? 'dial tcp6 [2001:db8::10]:8443: connect: network is unreachable'\n          : 'TLS handshake verified',\n        checked_at: `2026-12-02T14:${String(59 - (idx % 60)).padStart(2, '0')}:00Z`,\n      };\n    })}\n    checksLoading={false}\n    latestIpv4Check={MANY_CHECKS[0]}\n    latestIpv6Check={MANY_CHECKS[1]}\n    runCheckPending={false}\n    applyDetectedPending={false}\n    canSyncDnsAfterApply={false}\n    syncDnsReadyAfterApply={false}\n    onRunCheck={fn()}\n    onApplyDetectedIp={fn()}\n  />\n);",
+          "template": [
+            "const ProgressiveHistoryWithFailure = () => (\n  <NodeIpChecksDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={detail1.node}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "checks",
+              "text": "\n    checks={Array.from({ length: 42 }, (_, idx) => {\n      const isV6 = idx % 2 === 1;\n      const failed = idx === 1;\n      return {\n        id: 500 + idx,\n        node_id: detail1.node.id,\n        node_name: detail1.node.name,\n        family: isV6 ? 'ipv6' : 'ipv4',\n        ip: isV6 ? '2001:db8::10' : '192.0.2.10',\n        port: 8443,\n        ok: !failed,\n        rtt_ms: failed ? 0 : isV6 ? 19 : 14,\n        detail: failed\n          ? 'dial tcp6 [2001:db8::10]:8443: connect: network is unreachable'\n          : 'TLS handshake verified',\n        checked_at: `2026-12-02T14:${String(59 - (idx % 60)).padStart(2, '0')}:00Z`,\n      };\n    })}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "checksLoading",
+              "text": "\n    checksLoading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "latestIpv4Check",
+              "text": "\n    latestIpv4Check={MANY_CHECKS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "latestIpv6Check",
+              "text": "\n    latestIpv6Check={MANY_CHECKS[1]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "runCheckPending",
+              "text": "\n    runCheckPending={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applyDetectedPending",
+              "text": "\n    applyDetectedPending={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canSyncDnsAfterApply",
+              "text": "\n    canSyncDnsAfterApply={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "syncDnsReadyAfterApply",
+              "text": "\n    syncDnsReadyAfterApply={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRunCheck",
+              "text": "\n    onRunCheck={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onApplyDetectedIp",
+              "text": "\n    onApplyDetectedIp={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "node",
+                "checks",
+                "checksLoading",
+                "latestIpv4Check",
+                "latestIpv6Check",
+                "runCheckPending",
+                "applyDetectedPending",
+                "canSyncDnsAfterApply",
+                "syncDnsReadyAfterApply",
+                "onRunCheck",
+                "onApplyDetectedIp"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `detail1`, `MANY_CHECKS` could not be resolved statically."
+        },
+        "nodes-nodeipchecksdrawer--with-drift-and-dns-sync": {
+          "id": "nodes-nodeipchecksdrawer--with-drift-and-dns-sync",
+          "name": "With Drift And Dns Sync",
+          "snippet": "const WithDriftAndDnsSync = () => (\n  <NodeIpChecksDrawer\n    open\n    onOpenChange={fn()}\n    node={detail3.node}\n    checks={MANY_CHECKS.slice(0, 4)}\n    checksLoading={false}\n    latestIpv4Check={MANY_CHECKS[0]}\n    latestIpv6Check={MANY_CHECKS[1]}\n    runCheckPending={false}\n    applyDetectedPending={false}\n    canSyncDnsAfterApply\n    syncDnsReadyAfterApply\n    onRunCheck={fn()}\n    onApplyDetectedIp={fn()}\n  />\n);",
+          "template": [
+            "const WithDriftAndDnsSync = () => (\n  <NodeIpChecksDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={detail3.node}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "checks",
+              "text": "\n    checks={MANY_CHECKS.slice(0, 4)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "checksLoading",
+              "text": "\n    checksLoading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "latestIpv4Check",
+              "text": "\n    latestIpv4Check={MANY_CHECKS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "latestIpv6Check",
+              "text": "\n    latestIpv6Check={MANY_CHECKS[1]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "runCheckPending",
+              "text": "\n    runCheckPending={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applyDetectedPending",
+              "text": "\n    applyDetectedPending={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canSyncDnsAfterApply",
+              "text": "\n    canSyncDnsAfterApply",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "syncDnsReadyAfterApply",
+              "text": "\n    syncDnsReadyAfterApply",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRunCheck",
+              "text": "\n    onRunCheck={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onApplyDetectedIp",
+              "text": "\n    onApplyDetectedIp={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "node",
+                "checks",
+                "checksLoading",
+                "latestIpv4Check",
+                "latestIpv6Check",
+                "runCheckPending",
+                "applyDetectedPending",
+                "canSyncDnsAfterApply",
+                "syncDnsReadyAfterApply",
+                "onRunCheck",
+                "onApplyDetectedIp"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `detail3`, `MANY_CHECKS` could not be resolved statically."
+        },
+        "nodes-nodeipchecksdrawer--empty-history": {
+          "id": "nodes-nodeipchecksdrawer--empty-history",
+          "name": "Empty History",
+          "snippet": "const EmptyHistory = () => (\n  <NodeIpChecksDrawer\n    open\n    onOpenChange={fn()}\n    node={detail1.node}\n    checks={[]}\n    checksLoading={false}\n    latestIpv4Check={null}\n    latestIpv6Check={null}\n    runCheckPending={false}\n    applyDetectedPending={false}\n    canSyncDnsAfterApply={false}\n    syncDnsReadyAfterApply={false}\n    onRunCheck={fn()}\n    onApplyDetectedIp={fn()}\n  />\n);",
+          "template": [
+            "const EmptyHistory = () => (\n  <NodeIpChecksDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={detail1.node}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "checks",
+              "text": "\n    checks={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "checksLoading",
+              "text": "\n    checksLoading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "latestIpv4Check",
+              "text": "\n    latestIpv4Check={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "latestIpv6Check",
+              "text": "\n    latestIpv6Check={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "runCheckPending",
+              "text": "\n    runCheckPending={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applyDetectedPending",
+              "text": "\n    applyDetectedPending={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canSyncDnsAfterApply",
+              "text": "\n    canSyncDnsAfterApply={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "syncDnsReadyAfterApply",
+              "text": "\n    syncDnsReadyAfterApply={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRunCheck",
+              "text": "\n    onRunCheck={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onApplyDetectedIp",
+              "text": "\n    onApplyDetectedIp={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "node",
+                "checks",
+                "checksLoading",
+                "latestIpv4Check",
+                "latestIpv6Check",
+                "runCheckPending",
+                "applyDetectedPending",
+                "canSyncDnsAfterApply",
+                "syncDnsReadyAfterApply",
+                "onRunCheck",
+                "onApplyDetectedIp"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `detail1` could not be resolved statically."
+        },
+        "nodes-nodeipchecksdrawer--drift-banner-standalone": {
+          "id": "nodes-nodeipchecksdrawer--drift-banner-standalone",
+          "name": "Drift Banner Standalone",
+          "snippet": "const DriftBannerStandalone = () => (\n  <NodeIpDriftBanner\n    node={detail3.node}\n    canSyncDnsAfterApply\n    syncDnsReadyAfterApply\n    onApplyDetectedIp={fn()}\n  />\n);",
+          "template": [
+            "const DriftBannerStandalone = () => (\n  <NodeIpDriftBanner\n    node={detail3.node}\n    canSyncDnsAfterApply\n    syncDnsReadyAfterApply\n    onApplyDetectedIp={fn()}\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `detail1`, `MANY_CHECKS` could not be resolved statically."
+        },
+        "nodes-nodeipchecksdrawer--russian-locale": {
+          "id": "nodes-nodeipchecksdrawer--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <NodeIpChecksDrawer\n    open\n    onOpenChange={fn()}\n    node={detail1.node}\n    checks={Array.from({ length: 42 }, (_, idx) => {\n      const isV6 = idx % 2 === 1;\n      const failed = idx === 1;\n      return {\n        id: 500 + idx,\n        node_id: detail1.node.id,\n        node_name: detail1.node.name,\n        family: isV6 ? 'ipv6' : 'ipv4',\n        ip: isV6 ? '2001:db8::10' : '192.0.2.10',\n        port: 8443,\n        ok: !failed,\n        rtt_ms: failed ? 0 : isV6 ? 19 : 14,\n        detail: failed\n          ? 'dial tcp6 [2001:db8::10]:8443: connect: network is unreachable'\n          : 'TLS handshake verified',\n        checked_at: `2026-12-02T14:${String(59 - (idx % 60)).padStart(2, '0')}:00Z`,\n      };\n    })}\n    checksLoading={false}\n    latestIpv4Check={MANY_CHECKS[0]}\n    latestIpv6Check={MANY_CHECKS[1]}\n    runCheckPending={false}\n    applyDetectedPending={false}\n    canSyncDnsAfterApply={false}\n    syncDnsReadyAfterApply={false}\n    onRunCheck={fn()}\n    onApplyDetectedIp={fn()}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <NodeIpChecksDrawer",
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": "\n    open",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenChange",
+              "text": "\n    onOpenChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "node",
+              "text": "\n    node={detail1.node}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "checks",
+              "text": "\n    checks={Array.from({ length: 42 }, (_, idx) => {\n      const isV6 = idx % 2 === 1;\n      const failed = idx === 1;\n      return {\n        id: 500 + idx,\n        node_id: detail1.node.id,\n        node_name: detail1.node.name,\n        family: isV6 ? 'ipv6' : 'ipv4',\n        ip: isV6 ? '2001:db8::10' : '192.0.2.10',\n        port: 8443,\n        ok: !failed,\n        rtt_ms: failed ? 0 : isV6 ? 19 : 14,\n        detail: failed\n          ? 'dial tcp6 [2001:db8::10]:8443: connect: network is unreachable'\n          : 'TLS handshake verified',\n        checked_at: `2026-12-02T14:${String(59 - (idx % 60)).padStart(2, '0')}:00Z`,\n      };\n    })}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "checksLoading",
+              "text": "\n    checksLoading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "latestIpv4Check",
+              "text": "\n    latestIpv4Check={MANY_CHECKS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "latestIpv6Check",
+              "text": "\n    latestIpv6Check={MANY_CHECKS[1]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "runCheckPending",
+              "text": "\n    runCheckPending={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "applyDetectedPending",
+              "text": "\n    applyDetectedPending={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canSyncDnsAfterApply",
+              "text": "\n    canSyncDnsAfterApply={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "syncDnsReadyAfterApply",
+              "text": "\n    syncDnsReadyAfterApply={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRunCheck",
+              "text": "\n    onRunCheck={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onApplyDetectedIp",
+              "text": "\n    onApplyDetectedIp={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "open",
+                "onOpenChange",
+                "node",
+                "checks",
+                "checksLoading",
+                "latestIpv4Check",
+                "latestIpv6Check",
+                "runCheckPending",
+                "applyDetectedPending",
+                "canSyncDnsAfterApply",
+                "syncDnsReadyAfterApply",
+                "onRunCheck",
+                "onApplyDetectedIp"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `detail1`, `MANY_CHECKS` could not be resolved statically."
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

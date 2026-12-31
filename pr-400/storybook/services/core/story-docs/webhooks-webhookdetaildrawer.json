@@ -1,0 +1,193 @@
+{
+  "components": {
+    "webhooks-webhookdetaildrawer": {
+      "id": "webhooks-webhookdetaildrawer",
+      "name": "WebhookDetailDrawer",
+      "path": "./src/modules/webhooks/ui/WebhookDetailDrawer.stories.tsx",
+      "import": "import { WebhookDetailDrawer } from './WebhookDetailDrawer';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "webhooks-webhookdetaildrawer--healthy": {
+          "id": "webhooks-webhookdetaildrawer--healthy",
+          "name": "Healthy",
+          "snippet": "const Healthy = () => (\n  <WebhookDetailDrawer\n    webhook={{\n      id: 3,\n      name: 'ops-pager',\n      url: 'https://hooks.example.com/waygate/ops',\n      events: ['node.offline', 'alert.fired', 'cluster.apply_failed'],\n      enabled: true,\n      timeout_seconds: 10,\n      last_status_code: 200,\n      last_error: '',\n      last_delivery_at: '2026-12-02T15:00:00Z',\n      created_at: '2026-11-20T10:00:00Z',\n      updated_at: '2026-12-02T15:00:00Z',\n    }}\n    onClose={fn()}\n    onTest={fn()}\n    onOpenDeliveries={fn()}\n    onRotateSecret={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const Healthy = () => (\n  <WebhookDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "webhook",
+              "text": "\n    webhook={{\n      id: 3,\n      name: 'ops-pager',\n      url: 'https://hooks.example.com/waygate/ops',\n      events: ['node.offline', 'alert.fired', 'cluster.apply_failed'],\n      enabled: true,\n      timeout_seconds: 10,\n      last_status_code: 200,\n      last_error: '',\n      last_delivery_at: '2026-12-02T15:00:00Z',\n      created_at: '2026-11-20T10:00:00Z',\n      updated_at: '2026-12-02T15:00:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTest",
+              "text": "\n    onTest={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenDeliveries",
+              "text": "\n    onOpenDeliveries={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRotateSecret",
+              "text": "\n    onRotateSecret={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "webhook",
+                "onClose",
+                "onTest",
+                "onOpenDeliveries",
+                "onRotateSecret",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "webhooks-webhookdetaildrawer--never-delivered-error": {
+          "id": "webhooks-webhookdetaildrawer--never-delivered-error",
+          "name": "Never Delivered Error",
+          "snippet": "const NeverDeliveredError = () => (\n  <WebhookDetailDrawer\n    webhook={{\n      id: 3,\n      name: 'ops-pager',\n      url: 'https://hooks.example.com/waygate/ops',\n      events: ['node.offline', 'alert.fired', 'cluster.apply_failed'],\n      enabled: false,\n      timeout_seconds: 10,\n      last_status_code: null,\n      last_error: 'context deadline exceeded (10s)',\n      last_delivery_at: null,\n      created_at: '2026-11-20T10:00:00Z',\n      updated_at: '2026-12-02T15:00:00Z',\n    }}\n    onClose={fn()}\n    onTest={fn()}\n    onOpenDeliveries={fn()}\n    onRotateSecret={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const NeverDeliveredError = () => (\n  <WebhookDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "webhook",
+              "text": "\n    webhook={{\n      id: 3,\n      name: 'ops-pager',\n      url: 'https://hooks.example.com/waygate/ops',\n      events: ['node.offline', 'alert.fired', 'cluster.apply_failed'],\n      enabled: false,\n      timeout_seconds: 10,\n      last_status_code: null,\n      last_error: 'context deadline exceeded (10s)',\n      last_delivery_at: null,\n      created_at: '2026-11-20T10:00:00Z',\n      updated_at: '2026-12-02T15:00:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTest",
+              "text": "\n    onTest={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenDeliveries",
+              "text": "\n    onOpenDeliveries={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRotateSecret",
+              "text": "\n    onRotateSecret={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "webhook",
+                "onClose",
+                "onTest",
+                "onOpenDeliveries",
+                "onRotateSecret",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "webhooks-webhookdetaildrawer--russian-locale": {
+          "id": "webhooks-webhookdetaildrawer--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <WebhookDetailDrawer\n    webhook={{\n      id: 3,\n      name: 'ops-pager',\n      url: 'https://hooks.example.com/waygate/ops',\n      events: ['node.offline', 'alert.fired', 'cluster.apply_failed'],\n      enabled: true,\n      timeout_seconds: 10,\n      last_status_code: 200,\n      last_error: '',\n      last_delivery_at: '2026-12-02T15:00:00Z',\n      created_at: '2026-11-20T10:00:00Z',\n      updated_at: '2026-12-02T15:00:00Z',\n    }}\n    onClose={fn()}\n    onTest={fn()}\n    onOpenDeliveries={fn()}\n    onRotateSecret={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <WebhookDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "webhook",
+              "text": "\n    webhook={{\n      id: 3,\n      name: 'ops-pager',\n      url: 'https://hooks.example.com/waygate/ops',\n      events: ['node.offline', 'alert.fired', 'cluster.apply_failed'],\n      enabled: true,\n      timeout_seconds: 10,\n      last_status_code: 200,\n      last_error: '',\n      last_delivery_at: '2026-12-02T15:00:00Z',\n      created_at: '2026-11-20T10:00:00Z',\n      updated_at: '2026-12-02T15:00:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onTest",
+              "text": "\n    onTest={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onOpenDeliveries",
+              "text": "\n    onOpenDeliveries={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRotateSecret",
+              "text": "\n    onRotateSecret={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "webhook",
+                "onClose",
+                "onTest",
+                "onOpenDeliveries",
+                "onRotateSecret",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

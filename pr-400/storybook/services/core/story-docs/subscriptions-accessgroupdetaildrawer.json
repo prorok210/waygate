@@ -1,0 +1,172 @@
+{
+  "components": {
+    "subscriptions-accessgroupdetaildrawer": {
+      "id": "subscriptions-accessgroupdetaildrawer",
+      "name": "AccessGroupDetailDrawer",
+      "path": "./src/modules/subscriptions/ui/AccessGroupDetailDrawer.stories.tsx",
+      "import": "import { AccessGroupDetailDrawer } from './AccessGroupDetailDrawer';\nimport { MOCK_CHAINS } from '@/app/mocks/fixtures';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "subscriptions-accessgroupdetaildrawer--default": {
+          "id": "subscriptions-accessgroupdetaildrawer--default",
+          "name": "Default",
+          "snippet": "const Default = () => (\n  <AccessGroupDetailDrawer\n    group={{\n      id: 1,\n      name: 'eu-standard',\n      description: 'Standard European multi-hop access pool',\n      default_traffic_limit_bytes: 214_748_364_800,\n      default_reset_strategy: 'month',\n      chain_ids: [MOCK_CHAINS[0]!.id, MOCK_CHAINS[1]!.id],\n      subscription_count: 4,\n      created_at: '2026-11-10T09:00:00Z',\n      updated_at: '2026-12-01T18:30:00Z',\n    }}\n    chains={MOCK_CHAINS}\n    canMutate\n    onClose={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const Default = () => (\n  <AccessGroupDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "group",
+              "text": "\n    group={{\n      id: 1,\n      name: 'eu-standard',\n      description: 'Standard European multi-hop access pool',\n      default_traffic_limit_bytes: 214_748_364_800,\n      default_reset_strategy: 'month',\n      chain_ids: [MOCK_CHAINS[0]!.id, MOCK_CHAINS[1]!.id],\n      subscription_count: 4,\n      created_at: '2026-11-10T09:00:00Z',\n      updated_at: '2026-12-01T18:30:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={MOCK_CHAINS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "group",
+                "chains",
+                "canMutate",
+                "onClose",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "subscriptions-accessgroupdetaildrawer--unlimited-empty-viewer": {
+          "id": "subscriptions-accessgroupdetaildrawer--unlimited-empty-viewer",
+          "name": "Unlimited Empty Viewer",
+          "snippet": "const UnlimitedEmptyViewer = () => (\n  <AccessGroupDetailDrawer\n    group={{\n      id: 1,\n      name: 'eu-standard',\n      description: 'Standard European multi-hop access pool',\n      default_traffic_limit_bytes: 0,\n      default_reset_strategy: 'none',\n      chain_ids: [],\n      subscription_count: 0,\n      created_at: '2026-11-10T09:00:00Z',\n      updated_at: '2026-12-01T18:30:00Z',\n    }}\n    chains={MOCK_CHAINS}\n    canMutate={false}\n    onClose={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const UnlimitedEmptyViewer = () => (\n  <AccessGroupDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "group",
+              "text": "\n    group={{\n      id: 1,\n      name: 'eu-standard',\n      description: 'Standard European multi-hop access pool',\n      default_traffic_limit_bytes: 0,\n      default_reset_strategy: 'none',\n      chain_ids: [],\n      subscription_count: 0,\n      created_at: '2026-11-10T09:00:00Z',\n      updated_at: '2026-12-01T18:30:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={MOCK_CHAINS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "group",
+                "chains",
+                "canMutate",
+                "onClose",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "subscriptions-accessgroupdetaildrawer--russian-locale": {
+          "id": "subscriptions-accessgroupdetaildrawer--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <AccessGroupDetailDrawer\n    group={{\n      id: 1,\n      name: 'eu-standard',\n      description: 'Standard European multi-hop access pool',\n      default_traffic_limit_bytes: 214_748_364_800,\n      default_reset_strategy: 'month',\n      chain_ids: [MOCK_CHAINS[0]!.id, MOCK_CHAINS[1]!.id],\n      subscription_count: 4,\n      created_at: '2026-11-10T09:00:00Z',\n      updated_at: '2026-12-01T18:30:00Z',\n    }}\n    chains={MOCK_CHAINS}\n    canMutate\n    onClose={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <AccessGroupDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "group",
+              "text": "\n    group={{\n      id: 1,\n      name: 'eu-standard',\n      description: 'Standard European multi-hop access pool',\n      default_traffic_limit_bytes: 214_748_364_800,\n      default_reset_strategy: 'month',\n      chain_ids: [MOCK_CHAINS[0]!.id, MOCK_CHAINS[1]!.id],\n      subscription_count: 4,\n      created_at: '2026-11-10T09:00:00Z',\n      updated_at: '2026-12-01T18:30:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "chains",
+              "text": "\n    chains={MOCK_CHAINS}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "group",
+                "chains",
+                "canMutate",
+                "onClose",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

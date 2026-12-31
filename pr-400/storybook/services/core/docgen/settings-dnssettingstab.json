@@ -1,0 +1,17 @@
+{
+  "components": {
+    "settings-dnssettingstab": {
+      "id": "settings-dnssettingstab",
+      "path": "./src/modules/settings/ui/DnsSettingsTab.stories.tsx",
+      "name": "DnsSettingsTab",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "DnsSettingsTab",
+        "exportName": "DnsSettingsTab",
+        "filePath": "src/modules/settings/ui/DnsSettingsTab.tsx",
+        "props": {}
+      },
+      "argTypes": {}
+    }
+  }
+}

@@ -1,0 +1,281 @@
+{
+  "components": {
+    "mirrors-mirrordetaildrawer": {
+      "id": "mirrors-mirrordetaildrawer",
+      "name": "MirrorDetailDrawer",
+      "path": "./src/modules/mirrors/ui/MirrorDetailDrawer.stories.tsx",
+      "import": "import { MirrorDetailDrawer } from './MirrorDetailDrawer';\nimport { MOCK_MIRRORS } from '@/app/mocks/fixturesMirrors';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "mirrors-mirrordetaildrawer--active-mirror": {
+          "id": "mirrors-mirrordetaildrawer--active-mirror",
+          "name": "Active Mirror",
+          "snippet": "const ActiveMirror = () => (\n  <MirrorDetailDrawer\n    mirror={MOCK_MIRRORS[0]}\n    canMutate\n    onClose={fn()}\n    onCheck={fn()}\n    onRenew={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const ActiveMirror = () => (\n  <MirrorDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "mirror",
+              "text": "\n    mirror={MOCK_MIRRORS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCheck",
+              "text": "\n    onCheck={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRenew",
+              "text": "\n    onRenew={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onToggleEnabled",
+              "text": "\n    onToggleEnabled={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "mirror",
+                "canMutate",
+                "onClose",
+                "onCheck",
+                "onRenew",
+                "onToggleEnabled",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "mirrors-mirrordetaildrawer--degraded-acme": {
+          "id": "mirrors-mirrordetaildrawer--degraded-acme",
+          "name": "Degraded Acme",
+          "snippet": "const DegradedAcme = () => (\n  <MirrorDetailDrawer\n    mirror={MOCK_MIRRORS[1]}\n    canMutate\n    onClose={fn()}\n    onCheck={fn()}\n    onRenew={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const DegradedAcme = () => (\n  <MirrorDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "mirror",
+              "text": "\n    mirror={MOCK_MIRRORS[1]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCheck",
+              "text": "\n    onCheck={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRenew",
+              "text": "\n    onRenew={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onToggleEnabled",
+              "text": "\n    onToggleEnabled={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "mirror",
+                "canMutate",
+                "onClose",
+                "onCheck",
+                "onRenew",
+                "onToggleEnabled",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "mirrors-mirrordetaildrawer--viewer-read-only": {
+          "id": "mirrors-mirrordetaildrawer--viewer-read-only",
+          "name": "Viewer Read Only",
+          "snippet": "const ViewerReadOnly = () => (\n  <MirrorDetailDrawer\n    mirror={MOCK_MIRRORS[0]}\n    canMutate={false}\n    onClose={fn()}\n    onCheck={fn()}\n    onRenew={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const ViewerReadOnly = () => (\n  <MirrorDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "mirror",
+              "text": "\n    mirror={MOCK_MIRRORS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCheck",
+              "text": "\n    onCheck={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRenew",
+              "text": "\n    onRenew={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onToggleEnabled",
+              "text": "\n    onToggleEnabled={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "mirror",
+                "canMutate",
+                "onClose",
+                "onCheck",
+                "onRenew",
+                "onToggleEnabled",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "mirrors-mirrordetaildrawer--russian-locale": {
+          "id": "mirrors-mirrordetaildrawer--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <MirrorDetailDrawer\n    mirror={MOCK_MIRRORS[0]}\n    canMutate\n    onClose={fn()}\n    onCheck={fn()}\n    onRenew={fn()}\n    onToggleEnabled={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <MirrorDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "mirror",
+              "text": "\n    mirror={MOCK_MIRRORS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onCheck",
+              "text": "\n    onCheck={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRenew",
+              "text": "\n    onRenew={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onToggleEnabled",
+              "text": "\n    onToggleEnabled={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "mirror",
+                "canMutate",
+                "onClose",
+                "onCheck",
+                "onRenew",
+                "onToggleEnabled",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

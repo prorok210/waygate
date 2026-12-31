@@ -1,0 +1,297 @@
+{
+  "components": {
+    "gateways-gatewaydetaildrawer": {
+      "id": "gateways-gatewaydetaildrawer",
+      "path": "./src/modules/gateways/ui/GatewayDetailDrawer.stories.tsx",
+      "name": "GatewayDetailDrawer",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "GatewayDetailDrawer",
+        "exportName": "GatewayDetailDrawer",
+        "filePath": "src/modules/gateways/ui/GatewayDetailDrawer.tsx",
+        "props": {
+          "gateway": {
+            "name": "gateway",
+            "required": true,
+            "type": {
+              "name": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; } | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewayDetailDrawerProps",
+              "fileName": "src/modules/gateways/ui/GatewayDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewayDetailDrawerProps",
+                "fileName": "src/modules/gateways/ui/GatewayDetailDrawer.tsx"
+              }
+            ]
+          },
+          "linkedChains": {
+            "name": "linkedChains",
+            "required": true,
+            "type": {
+              "name": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; }[]",
+              "element": {
+                "name": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewayDetailDrawerProps",
+              "fileName": "src/modules/gateways/ui/GatewayDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewayDetailDrawerProps",
+                "fileName": "src/modules/gateways/ui/GatewayDetailDrawer.tsx"
+              }
+            ]
+          },
+          "isProbing": {
+            "name": "isProbing",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "GatewayDetailDrawerProps",
+              "fileName": "src/modules/gateways/ui/GatewayDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewayDetailDrawerProps",
+                "fileName": "src/modules/gateways/ui/GatewayDetailDrawer.tsx"
+              }
+            ]
+          },
+          "probeError": {
+            "name": "probeError",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewayDetailDrawerProps",
+              "fileName": "src/modules/gateways/ui/GatewayDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewayDetailDrawerProps",
+                "fileName": "src/modules/gateways/ui/GatewayDetailDrawer.tsx"
+              }
+            ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "GatewayDetailDrawerProps",
+              "fileName": "src/modules/gateways/ui/GatewayDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewayDetailDrawerProps",
+                "fileName": "src/modules/gateways/ui/GatewayDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onClose": {
+            "name": "onClose",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewayDetailDrawerProps",
+              "fileName": "src/modules/gateways/ui/GatewayDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewayDetailDrawerProps",
+                "fileName": "src/modules/gateways/ui/GatewayDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onProbe": {
+            "name": "onProbe",
+            "required": false,
+            "type": {
+              "name": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewayDetailDrawerProps",
+              "fileName": "src/modules/gateways/ui/GatewayDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewayDetailDrawerProps",
+                "fileName": "src/modules/gateways/ui/GatewayDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onEdit": {
+            "name": "onEdit",
+            "required": false,
+            "type": {
+              "name": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "GatewayDetailDrawerProps",
+              "fileName": "src/modules/gateways/ui/GatewayDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "GatewayDetailDrawerProps",
+                "fileName": "src/modules/gateways/ui/GatewayDetailDrawer.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "gateway": {
+          "name": "gateway",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; } | null"
+          },
+          "table": {
+            "type": {
+              "summary": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; } | null"
+            }
+          }
+        },
+        "linkedChains": {
+          "name": "linkedChains",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { client_inbound_tag?: string | undefined; created_at: string; egress_mode: \"direct\" | \"gateway\" | \"blackhole\"; enabled: boolean; entry_port: number; gateway_id: number | null; hops: { ...; }[]; ... 8 more ...; updated_at: string; }[]"
+            }
+          }
+        },
+        "isProbing": {
+          "name": "isProbing",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "probeError": {
+          "name": "probeError",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
+            }
+          }
+        },
+        "onClose": {
+          "name": "onClose",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onProbe": {
+          "name": "onProbe",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+            }
+          }
+        },
+        "onEdit": {
+          "name": "onEdit",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(gw: { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }) => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}

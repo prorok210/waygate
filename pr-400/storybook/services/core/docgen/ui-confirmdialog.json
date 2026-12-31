@@ -1,0 +1,500 @@
+{
+  "components": {
+    "ui-confirmdialog": {
+      "id": "ui-confirmdialog",
+      "path": "./src/common/ui/ConfirmDialog.stories.tsx",
+      "name": "ConfirmDialog",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "ConfirmDialog",
+        "exportName": "ConfirmDialog",
+        "filePath": "src/common/ui/index.ts",
+        "props": {
+          "open": {
+            "name": "open",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ConfirmDialogProps",
+              "fileName": "src/common/ui/ConfirmDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ConfirmDialogProps",
+                "fileName": "src/common/ui/ConfirmDialog.tsx"
+              }
+            ]
+          },
+          "onOpenChange": {
+            "name": "onOpenChange",
+            "required": true,
+            "type": {
+              "name": "(open: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ConfirmDialogProps",
+              "fileName": "src/common/ui/ConfirmDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ConfirmDialogProps",
+                "fileName": "src/common/ui/ConfirmDialog.tsx"
+              }
+            ]
+          },
+          "variant": {
+            "name": "variant",
+            "required": true,
+            "type": {
+              "name": "enum",
+              "raw": "\"destructive\" | \"conflict-409\" | \"step-up\" | \"recovery-codes\"",
+              "value": [
+                {
+                  "value": "\"destructive\""
+                },
+                {
+                  "value": "\"conflict-409\""
+                },
+                {
+                  "value": "\"step-up\""
+                },
+                {
+                  "value": "\"recovery-codes\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ConfirmDialogProps",
+              "fileName": "src/common/ui/ConfirmDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ConfirmDialogProps",
+                "fileName": "src/common/ui/ConfirmDialog.tsx"
+              }
+            ]
+          },
+          "title": {
+            "name": "title",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ConfirmDialogProps",
+              "fileName": "src/common/ui/ConfirmDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ConfirmDialogProps",
+                "fileName": "src/common/ui/ConfirmDialog.tsx"
+              }
+            ]
+          },
+          "description": {
+            "name": "description",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ConfirmDialogProps",
+              "fileName": "src/common/ui/ConfirmDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ConfirmDialogProps",
+                "fileName": "src/common/ui/ConfirmDialog.tsx"
+              }
+            ]
+          },
+          "confirmLabel": {
+            "name": "confirmLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ConfirmDialogProps",
+              "fileName": "src/common/ui/ConfirmDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ConfirmDialogProps",
+                "fileName": "src/common/ui/ConfirmDialog.tsx"
+              }
+            ]
+          },
+          "cancelLabel": {
+            "name": "cancelLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ConfirmDialogProps",
+              "fileName": "src/common/ui/ConfirmDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ConfirmDialogProps",
+                "fileName": "src/common/ui/ConfirmDialog.tsx"
+              }
+            ]
+          },
+          "closeLabel": {
+            "name": "closeLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ConfirmDialogProps",
+              "fileName": "src/common/ui/ConfirmDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ConfirmDialogProps",
+                "fileName": "src/common/ui/ConfirmDialog.tsx"
+              }
+            ]
+          },
+          "blockingItemsHeading": {
+            "name": "blockingItemsHeading",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ConfirmDialogProps",
+              "fileName": "src/common/ui/ConfirmDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ConfirmDialogProps",
+                "fileName": "src/common/ui/ConfirmDialog.tsx"
+              }
+            ]
+          },
+          "onConfirm": {
+            "name": "onConfirm",
+            "required": false,
+            "type": {
+              "name": "() => void | Promise<void>"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ConfirmDialogProps",
+              "fileName": "src/common/ui/ConfirmDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ConfirmDialogProps",
+                "fileName": "src/common/ui/ConfirmDialog.tsx"
+              }
+            ]
+          },
+          "loading": {
+            "name": "loading",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ConfirmDialogProps",
+              "fileName": "src/common/ui/ConfirmDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ConfirmDialogProps",
+                "fileName": "src/common/ui/ConfirmDialog.tsx"
+              }
+            ]
+          },
+          "blockingItems": {
+            "name": "blockingItems",
+            "required": false,
+            "type": {
+              "name": "BlockingItemLink[]",
+              "element": {
+                "name": "BlockingItemLink"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ConfirmDialogProps",
+              "fileName": "src/common/ui/ConfirmDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ConfirmDialogProps",
+                "fileName": "src/common/ui/ConfirmDialog.tsx"
+              }
+            ]
+          },
+          "requireAckCheckbox": {
+            "name": "requireAckCheckbox",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ConfirmDialogProps",
+              "fileName": "src/common/ui/ConfirmDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ConfirmDialogProps",
+                "fileName": "src/common/ui/ConfirmDialog.tsx"
+              }
+            ]
+          },
+          "children": {
+            "name": "children",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ConfirmDialogProps",
+              "fileName": "src/common/ui/ConfirmDialog.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ConfirmDialogProps",
+                "fileName": "src/common/ui/ConfirmDialog.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "open": {
+          "name": "open",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onOpenChange": {
+          "name": "onOpenChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(open: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(open: boolean) => void"
+            }
+          }
+        },
+        "variant": {
+          "name": "variant",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "\"destructive\" | \"conflict-409\" | \"step-up\" | \"recovery-codes\"",
+            "name": "enum",
+            "value": [
+              "destructive",
+              "conflict-409",
+              "step-up",
+              "recovery-codes"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"destructive\" | \"conflict-409\" | \"step-up\" | \"recovery-codes\""
+            }
+          }
+        },
+        "title": {
+          "name": "title",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "description": {
+          "name": "description",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "confirmLabel": {
+          "name": "confirmLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "cancelLabel": {
+          "name": "cancelLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "closeLabel": {
+          "name": "closeLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "blockingItemsHeading": {
+          "name": "blockingItemsHeading",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "onConfirm": {
+          "name": "onConfirm",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void | Promise<void>"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void | Promise<void>"
+            }
+          }
+        },
+        "loading": {
+          "name": "loading",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "blockingItems": {
+          "name": "blockingItems",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "BlockingItemLink[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "BlockingItemLink"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "BlockingItemLink[]"
+            }
+          }
+        },
+        "requireAckCheckbox": {
+          "name": "requireAckCheckbox",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "children": {
+          "name": "children",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        }
+      }
+    }
+  }
+}

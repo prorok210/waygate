@@ -1,0 +1,295 @@
+{
+  "components": {
+    "alerts-alertruledetaildrawer": {
+      "id": "alerts-alertruledetaildrawer",
+      "path": "./src/modules/alerts/ui/AlertRuleDetailDrawer.stories.tsx",
+      "name": "AlertRuleDetailDrawer",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "AlertRuleDetailDrawer",
+        "exportName": "AlertRuleDetailDrawer",
+        "filePath": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx",
+        "props": {
+          "rule": {
+            "name": "rule",
+            "required": true,
+            "type": {
+              "name": "{ builtin_key: string | null; duration_sec: number; enabled: boolean; id: number; is_builtin: boolean; metric: \"cpu_pct\" | \"mem_used_pct\" | \"net_rx_bps\" | \"net_tx_bps\" | \"disk_used_pct\" | ... 8 more ... | \"mirror_cert_expiry_days\"; ... 4 more ...; threshold: number; } | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AlertRuleDetailDrawerProps",
+              "fileName": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AlertRuleDetailDrawerProps",
+                "fileName": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx"
+              }
+            ]
+          },
+          "toggling": {
+            "name": "toggling",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "AlertRuleDetailDrawerProps",
+              "fileName": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AlertRuleDetailDrawerProps",
+                "fileName": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx"
+              }
+            ]
+          },
+          "clearingMute": {
+            "name": "clearingMute",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "AlertRuleDetailDrawerProps",
+              "fileName": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AlertRuleDetailDrawerProps",
+                "fileName": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx"
+              }
+            ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "AlertRuleDetailDrawerProps",
+              "fileName": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AlertRuleDetailDrawerProps",
+                "fileName": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onClose": {
+            "name": "onClose",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AlertRuleDetailDrawerProps",
+              "fileName": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AlertRuleDetailDrawerProps",
+                "fileName": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onToggle": {
+            "name": "onToggle",
+            "required": false,
+            "type": {
+              "name": "(rule: { builtin_key: string | null; duration_sec: number; enabled: boolean; id: number; is_builtin: boolean; metric: \"cpu_pct\" | \"mem_used_pct\" | \"net_rx_bps\" | \"net_tx_bps\" | \"disk_used_pct\" | ... 8 more ... | \"mirror_cert_expiry_days\"; ... 4 more ...; threshold: number; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AlertRuleDetailDrawerProps",
+              "fileName": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AlertRuleDetailDrawerProps",
+                "fileName": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onClearMute": {
+            "name": "onClearMute",
+            "required": false,
+            "type": {
+              "name": "(rule: { builtin_key: string | null; duration_sec: number; enabled: boolean; id: number; is_builtin: boolean; metric: \"cpu_pct\" | \"mem_used_pct\" | \"net_rx_bps\" | \"net_tx_bps\" | \"disk_used_pct\" | ... 8 more ... | \"mirror_cert_expiry_days\"; ... 4 more ...; threshold: number; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AlertRuleDetailDrawerProps",
+              "fileName": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AlertRuleDetailDrawerProps",
+                "fileName": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onEdit": {
+            "name": "onEdit",
+            "required": false,
+            "type": {
+              "name": "(rule: { builtin_key: string | null; duration_sec: number; enabled: boolean; id: number; is_builtin: boolean; metric: \"cpu_pct\" | \"mem_used_pct\" | \"net_rx_bps\" | \"net_tx_bps\" | \"disk_used_pct\" | ... 8 more ... | \"mirror_cert_expiry_days\"; ... 4 more ...; threshold: number; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AlertRuleDetailDrawerProps",
+              "fileName": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AlertRuleDetailDrawerProps",
+                "fileName": "src/modules/alerts/ui/AlertRuleDetailDrawer.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "rule": {
+          "name": "rule",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ builtin_key: string | null; duration_sec: number; enabled: boolean; id: number; is_builtin: boolean; metric: \"cpu_pct\" | \"mem_used_pct\" | \"net_rx_bps\" | \"net_tx_bps\" | \"disk_used_pct\" | ... 8 more ... | \"mirror_cert_expiry_days\"; ... 4 more ...; threshold: number; } | null"
+          },
+          "table": {
+            "type": {
+              "summary": "{ builtin_key: string | null; duration_sec: number; enabled: boolean; id: number; is_builtin: boolean; metric: \"cpu_pct\" | \"mem_used_pct\" | \"net_rx_bps\" | \"net_tx_bps\" | \"disk_used_pct\" | ... 8 more ... | \"mirror_cert_expiry_days\"; ... 4 more ...; threshold: number; } | null"
+            }
+          }
+        },
+        "toggling": {
+          "name": "toggling",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "clearingMute": {
+          "name": "clearingMute",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
+            }
+          }
+        },
+        "onClose": {
+          "name": "onClose",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onToggle": {
+          "name": "onToggle",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(rule: { builtin_key: string | null; duration_sec: number; enabled: boolean; id: number; is_builtin: boolean; metric: \"cpu_pct\" | \"mem_used_pct\" | \"net_rx_bps\" | \"net_tx_bps\" | \"disk_used_pct\" | ... 8 more ... | \"mirror_cert_expiry_days\"; ... 4 more ...; threshold: number; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(rule: { builtin_key: string | null; duration_sec: number; enabled: boolean; id: number; is_builtin: boolean; metric: \"cpu_pct\" | \"mem_used_pct\" | \"net_rx_bps\" | \"net_tx_bps\" | \"disk_used_pct\" | ... 8 more ... | \"mirror_cert_expiry_days\"; ... 4 more ...; threshold: number; }) => void"
+            }
+          }
+        },
+        "onClearMute": {
+          "name": "onClearMute",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(rule: { builtin_key: string | null; duration_sec: number; enabled: boolean; id: number; is_builtin: boolean; metric: \"cpu_pct\" | \"mem_used_pct\" | \"net_rx_bps\" | \"net_tx_bps\" | \"disk_used_pct\" | ... 8 more ... | \"mirror_cert_expiry_days\"; ... 4 more ...; threshold: number; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(rule: { builtin_key: string | null; duration_sec: number; enabled: boolean; id: number; is_builtin: boolean; metric: \"cpu_pct\" | \"mem_used_pct\" | \"net_rx_bps\" | \"net_tx_bps\" | \"disk_used_pct\" | ... 8 more ... | \"mirror_cert_expiry_days\"; ... 4 more ...; threshold: number; }) => void"
+            }
+          }
+        },
+        "onEdit": {
+          "name": "onEdit",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(rule: { builtin_key: string | null; duration_sec: number; enabled: boolean; id: number; is_builtin: boolean; metric: \"cpu_pct\" | \"mem_used_pct\" | \"net_rx_bps\" | \"net_tx_bps\" | \"disk_used_pct\" | ... 8 more ... | \"mirror_cert_expiry_days\"; ... 4 more ...; threshold: number; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(rule: { builtin_key: string | null; duration_sec: number; enabled: boolean; id: number; is_builtin: boolean; metric: \"cpu_pct\" | \"mem_used_pct\" | \"net_rx_bps\" | \"net_tx_bps\" | \"disk_used_pct\" | ... 8 more ... | \"mirror_cert_expiry_days\"; ... 4 more ...; threshold: number; }) => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}
