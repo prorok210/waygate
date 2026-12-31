@@ -1,7 +1,14 @@
 import type { Schemas } from '@/api/types';
 import { formatBytes } from '@/common/format';
 import { formatApiError } from '@/common/formatApiError';
-import { DataTable, InlineAlertBanner, ProportionalBar, Skeleton, StatusBadge } from '@/common/ui';
+import {
+  CopyableValue,
+  DataTable,
+  InlineAlertBanner,
+  ProportionalBar,
+  Skeleton,
+  StatusBadge,
+} from '@/common/ui';
 import type { DataTableColumn } from '@/common/ui';
 import { useDataTableLabels, useI18n } from '@/i18n';
 
@@ -93,11 +100,9 @@ export function NodeHostTablesSection({
           return <span className="type-mono-sm text-fg-muted">—</span>;
         }
         return (
-          <div className="flex flex-col gap-0.5">
+          <div className="flex flex-col items-start gap-0.5">
             {addrs.map((addr) => (
-              <span key={addr} translate="no" className="type-mono-sm text-fg-secondary">
-                {addr}
-              </span>
+              <CopyableValue key={addr} value={addr} className="text-fg-secondary" />
             ))}
           </div>
         );
@@ -198,9 +203,15 @@ export function NodeHostTablesSection({
                       {t('nodes.host.colMtu')} {iface.mtu}
                     </span>
                   </div>
-                  <span translate="no" className="type-mono-sm break-all text-fg-secondary">
-                    {addrs.length > 0 ? addrs.join(', ') : '—'}
-                  </span>
+                  {addrs.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                      {addrs.map((addr) => (
+                        <CopyableValue key={addr} value={addr} className="text-fg-secondary" />
+                      ))}
+                    </div>
+                  ) : (
+                    <span className="type-mono-sm text-fg-muted">—</span>
+                  )}
                 </div>
               );
             }}

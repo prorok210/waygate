@@ -115,7 +115,7 @@ describe('NodeIPAndProvidersTab', () => {
     expect(await screen.findByText('IP health check completed')).toBeInTheDocument();
   });
 
-  it('renders Host IP in-sync badge with host_interface metadata when detected IPs match configured IPs', () => {
+  it('renders clean in-sync IP cards with host_interface metadata and omits redundant in-sync clutter badges', () => {
     const detail = makeNodeDetail({
       node: makeNode({
         public_ipv4: '198.51.100.11',
@@ -132,9 +132,12 @@ describe('NodeIPAndProvidersTab', () => {
     const { wrapper } = renderWithProviders(<NodeIPAndProvidersTab detail={detail} />);
     render(wrapper);
 
-    expect(screen.getByText('Host IP in sync')).toBeInTheDocument();
     expect(screen.getByText(/Detected via Host interface/i)).toBeInTheDocument();
-    expect(screen.getAllByText('Matches')).toHaveLength(2);
+    expect(screen.getByTestId('node-ip-card-ipv4')).toHaveTextContent('198.51.100.11');
+    expect(screen.getByTestId('node-ip-card-ipv6')).toHaveTextContent('2001:db8::11');
+    expect(screen.queryByText('Host IP in sync')).not.toBeInTheDocument();
+    expect(screen.queryByText('Host IP drifted')).not.toBeInTheDocument();
+    expect(screen.queryByText('Not detected yet')).not.toBeInTheDocument();
     expect(screen.queryByTestId('host-ip-drift-banner')).not.toBeInTheDocument();
   });
 

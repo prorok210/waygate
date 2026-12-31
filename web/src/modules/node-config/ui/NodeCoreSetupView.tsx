@@ -26,6 +26,7 @@ export interface NodeCoreSetupViewProps {
   onOpenSingboxInstall?: () => void;
   onRefreshNode?: () => void;
   refreshingNode?: boolean;
+  hideHeading?: boolean;
   canMutate?: boolean;
 }
 
@@ -37,6 +38,7 @@ export function NodeCoreSetupView({
   onOpenSingboxInstall,
   onRefreshNode,
   refreshingNode = false,
+  hideHeading = false,
   canMutate = true,
 }: NodeCoreSetupViewProps) {
   const { t } = useI18n();
@@ -99,15 +101,18 @@ export function NodeCoreSetupView({
   return (
     <section
       data-testid="node-core-setup-view"
-      aria-labelledby="core-setup-heading"
+      aria-label={hideHeading ? t('nodes.coreSetup.title') : undefined}
+      aria-labelledby={hideHeading ? undefined : 'core-setup-heading'}
       className="flex flex-col gap-5"
     >
-      <div className="flex flex-col gap-1">
-        <h2 id="core-setup-heading" className="type-display text-fg">
-          {t('nodes.coreSetup.title')}
-        </h2>
-        <p className="type-meta max-w-2xl text-fg-secondary">{t('nodes.coreSetup.subtitle')}</p>
-      </div>
+      {!hideHeading ? (
+        <div className="flex flex-col gap-1">
+          <h2 id="core-setup-heading" className="type-display text-fg">
+            {t('nodes.coreSetup.title')}
+          </h2>
+          <p className="type-meta max-w-2xl text-fg-secondary">{t('nodes.coreSetup.subtitle')}</p>
+        </div>
+      ) : null}
 
       {canMutate ? (
         <section

@@ -85,8 +85,7 @@ describe('sing-box telemetry & capability UI (#264 / #307)', () => {
     );
     const telRender = render(tel.wrapper);
     expect(screen.getByText('Active Users')).toBeInTheDocument();
-    expect(screen.getByTestId('singbox-telemetry-notice')).toHaveTextContent('with_v2ray_api');
-    expect(screen.getByTestId('singbox-telemetry-notice')).toHaveTextContent('clash_api');
+    expect(screen.queryByTestId('singbox-telemetry-notice')).not.toBeInTheDocument();
     telRender.unmount();
 
     const ov = renderWithProviders(<NodeOverviewTab detail={detail} />);
@@ -99,7 +98,7 @@ describe('sing-box telemetry & capability UI (#264 / #307)', () => {
     expect(screen.getByTestId('singbox-stats-mode-badge')).toHaveTextContent('clash_api');
     expect(screen.getByTestId('node-singbox-spec-view')).not.toHaveTextContent('127.0.0.1:10085');
     expect(screen.getByTestId('node-singbox-spec-view')).toHaveTextContent('127.0.0.1:9090');
-    expect(screen.getByTestId('singbox-spec-telemetry-note')).toHaveTextContent('with_v2ray_api');
+    expect(screen.queryByTestId('singbox-spec-telemetry-note')).not.toBeInTheDocument();
   });
 
   it('handles minimal build without either API tag and unknown tags safely', () => {

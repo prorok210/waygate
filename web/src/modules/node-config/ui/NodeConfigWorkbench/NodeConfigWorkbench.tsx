@@ -260,17 +260,19 @@ export function NodeConfigWorkbench({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<CodeIcon size={14} />}
-              data-testid="workbench-preview-btn"
-              title={t('nodes.workbench.previewTooltip')}
-              loading={wb.previewPending && wb.previewOpen}
-              onClick={wb.openPreview}
-            >
-              {t('nodes.workbench.preview')}
-            </Button>
+            {wb.draftMode !== 'raw' ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                leftIcon={<CodeIcon size={14} />}
+                data-testid="workbench-preview-btn"
+                title={t('nodes.workbench.previewTooltip')}
+                loading={wb.previewPending && wb.previewOpen}
+                onClick={wb.openPreview}
+              >
+                {t('nodes.workbench.preview')}
+              </Button>
+            ) : null}
             <Button
               variant="secondary"
               size="sm"

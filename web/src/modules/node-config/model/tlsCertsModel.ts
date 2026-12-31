@@ -134,6 +134,13 @@ export function formatTlsCertDate(iso?: string | null): string {
   return d.toISOString().slice(0, 10);
 }
 
+export function getTlsCertDaysRemaining(iso?: string | null, nowMs = Date.now()): number | null {
+  if (!iso) return null;
+  const ts = Date.parse(iso);
+  if (Number.isNaN(ts)) return null;
+  return Math.max(0, Math.floor((ts - nowMs) / (24 * 60 * 60 * 1000)));
+}
+
 export function resolveNodeMetaZoneName(
   node?: Schemas['NodeDTO'],
   zones?: readonly Schemas['ProviderZoneDTO'][],

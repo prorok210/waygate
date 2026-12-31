@@ -1,5 +1,5 @@
 import { cn } from '@/common/cn';
-import { HoverPopover, PillLabel } from '@/common/ui';
+import { HoverPopover, PillLabel, ProtocolBadge } from '@/common/ui';
 import { useI18n, type TranslateFn } from '@/i18n';
 
 import { isNodeCoreConfigured } from '../model/nodeValidation';
@@ -8,7 +8,6 @@ import {
   type NodeTransportBadgesNode,
   resolvePrimaryInboundPresence,
 } from '../model/transportBadgesModel';
-import { getProtocolToneClass } from '../model/transportTone';
 
 function formatSecurityShort(mode: string | undefined, t: TranslateFn): string {
   if (mode === 'tls') return 'TLS';
@@ -100,20 +99,17 @@ function ProtocolPill({
   interactive?: boolean;
 }) {
   return (
-    <span
+    <ProtocolBadge
+      protocol={protocol}
+      size="xs"
+      truncate
       data-testid={testId}
-      translate="no"
       title={title}
       className={cn(
-        'mono inline-flex h-5 max-w-[8rem] items-center rounded-sm px-1.5 text-[0.75rem] leading-none font-medium whitespace-nowrap transition-opacity duration-150',
-        getProtocolToneClass(protocol),
+        'max-w-[8rem] text-[0.75rem] transition-opacity duration-150',
         interactive && 'group-hover/inbounds:opacity-90',
       )}
-    >
-      <PillLabel truncate className="min-w-0">
-        {protocol}
-      </PillLabel>
-    </span>
+    />
   );
 }
 
@@ -233,7 +229,7 @@ export function NodeTransportBadges({
                     type="button"
                     data-testid="node-transport-extra-inbounds"
                     onClick={(e) => e.stopPropagation()}
-                    className="group/inbounds inline-flex cursor-pointer items-center gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
+                    className="group/inbounds inline-flex min-h-9 cursor-pointer items-center gap-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring md:min-h-0"
                   >
                     <span className="sr-only">{t('nodes.coreTab.clientInboundsTitle')}: </span>
                     <ProtocolPill protocol={client} testId="node-transport-client-value" interactive />
@@ -277,15 +273,11 @@ export function NodeTransportBadges({
                             </span>
                           ) : null}
                         </div>
-                        <span
-                          translate="no"
-                          className={cn(
-                            'mono inline-flex h-4.5 w-fit items-center justify-self-start rounded-sm px-1.5 text-[0.6875rem] leading-none font-medium whitespace-nowrap',
-                            getProtocolToneClass(ib.transport),
-                          )}
-                        >
-                          {ib.transport}
-                        </span>
+                        <ProtocolBadge
+                          protocol={ib.transport}
+                          size="xs"
+                          className="h-4.5 w-fit justify-self-start"
+                        />
                         <span
                           translate="no"
                           className="type-meta justify-self-start text-[0.6875rem] whitespace-nowrap text-fg-muted"

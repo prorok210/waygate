@@ -2,7 +2,18 @@ import type { ReactNode } from 'react';
 import { Link } from '@tanstack/react-router';
 import { cn } from '@/common/cn';
 import { useCopyFeedback } from '@/common/hooks/useCopyFeedback';
-import { Button, Check, Copy, EditIcon, EyeOff, EyeOpen, Pill, useToast } from '@/common/ui';
+import {
+  Button,
+  Check,
+  Copy,
+  CopyableValue,
+  EditIcon,
+  EyeOff,
+  EyeOpen,
+  NavChains,
+  Pill,
+  useToast,
+} from '@/common/ui';
 import { useI18n } from '@/i18n';
 import { tokenizeConfigLine } from '../model/configSyntax';
 import { renderSyntaxTokens } from './NodeConfigWorkbench/syntaxHighlight';
@@ -42,10 +53,86 @@ export function SpecCard({ title, eyebrow, action, children, className, bodyClas
 
 export function SpecRow({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="flex min-h-[38px] items-center justify-between gap-4 border-t border-line-divider py-2 first:border-t-0 first:pt-0 last:pb-0">
-      <dt className="shrink-0 text-[0.8125rem] text-fg-secondary">{label}</dt>
-      <dd className="flex min-w-0 items-center justify-end text-right">{children}</dd>
+    <div className="flex min-h-[38px] items-start justify-between gap-4 border-t border-line-divider py-2 first:border-t-0 first:pt-0 last:pb-0">
+      <dt className="shrink-0 pt-0.5 text-[0.8125rem] text-fg-secondary">{label}</dt>
+      <dd className="flex min-w-0 flex-1 items-center justify-end text-right break-words [overflow-wrap:anywhere]">
+        {children}
+      </dd>
     </div>
+  );
+}
+
+export function SpecBlockRow({
+  label,
+  lines,
+  copyValue,
+  testId,
+}: {
+  label: string;
+  lines: readonly string[];
+  copyValue?: string;
+  testId?: string;
+}) {
+  const { toast } = useToast();
+  const { t } = useI18n();
+  const textToCopy = copyValue ?? lines.join('\n');
+  const { copiedKey, copy } = useCopyFeedback({
+    onSuccess: () => toast({ severity: 'success', title: t('common.copied', { label }) }),
+    onError: () => toast({ severity: 'error', title: t('common.copyFailed') }),
+  });
+  const isCopied = copiedKey === textToCopy;
+
+  return (
+    <div
+      data-testid={testId}
+      className="flex flex-col gap-2 border-t border-line-divider py-2.5 first:border-t-0 first:pt-0 last:pb-0"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <dt className="text-[0.8125rem] text-fg-secondary">{label}</dt>
+        {textToCopy.trim() ? (
+          <button
+            type="button"
+            onClick={() => void copy(textToCopy, textToCopy)}
+            aria-label={`${t('common.copy')} ${label}`}
+            title={t('common.copy')}
+            className="inline-flex h-6 cursor-pointer items-center gap-1 rounded-sm px-1.5 text-[0.75rem] font-medium text-fg-muted transition-colors hover:bg-elevated hover:text-fg focus-visible:outline-2 focus-visible:outline-focus-ring"
+          >
+            {isCopied ? (
+              <Check size={12} className="text-ok" aria-hidden="true" />
+            ) : (
+              <Copy size={12} aria-hidden="true" />
+            )}
+            <span>{isCopied ? t('common.copiedShort') : t('common.copy')}</span>
+          </button>
+        ) : null}
+      </div>
+      <dd className="m-0 max-h-44 overflow-auto rounded-md border border-line-hairline bg-input/70 px-3 py-2">
+        <div
+          translate="no"
+          className="mono flex flex-col gap-0.5 text-left text-[0.75rem] leading-relaxed text-fg break-all"
+        >
+          {lines.map((line, index) => (
+            <span key={`${index}-${line}`}>{line}</span>
+          ))}
+        </div>
+      </dd>
+    </div>
+  );
+}
+
+export function ChainLinkPill({ chain }: { chain: { id: number; name: string } }) {
+  return (
+    <Link
+      to="/chains/$id"
+      params={{ id: String(chain.id) }}
+      onClick={(event) => event.stopPropagation()}
+      className="waygate-pill inline-flex h-9 max-w-[14rem] min-w-0 items-center gap-1.5 rounded-sm bg-accent-tint px-2 text-[0.75rem] font-medium text-accent-signal transition-colors hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-focus-ring md:h-6"
+    >
+      <NavChains size={12} className="shrink-0 opacity-85" aria-hidden="true" />
+      <span translate="no" className="waygate-pill-label truncate">
+        {chain.name}
+      </span>
+    </Link>
   );
 }
 
@@ -58,45 +145,7 @@ export function CopyableSpecValue({
   value: string;
   display?: string;
 }) {
-  const { toast } = useToast();
-  const { t } = useI18n();
-  const { copiedKey, copy } = useCopyFeedback({
-    onSuccess: () => toast({ severity: 'success', title: t('common.copied', { label }) }),
-    onError: () => toast({ severity: 'error', title: t('common.copyFailed') }),
-  });
-
-  if (!value.trim()) {
-    return <span className="type-mono-sm text-fg-muted">—</span>;
-  }
-
-  const isCopied = copiedKey === value;
-  const copyLabel = t('common.copy');
-  const shown = display ?? value;
-
-  return (
-    <button
-      type="button"
-      onClick={() => void copy(value, value)}
-      title={`${copyLabel}: ${value}`}
-      aria-label={`${copyLabel} ${shown}`}
-      className="waygate-touch-target group type-mono-sm inline-flex max-w-full min-w-0 cursor-pointer items-center justify-end gap-1.5 rounded-sm py-0.5 pr-0 pl-1.5 text-right text-fg transition-colors hover:bg-elevated/70 hover:text-accent-signal focus-visible:text-accent-signal focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring"
-    >
-      <span
-        aria-hidden="true"
-        className={cn(
-          'shrink-0 transition-opacity',
-          isCopied
-            ? 'text-ok opacity-100'
-            : 'text-fg-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100',
-        )}
-      >
-        {isCopied ? <Check size={11} /> : <Copy size={11} />}
-      </span>
-      <span translate="no" className="truncate">
-        {shown}
-      </span>
-    </button>
-  );
+  return <CopyableValue value={value} display={display} label={label} align="end" className="text-fg" />;
 }
 
 export interface NodeRawConfigReadOnlyCardProps {

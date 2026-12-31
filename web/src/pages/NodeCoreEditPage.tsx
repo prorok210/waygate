@@ -7,9 +7,7 @@ import {
   Button,
   Chevron,
   ConfirmDialog,
-  CoreHaproxy,
-  CoreSingbox,
-  CoreXray,
+  CoreIcon,
   EmptyState,
   NavNodes,
   Skeleton,
@@ -241,37 +239,23 @@ export function NodeCoreEditPage() {
           </span>
         </nav>
 
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              variant="secondary"
-              size="sm"
-              leftIcon={<Chevron direction="left" size={14} />}
-              data-testid="core-edit-back-btn"
-              onClick={requestBack}
-            >
-              {node.name}
-            </Button>
-            <h1 className="type-display flex items-center gap-2 text-fg">
-              {isXray ? (
-                <CoreXray size={18} className="shrink-0 text-series-teal" aria-hidden="true" />
-              ) : isSingbox ? (
-                <CoreSingbox size={18} className="shrink-0 text-series-violet" aria-hidden="true" />
-              ) : isHaproxy ? (
-                <CoreHaproxy size={18} className="shrink-0 text-series-orchid" aria-hidden="true" />
-              ) : null}
-              <span>{pageTitle}</span>
-            </h1>
-            {targetCoreMissingOnHost ? (
-              <StatusBadge tone="warn" size="sm" label={t('nodes.coreSetup.notInstalledBadge')} />
-            ) : null}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button variant="ghost" size="sm" onClick={requestBack}>
-              {t('common.cancel')}
-            </Button>
-          </div>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            variant="secondary"
+            size="sm"
+            leftIcon={<Chevron direction="left" size={14} />}
+            data-testid="core-edit-back-btn"
+            onClick={requestBack}
+          >
+            {node.name}
+          </Button>
+          <h1 className="type-display flex items-center gap-2 text-fg">
+            {isXray || isSingbox || isHaproxy ? <CoreIcon coreType={effectiveDriver} size={18} /> : null}
+            <span>{pageTitle}</span>
+          </h1>
+          {targetCoreMissingOnHost ? (
+            <StatusBadge tone="warn" size="sm" label={t('nodes.coreSetup.notInstalledBadge')} />
+          ) : null}
         </div>
       </header>
 

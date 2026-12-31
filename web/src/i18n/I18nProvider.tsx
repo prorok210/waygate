@@ -102,6 +102,9 @@ export function I18nProvider({ initialLang, children }: I18nProviderProps) {
       dismissNotification: t('common.toast.dismissAria'),
       optionalField: t('common.optional'),
       breadcrumbAria: t('common.breadcrumbAria'),
+      copy: t('common.copy'),
+      formatCopied: (label: string) => t('common.copied', { label }),
+      copyFailed: t('common.copyFailed'),
     }),
     [t],
   );

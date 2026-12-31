@@ -124,7 +124,7 @@ describe('NodeDetailPage (S05)', () => {
     });
   });
 
-  it('renders 3-column Identity header (OS | Agent | Core), Endpoints & Associations, host-only SubHeaderStrip actions, and 4-tab roving order', async () => {
+  it('renders 3-column Identity header (OS | Agent | Core), Endpoints & Associations, Overview actions, and 3-tab roving order', async () => {
     const user = userEvent.setup({ delay: null });
     const detailSpy = vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
@@ -174,16 +174,16 @@ describe('NodeDetailPage (S05)', () => {
       '/chains/10',
     );
 
-    // SubHeaderStrip keeps host actions only (Refresh, Edit, Delete; no Sync/Restart on Overview)
+    // Overview tab hero hosts Refresh, Edit Node, and More menu (no Sync/Restart on Overview)
     expect(screen.queryByRole('button', { name: 'Sync' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Restart' })).not.toBeInTheDocument();
     expect(screen.getByTestId('node-refresh-button')).toBeInTheDocument();
     expect(screen.getByTestId('node-edit-button')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument();
+    expect(screen.getByTestId('node-more-actions-btn')).toBeInTheDocument();
 
-    // 4-tab IA order: Overview -> Telemetry -> Core -> Providers
+    // 3-tab IA order: Overview -> Telemetry -> Core
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Overview', 'Telemetry', 'Core', 'IP & DNS']);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Overview', 'Telemetry', 'Core']);
 
     const overviewTab = screen.getByRole('tab', { name: 'Overview' });
     overviewTab.focus();
@@ -335,7 +335,7 @@ describe('NodeDetailPage (S05)', () => {
     expect(hostSpy).toHaveBeenCalledTimes(1);
   });
 
-  it('triggers Run IP Check, applies host-detected IP drift, and opens EditNodeDrawer from IP & DNS tab without any VM Reboot button', async () => {
+  it('triggers Run IP Check from Endpoints & Drawer, applies host-detected IP drift banner on Overview, and opens EditNodeDrawer without any VM Reboot button', async () => {
     const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
@@ -357,21 +357,29 @@ describe('NodeDetailPage (S05)', () => {
         makeNode({ public_ipv4: '203.0.113.21', detected_ipv4: '203.0.113.21', ipv4_drift: false }),
       );
 
+    // Legacy ?tab=ip query gracefully lands on Overview with drift banner & inline probe button
     const { wrapper } = renderWithProviders(<NodeDetailPage />, {
       initialEntries: ['/nodes/1?tab=ip'],
       routePath: '/nodes/:id',
     });
     render(wrapper);
 
-    expect(await screen.findByRole('button', { name: 'Run IP Check' })).toBeInTheDocument();
+    const probeBtn = await screen.findByTestId('node-run-ip-check-btn');
     expect(screen.queryByRole('button', { name: 'Reboot' })).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Run IP Check' }));
+    await user.click(probeBtn);
     await waitFor(() => expect(runChecksSpy).toHaveBeenCalledWith({ node_id: 1 }));
 
     expect(screen.getByTestId('host-ip-drift-banner')).toHaveTextContent('198.51.100.11 → 203.0.113.21');
     await user.click(screen.getByTestId('apply-detected-ip-btn'));
     await waitFor(() => expect(patchSpy).toHaveBeenCalledWith(1, { public_ipv4: '203.0.113.21' }));
+
+    // History button opens IP Reachability & History drawer with sticky Run IP Check button
+    await user.click(screen.getByTestId('node-ip-checks-history-btn'));
+    expect(await screen.findByTestId('node-ip-checks-drawer')).toBeInTheDocument();
+    await user.click(screen.getByTestId('drawer-run-ip-check-btn'));
+    await waitFor(() => expect(runChecksSpy).toHaveBeenCalledTimes(2));
+    await user.keyboard('{Escape}');
 
     expect(screen.queryByTestId('node-edit-ip-btn')).not.toBeInTheDocument();
     await user.click(screen.getByTestId('node-edit-button'));
@@ -395,7 +403,8 @@ describe('NodeDetailPage (S05)', () => {
     const chainLink = within(relations).getByRole('link', { name: 'eu-transit-01' });
     expect(chainLink).toHaveAttribute('href', '/chains/10');
 
-    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByTestId('node-more-actions-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Delete Node' }));
     const dialog = await screen.findByRole('alertdialog');
     await user.click(within(dialog).getByRole('button', { name: 'Delete Node' }));
 
@@ -404,7 +413,7 @@ describe('NodeDetailPage (S05)', () => {
     expect(conflictLink).toHaveAttribute('href', '/chains/10');
   });
 
-  it('hosts Sync, Restart (behind ConfirmDialog), Preview drawer, and Edit Configuration link inside Core tab', async () => {
+  it('hosts Sync, Configure Core, and More menu (Preview, Restart behind ConfirmDialog) inside Core tab', async () => {
     const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(makeNodeDetail());
     const syncSpy = vi.spyOn(nodesApi, 'sync').mockResolvedValue({
@@ -424,18 +433,19 @@ describe('NodeDetailPage (S05)', () => {
     });
     render(wrapper);
 
-    const runtimeCard = await screen.findByTestId('core-runtime-card');
-    expect(within(runtimeCard).getByTestId('core-edit-config-btn')).toHaveAttribute(
+    const tabActions = await screen.findByTestId('core-tab-actions');
+    expect(within(tabActions).getByTestId('core-edit-config-btn')).toHaveAttribute(
       'href',
       '/nodes/1/core/edit',
     );
 
-    const syncBtn = within(runtimeCard).getByRole('button', { name: 'Sync' });
+    const syncBtn = within(tabActions).getByTestId('core-sync-btn');
     expect(syncBtn).toHaveAttribute('data-variant', 'secondary');
     await user.click(syncBtn);
     await waitFor(() => expect(syncSpy).toHaveBeenCalledWith(1));
 
-    await user.click(within(runtimeCard).getByRole('button', { name: 'Restart' }));
+    await user.click(within(tabActions).getByTestId('core-more-actions-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Restart Core' }));
     expect(restartSpy).not.toHaveBeenCalled();
 
     const dialog = await screen.findByRole('alertdialog');
@@ -444,15 +454,17 @@ describe('NodeDetailPage (S05)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     expect(restartSpy).not.toHaveBeenCalled();
 
-    await user.click(within(runtimeCard).getByRole('button', { name: 'Restart' }));
+    await user.click(within(tabActions).getByTestId('core-more-actions-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Restart Core' }));
     const confirmDialog = await screen.findByRole('alertdialog');
     await user.click(within(confirmDialog).getByRole('button', { name: 'Restart Core' }));
 
     await waitFor(() => expect(restartSpy).toHaveBeenCalledTimes(1));
     expect(restartSpy).toHaveBeenCalledWith(1);
 
-    // Preview button opens borderless code drawer
-    await user.click(within(runtimeCard).getByTestId('core-preview-config-btn'));
+    // Preview menu item opens borderless code drawer
+    await user.click(within(tabActions).getByTestId('core-more-actions-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Preview' }));
     const previewDialog = await screen.findByRole('dialog');
     expect(within(previewDialog).getByText(/"inbounds"/)).toBeInTheDocument();
   });
@@ -554,7 +566,8 @@ describe('NodeDetailPage (S05)', () => {
       </QueryClientProvider>,
     );
 
-    expect(await screen.findByRole('heading', { name: 'edge-eu-01' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Telemetry' })).toBeInTheDocument();
+    expect(screen.getByText('edge-eu-01')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'View Data Table' })).not.toBeInTheDocument();
 
     const charts = await screen.findAllByRole('img');
@@ -564,11 +577,12 @@ describe('NodeDetailPage (S05)', () => {
 
     await user.click(screen.getByRole('link', { name: 'Switch to Node 2 Telemetry' }));
 
-    expect(await screen.findByRole('heading', { name: 'edge-us-02' })).toBeInTheDocument();
+    expect(await screen.findByText('edge-us-02')).toBeInTheDocument();
     expect(screen.queryByTestId('telemetry-chart-tooltip')).not.toBeInTheDocument();
   });
 
   it('supports backward-compatible ?tab=config alias and displays read-only Core spec cards + runtime hero', async () => {
+    const user = userEvent.setup({ delay: null });
     vi.spyOn(nodesApi, 'detail').mockResolvedValue(
       makeNodeDetail({
         node: makeNode({
@@ -591,11 +605,14 @@ describe('NodeDetailPage (S05)', () => {
     expect(screen.queryByRole('radiogroup', { name: /core driver/i })).not.toBeInTheDocument();
 
     const runtimeCard = screen.getByTestId('core-runtime-card');
-    expect(within(runtimeCard).getByText('Xray')).toBeInTheDocument();
+    expect(within(runtimeCard).getByRole('heading', { name: 'Xray' })).toBeInTheDocument();
     expect(within(runtimeCard).getByText('Running')).toBeInTheDocument();
     expect(within(runtimeCard).getByText('In Sync')).toBeInTheDocument();
-    expect(within(runtimeCard).getByTestId('core-xray-install-btn')).toHaveTextContent('Update');
-    expect(within(runtimeCard).getByTestId('deactivate-core-btn')).toBeInTheDocument();
+
+    await user.click(screen.getByTestId('core-more-actions-btn'));
+    expect(await screen.findByRole('menuitem', { name: 'Update Xray' })).toBeInTheDocument();
+    expect(screen.getByRole('menuitem', { name: 'Deactivate Core' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
 
     // Read-only Xray specification cards rendered cleanly
     expect(await screen.findByRole('heading', { level: 3, name: 'Client Inbounds' })).toBeInTheDocument();
@@ -635,8 +652,8 @@ describe('NodeDetailPage (S05)', () => {
     });
     render(wrapper);
 
-    const deactivateBtn = await screen.findByTestId('deactivate-core-btn');
-    await user.click(deactivateBtn);
+    await user.click(await screen.findByTestId('core-more-actions-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Деактивировать ядро' }));
     expect(switchCoreSpy).not.toHaveBeenCalled();
 
     const confirmDialog = await screen.findByRole('alertdialog');
@@ -651,7 +668,8 @@ describe('NodeDetailPage (S05)', () => {
     expect(chainLink).toHaveAttribute('href', '/chains/10');
     await user.click(within(conflictDialog).getByRole('button', { name: 'Закрыть' }));
 
-    await user.click(deactivateBtn);
+    await user.click(screen.getByTestId('core-more-actions-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Деактивировать ядро' }));
     const confirmDialog2 = await screen.findByRole('alertdialog');
     await user.click(within(confirmDialog2).getByRole('button', { name: 'Деактивировать ядро' }));
 
@@ -702,7 +720,8 @@ describe('NodeDetailPage (S05)', () => {
     });
     render(wrapper);
 
-    await user.click(await screen.findByRole('button', { name: 'Удалить' }));
+    await user.click(await screen.findByTestId('node-more-actions-btn'));
+    await user.click(await screen.findByRole('menuitem', { name: 'Удалить узел' }));
     const confirmDialog = await screen.findByRole('alertdialog');
     await user.click(within(confirmDialog).getByRole('button', { name: 'Удалить узел' }));
 
@@ -802,7 +821,7 @@ describe('NodeDetailPage (S05)', () => {
     expect(screen.queryByTestId('header-install-active-notice')).not.toBeInTheDocument();
   });
 
-  it('keeps 4 clean tabs on reverse-tunnel nodes and opens Deploy Subscription Mirror drawer from Associations card', async () => {
+  it('keeps 3 clean tabs on reverse-tunnel nodes and opens Deploy Subscription Mirror drawer from Associations card', async () => {
     const user = userEvent.setup({ delay: null });
     const reverseNode = makeNode({
       id: 4,
@@ -825,7 +844,7 @@ describe('NodeDetailPage (S05)', () => {
 
     expect(await screen.findByRole('heading', { name: 'standby-fi-04' })).toBeInTheDocument();
     const tabs = screen.getAllByRole('tab');
-    expect(tabs.map((tab) => tab.textContent)).toEqual(['Overview', 'Telemetry', 'Core', 'IP & DNS']);
+    expect(tabs.map((tab) => tab.textContent)).toEqual(['Overview', 'Telemetry', 'Core']);
 
     const relations = screen.getByTestId('node-header-routing');
     const addMirrorBtn = await within(relations).findByTestId('node-make-mirror-button');

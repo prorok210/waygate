@@ -8,7 +8,7 @@ export const nodesDetailHostEn = {
   retryHostInfo: 'Retry Host Info',
   refreshHostInfo: 'Refresh Host Info',
   degradedNotice:
-    'Live host diagnostics require an active mTLS connection to the node agent. Other control-plane tabs (Telemetry, Core, and IP & DNS) remain available.',
+    'Live host diagnostics require an active mTLS connection to the node agent. Other control-plane tabs (Telemetry and Core) remain available.',
   hostnameOs: 'Hostname & OS',
   kernelTcp: 'Kernel & TCP',
   ccPrefix: 'CC: {{cc}}',
@@ -36,6 +36,11 @@ export const nodesDetailHostEn = {
 
 export const nodesDetailIpTabEn = {
   title: 'IP & DNS',
+  checksDrawerTitle: 'IP Checks',
+  checksDrawerSubtitle: '{{name}}',
+  colTimeUtc: 'Time (UTC)',
+  loadMoreChecks: 'Show more ({{remaining}})',
+  dnsDrawerSubtitle: 'Manage DNS provider binding, zone metadata, and record sync for {{name}}',
   dnsProviderTitle: 'DNS Provider',
   ipEndpointsTitle: 'Public IP & Host Detection',
   providersSubtitle: 'Bind a DNS provider to manage A/AAAA records and automatic DNS synchronization.',

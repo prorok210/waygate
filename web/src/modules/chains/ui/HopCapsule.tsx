@@ -1,5 +1,5 @@
 import { cn } from '@/common/cn';
-import { CoreHaproxy, CoreSingbox, CoreXray, EgressBlackhole, GatewayHex, Pill } from '@/common/ui';
+import { CoreIcon, EgressBlackhole, GatewayHex, Pill, getCoreColorClass } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainHopRole } from '../model/chainDraft';
 import { DEFAULT_PUBLIC_PORT, formatChainEntryPortSummary } from '../model/chainEntryPort';
@@ -71,22 +71,15 @@ export function HopCapsule({
     <EgressBlackhole size={15} className="shrink-0 text-fg-secondary" />
   ) : kind === 'gateway' ? (
     <GatewayHex size={15} className="shrink-0 text-series-orchid" />
-  ) : isHaproxy ? (
-    <CoreHaproxy size={15} className="shrink-0 text-series-orchid" />
-  ) : isSingbox ? (
-    <CoreSingbox size={15} className="shrink-0 text-series-violet" />
   ) : (
-    <CoreXray size={15} className="shrink-0 text-series-teal" />
+    <CoreIcon coreType={isHaproxy ? 'haproxy' : isSingbox ? 'singbox' : 'xray'} size={15} />
   );
 
-  const metaColorClass =
-    kind === 'gateway' || isHaproxy
+  const metaColorClass = isBlackhole
+    ? 'text-fg-secondary'
+    : kind === 'gateway'
       ? 'text-series-orchid'
-      : isSingbox
-        ? 'text-series-violet'
-        : isBlackhole
-          ? 'text-fg-secondary'
-          : 'text-series-teal';
+      : getCoreColorClass(isHaproxy ? 'haproxy' : isSingbox ? 'singbox' : 'xray');
 
   const defaultTag = t('chains.entryPortDefaultTag');
   const portLabel =

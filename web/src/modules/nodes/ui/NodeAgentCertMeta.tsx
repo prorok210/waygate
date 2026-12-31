@@ -15,11 +15,6 @@ function formatShortUtcDate(iso: string): string {
   return parsed.toISOString().slice(0, 10);
 }
 
-function truncateSerial(serial: string): string {
-  if (serial.length <= 16) return serial;
-  return `${serial.slice(0, 12)}…`;
-}
-
 export function NodeAgentCertMeta({ node, mtlsCert }: NodeAgentCertMetaProps) {
   const { t } = useI18n();
   const mtlsSpec = getMTLSCertBadgeSpec(mtlsCert.status, mtlsCert.days_left);
@@ -61,22 +56,12 @@ export function NodeAgentCertMeta({ node, mtlsCert }: NodeAgentCertMetaProps) {
     .join(' · ');
 
   return (
-    <div className="flex max-w-full min-w-0 flex-col items-start gap-0.5">
-      <span
-        className={cn('type-mono-sm max-w-full break-words tabular-nums sm:truncate', mtlsTextClass)}
-        title={mtlsTooltip || undefined}
-      >
-        {certLabel}
-      </span>
-      {effectiveSerial ? (
-        <span
-          data-testid="node-cert-meta"
-          className="type-mono-sm max-w-full leading-snug break-words text-fg-muted tabular-nums sm:truncate"
-          title={mtlsTooltip || undefined}
-        >
-          {t('nodes.header.certSerialLabel')} <span translate="no">{truncateSerial(effectiveSerial)}</span>
-        </span>
-      ) : null}
-    </div>
+    <span
+      data-testid="node-cert-meta"
+      className={cn('type-mono-sm max-w-full break-words tabular-nums sm:truncate', mtlsTextClass)}
+      title={mtlsTooltip || undefined}
+    >
+      {certLabel}
+    </span>
   );
 }

@@ -138,7 +138,8 @@ test.describe('Live Cluster Telemetry, Core Switching, Probes & Localization', (
     await injectSessionCookies(page, api);
     await page.goto(`/nodes/${boundNode.id}?tab=core`);
 
-    await page.getByTestId('deactivate-core-btn').click();
+    await page.getByTestId('core-more-actions-btn').click();
+    await page.getByRole('menuitem', { name: 'Deactivate Core' }).click();
     const confirmDialog = page.getByRole('alertdialog');
     await expect(confirmDialog).toContainText(`Deactivate core on ${boundNode.name}?`);
     await confirmDialog.getByRole('button', { name: 'Deactivate Core' }).click();
@@ -150,7 +151,8 @@ test.describe('Live Cluster Telemetry, Core Switching, Probes & Localization', (
     await expect(page).toHaveURL(new RegExp(`/chains/${blockingChain.id}$`));
 
     await page.goto(`/nodes/${freeNode.id}?tab=core`);
-    await page.getByTestId('deactivate-core-btn').click();
+    await page.getByTestId('core-more-actions-btn').click();
+    await page.getByRole('menuitem', { name: 'Deactivate Core' }).click();
     await page.getByRole('alertdialog').getByRole('button', { name: 'Deactivate Core' }).click();
     await expectToast(page, 'Core deactivated');
     await expect(page.getByTestId('node-core-setup-view')).toBeVisible();

@@ -83,7 +83,7 @@ export function MirrorsTable({
               e.stopPropagation();
               onCopyUrl(mirror);
             }}
-            className="waygate-touch-target group type-mono-sm -mx-1 inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-sm px-1 py-0.5 text-left text-fg transition-colors hover:bg-elevated/70 hover:text-accent-signal focus-visible:text-accent-signal"
+            className="waygate-touch-target group/copy type-mono-sm -mx-1 inline-flex max-w-full min-w-0 cursor-pointer items-center gap-1 rounded-sm px-1 py-0.5 text-left text-fg transition-colors hover:bg-elevated/70 hover:text-accent-signal focus-visible:text-accent-signal"
           >
             <span className="truncate">{mirror.url}</span>
             {isCopied ? (
@@ -91,7 +91,7 @@ export function MirrorsTable({
             ) : (
               <Copy
                 size={11}
-                className="shrink-0 text-fg-muted opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100"
+                className="shrink-0 text-fg-muted opacity-0 transition-opacity group-hover/copy:opacity-100 group-focus-visible/copy:opacity-100"
                 aria-hidden="true"
               />
             )}

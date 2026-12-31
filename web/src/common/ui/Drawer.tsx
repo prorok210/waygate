@@ -16,6 +16,7 @@ export interface DrawerProps {
   width?: DrawerWidth;
   title: string;
   subtitle?: string;
+  headerActions?: ReactNode;
   hideHeader?: boolean;
   ariaLabel?: string;
   dirty?: boolean;
@@ -43,6 +44,7 @@ export function Drawer({
   width = 480,
   title,
   subtitle,
+  headerActions,
   hideHeader = false,
   ariaLabel,
   dirty = false,
@@ -180,7 +182,7 @@ export function Drawer({
             <header
               className={cn(
                 'flex shrink-0 justify-between gap-3 border-b border-line-hairline px-6 py-4',
-                subtitle ? 'items-start' : 'items-center',
+                subtitle && !headerActions ? 'items-start' : 'items-center',
               )}
             >
               <div className="flex min-w-0 flex-col gap-0.5">
@@ -193,7 +195,14 @@ export function Drawer({
                   <BaseDialog.Description className="sr-only">{title}</BaseDialog.Description>
                 )}
               </div>
-              <CloseButton aria-label={resolvedCloseLabel} onClick={attemptClose} />
+              {headerActions ? (
+                <div className="flex shrink-0 items-center gap-2">
+                  {headerActions}
+                  <CloseButton aria-label={resolvedCloseLabel} onClick={attemptClose} />
+                </div>
+              ) : (
+                <CloseButton aria-label={resolvedCloseLabel} onClick={attemptClose} />
+              )}
             </header>
           )}
 

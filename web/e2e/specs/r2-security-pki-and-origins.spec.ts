@@ -100,15 +100,17 @@ test.describe('R2 Security: Offline PKI Revoke UI, RBAC & Allowlisted Custom API
     expect(enrolled?.last_cert_expires_at).toBeTruthy();
     const serialHex = enrolled!.last_cert_serial_hex!;
 
-    // 3. Operator sees active cert metadata, but MUST NOT see the Owner-only Revoke certificate button.
+    // 3. Operator sees active cert metadata tooltip, but MUST NOT see the Owner-only Revoke certificate menu item.
     const opApi = new ApiTestClient(isolated.baseURL);
     await loginViaAPI(opApi, opPayload.username, opPayload.password);
     await page.context().clearCookies();
     await page.context().addCookies(opApi.toPlaywrightCookies());
     await page.goto(`${isolated.baseURL}/nodes/${enrolled!.id}`);
-    await expect(page.getByTestId('node-cert-meta')).toContainText(serialHex.slice(0, 12));
     await expect(page.getByTestId('node-cert-meta')).toHaveAttribute('title', new RegExp(serialHex));
-    await expect(page.getByTestId('node-revoke-cert-btn')).toHaveCount(0);
+    await page.getByTestId('node-more-actions-btn').click();
+    await expect(page.getByRole('menuitem', { name: 'Delete Node' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Revoke Agent mTLS Cert' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
 
     // 4. Fresh un-stepped-up Owner session sees Revoke certificate -> confirms -> Step-Up -> Re-enroll join command.
     const freshOwnerApi = new ApiTestClient(isolated.baseURL);
@@ -117,9 +119,9 @@ test.describe('R2 Security: Offline PKI Revoke UI, RBAC & Allowlisted Custom API
     await page.context().addCookies(freshOwnerApi.toPlaywrightCookies());
     await page.goto(`${isolated.baseURL}/nodes/${enrolled!.id}`);
 
-    await expect(page.getByTestId('node-cert-meta')).toContainText(serialHex.slice(0, 12));
     await expect(page.getByTestId('node-cert-meta')).toHaveAttribute('title', new RegExp(serialHex));
-    await page.getByTestId('node-revoke-cert-btn').click();
+    await page.getByTestId('node-more-actions-btn').click();
+    await page.getByRole('menuitem', { name: 'Revoke Agent mTLS Cert' }).click();
 
     const revokeDialog = page.getByRole('dialog');
     await expect(revokeDialog).toBeVisible();

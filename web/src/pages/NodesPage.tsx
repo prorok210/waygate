@@ -15,12 +15,13 @@ import {
   summarizeMirrorsByNode,
 } from '@/modules/mirrors';
 import { AddNodeDrawer } from '@/modules/node-enrollment';
-import { NodesTable, useNodesInventory } from '@/modules/nodes';
+import { EditNodeDrawer, NodesTable, useNodesInventory } from '@/modules/nodes';
 
 export function NodesPage() {
   const { t, lang } = useI18n();
   const plural = usePlural();
   const [mirrorTargetNode, setMirrorTargetNode] = useState<Schemas['NodeDTO'] | null>(null);
+  const [editingNode, setEditingNode] = useState<Schemas['NodeDTO'] | null>(null);
   const chainsQuery = useQuery(chainsQueries.list());
   const pendingQuery = useQuery(clusterQueries.pending());
   const mirrorsQuery = useQuery(mirrorsQueries.list());
@@ -94,6 +95,7 @@ export function NodesPage() {
         onAddNode={() => inv.setAddOpen(true)}
         pendingActionNodeId={inv.pendingActionNodeId}
         onSync={inv.syncNode}
+        onEdit={inv.canMutate ? setEditingNode : undefined}
         onRestart={inv.setRestartTarget}
         onToggleEnabled={inv.toggleEnabled}
         onDelete={inv.setDeleteTarget}
@@ -124,8 +126,8 @@ export function NodesPage() {
           if (!node.ipv4_drift && !node.ipv6_drift) return null;
           return (
             <Link
-              to={`/nodes/${node.id}`}
-              search={{ tab: 'ip' }}
+              to="/nodes/$id"
+              params={{ id: String(node.id) }}
               onClick={(event) => event.stopPropagation()}
               data-testid={`node-ip-drift-badge-${node.id}`}
               className="inline-flex rounded-sm hover:opacity-85"
@@ -154,7 +156,6 @@ export function NodesPage() {
               actionLink: {
                 label: t('nodes.nodeIpProbeInspectLink'),
                 to: `/nodes/${node.id}`,
-                search: { tab: 'ip' },
               },
             },
           ];
@@ -162,6 +163,16 @@ export function NodesPage() {
       />
 
       <AddNodeDrawer open={inv.addOpen} onOpenChange={inv.setAddOpen} />
+
+      {editingNode ? (
+        <EditNodeDrawer
+          open={Boolean(editingNode)}
+          onOpenChange={(next) => {
+            if (!next) setEditingNode(null);
+          }}
+          node={editingNode}
+        />
+      ) : null}
 
       <MirrorFormDrawer
         open={Boolean(mirrorTargetNode)}

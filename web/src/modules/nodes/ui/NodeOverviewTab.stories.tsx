@@ -19,7 +19,9 @@ const meta = preview.meta({
     hostInfoError: null,
     onRefreshHostInfo: fn(),
     onOpenCoreTab: fn(),
-    onOpenProvidersTab: fn(),
+    onRunIpCheck: fn(),
+    onOpenChecksDrawer: fn(),
+    onOpenDnsDrawer: fn(),
   },
 });
 

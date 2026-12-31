@@ -5,9 +5,7 @@ import type { Schemas } from '@/api/types';
 import {
   Button,
   CodeIcon,
-  CoreHaproxy,
-  CoreSingbox,
-  CoreXray,
+  CoreIcon,
   Download,
   Drawer,
   EditIcon,
@@ -30,7 +28,6 @@ import { NodeRawConfigReadOnlyCard } from './NodeCoreReadOnlyParts';
 import { NodeCoreSetupView } from './NodeCoreSetupView';
 import { NodeHAProxySpecView, NodeXraySpecView } from './NodeCoreSpecCards';
 import { NodeSingboxSpecView } from './NodeSingboxSpecView';
-import { NodeTlsCertsCard } from './NodeTlsCertsCard';
 
 export interface NodeCoreTabProps {
   detail: Schemas['NodeDetailDTO'];
@@ -52,6 +49,9 @@ export interface NodeCoreTabProps {
   onRefreshNode?: () => void;
   refreshingNode?: boolean;
   onDirtyChange?: (dirty: boolean) => void;
+  hideRuntimeCard?: boolean;
+  previewOpen?: boolean;
+  onPreviewOpenChange?: (open: boolean) => void;
   canMutate?: boolean;
 }
 
@@ -74,6 +74,9 @@ export function NodeCoreTab({
   onDismissCoreInstall,
   onRefreshNode,
   refreshingNode = false,
+  hideRuntimeCard = false,
+  previewOpen: controlledPreviewOpen,
+  onPreviewOpenChange,
   canMutate = true,
 }: NodeCoreTabProps) {
   const { t } = useI18n();
@@ -83,8 +86,10 @@ export function NodeCoreTab({
   const coreConfigured = isNodeCoreConfigured(node);
   const showInstallBanner = Boolean(coreInstallStatus && coreInstallStatus.state !== 'idle');
 
-  const [previewOpen, setPreviewOpen] = useState(false);
+  const [internalPreviewOpen, setInternalPreviewOpen] = useState(false);
   const [revealSecrets, setRevealSecrets] = useState(false);
+  const previewOpen = controlledPreviewOpen ?? internalPreviewOpen;
+  const setPreviewOpen = onPreviewOpenChange ?? setInternalPreviewOpen;
 
   const configQuery = useQuery({
     ...nodesQueries.config(node.id, revealSecrets),
@@ -111,6 +116,7 @@ export function NodeCoreTab({
           onOpenSingboxInstall={onOpenSingboxInstall}
           onRefreshNode={onRefreshNode}
           refreshingNode={refreshingNode}
+          hideHeading={hideRuntimeCard}
           canMutate={canMutate}
         />
       </div>
@@ -134,14 +140,7 @@ export function NodeCoreTab({
           ? t('nodes.coreStatus.singboxShort')
           : currentCoreType;
 
-  const coreIcon =
-    currentCoreType === 'haproxy' ? (
-      <CoreHaproxy size={20} className="shrink-0 text-series-orchid" aria-hidden="true" />
-    ) : currentCoreType === 'singbox' ? (
-      <CoreSingbox size={20} className="shrink-0 text-series-violet" aria-hidden="true" />
-    ) : (
-      <CoreXray size={20} className="shrink-0 text-series-teal" aria-hidden="true" />
-    );
+  const coreIcon = <CoreIcon coreType={currentCoreType} size={20} />;
 
   const coreStateLabel = !node.enabled
     ? t('nodes.agentStatus.disabled')
@@ -209,119 +208,121 @@ export function NodeCoreTab({
 
   return (
     <div className="flex flex-col gap-4">
-      <section
-        data-testid="core-runtime-card"
-        aria-label={coreName}
-        className="waygate-card flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-hairline bg-surface px-5 py-3.5"
-      >
-        <div className="flex min-w-0 flex-wrap items-center gap-2.5">
-          {coreIcon}
-          <h2 className="type-heading text-fg">{coreName}</h2>
-          {coreVersion ? (
-            <span translate="no" className="type-mono-sm text-fg-muted">
-              {coreVersion}
-            </span>
-          ) : null}
-          <StatusBadge tone={coreStateTone} size="sm" label={coreStateLabel} />
-          {snapshot || syncHash ? (
-            <span
-              title={syncHash ? t('nodes.coreTab.configHashTooltip', { hash: syncHash }) : undefined}
-              className="inline-flex"
-            >
-              <StatusBadge variant={syncVariant} size="sm" label={statusLabel(syncVariant)} />
-            </span>
-          ) : null}
-          {showNonManagedModePill ? (
-            <Pill size="sm" className="border-line-hairline bg-input text-fg-secondary">
-              {nonManagedModeLabel}
-            </Pill>
-          ) : null}
-        </div>
+      {!hideRuntimeCard ? (
+        <section
+          data-testid="core-runtime-card"
+          aria-label={coreName}
+          className="waygate-card flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line-hairline bg-surface px-5 py-3.5"
+        >
+          <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+            {coreIcon}
+            <h2 className="type-heading text-fg">{coreName}</h2>
+            {coreVersion ? (
+              <span translate="no" className="type-mono-sm text-fg-muted">
+                {coreVersion}
+              </span>
+            ) : null}
+            <StatusBadge tone={coreStateTone} size="sm" label={coreStateLabel} />
+            {snapshot || syncHash ? (
+              <span
+                title={syncHash ? t('nodes.coreTab.configHashTooltip', { hash: syncHash }) : undefined}
+                className="inline-flex"
+              >
+                <StatusBadge variant={syncVariant} size="sm" label={statusLabel(syncVariant)} />
+              </span>
+            ) : null}
+            {showNonManagedModePill ? (
+              <Pill size="sm" className="border-line-hairline bg-input text-fg-secondary">
+                {nonManagedModeLabel}
+              </Pill>
+            ) : null}
+          </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {canMutate ? (
-            <>
-              <Link
-                to="/nodes/$id/core/edit"
-                params={{ id: String(node.id) }}
-                data-testid="core-edit-config-btn"
-                className="waygate-touch-target inline-flex h-9 items-center gap-1.5 rounded-md bg-accent-action px-3 text-[0.75rem] font-medium text-btn-primary-text whitespace-nowrap transition-colors hover:bg-accent-action-hover focus-visible:outline-2 focus-visible:outline-focus-ring md:h-8"
-              >
-                <EditIcon size={14} aria-hidden="true" />
-                <span>{t('nodes.coreTab.editConfiguration')}</span>
-              </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            {canMutate ? (
+              <>
+                <Link
+                  to="/nodes/$id/core/edit"
+                  params={{ id: String(node.id) }}
+                  data-testid="core-edit-config-btn"
+                  className="waygate-touch-target inline-flex h-9 items-center gap-1.5 rounded-md bg-accent-action px-3 text-[0.75rem] font-medium text-btn-primary-text whitespace-nowrap transition-colors hover:bg-accent-action-hover focus-visible:outline-2 focus-visible:outline-focus-ring md:h-8"
+                >
+                  <EditIcon size={14} aria-hidden="true" />
+                  <span>{t('nodes.coreTab.editConfiguration')}</span>
+                </Link>
 
-              <Button
-                variant="secondary"
-                size="sm"
-                leftIcon={<Refresh size={14} />}
-                loading={syncPending}
-                disabled={actionsDisabled}
-                onClick={onSync}
-              >
-                {t('nodes.sync')}
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                loading={restartPending}
-                disabled={actionsDisabled}
-                onClick={onRestart}
-              >
-                {t('nodes.coreTab.restartShort')}
-              </Button>
-              {currentCoreType === 'xray' ? (
                 <Button
                   variant="secondary"
                   size="sm"
-                  leftIcon={<Download size={14} />}
-                  data-testid="core-xray-install-btn"
+                  leftIcon={<Refresh size={14} />}
+                  loading={syncPending}
                   disabled={actionsDisabled}
-                  onClick={onOpenXrayInstall}
+                  onClick={onSync}
                 >
-                  {xrayInfo.state === 'not_installed'
-                    ? t('nodes.coreTab.installXrayShort')
-                    : t('nodes.coreTab.updateXrayShort')}
+                  {t('nodes.sync')}
                 </Button>
-              ) : currentCoreType === 'singbox' && onOpenSingboxInstall ? (
                 <Button
                   variant="secondary"
                   size="sm"
-                  leftIcon={<Download size={14} />}
-                  data-testid="core-singbox-install-btn"
+                  loading={restartPending}
                   disabled={actionsDisabled}
-                  onClick={onOpenSingboxInstall}
+                  onClick={onRestart}
                 >
-                  {singboxInfo.state === 'not_installed'
-                    ? t('nodes.coreTab.installSingboxShort')
-                    : t('nodes.coreTab.updateSingboxShort')}
+                  {t('nodes.coreTab.restartShort')}
                 </Button>
-              ) : null}
-            </>
-          ) : null}
-          <Button
-            variant="secondary"
-            size="sm"
-            leftIcon={<CodeIcon size={14} />}
-            data-testid="core-preview-config-btn"
-            onClick={() => setPreviewOpen(true)}
-          >
-            {t('nodes.workbench.inspectRendered')}
-          </Button>
-
-          {canMutate ? (
+                {currentCoreType === 'xray' ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<Download size={14} />}
+                    data-testid="core-xray-install-btn"
+                    disabled={actionsDisabled}
+                    onClick={onOpenXrayInstall}
+                  >
+                    {xrayInfo.state === 'not_installed'
+                      ? t('nodes.coreTab.installXrayShort')
+                      : t('nodes.coreTab.updateXrayShort')}
+                  </Button>
+                ) : currentCoreType === 'singbox' && onOpenSingboxInstall ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    leftIcon={<Download size={14} />}
+                    data-testid="core-singbox-install-btn"
+                    disabled={actionsDisabled}
+                    onClick={onOpenSingboxInstall}
+                  >
+                    {singboxInfo.state === 'not_installed'
+                      ? t('nodes.coreTab.installSingboxShort')
+                      : t('nodes.coreTab.updateSingboxShort')}
+                  </Button>
+                ) : null}
+              </>
+            ) : null}
             <Button
-              variant="danger-outline"
+              variant="secondary"
               size="sm"
-              data-testid="deactivate-core-btn"
-              disabled={coreInstallActive || coreSwitchPending}
-              onClick={onDeactivateCore}
+              leftIcon={<CodeIcon size={14} />}
+              data-testid="core-preview-config-btn"
+              onClick={() => setPreviewOpen(true)}
             >
-              {t('nodes.coreTab.deactivateShort')}
+              {t('nodes.workbench.inspectRendered')}
             </Button>
-          ) : null}
-        </div>
-      </section>
+
+            {canMutate ? (
+              <Button
+                variant="danger-outline"
+                size="sm"
+                data-testid="deactivate-core-btn"
+                disabled={coreInstallActive || coreSwitchPending}
+                onClick={onDeactivateCore}
+              >
+                {t('nodes.coreTab.deactivateShort')}
+              </Button>
+            ) : null}
+          </div>
+        </section>
+      ) : null}
 
       {showInstallBanner && coreInstallStatus ? (
         <CoreInstallProgressBanner status={coreInstallStatus} onDismiss={onDismissCoreInstall} />
@@ -359,8 +360,6 @@ export function NodeCoreTab({
       ) : (
         <NodeXraySpecView node={node} snapshot={snapshot} chains={chains} nodes={nodes} />
       )}
-
-      <NodeTlsCertsCard node={node} coreConfig={snapshot?.core_config ?? node.core_config} />
 
       <Drawer
         open={previewOpen}

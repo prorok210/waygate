@@ -8,6 +8,7 @@ import {
   DropdownMenu,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  EditIcon,
   Mirror,
   MoreHorizontal,
   PauseIcon,
@@ -41,6 +42,7 @@ export interface NodeMobileCardProps {
   canMutate?: boolean;
   isBusy?: boolean;
   onSync?: (nodeId: number) => void;
+  onEdit?: (node: Schemas['NodeDTO']) => void;
   onRestart?: (node: Schemas['NodeDTO']) => void;
   onToggleEnabled?: (node: Schemas['NodeDTO'], nextEnabled: boolean) => void;
   onMakeMirror?: (node: Schemas['NodeDTO']) => void;
@@ -56,6 +58,7 @@ export function NodeMobileCard({
   canMutate = false,
   isBusy = false,
   onSync,
+  onEdit,
   onRestart,
   onToggleEnabled,
   onMakeMirror,
@@ -76,7 +79,7 @@ export function NodeMobileCard({
   const coreConfigured = isNodeCoreConfigured(node);
   const reverse = isReverseTunnelNode(node);
   const hasMenuActions = Boolean(onRestart || onToggleEnabled || onMakeMirror || onDelete);
-  const hasQuickActions = canMutate && (Boolean(onSync) || hasMenuActions);
+  const hasQuickActions = canMutate && (Boolean(onEdit) || Boolean(onSync) || hasMenuActions);
 
   return (
     <div
@@ -145,7 +148,7 @@ export function NodeMobileCard({
                   <Link
                     to={entry.actionLink.to}
                     search={entry.actionLink.search}
-                    className="type-meta font-medium text-accent-signal hover:underline"
+                    className="type-meta inline-flex min-h-9 items-center font-medium text-accent-signal hover:underline md:min-h-0"
                   >
                     {entry.actionLink.label}
                   </Link>
@@ -164,6 +167,18 @@ export function NodeMobileCard({
           className="flex items-center justify-end gap-2 border-t border-line-divider pt-2"
           onClick={(event) => event.stopPropagation()}
         >
+          {onEdit ? (
+            <Button
+              variant="secondary"
+              size="sm"
+              className="min-h-9 flex-1"
+              leftIcon={<EditIcon size={14} />}
+              data-testid={`mobile-node-action-edit-${node.id}`}
+              onClick={() => onEdit(node)}
+            >
+              {t('common.edit')}
+            </Button>
+          ) : null}
           {onSync ? (
             <Button
               variant="secondary"

@@ -154,7 +154,7 @@ describe('NodeConfigWorkbench', () => {
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    await user.click(await screen.findByRole('button', { name: 'Validate' }));
+    await user.click(await screen.findByRole('button', { name: 'Test on Agent' }));
     await waitFor(() => expect(validateSpy).toHaveBeenCalledTimes(1));
     expect(validateSpy).toHaveBeenCalledWith(
       1,
@@ -196,6 +196,7 @@ describe('NodeConfigWorkbench', () => {
 
     expect(await screen.findByRole('radio', { name: 'Builder' })).toHaveAttribute('aria-checked', 'true');
     expect(screen.queryByRole('radio', { name: /Template/i })).not.toBeInTheDocument();
+    expect(screen.getByTestId('workbench-preview-btn')).toBeInTheDocument();
 
     // Edit Primary inbound via drawer -> switching to Raw silently renders live preview into the Raw editor
     await user.click(await screen.findByTestId('xray-inbound-edit-primary'));
@@ -207,6 +208,7 @@ describe('NodeConfigWorkbench', () => {
     await user.click(screen.getByRole('radio', { name: 'Raw' }));
     await waitFor(() => expect(previewSpy).toHaveBeenCalledTimes(1));
     expect(await screen.findByLabelText('Raw')).toHaveValue('{\n  "previewed": "vision"\n}');
+    expect(screen.queryByTestId('workbench-preview-btn')).not.toBeInTheDocument();
   });
 
   it('confirms core driver switch on Apply Now and clears incompatible core_config keys (xray -> haproxy & haproxy -> xray)', async () => {
@@ -353,7 +355,7 @@ describe('NodeConfigWorkbench', () => {
     expect(textarea).toHaveValue('');
     expect(screen.getByTestId('node-core-json-status')).toHaveAttribute('aria-label', 'Invalid JSON');
 
-    await user.click(screen.getByRole('button', { name: 'Validate' }));
+    await user.click(screen.getByRole('button', { name: 'Test on Agent' }));
     expect(await screen.findByText('Empty configuration')).toBeInTheDocument();
     expect(validateSpy).not.toHaveBeenCalled();
 
@@ -432,7 +434,7 @@ describe('NodeConfigWorkbench', () => {
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    await user.click(await screen.findByRole('button', { name: 'Validate' }));
+    await user.click(await screen.findByRole('button', { name: 'Test on Agent' }));
     expect(await screen.findByText('Secrets are masked')).toBeInTheDocument();
     expect(validateSpy).not.toHaveBeenCalled();
 
@@ -921,7 +923,7 @@ describe('NodeConfigWorkbench', () => {
     const { wrapper } = renderWithProviders(<NodeConfigWorkbench nodeId={1} agentAddr="10.250.0.11:9223" />);
     render(wrapper);
 
-    await user.click(await screen.findByRole('button', { name: 'Validate' }));
+    await user.click(await screen.findByRole('button', { name: 'Test on Agent' }));
 
     expect(
       await screen.findByText('Raw Xray JSON config is missing the required "inbounds" array.'),

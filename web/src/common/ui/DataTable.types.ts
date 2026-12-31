@@ -84,6 +84,7 @@ export interface DataTableProps<T> {
   columns: DataTableColumn<T>[];
   rows: T[];
   getRowKey: (row: T) => string | number;
+  getRowTestId?: (row: T) => string;
   variant?: 'dense' | 'pill-list';
   tableLayout?: 'auto' | 'fixed';
   tableClassName?: string;

@@ -1,5 +1,5 @@
 import type { Schemas } from '@/api/types';
-import { Button, InlineAlertBanner, Pill, PillLabel, Skeleton } from '@/common/ui';
+import { Button, CopyableValue, InlineAlertBanner, Pill, PillLabel, Skeleton } from '@/common/ui';
 import { formatDateTimeUTC } from '../model/formatters';
 
 export interface IpHistoryListLabels {
@@ -66,9 +66,7 @@ export function IpHistoryList({
           >
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                <span translate="no" className="type-mono-sm break-all text-fg">
-                  {entry.ip}
-                </span>
+                <CopyableValue value={entry.ip} className="text-fg" />
                 {entry.online ? (
                   <Pill
                     size="sm"

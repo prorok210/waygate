@@ -247,7 +247,7 @@ export function IPLifecycleRedirectRoute() {
   const nodeIdParam = searchParams.get('node_id');
 
   if (nodeIdParam && /^\d+$/.test(nodeIdParam)) {
-    return <RouterRedirect to={`/nodes/${nodeIdParam}?tab=ip`} replace />;
+    return <RouterRedirect to={`/nodes/${nodeIdParam}`} replace />;
   }
 
   return <RouterRedirect to="/nodes" replace />;

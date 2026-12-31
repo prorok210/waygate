@@ -16,10 +16,11 @@ export interface NodeTelemetryTabProps {
   hostInfo?: Schemas['NodeHostInfoDTO'];
   points: readonly Schemas['MetricPointDTO'][];
   range: Schemas['TimeseriesRange'];
-  onRangeChange: (next: Schemas['TimeseriesRange']) => void;
+  onRangeChange?: (next: Schemas['TimeseriesRange']) => void;
   loading: boolean;
   error?: string | null;
   onRetry?: () => void;
+  hideHeader?: boolean;
 }
 
 export function NodeTelemetryTab({
@@ -31,6 +32,7 @@ export function NodeTelemetryTab({
   loading,
   error = null,
   onRetry,
+  hideHeader = false,
 }: NodeTelemetryTabProps) {
   const { t, lang } = useI18n();
   const chartLabels = useTelemetryChartLabels();
@@ -50,13 +52,11 @@ export function NodeTelemetryTab({
         ? singboxTelemetry.tagsKnown && !singboxTelemetry.v2rayApi && !singboxTelemetry.clashApi
           ? t('nodes.coreTab.singboxBothDisabledNote')
           : t('nodes.coreTab.singboxStatsDisabledConfigNote')
-        : !singboxTelemetry.tagsKnown
-          ? t('nodes.coreTab.singboxTagsPendingNote')
-          : singboxTelemetry.statsMode === 'clash_api'
-            ? t('nodes.coreTab.singboxClashStatsNote')
-            : !singboxTelemetry.clashApi
-              ? t('nodes.coreTab.singboxClashDisabledNote')
-              : null
+        : singboxTelemetry.tagsKnown &&
+            singboxTelemetry.statsMode === 'v2ray_api' &&
+            !singboxTelemetry.clashApi
+          ? t('nodes.coreTab.singboxClashDisabledNote')
+          : null
       : null;
 
   const { series, scales, memParts, memTotalFormatted, netTotalParts, coreAvailability, coreUptime } =
@@ -246,25 +246,30 @@ export function NodeTelemetryTab({
     />
   );
 
+  const showHeader = !hideHeader && Boolean(onRangeChange);
+
   return (
     <section
       data-testid="node-telemetry-tab"
-      aria-labelledby="node-telemetry-heading"
+      aria-label={showHeader ? undefined : t('nodes.overview.telemetrySectionTitle')}
+      aria-labelledby={showHeader ? 'node-telemetry-heading' : undefined}
       className="flex flex-col gap-4"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="node-telemetry-heading" className="type-heading text-fg">
-          {t('nodes.overview.telemetrySectionTitle')}
-        </h2>
+      {showHeader && onRangeChange ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="node-telemetry-heading" className="type-heading text-fg">
+            {t('nodes.overview.telemetrySectionTitle')}
+          </h2>
 
-        <SegmentedControl<Schemas['TimeseriesRange']>
-          aria-label={`${t('nodes.overview.telemetrySectionTitle')} ${chartLabels.timeRange}`}
-          value={range}
-          onValueChange={onRangeChange}
-          options={RANGE_OPTIONS.map((opt) => ({ value: opt, label: opt }))}
-          size="sm"
-        />
-      </div>
+          <SegmentedControl<Schemas['TimeseriesRange']>
+            aria-label={`${t('nodes.overview.telemetrySectionTitle')} ${chartLabels.timeRange}`}
+            value={range}
+            onValueChange={onRangeChange}
+            options={RANGE_OPTIONS.map((opt) => ({ value: opt, label: opt }))}
+            size="sm"
+          />
+        </div>
+      ) : null}
 
       {coreConfigured ? (
         <NodeCoreAvailabilityStrip

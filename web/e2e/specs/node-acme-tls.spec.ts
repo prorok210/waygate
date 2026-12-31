@@ -100,15 +100,25 @@ test.describe('Managed ACME TLS Certificates (#273)', () => {
     await page.getByRole('button', { name: 'Apply Now' }).click();
     await expect(page.getByText('Saved Without Live Apply')).toBeVisible({ timeout: 20_000 });
 
-    await page.goto(`/nodes/${node.id}?tab=core`);
+    await page.goto(`/nodes/${node.id}`);
+    const compactRow = page.getByTestId('node-tls-certs-compact-row');
+    await expect(compactRow).toBeVisible();
+    await expect(compactRow.getByText('tls-edge.example.com')).toBeVisible();
+    await compactRow.getByRole('button', { name: /tls-edge\.example\.com/i }).click();
+
     const card = page.getByTestId('node-tls-certs-card');
     await expect(card).toBeVisible();
     await expect(card.getByText('tls-edge.example.com')).toBeVisible();
     await expect(card.getByText('Error', { exact: true })).toBeVisible();
-    await expect(card.getByRole('button', { name: /Renew|Reissue/i })).toBeVisible();
+    const reissueBtn = card.getByRole('button', { name: /Retry issuance|Renew now|Force reissue/i });
+    await expect(reissueBtn).toBeVisible();
+    await reissueBtn.click();
+    const confirmDialog = page.getByRole('alertdialog');
+    await expect(confirmDialog).toContainText(/restarts the active proxy core/i);
+    await confirmDialog.getByRole('button', { name: 'Cancel' }).click();
   });
 
-  test('configures Managed ACME TLS on sing-box hysteria2 inbound, shows UDP ALPN notice, rejects invalid payloads, and renders cert card on Core tab', async ({
+  test('configures Managed ACME TLS on sing-box hysteria2 inbound, shows UDP ALPN notice, rejects invalid payloads, and renders cert chip + drawer on Overview', async ({
     api,
     harness,
     resetState,
@@ -244,10 +254,16 @@ test.describe('Managed ACME TLS Certificates (#273)', () => {
     );
     await page.keyboard.press('Escape');
 
+    await page.locator('#node-tab-overview').click();
+    const compactRow = page.getByTestId('node-tls-certs-compact-row');
+    await expect(compactRow).toBeVisible();
+    await expect(compactRow.getByText('hy2-edge.example.com')).toBeVisible();
+    await compactRow.getByRole('button', { name: /hy2-edge\.example\.com/i }).click();
+
     const card = page.getByTestId('node-tls-certs-card');
     await expect(card).toBeVisible();
     await expect(card.getByText('hy2-edge.example.com')).toBeVisible();
     await expect(card.getByText('DNS-01')).toBeVisible();
-    await expect(card.getByRole('button', { name: /Renew|Reissue/i })).toBeVisible();
+    await expect(card.getByRole('button', { name: /Retry issuance|Renew now|Force reissue/i })).toBeVisible();
   });
 });

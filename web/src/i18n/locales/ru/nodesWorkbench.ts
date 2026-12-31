@@ -61,7 +61,7 @@ export const nodesWorkbenchRu = {
   previewSubscriptionCopied: 'Предпросмотр подписки скопирован',
   advancedTitle: 'Расширенные параметры',
   advancedSubtitle: 'Keepalive, Xmux, sockopt, стратегия доменов и сниффинг трафика',
-  validateDryRun: 'Проверить',
+  validateDryRun: 'Тест на агенте',
   validateDryRunTooltip:
     'Проверить конфиг на сервере и выполнить dry-run (xray -test / sing-box check / haproxy -c) на живом агенте без применения',
   saveOnly: 'Сохранить черновик',

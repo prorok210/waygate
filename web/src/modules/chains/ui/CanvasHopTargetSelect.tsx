@@ -1,6 +1,6 @@
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
-import { CoreHaproxy, CoreSingbox, CoreXray, EgressBlackhole, GatewayHex, Select } from '@/common/ui';
+import { CoreIcon, EgressBlackhole, GatewayHex, Select } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import type { ChainHopDraft, HopTargetOption } from '../model/chainDraft';
 import { getNodeCoreType, isNodeCoreConfiguredForChain } from '../model/chainDraft';
@@ -42,12 +42,8 @@ export function CanvasHopTargetSelect({
     <EgressBlackhole size={14} className="shrink-0 text-fg-secondary" />
   ) : hop.kind === 'gateway' ? (
     <GatewayHex size={14} className="shrink-0 text-series-orchid" />
-  ) : coreType === 'haproxy' ? (
-    <CoreHaproxy size={14} className="shrink-0 text-series-orchid" />
-  ) : coreType === 'singbox' ? (
-    <CoreSingbox size={14} className="shrink-0 text-series-violet" />
   ) : (
-    <CoreXray size={14} className="shrink-0 text-series-teal" />
+    <CoreIcon coreType={coreType} size={14} />
   );
 
   return (

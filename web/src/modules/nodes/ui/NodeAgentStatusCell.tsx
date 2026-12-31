@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { Schemas } from '@/api/types';
 import { cn } from '@/common/cn';
 import { formatUptime, formatUtcTimestamp } from '@/common/format';
-import { LiveDot } from '@/common/ui';
+import { CopyableValue, LiveDot } from '@/common/ui';
 import type { LiveDotTone } from '@/common/ui';
 import { useI18n } from '@/i18n';
 import {
@@ -14,6 +14,7 @@ import {
 export interface NodeAgentStatusCellProps {
   node: Schemas['NodeDTO'];
   showStatusDot?: boolean;
+  showLastSeen?: boolean;
   middleSlot?: ReactNode;
 }
 
@@ -39,7 +40,12 @@ function resolveLinkLabelClass(status: NodeAgentLinkStatus): string {
   }
 }
 
-export function NodeAgentStatusCell({ node, showStatusDot = true, middleSlot }: NodeAgentStatusCellProps) {
+export function NodeAgentStatusCell({
+  node,
+  showStatusDot = true,
+  showLastSeen = true,
+  middleSlot,
+}: NodeAgentStatusCellProps) {
   const { t, lang } = useI18n();
   const linkStatus = getNodeAgentLinkStatus(node);
   const dotSpec = resolveLinkDot(linkStatus);
@@ -66,8 +72,6 @@ export function NodeAgentStatusCell({ node, showStatusDot = true, middleSlot }: 
       ? t('nodes.tunnel.uptime', { duration: formatUptime(node.tunnel.uptime_sec, lang) })
       : null;
 
-  const metaSuffix = reverse ? uptimeLabel : node.agent_addr || null;
-
   return (
     <div className="flex flex-col items-start gap-1">
       <div
@@ -84,31 +88,40 @@ export function NodeAgentStatusCell({ node, showStatusDot = true, middleSlot }: 
           <span className="sr-only">{statusLabel} · </span>
           <span translate="no">{modeLabel}</span>
         </span>
-        {metaSuffix ? (
-          <span
-            data-testid={reverse ? `node-tunnel-uptime-${node.id}` : undefined}
-            translate="no"
-            className="type-mono-sm whitespace-nowrap text-fg-muted"
-          >
-            · {metaSuffix}
+        {reverse ? (
+          uptimeLabel ? (
+            <span
+              data-testid={`node-tunnel-uptime-${node.id}`}
+              translate="no"
+              className="type-mono-sm whitespace-nowrap text-fg-muted"
+            >
+              · {uptimeLabel}
+            </span>
+          ) : null
+        ) : node.agent_addr ? (
+          <span className="inline-flex min-w-0 items-center gap-1.5 text-fg-muted">
+            <span aria-hidden="true">·</span>
+            <CopyableValue value={node.agent_addr} className="text-fg-muted" />
           </span>
         ) : null}
       </div>
 
       {middleSlot}
 
-      {node.last_seen_at ? (
-        <span className="inline-flex min-h-4 items-center gap-1 text-[0.6875rem] leading-tight text-fg-muted tabular-nums xl:whitespace-nowrap">
-          <span>
-            {t('nodes.agentStatus.lastSeen', {
-              time: formatUtcTimestamp(node.last_seen_at),
-            })}
+      {showLastSeen ? (
+        node.last_seen_at ? (
+          <span className="inline-flex min-h-4 items-center gap-1 text-[0.6875rem] leading-tight text-fg-muted tabular-nums xl:whitespace-nowrap">
+            <span>
+              {t('nodes.agentStatus.lastSeen', {
+                time: formatUtcTimestamp(node.last_seen_at),
+              })}
+            </span>
           </span>
-        </span>
-      ) : linkStatus === 'pending' ? (
-        <span className="type-meta inline-flex min-h-4 items-center whitespace-nowrap text-fg-muted">
-          {t('nodes.health.pendingFirstPoll')}
-        </span>
+        ) : linkStatus === 'pending' ? (
+          <span className="type-meta inline-flex min-h-4 items-center whitespace-nowrap text-fg-muted">
+            {t('nodes.health.pendingFirstPoll')}
+          </span>
+        ) : null
       ) : null}
     </div>
   );

@@ -48,7 +48,9 @@ test.describe('Explicit Node DNS Sync (#316)', () => {
     await page.context().addCookies(api.toPlaywrightCookies());
 
     // 1. Disabled Sync DNS button with explanatory title when IPv6 is not published and IPv4 is empty.
-    await page.goto(`/nodes/${v6HiddenNode.id}?tab=ip`);
+    await page.goto(`/nodes/${v6HiddenNode.id}`);
+    await page.getByTestId('node-dns-provider-chip').click();
+    await expect(page.getByTestId('node-dns-provider-drawer')).toBeVisible();
     const disabledSyncBtn = page.getByTestId('node-sync-dns-btn');
     await expect(disabledSyncBtn).toBeVisible();
     await expect(disabledSyncBtn).toBeDisabled();
@@ -114,12 +116,16 @@ test.describe('Explicit Node DNS Sync (#316)', () => {
       });
     });
 
-    await page.goto(`/nodes/${node.id}?tab=ip`);
+    await page.goto(`/nodes/${node.id}`);
+    await page.getByTestId('node-dns-provider-chip').click();
+    await expect(page.getByTestId('node-dns-provider-drawer')).toBeVisible();
     const syncBtn = page.getByTestId('node-sync-dns-btn');
     await expect(syncBtn).toBeEnabled();
     await syncBtn.click();
 
-    const confirmDialog = page.getByRole('dialog');
+    const confirmDialog = page
+      .getByRole('dialog')
+      .filter({ has: page.getByTestId('node-sync-dns-confirm-btn') });
     await expect(confirmDialog).toContainText(targetDomain);
     await expect(confirmDialog).toContainText(RFC_NODES.alpha.public_ipv4);
     await expect(confirmDialog).toContainText(RFC_NODES.alpha.public_ipv6);
@@ -149,9 +155,13 @@ test.describe('Explicit Node DNS Sync (#316)', () => {
     await expect(resultBanner).toContainText('Updated');
     await dismissAllToasts(page);
 
+    // Close DNS drawer before opening EditNodeDrawer.
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('node-dns-provider-drawer')).toHaveCount(0);
+
     // 3. EditNodeDrawer: unchecked by default; saving without checking skips /dns/sync;
     //    checking with failing /dns/sync persists PATCH and shows warning toast.
-    await page.getByRole('button', { name: 'Edit' }).first().click();
+    await page.getByTestId('node-edit-button').click();
     const editDrawer = page.getByRole('dialog');
     const syncCheckbox = editDrawer.getByTestId('edit-node-providers-sync-dns-on-save');
     await expect(syncCheckbox).not.toBeChecked();
@@ -163,7 +173,7 @@ test.describe('Explicit Node DNS Sync (#316)', () => {
     await dismissAllToasts(page);
 
     failNextSync = true;
-    await page.getByRole('button', { name: 'Edit' }).first().click();
+    await page.getByTestId('node-edit-button').click();
     const editDrawer2 = page.getByRole('dialog');
     await editDrawer2.locator('#edit-node-label').fill('Sync Node Label B');
     const syncCheckbox2 = editDrawer2.getByTestId('edit-node-providers-sync-dns-on-save');

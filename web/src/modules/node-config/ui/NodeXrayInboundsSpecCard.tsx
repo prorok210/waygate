@@ -1,9 +1,8 @@
 import { useMemo, useState } from 'react';
-import { Link } from '@tanstack/react-router';
 import type { Schemas } from '@/api/types';
-import { cn } from '@/common/cn';
-import { NavChains, Pill, isInteractiveDescendant } from '@/common/ui';
-import { useI18n, type TranslateFn } from '@/i18n';
+import { CopyableValue, DataTable, Pill, ProtocolBadge, SecurityBadge } from '@/common/ui';
+import type { DataTableColumn } from '@/common/ui';
+import { useDataTableLabels, useI18n, type TranslateFn } from '@/i18n';
 import { getNodeClientInbounds } from '@/modules/chains';
 import { isDomainHostname, parseXrayClientInbounds } from '../model/clientInboundsModel';
 import { countBoundChainsByInboundTag } from '../model/clientInboundsValidation';
@@ -12,8 +11,7 @@ import {
   resolveXraySecurityValues,
   type XrayResolvedConfig,
 } from '../model/nodeCoreModel';
-import { getProtocolToneClass } from '@/modules/nodes';
-import { SpecCard } from './NodeCoreReadOnlyParts';
+import { ChainLinkPill, SpecCard } from './NodeCoreReadOnlyParts';
 import { NodeXrayInboundDetailDrawer } from './NodeXrayInboundDetailDrawer';
 
 export interface NodeXrayInboundsSpecCardProps {
@@ -22,9 +20,6 @@ export interface NodeXrayInboundsSpecCardProps {
   chains?: readonly Schemas['ChainDTO'][];
   nodes?: readonly Schemas['NodeDTO'][];
 }
-
-const GRID_COLS_CLASS =
-  'md:grid-cols-[minmax(150px,1.25fr)_72px_92px_minmax(130px,1.05fr)_minmax(150px,1.3fr)_minmax(145px,1.1fr)]';
 
 function buildInboundTableRow(params: {
   ib: Schemas['ClientInboundDescriptor'];
@@ -89,6 +84,7 @@ export function NodeXrayInboundsSpecCard({
   nodes = [],
 }: NodeXrayInboundsSpecCardProps) {
   const { t } = useI18n();
+  const tableLabels = useDataTableLabels();
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const effectiveConfig = useMemo(() => coreConfig ?? node.core_config ?? {}, [coreConfig, node.core_config]);
   const inbounds = useMemo(() => getNodeClientInbounds(node), [node]);
@@ -121,10 +117,122 @@ export function NodeXrayInboundsSpecCard({
     return t('cores.xrayForm.securityModeReality');
   };
 
+  const getRowId = (ib: Schemas['ClientInboundDescriptor']) =>
+    ib.is_default || !ib.tag ? '__primary__' : ib.tag;
+
+  const columns: DataTableColumn<Schemas['ClientInboundDescriptor']>[] = [
+    {
+      key: 'inbound',
+      header: t('nodes.coreTab.clientInboundsColInbound'),
+      className: 'w-[19%]',
+      renderCell: (ib) => {
+        const displayTag = ib.is_default || !ib.tag ? 'default' : ib.tag;
+        return (
+          <div className="flex min-w-0 flex-col gap-0.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span translate="no" className="type-mono-sm truncate font-semibold text-fg">
+                {displayTag}
+              </span>
+              {ib.is_default ? (
+                <Pill size="xs" className="border-transparent bg-elevated-hover text-fg-secondary">
+                  {t('nodes.coreTab.clientInboundsPrimaryBadge')}
+                </Pill>
+              ) : null}
+              {!ib.enabled ? (
+                <Pill size="xs" className="border-transparent bg-muted-tint text-fg-muted">
+                  {t('nodes.coreTab.clientInboundsDisabledBadge')}
+                </Pill>
+              ) : null}
+            </div>
+            {ib.label ? <span className="type-meta truncate text-fg-muted">{ib.label}</span> : null}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'port',
+      header: t('nodes.coreTab.clientInboundsColPort'),
+      className: 'w-[11%]',
+      renderCell: (ib) => (
+        <span translate="no" className="type-mono-sm text-fg tabular-nums">
+          :{ib.listen_port}
+        </span>
+      ),
+    },
+    {
+      key: 'transport',
+      header: t('nodes.coreTab.clientInboundsColTransport'),
+      className: 'w-[14%]',
+      renderCell: (ib) => {
+        const row = buildInboundTableRow({
+          ib,
+          primaryValues,
+          namedCfg: ib.tag ? namedConfigByTag.get(ib.tag) : undefined,
+          node,
+          t,
+        });
+        return <ProtocolBadge protocol={row.transport} size="xs" />;
+      },
+    },
+    {
+      key: 'security',
+      header: t('nodes.coreTab.clientInboundsColSecurity'),
+      className: 'w-[21%]',
+      renderCell: (ib) => {
+        const row = buildInboundTableRow({
+          ib,
+          primaryValues,
+          namedCfg: ib.tag ? namedConfigByTag.get(ib.tag) : undefined,
+          node,
+          t,
+        });
+        return (
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <SecurityBadge mode={row.secMode} label={securityLabel(row.secMode)} size="xs" />
+            {row.securityFlags.length > 0 ? (
+              <span className="type-meta truncate text-fg-muted">· {row.securityFlags.join(' · ')}</span>
+            ) : null}
+          </div>
+        );
+      },
+    },
+    {
+      key: 'sni',
+      header: t('nodes.coreTab.clientInboundsColSni'),
+      className: 'w-[17%]',
+      renderCell: (ib) => {
+        const row = buildInboundTableRow({
+          ib,
+          primaryValues,
+          namedCfg: ib.tag ? namedConfigByTag.get(ib.tag) : undefined,
+          node,
+          t,
+        });
+        return <CopyableValue value={row.primarySni || ''} className="text-fg-secondary" />;
+      },
+    },
+    {
+      key: 'chains',
+      header: t('nodes.coreTab.clientInboundsChainsLabel'),
+      align: 'right',
+      className: 'w-[18%]',
+      renderCell: (ib) => {
+        const boundChains = boundByTag.get(ib.tag) ?? [];
+        return (
+          <div className="flex flex-wrap items-center justify-end gap-1.5">
+            {boundChains.length === 0 ? (
+              <span className="type-meta text-fg-muted">{t('nodes.coreTab.clientInboundsUnbound')}</span>
+            ) : (
+              boundChains.map((chain) => <ChainLinkPill key={chain.id} chain={chain} />)
+            )}
+          </div>
+        );
+      },
+    },
+  ];
+
   const selectedInbound =
-    selectedTag !== null
-      ? (inbounds.find((ib) => (ib.is_default || !ib.tag ? '__primary__' : ib.tag) === selectedTag) ?? null)
-      : null;
+    selectedTag !== null ? (inbounds.find((ib) => getRowId(ib) === selectedTag) ?? null) : null;
 
   return (
     <>
@@ -133,25 +241,19 @@ export function NodeXrayInboundsSpecCard({
           data-testid="node-xray-inbounds-spec-card"
           className="-mx-4 -mb-4 overflow-hidden rounded-b-lg sm:-mx-5 sm:-mb-5"
         >
-          <div
-            aria-hidden="true"
-            className={cn(
-              'hidden items-center gap-x-4 border-y border-line-divider bg-elevated/35 px-5 py-2 text-[0.6875rem] font-semibold tracking-[0.05em] text-fg-muted uppercase md:grid',
-              GRID_COLS_CLASS,
-            )}
-          >
-            <span>{t('nodes.coreTab.clientInboundsColInbound')}</span>
-            <span>{t('nodes.coreTab.clientInboundsColPort')}</span>
-            <span>{t('nodes.coreTab.clientInboundsColTransport')}</span>
-            <span>{t('nodes.coreTab.clientInboundsColSecurity')}</span>
-            <span>{t('nodes.coreTab.clientInboundsColSni')}</span>
-            <span className="text-right">{t('nodes.coreTab.clientInboundsChainsLabel')}</span>
-          </div>
-
-          <div className="divide-y divide-line-divider">
-            {inbounds.map((ib) => {
+          <DataTable
+            className="rounded-none border-0 shadow-none"
+            tableLayout="fixed"
+            tableClassName="min-w-[820px]"
+            variant="dense"
+            columns={columns}
+            rows={inbounds}
+            getRowKey={getRowId}
+            getRowTestId={(ib) => `node-spec-inbound-${ib.tag || 'primary'}`}
+            onRowClick={(ib) => setSelectedTag(getRowId(ib))}
+            labels={tableLabels}
+            renderMobileCard={(ib) => {
               const boundChains = boundByTag.get(ib.tag) ?? [];
-              const rowKey = ib.is_default || !ib.tag ? '__primary__' : ib.tag;
               const displayTag = ib.is_default || !ib.tag ? 'default' : ib.tag;
               const row = buildInboundTableRow({
                 ib,
@@ -160,101 +262,41 @@ export function NodeXrayInboundsSpecCard({
                 node,
                 t,
               });
-
               return (
-                <div
-                  key={rowKey}
-                  data-testid={`node-spec-inbound-${ib.tag || 'primary'}`}
-                  onClick={(event) => {
-                    if (isInteractiveDescendant(event.target, event.currentTarget)) return;
-                    setSelectedTag(rowKey);
-                  }}
-                  className={cn(
-                    'group grid cursor-pointer grid-cols-1 items-center gap-x-4 gap-y-2 px-4 py-3 transition-colors hover:bg-elevated-hover/35 sm:px-5 md:grid',
-                    GRID_COLS_CLASS,
-                  )}
-                >
-                  <div className="flex min-w-0 flex-col gap-0.5">
-                    <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-1.5">
                       <span translate="no" className="type-mono-sm truncate font-semibold text-fg">
                         {displayTag}
                       </span>
-                      {ib.is_default ? (
-                        <Pill size="xs" className="border-transparent bg-elevated-hover text-fg-secondary">
-                          {t('nodes.coreTab.clientInboundsPrimaryBadge')}
-                        </Pill>
-                      ) : null}
-                      {!ib.enabled ? (
-                        <Pill size="xs" className="border-transparent bg-muted-tint text-fg-muted">
-                          {t('nodes.coreTab.clientInboundsDisabledBadge')}
-                        </Pill>
-                      ) : null}
+                      <span translate="no" className="type-mono-sm text-fg-secondary tabular-nums">
+                        :{ib.listen_port}
+                      </span>
                     </div>
-                    {ib.label ? <span className="type-meta truncate text-fg-muted">{ib.label}</span> : null}
+                    <ProtocolBadge protocol={row.transport} size="xs" />
                   </div>
-
-                  <div className="flex items-center gap-2 md:block">
-                    <span translate="no" className="type-mono-sm text-fg tabular-nums">
-                      :{ib.listen_port}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center">
-                    <Pill
-                      size="xs"
-                      translate="no"
-                      className={cn('mono border-transparent', getProtocolToneClass(row.transport))}
-                    >
-                      {row.transport}
-                    </Pill>
-                  </div>
-
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <span
-                      className={cn(
-                        'text-[0.8125rem] whitespace-nowrap',
-                        row.secMode === 'none' ? 'font-medium text-warn' : 'text-fg',
-                      )}
-                    >
-                      {securityLabel(row.secMode)}
-                    </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <SecurityBadge mode={row.secMode} label={securityLabel(row.secMode)} size="xs" />
                     {row.securityFlags.length > 0 ? (
-                      <span className="type-meta truncate text-fg-muted">
-                        · {row.securityFlags.join(' · ')}
+                      <span className="type-meta text-fg-muted">· {row.securityFlags.join(' · ')}</span>
+                    ) : null}
+                    {row.primarySni ? (
+                      <span translate="no" className="type-mono-sm truncate text-fg-secondary">
+                        · {row.primarySni}
                       </span>
                     ) : null}
                   </div>
-
-                  <div className="min-w-0">
-                    <span translate="no" className="type-mono-sm block truncate text-fg-secondary">
-                      {row.primarySni || '—'}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 md:justify-end">
-                    {boundChains.length === 0 ? (
-                      <span className="type-meta text-fg-muted">
-                        {t('nodes.coreTab.clientInboundsUnbound')}
-                      </span>
-                    ) : (
-                      boundChains.map((chain) => (
-                        <Link
-                          key={chain.id}
-                          to="/chains/$id"
-                          params={{ id: String(chain.id) }}
-                          onClick={(event) => event.stopPropagation()}
-                          className="waygate-pill inline-flex h-6 items-center gap-1.5 rounded-sm bg-accent-tint px-2 text-[0.75rem] leading-snug font-medium text-accent-signal transition-colors hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-focus-ring"
-                        >
-                          <NavChains size={12} className="shrink-0 opacity-85" aria-hidden="true" />
-                          <span translate="no">{chain.name}</span>
-                        </Link>
-                      ))
-                    )}
-                  </div>
+                  {boundChains.length > 0 ? (
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {boundChains.map((chain) => (
+                        <ChainLinkPill key={chain.id} chain={chain} />
+                      ))}
+                    </div>
+                  ) : null}
                 </div>
               );
-            })}
-          </div>
+            }}
+          />
         </div>
       </SpecCard>
 

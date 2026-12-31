@@ -891,7 +891,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page).toHaveURL(/\/nodes\/\d+\?tab=core/);
       await expect(page.getByTestId('core-runtime-card')).toContainText('Xray');
       await expect(page.getByTestId('core-runtime-card')).toContainText('Running');
-      await expect(page.getByTestId('core-runtime-card').getByRole('button', { name: 'Sync' })).toBeEnabled();
+      await expect(page.getByTestId('core-sync-btn')).toBeEnabled();
       assertNoErrors();
     });
 
@@ -1014,12 +1014,10 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.getByText('Memory Usage')).toBeVisible();
 
       await page.locator('#node-tab-core').click();
-      await expect(
-        page.getByTestId('core-runtime-card').getByRole('button', { name: 'Sync', exact: true }),
-      ).toBeVisible();
-      await expect(
-        page.getByTestId('core-runtime-card').getByRole('button', { name: 'Restart', exact: true }),
-      ).toBeVisible();
+      await expect(page.getByTestId('core-sync-btn')).toBeVisible();
+      await page.getByTestId('core-more-actions-btn').click();
+      await expect(page.getByRole('menuitem', { name: 'Restart Core' })).toBeVisible();
+      await page.keyboard.press('Escape');
       assertNoErrors();
     });
 
@@ -1072,7 +1070,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/nodes/${node.id}/core/edit`);
-      await page.getByRole('button', { name: 'Validate', exact: true }).click();
+      await page.getByRole('button', { name: 'Test on Agent', exact: true }).click();
       await expectToast(page, 'Validation passed');
 
       const reqs = await mockAgent.getRequests();
@@ -1174,7 +1172,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await attachAuthenticatedSession(page, api);
 
       await page.goto(`${harness.baseURL}/nodes/${seeded.node.id}?tab=core`);
-      await page.getByTestId('core-runtime-card').getByRole('button', { name: 'Sync', exact: true }).click();
+      await page.getByTestId('core-sync-btn').click();
       await expectToast(page, 'Node synced');
 
       await page.locator('#node-tab-overview').click();
@@ -1184,11 +1182,16 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await expect(page.getByLabel(/Direct Port/i)).toHaveCount(0);
       await page.keyboard.press('Escape');
 
-      await page.locator('#node-tab-ip').click();
-      await expect(page.getByTestId('node-providers-card')).toBeVisible();
-      await expect(page.getByRole('heading', { name: 'Public IP & Host Detection' })).toBeVisible();
-      await expect(page.getByText(RFC_NODES.alpha.public_ipv4).first()).toBeVisible();
+      await expect(page.getByTestId('node-header-endpoints')).toContainText(RFC_NODES.alpha.public_ipv4);
+      await page.getByTestId('node-ip-checks-history-btn').click();
+      await expect(page.getByTestId('node-ip-checks-drawer')).toBeVisible();
       await expect(page.getByRole('button', { name: 'Reboot', exact: true })).toHaveCount(0);
+      await page.keyboard.press('Escape');
+
+      await page.getByTestId('node-bind-provider-button').click();
+      await expect(page.getByTestId('node-dns-provider-drawer')).toBeVisible();
+      await expect(page.getByTestId('node-providers-card')).toBeVisible();
+      await page.keyboard.press('Escape');
       assertNoErrors();
     });
   });
@@ -2837,12 +2840,16 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await api.post('/api/v1/ip/checks/run', {});
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
-      await expect(page.locator('table').getByText(RFC_NODES.alpha.public_ipv4).first()).toBeVisible();
+      await page.goto(`${harness.baseURL}/nodes/${node.id}`);
+      await page.getByTestId('node-ip-checks-history-btn').click();
+      const checksDrawer = page.getByTestId('node-ip-checks-drawer');
+      await expect(
+        checksDrawer.locator('table').getByText(RFC_NODES.alpha.public_ipv4).first(),
+      ).toBeVisible();
       assertNoErrors();
     });
 
-    test('S12.2 Node IP Center Run IP Check probes the current node directly', async ({
+    test('S12.2 Node Endpoints inline probe button runs IP check directly and populates History drawer', async ({
       page,
       api,
       harness,
@@ -2854,14 +2861,21 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       });
       await attachAuthenticatedSession(page, api);
 
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
-      await page.getByRole('button', { name: 'Run IP Check' }).click();
+      await page.goto(`${harness.baseURL}/nodes/${node.id}`);
+      await page.getByTestId('node-run-ip-check-btn').click();
       await expectToast(page, 'IP health check completed');
-      await expect(page.locator('table').getByText(RFC_NODES.alpha.public_ipv4).first()).toBeVisible();
+      await page.getByTestId('node-ip-checks-history-btn').click();
+      await expect(
+        page
+          .getByTestId('node-ip-checks-drawer')
+          .locator('table')
+          .getByText(RFC_NODES.alpha.public_ipv4)
+          .first(),
+      ).toBeVisible();
       assertNoErrors();
     });
 
-    test('S12.2b Health Checks table keeps column positions stable across healthy and long-error rows', async ({
+    test('S12.2b Health Checks drawer table keeps 3-column layout stable across healthy and long-error rows', async ({
       page,
       api,
       harness,
@@ -2934,11 +2948,12 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       });
 
       await page.setViewportSize({ width: 1440, height: 900 });
-      await page.goto(`${harness.baseURL}/nodes/${node.id}?tab=ip`);
+      await page.goto(`${harness.baseURL}/nodes/${node.id}`);
+      await page.getByTestId('node-ip-checks-history-btn').click();
 
       const checksSection = page.getByRole('region', { name: 'Latest IP Health Checks' });
       const checksTable = checksSection.getByRole('table');
-      await expect(checksTable.getByText(healthyDetail)).toBeVisible();
+      await expect(checksTable.getByText('14 ms ✓')).toBeVisible();
       await expect(checksTable).toHaveCSS('table-layout', 'fixed');
       await page.evaluate(async () => {
         await document.fonts.ready;
@@ -2953,10 +2968,11 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
         );
 
       const healthyBoxes = await measureHeaders();
-      expect(healthyBoxes).toHaveLength(6);
+      expect(healthyBoxes).toHaveLength(3);
 
       mode = 'error';
       await page.reload();
+      await page.getByTestId('node-ip-checks-history-btn').click();
       await expect(checksTable.getByText(longErrorDetail)).toBeVisible();
       await expect(checksTable).toHaveCSS('table-layout', 'fixed');
       await page.evaluate(async () => {
@@ -2964,7 +2980,7 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       });
 
       const errorBoxes = await measureHeaders();
-      expect(errorBoxes).toHaveLength(6);
+      expect(errorBoxes).toHaveLength(3);
       for (let i = 0; i < healthyBoxes.length; i += 1) {
         expect(Math.abs(errorBoxes[i]!.x - healthyBoxes[i]!.x)).toBeLessThanOrEqual(1);
         expect(Math.abs(errorBoxes[i]!.width - healthyBoxes[i]!.width)).toBeLessThanOrEqual(1);
@@ -3017,10 +3033,15 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
       await page.goto(`${harness.baseURL}/nodes`);
 
       const row = page.locator('tbody tr', { hasText: node.name });
+      // Direct Edit button on /nodes row opens EditNodeDrawer without navigating away
+      await row.getByTestId(`node-action-edit-${node.id}`).click();
+      await expect(page.getByRole('dialog', { name: `Edit ${node.name}` })).toBeVisible();
+      await page.keyboard.press('Escape');
+
       const driftBadge = row.getByRole('link', { name: /IP Drift/i });
       await expect(driftBadge).toBeVisible();
       await driftBadge.click();
-      await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}\\?.*tab=ip`));
+      await expect(page).toHaveURL(new RegExp(`/nodes/${node.id}$`));
 
       const driftBanner = page.getByTestId('host-ip-drift-banner');
       await expect(driftBanner).toBeVisible();
@@ -3029,7 +3050,6 @@ test.describe('Tier 1 — Isolated Feature Happy Paths', () => {
 
       await page.getByTestId('apply-detected-ip-btn').click();
       await expectToast(page, 'Detected IP applied');
-      await expect(page.getByText('Host IP in sync')).toBeVisible();
       await expect(driftBanner).toHaveCount(0);
 
       const persisted = await api.get<{ node: Schemas['NodeDTO'] }>(`/api/v1/nodes/${node.id}/detail`);

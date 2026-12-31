@@ -17,7 +17,15 @@ import {
 import { useNodeDnsSync } from './useNodeDnsSync';
 import { useNodeProviderBindings } from './useNodeProviderBindings';
 
-export function useNodeIPAndProviders(detail: Schemas['NodeDetailDTO']) {
+export interface UseNodeIPAndProvidersOptions {
+  fetchHistory?: boolean;
+}
+
+export function useNodeIPAndProviders(
+  detail: Schemas['NodeDetailDTO'],
+  options: UseNodeIPAndProvidersOptions = {},
+) {
+  const { fetchHistory = true } = options;
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const { t } = useI18n();
@@ -63,7 +71,10 @@ export function useNodeIPAndProviders(detail: Schemas['NodeDetailDTO']) {
     setEditingProviders(false);
   };
 
-  const checksQuery = useQuery(ipQueries.checks({ node_id: node.id, limit: 50 }));
+  const checksQuery = useQuery({
+    ...ipQueries.checks({ node_id: node.id, limit: 50 }),
+    enabled: fetchHistory,
+  });
 
   const checks: Schemas['IPCheckDTO'][] = useMemo(() => {
     const fetched = checksQuery.data?.items;

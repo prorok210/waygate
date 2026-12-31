@@ -264,7 +264,9 @@ describe('NodeSingboxSpecView unified table & detail drawer', () => {
     await user.keyboard('{Escape}');
     await user.click(screen.getByTestId('singbox-spec-inbound-anytls-10443'));
     const anytlsDrawer = await screen.findByTestId('node-singbox-inbound-detail-drawer');
-    expect(within(anytlsDrawer).getByText('stop=8, 0=30-30')).toBeInTheDocument();
+    const paddingBlock = within(anytlsDrawer).getByTestId('singbox-padding-scheme-block');
+    expect(paddingBlock).toHaveTextContent('stop=8');
+    expect(paddingBlock).toHaveTextContent('0=30-30');
     expect(within(anytlsDrawer).getByText('45s')).toBeInTheDocument();
   });
 

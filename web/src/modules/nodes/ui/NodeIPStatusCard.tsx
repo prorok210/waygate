@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { Schemas } from '@/api/types';
 import { formatUtcTimestamp } from '@/common/format';
-import { Button, Probe, Refresh, StatusBadge, Switch } from '@/common/ui';
+import { Button, CopyableValue, Probe, Refresh, StatusBadge, Switch } from '@/common/ui';
 import { useI18n } from '@/i18n';
 
 export interface NodeIPStatusCardProps {
@@ -68,32 +68,23 @@ export function NodeIPStatusCard({
     );
   }
 
-  const renderCheckPill = (check: Schemas['IPCheckDTO'] | null) => {
+  const renderCheckStatus = (check: Schemas['IPCheckDTO'] | null) => {
     if (!check) {
-      return <StatusBadge variant="neutral" label={t('nodes.ipTab.uncheckedLabel')} size="sm" />;
+      return <span className="type-mono-sm text-fg-muted">—</span>;
+    }
+    if (check.ok) {
+      return (
+        <span translate="no" className="type-mono-sm whitespace-nowrap text-ok tabular-nums">
+          {check.rtt_ms} {t('common.unitMs')} ✓
+        </span>
+      );
     }
     return (
-      <StatusBadge
-        variant={check.ok ? 'up' : 'failed'}
-        label={
-          check.ok
-            ? `${t('ip.checks.statusReachable')} · ${check.rtt_ms} ${t('common.unitMs')}`
-            : t('ip.checks.statusFailed')
-        }
-        size="sm"
-      />
+      <span className="type-meta font-medium whitespace-nowrap text-crit">{t('ip.checks.statusFailed')}</span>
     );
   };
 
-  const detectionStatusBadge = hasDrift ? (
-    <StatusBadge variant="drifted" label={t('nodes.ipTab.hostIpDriftBadge')} size="sm" />
-  ) : hasAnyDetected ? (
-    <StatusBadge variant="in_sync" label={t('nodes.ipTab.hostIpInSyncBadge')} size="sm" />
-  ) : (
-    <StatusBadge variant="neutral" label={t('nodes.ipTab.hostIpNotDetectedBadge')} size="sm" />
-  );
-
-  const renderFamilyCard = (params: {
+  const renderFamilySummary = (params: {
     family: 'ipv4' | 'ipv6';
     label: string;
     configured: string;
@@ -105,32 +96,26 @@ export function NodeIPStatusCard({
     return (
       <div
         data-testid={`node-ip-card-${family}`}
-        className="flex flex-col gap-2 rounded-md border border-line-hairline bg-input/60 px-3.5 py-3"
+        className="flex flex-col gap-1.5 rounded-md border border-line-hairline bg-canvas/45 px-3.5 py-2.5"
       >
         <div className="flex items-center justify-between gap-2">
           <span className="type-header text-fg-muted">{label}</span>
-          {renderCheckPill(check)}
+          {renderCheckStatus(check)}
         </div>
 
-        <span translate="no" className="type-mono-sm truncate font-medium text-fg">
-          {configured || '—'}
-        </span>
-
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line-divider/70 pt-2">
-          <span className="type-meta text-fg-muted">
-            {t('nodes.ipTab.detectedLabel')}:{' '}
-            <span translate="no" className="type-mono-sm text-fg-secondary">
-              {detected || '—'}
-            </span>
-          </span>
-          {detected ? (
-            <StatusBadge
-              variant={drifted ? 'drifted' : 'in_sync'}
-              label={drifted ? t('nodes.ipTab.ipFamilyDrifted') : t('nodes.ipTab.ipFamilyMatches')}
-              size="sm"
-            />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <CopyableValue value={configured || ''} label={label} className="font-medium text-fg" />
+          {drifted && detected ? (
+            <StatusBadge variant="drifted" label={t('nodes.ipTab.ipFamilyDrifted')} size="sm" />
           ) : null}
         </div>
+
+        {drifted && detected ? (
+          <div className="type-meta flex flex-wrap items-center gap-1.5 text-warn">
+            <span>{t('nodes.ipTab.detectedLabel')}:</span>
+            <CopyableValue value={detected} className="text-warn" />
+          </div>
+        ) : null}
       </div>
     );
   };
@@ -142,18 +127,22 @@ export function NodeIPStatusCard({
       aria-label={t('nodes.ipTab.ipEndpointsTitle')}
       className={
         embedded
-          ? 'flex flex-col gap-4 p-5'
+          ? 'flex flex-col gap-3'
           : 'waygate-card flex flex-col gap-4 rounded-lg border border-line-hairline bg-surface p-5'
       }
     >
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <h3 className="type-heading text-fg">{t('nodes.ipTab.ipEndpointsTitle')}</h3>
-          {detectionStatusBadge}
-        </div>
+      {!embedded ? (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <h3 className="type-heading text-fg">{t('nodes.ipTab.ipEndpointsTitle')}</h3>
+            {hasDrift ? (
+              <StatusBadge variant="drifted" label={t('nodes.ipTab.hostIpDriftBadge')} size="sm" />
+            ) : !hasAnyDetected ? (
+              <StatusBadge variant="neutral" label={t('nodes.ipTab.hostIpNotDetectedBadge')} size="sm" />
+            ) : null}
+          </div>
 
-        {canMutate ? (
-          <div className="flex flex-wrap items-center gap-2">
+          {canMutate ? (
             <Button
               variant="secondary"
               size="sm"
@@ -163,12 +152,12 @@ export function NodeIPStatusCard({
             >
               {t('nodes.ipTab.runIpCheck')}
             </Button>
-          </div>
-        ) : null}
-      </div>
+          ) : null}
+        </div>
+      ) : null}
 
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        {renderFamilyCard({
+      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+        {renderFamilySummary({
           family: 'ipv4',
           label: t('nodes.header.ipv4Label'),
           configured: node.public_ipv4,
@@ -176,7 +165,7 @@ export function NodeIPStatusCard({
           drifted: hasIpv4Drift,
           check: latestIpv4Check,
         })}
-        {renderFamilyCard({
+        {renderFamilySummary({
           family: 'ipv6',
           label: t('nodes.header.ipv6Label'),
           configured: node.public_ipv6,
@@ -186,10 +175,10 @@ export function NodeIPStatusCard({
         })}
       </div>
 
-      {sourceLabel || node.detected_ip_at ? (
+      {!embedded && (sourceLabel || node.detected_ip_at) ? (
         <div
           data-testid="host-ip-detection-meta"
-          className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[0.75rem] text-fg-muted"
+          className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[0.75rem] text-fg-muted"
         >
           {sourceLabel ? <span>{t('nodes.ipTab.detectedViaSource', { source: sourceLabel })}</span> : null}
           {sourceLabel && node.detected_ip_at ? <span aria-hidden="true">·</span> : null}

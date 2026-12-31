@@ -66,8 +66,9 @@ describe('NodeCoreEditPage (/nodes/$id/core/edit)', () => {
     await user.click(within(discardDialog).getByRole('button', { name: 'Keep Editing' }));
     expect(screen.getByTestId('core-edit-loc')).toHaveTextContent('/nodes/1/core/edit');
 
-    // Confirming discard navigates back to /nodes/1?tab=core
-    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    // Duplicate Cancel button is omitted; confirming discard via back button navigates back to /nodes/1?tab=core
+    expect(screen.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    await user.click(screen.getByTestId('core-edit-back-btn'));
     const discardDialog2 = await screen.findByRole('alertdialog');
     await user.click(within(discardDialog2).getByRole('button', { name: 'Discard & Leave' }));
 

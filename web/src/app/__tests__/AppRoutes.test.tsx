@@ -525,7 +525,7 @@ describe('AppRoot & routes integration', () => {
     {
       path: '/ip-lifecycle?node_id=2',
       expectedTitle: 'waygate · Node Detail',
-      expectedText: /Public IP & Host Detection/i,
+      expectedText: /edge-eu-02/i,
     },
     { path: '/audit', expectedTitle: 'waygate · Audit Log', expectedText: /Audit Log/i },
     { path: '/account', expectedTitle: 'waygate · Account Security', expectedText: /Account Security/i },
@@ -683,7 +683,8 @@ describe('AppRoot & routes integration', () => {
     await waitFor(() => {
       expect(screen.getByTestId('location-spy')).toHaveTextContent('/nodes/5?tab=config#section');
     });
-    expect(await screen.findByRole('heading', { name: 'edge-de-05' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Xray' })).toBeInTheDocument();
+    expect(screen.getByText('edge-de-05')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Core' })).toHaveAttribute('aria-selected', 'true');
 
     // Visiting /login later in the same session redirects to / (returnUrl was cleared)
@@ -720,7 +721,8 @@ describe('AppRoot & routes integration', () => {
     await waitFor(() => {
       expect(screen.getByTestId('location-spy')).toHaveTextContent('/nodes/5?tab=config#section');
     });
-    expect(await screen.findByRole('heading', { name: 'edge-de-05' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Xray' })).toBeInTheDocument();
+    expect(screen.getByText('edge-de-05')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Core' })).toHaveAttribute('aria-selected', 'true');
   });
 

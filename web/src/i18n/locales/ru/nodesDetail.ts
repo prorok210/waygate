@@ -11,7 +11,7 @@ export const nodesDetailHostRu = {
   retryHostInfo: 'Повторить запрос',
   refreshHostInfo: 'Обновить данные хоста',
   degradedNotice:
-    'Живая диагностика хоста требует активного mTLS-подключения к агенту. Остальные вкладки (Телеметрия, Ядро и IP и DNS) остаются доступны.',
+    'Живая диагностика хоста требует активного mTLS-подключения к агенту. Остальные вкладки (Телеметрия и Ядро) остаются доступны.',
   hostnameOs: 'Хост и ОС',
   kernelTcp: 'Ядро и TCP',
   ccPrefix: 'CC: {{cc}}',
@@ -39,6 +39,11 @@ export const nodesDetailHostRu = {
 
 export const nodesDetailIpTabRu = {
   title: 'IP и DNS',
+  checksDrawerTitle: 'Проверки IP',
+  checksDrawerSubtitle: '{{name}}',
+  colTimeUtc: 'Время (UTC)',
+  loadMoreChecks: 'Показать ещё ({{remaining}})',
+  dnsDrawerSubtitle: 'Привязка DNS-провайдера, метаданные зоны и синхронизация записей для {{name}}',
   dnsProviderTitle: 'DNS-провайдер',
   ipEndpointsTitle: 'Публичный IP и автоопределение',
   providersSubtitle:

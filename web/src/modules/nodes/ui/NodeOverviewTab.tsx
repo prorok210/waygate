@@ -14,8 +14,14 @@ import { NodeHostTablesSection } from './NodeHostTablesSection';
 export interface NodeOverviewTabProps {
   detail: Schemas['NodeDetailDTO'];
   mirrorsSlot?: ReactNode;
+  tlsCertsSlot?: ReactNode;
   onOpenCoreTab?: () => void;
-  onOpenProvidersTab?: () => void;
+  latestIpv4Check?: Schemas['IPCheckDTO'] | null;
+  latestIpv6Check?: Schemas['IPCheckDTO'] | null;
+  runCheckPending?: boolean;
+  onRunIpCheck?: () => void;
+  onOpenChecksDrawer?: () => void;
+  onOpenDnsDrawer?: (edit?: boolean) => void;
   hostInfo?: Schemas['NodeHostInfoDTO'];
   hostInfoLoading?: boolean;
   hostInfoFetching?: boolean;
@@ -27,8 +33,14 @@ export interface NodeOverviewTabProps {
 export function NodeOverviewTab({
   detail,
   mirrorsSlot,
+  tlsCertsSlot,
   onOpenCoreTab,
-  onOpenProvidersTab,
+  latestIpv4Check = null,
+  latestIpv6Check = null,
+  runCheckPending = false,
+  onRunIpCheck,
+  onOpenChecksDrawer,
+  onOpenDnsDrawer,
   hostInfo,
   hostInfoLoading = false,
   hostInfoFetching = false,
@@ -38,7 +50,6 @@ export function NodeOverviewTab({
 }: NodeOverviewTabProps) {
   const { t, lang } = useI18n();
   const { node, latest_metrics, xray_status, chains, dns_provider } = detail;
-  const boundProviders = dns_provider ? [dns_provider] : [];
 
   const coreConfigured = isNodeCoreConfigured(node);
   const coreStatus = getNodeCoreStatus(node, xray_status.xray_up);
@@ -126,13 +137,22 @@ export function NodeOverviewTab({
 
       {/* 2. Symmetric Endpoints + Linked Resources Row */}
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <NodeEndpointsCard node={node} />
+        <NodeEndpointsCard
+          node={node}
+          latestIpv4Check={latestIpv4Check}
+          latestIpv6Check={latestIpv6Check}
+          runCheckPending={runCheckPending}
+          onRunIpCheck={onRunIpCheck}
+          onOpenChecksDrawer={onOpenChecksDrawer}
+          canMutate={canMutate}
+        />
         <NodeRelationsCard
           chains={chains}
-          boundProviders={boundProviders}
+          boundDnsProvider={dns_provider}
           coreConfigured={coreConfigured}
           mirrorsSlot={mirrorsSlot}
-          onOpenProvidersTab={onOpenProvidersTab}
+          tlsCertsSlot={tlsCertsSlot}
+          onOpenDnsDrawer={onOpenDnsDrawer}
           canMutate={canMutate}
         />
       </div>
