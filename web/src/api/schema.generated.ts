@@ -3085,6 +3085,34 @@ export type components = {
             id: number;
             /** @example EU Route */
             label: string;
+            /**
+             * Format: date-time
+             * @description Timestamp of the latest recorded chain probe (`null` if never probed).
+             * @example 2026-01-01T00:00:00Z
+             */
+            last_probe_at?: string | null;
+            /**
+             * @description Redacted diagnostic summary from the latest failed or degraded chain probe.
+             * @example
+             */
+            last_probe_error?: string;
+            /**
+             * @description Result of the latest recorded chain probe (`null` if never probed).
+             * @example true
+             */
+            last_probe_ok?: boolean | null;
+            /**
+             * Format: int64
+             * @description Total RTT in milliseconds recorded by the latest chain probe.
+             * @example 42
+             */
+            last_probe_rtt_ms?: number;
+            /**
+             * @description Summary status of the latest recorded chain probe (`""` if never probed).
+             * @example ok
+             * @enum {string}
+             */
+            last_probe_status?: "" | "ok" | "degraded" | "failed";
             /** @example edge-to-exit */
             name: string;
             /**
@@ -3258,6 +3286,11 @@ export type components = {
             payload_bytes?: number;
             /** @description True when the probe executed bounded payload transfers on TLS transit edges. */
             payload_probe?: boolean;
+            /**
+             * Format: date-time
+             * @description UTC timestamp recorded when this chain probe completed.
+             */
+            probed_at?: string;
             status?: components["schemas"]["ChainProbeStatus"];
         };
         /** @enum {string} */

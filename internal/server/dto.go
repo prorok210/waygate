@@ -807,6 +807,11 @@ type ChainDTO struct {
 	EgressMode       string        `json:"egress_mode"`
 	GatewayID        *int64        `json:"gateway_id"`
 	Enabled          bool          `json:"enabled"`
+	LastProbeOK      *bool         `json:"last_probe_ok"`
+	LastProbeStatus  string        `json:"last_probe_status"`
+	LastProbeRTTMs   int64         `json:"last_probe_rtt_ms"`
+	LastProbeError   string        `json:"last_probe_error"`
+	LastProbeAt      *time.Time    `json:"last_probe_at"`
 	Hops             []ChainHopDTO `json:"hops"`
 	CreatedAt        time.Time     `json:"created_at"`
 	UpdatedAt        time.Time     `json:"updated_at"`
@@ -1379,6 +1384,11 @@ func chainToDTO(c store.Chain, nodeNames, gatewayNames map[int64]string) ChainDT
 		EgressMode:       c.EgressMode,
 		GatewayID:        gwID,
 		Enabled:          c.Enabled,
+		LastProbeOK:      c.LastProbeOK,
+		LastProbeStatus:  c.LastProbeStatus,
+		LastProbeRTTMs:   c.LastProbeRTTMs,
+		LastProbeError:   c.LastProbeError,
+		LastProbeAt:      c.LastProbeAt,
 		Hops:             hops,
 		CreatedAt:        c.CreatedAt,
 		UpdatedAt:        c.UpdatedAt,

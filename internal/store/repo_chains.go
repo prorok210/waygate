@@ -296,7 +296,8 @@ func (s *Store) DeleteExternalGateway(ctx context.Context, id int64) error {
 
 const chainSelectColumns = `
 	c.id, c.name, c.label, c.entry_port, c.client_inbound_tag, c.egress_mode, c.gateway_id,
-	c.enabled, c.created_at, c.updated_at`
+	c.enabled, c.last_probe_ok, c.last_probe_status, c.last_probe_rtt_ms, c.last_probe_error, c.last_probe_at,
+	c.created_at, c.updated_at`
 
 func validateChainClientInboundTag(raw string) (string, error) {
 	return validateChainNamedInboundTag(raw, "client_inbound_tag", false)
@@ -746,10 +747,12 @@ func scanChain(scanner pgx.Row) (*Chain, error) {
 	var c Chain
 	if err := scanner.Scan(
 		&c.ID, &c.Name, &c.Label, &c.EntryPort, &c.ClientInboundTag, &c.EgressMode, &c.GatewayID,
-		&c.Enabled, &c.CreatedAt, &c.UpdatedAt,
+		&c.Enabled, &c.LastProbeOK, &c.LastProbeStatus, &c.LastProbeRTTMs, &c.LastProbeError, &c.LastProbeAt,
+		&c.CreatedAt, &c.UpdatedAt,
 	); err != nil {
 		return nil, err
 	}
+	c.LastProbeAt = utcPtrTime(c.LastProbeAt)
 	c.CreatedAt = utcTime(c.CreatedAt)
 	c.UpdatedAt = utcTime(c.UpdatedAt)
 	return &c, nil
@@ -999,6 +1002,45 @@ func (s *Store) UpdateChain(ctx context.Context, c *Chain) error {
 	return nil
 }
 
+// UpdateChainProbe records the latest probe summary for a chain.
+func (s *Store) UpdateChainProbe(
+	ctx context.Context,
+	id int64,
+	ok bool,
+	status string,
+	rttMs int64,
+	probeErr string,
+	probedAt time.Time,
+) error {
+	if id <= 0 {
+		return fmt.Errorf("%w: chain id must be > 0", ErrInvalidInput)
+	}
+	switch status {
+	case "ok", "degraded", "failed":
+	default:
+		return fmt.Errorf("%w: last_probe_status must be 'ok', 'degraded', or 'failed'", ErrInvalidInput)
+	}
+	if rttMs < 0 {
+		rttMs = 0
+	}
+	if probedAt.IsZero() {
+		probedAt = nowUTC()
+	} else {
+		probedAt = utcTime(probedAt)
+	}
+	tag, err := s.pool.Exec(ctx, `
+		UPDATE chains
+		SET last_probe_ok = $1, last_probe_status = $2, last_probe_rtt_ms = $3,
+		    last_probe_error = $4, last_probe_at = $5
+		WHERE id = $6`,
+		ok, status, rttMs, probeErr, probedAt, id,
+	)
+	if err != nil {
+		return mapDBError("store: update chain probe", err)
+	}
+	return requireAffected(tag)
+}
+
 // DeleteChain deletes a chain by ID (cascading to chain_hops and subscription_chains).
 func (s *Store) DeleteChain(ctx context.Context, id int64) error {
 	tag, err := s.pool.Exec(ctx, `DELETE FROM chains WHERE id = $1`, id)
@@ -1026,10 +1068,15 @@ func (s *Store) RestoreChainWithBindings(ctx context.Context, c *Chain, bindings
 	}()
 
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO chains(id, name, label, entry_port, client_inbound_tag, egress_mode, gateway_id, enabled, created_at, updated_at)
-		VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		c.ID, c.Name, c.Label, c.EntryPort, c.ClientInboundTag, c.EgressMode, c.GatewayID,
-		c.Enabled, utcTime(c.CreatedAt), utcTime(c.UpdatedAt),
+		INSERT INTO chains(
+			id, name, label, entry_port, client_inbound_tag, egress_mode, gateway_id, enabled,
+			last_probe_ok, last_probe_status, last_probe_rtt_ms, last_probe_error, last_probe_at,
+			created_at, updated_at
+		)
+		VALUES($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
+		c.ID, c.Name, c.Label, c.EntryPort, c.ClientInboundTag, c.EgressMode, c.GatewayID, c.Enabled,
+		c.LastProbeOK, c.LastProbeStatus, c.LastProbeRTTMs, c.LastProbeError, utcPtrTime(c.LastProbeAt),
+		utcTime(c.CreatedAt), utcTime(c.UpdatedAt),
 	); err != nil {
 		return mapDBError("store: restore chain", err)
 	}

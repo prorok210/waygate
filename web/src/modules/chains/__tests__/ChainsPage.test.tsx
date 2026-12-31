@@ -30,7 +30,7 @@ function renderChainsPage(initialEntry = '/chains', lang: 'en' | 'ru' = 'en') {
   );
 }
 
-describe('ChainsPage (clean inventory list + Probe All)', () => {
+describe('ChainsPage (redesigned inventory list, protocols, route, persisted Last Probe)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: SAMPLE_NODES });
@@ -65,26 +65,37 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     });
   });
 
-  it('renders clean inventory table without bottom expanded topology, navigates to /chains/:id on row/card click and /chains/new on Create Chain', async () => {
+  it('renders clean inventory table with Route, Protocols, digit-only Hops, and no Cores/Egress columns', async () => {
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
 
     const { container } = renderChainsPage('/chains');
 
     expect(await screen.findByText('Configured Chains (2)')).toBeInTheDocument();
-    // Bottom expanded topology & probe table must NOT appear on /chains
     expect(screen.queryByTestId('transit-patchbay')).not.toBeInTheDocument();
     expect(screen.queryByTestId('chain-probe-table')).not.toBeInTheDocument();
-    // No useless Filters toggle button
     expect(screen.queryByRole('button', { name: /^Filters$/i })).not.toBeInTheDocument();
-    // Header has Probe All (Secondary) + Create Chain (Primary)
     expect(screen.getByRole('button', { name: 'Probe All' })).toHaveAttribute('data-variant', 'secondary');
     expect(screen.getByRole('button', { name: 'Create Chain' })).toHaveAttribute('data-variant', 'primary');
-    // Zero dev jargon
     expect(container.textContent).not.toMatch(FORBIDDEN_DEV_JARGON_RE);
 
-    // Click desktop row -> navigates directly to /chains/1
     const table = screen.getByRole('table');
+    expect(within(table).getByRole('columnheader', { name: 'Protocols' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: 'Hops' })).toBeInTheDocument();
+    expect(within(table).queryByRole('columnheader', { name: 'Route' })).not.toBeInTheDocument();
+    expect(within(table).queryByRole('columnheader', { name: 'Cores' })).not.toBeInTheDocument();
+    expect(within(table).queryByRole('columnheader', { name: 'Egress' })).not.toBeInTheDocument();
+
     const row1 = within(table).getByText('eu-xhttp-relay').closest('tr')!;
+    expect(within(row1).getByTestId('chain-protocols-1')).toHaveTextContent('xhttp');
+    const hops1 = within(row1).getByTestId('chain-hops-1');
+    expect(hops1).toHaveTextContent(/^2$/);
+    expect(hops1).toHaveAttribute('title', 'edge-eu-01 → core-de-02 → gw-egress-01');
+
+    const row2 = within(table).getByText('apac-backup').closest('tr')!;
+    expect(within(row2).getByTestId('chain-hops-2')).toHaveTextContent(/^1$/);
+    expect(within(row2).getByTestId('chain-hops-2')).toHaveAttribute('title', 'core-de-02');
+
+    // Click desktop row -> navigates directly to /chains/1
     fireEvent.click(row1);
     expect(await screen.findByTestId('chain-detail-route')).toBeInTheDocument();
     expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/1');
@@ -119,46 +130,207 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/new');
   });
 
-  it('supports always-visible inline filter bar without toolbar Reset button and empty state', async () => {
+  it('supports inline status filter, route/protocol search, and empty state', async () => {
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
 
     const firstView = renderChainsPage('/chains');
     await screen.findByText('Configured Chains (2)');
 
-    // Reset button is absent from inline toolbar
     expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 
-    // Filter to Disabled
     fireEvent.click(screen.getByRole('button', { name: 'Disabled (1)' }));
     const table = screen.getByRole('table');
     expect(within(table).queryByText('eu-xhttp-relay')).not.toBeInTheDocument();
     expect(within(table).getByText('apac-backup')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
 
-    // Switch back to All pill
     fireEvent.click(screen.getByRole('button', { name: 'All (2)' }));
     expect(within(table).getByText('eu-xhttp-relay')).toBeInTheDocument();
     expect(within(table).getByText('apac-backup')).toBeInTheDocument();
 
-    // Search filter + filtered empty state Clear Filters
-    fireEvent.change(screen.getByLabelText('Filter chains'), { target: { value: 'eu-xhttp' } });
+    // Search by route node name
+    fireEvent.change(screen.getByLabelText('Filter chains'), { target: { value: 'edge-eu-01' } });
     expect(within(table).getByText('eu-xhttp-relay')).toBeInTheDocument();
     expect(within(table).queryByText('apac-backup')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Reset' })).not.toBeInTheDocument();
+
+    // Search by protocol
+    fireEvent.change(screen.getByLabelText('Filter chains'), { target: { value: 'xhttp' } });
+    expect(within(table).getByText('eu-xhttp-relay')).toBeInTheDocument();
+    expect(within(table).getByText('apac-backup')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Filter chains'), { target: { value: 'no-match-chain' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Clear Filters' }));
     expect(within(screen.getByRole('table')).getByText('eu-xhttp-relay')).toBeInTheDocument();
     firstView.unmount();
 
-    // Empty state when 0 chains configured
     vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: [] });
     renderChainsPage('/chains');
     expect(await screen.findByText('No routing chains configured')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Probe All' })).toBeDisabled();
   });
 
-  it('probes all enabled chains via Probe All with live progress and updates Last Probe cells in-place (RTT & Failed at Hop N)', async () => {
+  it('renders persisted Last Probe states directly from ChainDTO across ok, degraded, failed, and idle', async () => {
+    const persistedChains: Schemas['ChainDTO'][] = [
+      {
+        ...SAMPLE_CHAINS[0]!,
+        id: 1,
+        name: 'persisted-ok',
+        last_probe_ok: true,
+        last_probe_status: 'ok',
+        last_probe_rtt_ms: 31,
+        last_probe_error: '',
+        last_probe_at: '2026-12-02T14:58:00Z',
+      },
+      {
+        ...SAMPLE_CHAINS[1]!,
+        id: 2,
+        name: 'persisted-degraded',
+        enabled: true,
+        last_probe_ok: true,
+        last_probe_status: 'degraded',
+        last_probe_rtt_ms: 88,
+        last_probe_error: 'fallback transit used',
+        last_probe_at: '2026-12-02T14:55:00Z',
+      },
+      {
+        ...SAMPLE_CHAINS[1]!,
+        id: 3,
+        name: 'persisted-fail',
+        enabled: true,
+        last_probe_ok: false,
+        last_probe_status: 'failed',
+        last_probe_rtt_ms: 0,
+        last_probe_error: 'hop 1: handshake timeout',
+        last_probe_at: '2026-12-02T14:50:00Z',
+      },
+      {
+        ...SAMPLE_CHAINS[1]!,
+        id: 4,
+        name: 'persisted-idle',
+        enabled: false,
+        last_probe_ok: null,
+        last_probe_status: '',
+        last_probe_rtt_ms: 0,
+        last_probe_error: '',
+        last_probe_at: null,
+      },
+    ];
+    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: persistedChains });
+
+    renderChainsPage('/chains');
+    expect(await screen.findByText('Configured Chains (4)')).toBeInTheDocument();
+
+    const table = screen.getByRole('table');
+    const okCell = within(table).getByTestId('chain-last-probe-1');
+    expect(okCell).toHaveAttribute('data-probe-status', 'ok');
+    expect(okCell).toHaveTextContent('31 ms ✓');
+
+    const degradedCell = within(table).getByTestId('chain-last-probe-2');
+    expect(degradedCell).toHaveAttribute('data-probe-status', 'degraded');
+    expect(degradedCell).toHaveTextContent('88 ms ⚠');
+
+    const failCell = within(table).getByTestId('chain-last-probe-3');
+    expect(failCell).toHaveAttribute('data-probe-status', 'fail');
+    expect(failCell).toHaveTextContent('Failed ✗');
+    expect(failCell).toHaveAttribute('title', 'hop 1: handshake timeout');
+
+    const idleCell = within(table).getByTestId('chain-last-probe-4');
+    expect(idleCell).toHaveAttribute('data-probe-status', 'idle');
+    expect(idleCell).toHaveTextContent('Not Probed');
+  });
+
+  it('collapses 3+ chain protocols into +N overflow pill with HoverPopover showing all protocols', async () => {
+    const user = userEvent.setup({ delay: null });
+    const singboxNode: Schemas['NodeDTO'] = {
+      ...SAMPLE_NODES[1]!,
+      id: 20,
+      name: 'relay-sb',
+      core_type: 'singbox',
+      client_inbounds: [
+        {
+          tag: 'hy2-443',
+          is_default: true,
+          enabled: true,
+          protocol: 'hysteria2',
+          network: 'udp',
+          transport: 'hysteria2',
+          security_mode: 'tls',
+          listen_port: 443,
+          listen_scope: 'public',
+          published_port: 443,
+          behind_sni_mux: false,
+          supports_l4_passthrough: false,
+          sni_routable: false,
+          wire_tag_prefix: 'client-hy2-443',
+        },
+      ],
+    };
+    const socksGw: Schemas['GatewayDTO'] = {
+      ...SAMPLE_GATEWAYS[0]!,
+      id: 21,
+      name: 'gw-socks',
+      protocol: 'socks',
+      summary: { host: '203.0.113.80', port: 1080, protocol: 'socks', transport: 'tcp', security: 'none' },
+    };
+    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [...SAMPLE_NODES, singboxNode] });
+    vi.spyOn(gatewaysApi, 'list').mockResolvedValue({ items: [...SAMPLE_GATEWAYS, socksGw] });
+    vi.spyOn(chainsApi, 'list').mockResolvedValue({
+      items: [
+        {
+          ...SAMPLE_CHAINS[0]!,
+          id: 9,
+          name: 'multi-proto-3',
+          client_inbound_tag: 'hy2-443',
+          egress_mode: 'gateway',
+          gateway_id: socksGw.id,
+          hops: [
+            {
+              id: 91,
+              hop_order: 0,
+              kind: 'node',
+              node_id: singboxNode.id,
+              node_name: singboxNode.name,
+              gateway_id: null,
+              gateway_name: '',
+              transit_family: 'ipv4',
+              transit_inbound_tag: '',
+              fallback_transit_inbound_tag: '',
+              transit_uuid: '',
+            },
+            {
+              id: 92,
+              hop_order: 1,
+              kind: 'node',
+              node_id: SAMPLE_NODES[1]!.id,
+              node_name: SAMPLE_NODES[1]!.name,
+              gateway_id: null,
+              gateway_name: '',
+              transit_family: 'ipv4',
+              transit_inbound_tag: '',
+              fallback_transit_inbound_tag: '',
+              transit_uuid: 'uuid-92',
+            },
+          ],
+        },
+      ],
+    });
+
+    renderChainsPage('/chains');
+    expect(await screen.findByText('Configured Chains (1)')).toBeInTheDocument();
+
+    const cell = screen.getByTestId('chain-protocols-9');
+    expect(cell).toHaveTextContent('hysteria2');
+    expect(cell).toHaveTextContent('xhttp');
+    const overflowBtn = within(cell).getByTestId('chain-protocols-overflow-9');
+    expect(overflowBtn).toHaveTextContent('+1');
+
+    await user.click(overflowBtn);
+    const popover = await screen.findByTestId('chain-protocols-popover-9');
+    expect(popover).toHaveTextContent('hysteria2');
+    expect(popover).toHaveTextContent('xhttp');
+    expect(popover).toHaveTextContent('socks');
+  });
+
+  it('probes all enabled chains via Probe All with live progress and updates Last Probe cells in-place', async () => {
     const enabledChain2: Schemas['ChainDTO'] = {
       ...SAMPLE_CHAINS[0]!,
       id: 3,
@@ -193,16 +365,16 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Probe All' }));
 
-    // Shows live progress and marks active enabled chains as Probing…, skips disabled chain 2
     expect(await screen.findByRole('button', { name: 'Probing 1/2…' })).toBeInTheDocument();
     expect(within(row1).getByTestId('chain-last-probe-1')).toHaveTextContent('Probing…');
     expect(within(row3).getByTestId('chain-last-probe-3')).toHaveTextContent('Probing…');
     expect(within(row2).getByTestId('chain-last-probe-2')).toHaveTextContent('Not Probed');
 
-    // Resolve Chain 1 healthy -> updates in-place to 42 ms ✓, progress moves to 2/2
     resolveChain1?.({
       chain_id: 1,
       ok: true,
+      status: 'ok',
+      probed_at: '2026-12-02T14:58:00Z',
       hops: [],
       gateway_probe: { ok: true, rtt_ms: 42, egress_ip: '203.0.113.77' },
     });
@@ -212,10 +384,11 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     });
     expect(screen.getByRole('button', { name: 'Probing 2/2…' })).toBeInTheDocument();
 
-    // Resolve Chain 3 failing at Hop 1 -> updates in-place to Failed at Hop 1 ✗
     resolveChain3?.({
       chain_id: 3,
       ok: false,
+      status: 'failed',
+      probed_at: '2026-12-02T14:58:05Z',
       error: 'hop 1 timeout',
       hops: [
         {
@@ -257,12 +430,11 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     });
 
     await waitFor(() => {
-      expect(within(row3).getByTestId('chain-last-probe-3')).toHaveTextContent('Failed at Hop 1 ✗');
+      expect(within(row3).getByTestId('chain-last-probe-3')).toHaveTextContent('Hop 1 failed ✗');
     });
     expect(within(row3).getByTestId('chain-last-probe-3')).toHaveAttribute('title', 'connection refused');
     expect(await screen.findByRole('button', { name: 'Probe All' })).toBeEnabled();
 
-    // Only the 2 enabled chains were probed (disabled chain id=2 was skipped)
     expect(probeSpy).toHaveBeenCalledTimes(2);
     expect(probeSpy).toHaveBeenCalledWith(1, undefined);
     expect(probeSpy).toHaveBeenCalledWith(3, undefined);
@@ -275,6 +447,8 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     const probeSpy = vi.spyOn(chainsApi, 'probe').mockResolvedValue({
       chain_id: 1,
       ok: true,
+      status: 'ok',
+      probed_at: '2026-12-02T14:58:00Z',
       hops: [],
       gateway_probe: { ok: true, rtt_ms: 18, egress_ip: '203.0.113.77' },
     });
@@ -286,11 +460,9 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     const table = screen.getByRole('table');
     const row = within(table).getByText('eu-xhttp-relay').closest('tr')!;
 
-    // No Edit button or More actions overflow menu on the row
     expect(within(row).queryByRole('button', { name: /More actions/i })).not.toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
 
-    // Direct inline Probe (stays on /chains and updates Last Probe in-place)
     await user.click(within(row).getByRole('button', { name: 'Probe' }));
     await waitFor(() => {
       expect(probeSpy).toHaveBeenCalledWith(1, undefined);
@@ -298,7 +470,6 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     expect(within(table).getByTestId('chain-last-probe-1')).toHaveTextContent('18 ms ✓');
     expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains');
 
-    // Direct inline Delete -> ConfirmDialog
     await user.click(within(row).getByRole('button', { name: 'Delete' }));
     const alertDialog = await screen.findByRole('alertdialog');
     expect(within(alertDialog).getByText(/unlinks it from 1 bound subscription\./i)).toBeInTheDocument();
@@ -307,13 +478,12 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
       expect(removeSpy).toHaveBeenCalledWith(1);
     });
 
-    // Clicking the chain row navigates to /chains/1
     await user.click(within(row).getByText('eu-xhttp-relay'));
     expect(await screen.findByTestId('chain-detail-route')).toBeInTheDocument();
     expect(screen.getByTestId('current-pathname')).toHaveTextContent('/chains/1');
   });
 
-  it('localizes EGRESS column (desktop + mobile) and fallback probe errors in RU mode', async () => {
+  it('localizes Route blackhole pill, column headers, and fallback probe errors in RU mode (desktop + mobile)', async () => {
     const user = userEvent.setup({ delay: null });
     const blackholeChain: Schemas['ChainDTO'] = {
       ...SAMPLE_CHAINS[1]!,
@@ -329,128 +499,41 @@ describe('ChainsPage (clean inventory list + Probe All)', () => {
     expect(await screen.findByText('Настроенные цепочки (3)')).toBeInTheDocument();
 
     const table = screen.getByRole('table');
-    expect(within(table).getByText('Шлюз (gw-egress-01)')).toBeInTheDocument();
-    expect(within(table).getByText('Прямой')).toBeInTheDocument();
-    expect(within(table).getByText('Блокировка')).toBeInTheDocument();
-    expect(within(table).queryByText('Gateway (gw-egress-01)')).not.toBeInTheDocument();
-    expect(within(table).queryByText('Direct')).not.toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: 'Протоколы' })).toBeInTheDocument();
+    expect(within(table).getByRole('columnheader', { name: 'Хопы' })).toBeInTheDocument();
+    expect(within(table).queryByRole('columnheader', { name: 'Маршрут' })).not.toBeInTheDocument();
+    expect(within(table).queryByRole('columnheader', { name: 'Ядра' })).not.toBeInTheDocument();
+    expect(within(table).queryByRole('columnheader', { name: 'Выход' })).not.toBeInTheDocument();
 
-    // Localized egress search works in RU without toolbar Reset button
-    fireEvent.change(screen.getByLabelText('Поиск цепочек'), { target: { value: 'Прямой' } });
-    expect(within(table).getByText('apac-backup')).toBeInTheDocument();
+    expect(within(table).getByTestId('chain-hops-1')).toHaveTextContent(/^2$/);
+    expect(within(table).getByTestId('chain-hops-1')).toHaveAttribute(
+      'title',
+      'edge-eu-01 → core-de-02 → gw-egress-01',
+    );
+    expect(within(table).getByTestId('chain-hops-3')).toHaveAttribute('title', 'core-de-02 → Блокировка');
+
+    // Localized egress search still matches blackhole/direct in RU
+    fireEvent.change(screen.getByLabelText('Поиск цепочек'), { target: { value: 'Блокировка' } });
+    expect(within(table).getByText('drop-blackhole')).toBeInTheDocument();
     expect(within(table).queryByText('eu-xhttp-relay')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Сбросить' })).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('Поиск цепочек'), { target: { value: '' } });
 
-    // Triggering a non-Error probe failure shows RU fallback message (not English)
     const row = within(table).getByText('eu-xhttp-relay').closest('tr')!;
     await user.click(within(row).getByRole('button', { name: 'Проверить' }));
-
     expect(await screen.findByText('Не удалось выполнить проверку цепочки.')).toBeInTheDocument();
     ruDesktop.unmount();
 
-    // Mobile cards also render localized egress labels
     const restoreMedia = mockMatchMedia(true);
     try {
       renderChainsPage('/chains', 'ru');
       await screen.findByText('Настроенные цепочки (3)');
-      expect(screen.getByTestId('chain-mobile-card-1')).toHaveTextContent('Шлюз (gw-egress-01)');
-      expect(screen.getByTestId('chain-mobile-card-2')).toHaveTextContent('Прямой');
+      expect(screen.getByTestId('chain-mobile-card-1')).toHaveTextContent(
+        'edge-eu-01 → core-de-02 → gw-egress-01',
+      );
       expect(screen.getByTestId('chain-mobile-card-3')).toHaveTextContent('Блокировка');
+      expect(screen.getByTestId('chain-mobile-card-2')).toHaveTextContent('Хопы: 1');
     } finally {
       restoreMedia();
-    }
-  });
-
-  it('renders hop counts cleanly in HOPS without ENTRY PORT or :Auto across desktop and mobile cards in EN/RU', async () => {
-    const customDefaultHaNode = {
-      ...SAMPLE_NODES[0]!,
-      id: 3,
-      name: 'relay-ha-8443',
-      core_type: 'haproxy' as const,
-      core_config: { default_listen_port: 8443, sni_routing_mode: 'auto' },
-    };
-    vi.spyOn(nodesApi, 'list').mockResolvedValue({ items: [...SAMPLE_NODES, customDefaultHaNode] });
-
-    const autoXrayChain: Schemas['ChainDTO'] = {
-      ...SAMPLE_CHAINS[1]!,
-      id: 10,
-      name: 'xray-default-entry',
-      entry_port: 0,
-      enabled: true,
-    };
-    const autoHaChain: Schemas['ChainDTO'] = {
-      ...SAMPLE_CHAINS[0]!,
-      id: 11,
-      name: 'ha-default-8443',
-      entry_port: 0,
-      hops: [
-        { ...SAMPLE_CHAINS[0]!.hops[0]!, node_id: 3, node_name: 'relay-ha-8443' },
-        SAMPLE_CHAINS[0]!.hops[1]!,
-      ],
-    };
-    const customPortChain: Schemas['ChainDTO'] = {
-      ...SAMPLE_CHAINS[1]!,
-      id: 12,
-      name: 'custom-9443',
-      entry_port: 9443,
-      enabled: true,
-    };
-    vi.spyOn(chainsApi, 'list').mockResolvedValue({
-      items: [autoXrayChain, autoHaChain, customPortChain],
-    });
-
-    const enView = renderChainsPage('/chains', 'en');
-    expect(await screen.findByText('Configured Chains (3)')).toBeInTheDocument();
-
-    const enTable = screen.getByRole('table');
-    expect(enTable.textContent).not.toMatch(/:Auto\b/i);
-    expect(within(enTable).getByRole('columnheader', { name: 'Hops' })).toBeInTheDocument();
-    expect(within(enTable).queryByRole('columnheader', { name: 'ENTRY PORT' })).not.toBeInTheDocument();
-
-    const rowAutoXray = within(enTable).getByText('xray-default-entry').closest('tr')!;
-    expect(within(rowAutoXray).getByText('1 hop')).toBeInTheDocument();
-    expect(rowAutoXray.textContent).not.toContain(':443');
-
-    const rowAutoHa = within(enTable).getByText('ha-default-8443').closest('tr')!;
-    expect(within(rowAutoHa).getByText('2 hops')).toBeInTheDocument();
-    expect(rowAutoHa.textContent).not.toContain(':8443');
-
-    const rowCustom = within(enTable).getByText('custom-9443').closest('tr')!;
-    expect(within(rowCustom).getByText('1 hop')).toBeInTheDocument();
-    expect(rowCustom.textContent).not.toContain(':9443');
-
-    enView.unmount();
-
-    // Mobile cards (EN) show clean hop counts without port clutter or :Auto
-    const restoreEnMobile = mockMatchMedia(true);
-    try {
-      const enMobileView = renderChainsPage('/chains', 'en');
-      await screen.findByText('Configured Chains (3)');
-      const mobileAuto = screen.getByTestId('chain-mobile-card-10');
-      expect(mobileAuto).toHaveTextContent('1 hop');
-      expect(mobileAuto.textContent).not.toMatch(/:Auto\b|:443/i);
-      enMobileView.unmount();
-    } finally {
-      restoreEnMobile();
-    }
-
-    // RU localization check (desktop + mobile)
-    const ruDesktopView = renderChainsPage('/chains', 'ru');
-    expect(await screen.findByText('Настроенные цепочки (3)')).toBeInTheDocument();
-    const ruTable = screen.getByRole('table');
-    expect(within(ruTable).getByRole('columnheader', { name: 'Хопы' })).toBeInTheDocument();
-    expect(within(ruTable).queryByRole('columnheader', { name: 'ПОРТ ВХОДА' })).not.toBeInTheDocument();
-    ruDesktopView.unmount();
-
-    const restoreRuMobile = mockMatchMedia(true);
-    try {
-      renderChainsPage('/chains', 'ru');
-      await screen.findByText('Настроенные цепочки (3)');
-      expect(screen.getByTestId('chain-mobile-card-10')).toHaveTextContent('1 хоп');
-      expect(screen.getByTestId('chain-mobile-card-10').textContent).not.toContain(':443');
-    } finally {
-      restoreRuMobile();
     }
   });
 });

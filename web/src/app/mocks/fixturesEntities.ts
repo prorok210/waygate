@@ -56,6 +56,11 @@ export const MOCK_CHAINS: Schemas['ChainDTO'][] = [
     enabled: true,
     egress_mode: 'gateway',
     gateway_id: 1,
+    last_probe_ok: true,
+    last_probe_status: 'ok',
+    last_probe_rtt_ms: 28,
+    last_probe_error: '',
+    last_probe_at: '2026-12-02T14:58:00Z',
     hops: [
       {
         id: 11,
@@ -96,6 +101,11 @@ export const MOCK_CHAINS: Schemas['ChainDTO'][] = [
     enabled: true,
     egress_mode: 'direct',
     gateway_id: null,
+    last_probe_ok: true,
+    last_probe_status: 'ok',
+    last_probe_rtt_ms: 16,
+    last_probe_error: '',
+    last_probe_at: '2026-12-02T14:56:00Z',
     hops: [
       {
         id: 21,
@@ -123,6 +133,11 @@ export const MOCK_CHAINS: Schemas['ChainDTO'][] = [
     enabled: true,
     egress_mode: 'direct',
     gateway_id: null,
+    last_probe_ok: false,
+    last_probe_status: 'failed',
+    last_probe_rtt_ms: 0,
+    last_probe_error: 'hop 1: handshake timeout',
+    last_probe_at: '2026-12-02T14:52:00Z',
     hops: [
       {
         id: 31,
@@ -150,6 +165,11 @@ export const MOCK_CHAINS: Schemas['ChainDTO'][] = [
     enabled: true,
     egress_mode: 'direct',
     gateway_id: null,
+    last_probe_ok: null,
+    last_probe_status: '',
+    last_probe_rtt_ms: 0,
+    last_probe_error: '',
+    last_probe_at: null,
     hops: [
       {
         id: 41,

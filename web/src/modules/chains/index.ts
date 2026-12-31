@@ -69,6 +69,13 @@ export {
 export type { ChainQuickPresetId, ChainQuickPresetSpec } from './model/chainQuickPresets';
 
 export {
+  formatChainRouteParts,
+  formatChainSearchableTokens,
+  getChainProtocolBadges,
+} from './model/chainProtocols';
+export type { ChainProtocolBadgeItem, ChainRouteParts } from './model/chainProtocols';
+
+export {
   MAX_CHAIN_HOPS,
   buildCreateChainPayload,
   buildPatchChainPayload,

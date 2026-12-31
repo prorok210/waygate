@@ -11369,6 +11369,32 @@ components:
         enabled:
           type: boolean
           example: true
+        last_probe_ok:
+          type: boolean
+          nullable: true
+          description: Result of the latest recorded chain probe (`null` if never probed).
+          example: true
+        last_probe_status:
+          type: string
+          enum: ["", ok, degraded, failed]
+          description: Summary status of the latest recorded chain probe (`""` if never probed).
+          example: ok
+        last_probe_rtt_ms:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Total RTT in milliseconds recorded by the latest chain probe.
+          example: 42
+        last_probe_error:
+          type: string
+          description: Redacted diagnostic summary from the latest failed or degraded chain probe.
+          example: ""
+        last_probe_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: Timestamp of the latest recorded chain probe (`null` if never probed).
+          example: "2026-01-01T00:00:00Z"
         hops:
           type: array
           items:
@@ -11650,6 +11676,10 @@ components:
             $ref: "#/components/schemas/ChainHopProbeResultDTO"
         gateway_probe:
           $ref: "#/components/schemas/ProbeResultDTO"
+        probed_at:
+          type: string
+          format: date-time
+          description: UTC timestamp recorded when this chain probe completed.
         error:
           type: string
 

@@ -5,53 +5,41 @@ import type { Schemas } from '@/api/types';
 import { MOCK_CHAINS, MOCK_GATEWAYS, MOCK_NODES } from '@/app/mocks/fixtures';
 import { type ChainStatusFilter, ChainsTable } from './ChainsTable';
 
-const HAPROXY_CUSTOM_DEFAULT_NODE: Schemas['NodeDTO'] = {
-  ...MOCK_NODES[1]!,
-  id: 20,
-  name: 'edge-ha-8443',
-  core_type: 'haproxy',
-  core_config: {
-    ...(MOCK_NODES[1]!.core_config ?? {}),
-    default_listen_port: 8443,
-  },
-};
-
-const ALL_STORY_NODES: Schemas['NodeDTO'][] = [...MOCK_NODES, HAPROXY_CUSTOM_DEFAULT_NODE];
-
 const STORY_CHAINS: Schemas['ChainDTO'][] = [
   MOCK_CHAINS[0]!,
   MOCK_CHAINS[1]!,
   {
     ...MOCK_CHAINS[2]!,
     id: 3,
-    name: 'us-xray-default',
-    label: 'US Xray Default Port (0 → 443)',
+    name: 'us-backup-blackhole',
+    label: 'US Backup Drop',
     entry_port: 0,
+    egress_mode: 'blackhole',
+    gateway_id: null,
     enabled: false,
+    last_probe_ok: false,
+    last_probe_status: 'failed',
+    last_probe_rtt_ms: 0,
+    last_probe_error: 'hop 1: handshake timeout',
+    last_probe_at: '2026-12-02T14:50:00Z',
   },
   {
-    ...MOCK_CHAINS[0]!,
+    ...MOCK_CHAINS[3]!,
     id: 4,
-    name: 'nl-haproxy-custom-default',
-    label: 'NL HAProxy Default (0 → 8443)',
+    name: 'nl-hy2-relay',
+    label: 'NL Hysteria2 → XHTTP → SOCKS',
     entry_port: 0,
+    client_inbound_tag: 'hy2-8443',
     enabled: true,
-    egress_mode: 'direct',
-    gateway_id: null,
+    egress_mode: 'gateway',
+    gateway_id: 2,
+    last_probe_ok: true,
+    last_probe_status: 'degraded',
+    last_probe_rtt_ms: 94,
+    last_probe_error: 'fallback transit inbound active',
+    last_probe_at: '2026-12-02T14:55:00Z',
     hops: [
-      {
-        id: 41,
-        hop_order: 0,
-        kind: 'node',
-        node_id: 20,
-        node_name: 'edge-ha-8443',
-        gateway_id: null,
-        gateway_name: '',
-        transit_family: 'wg0',
-        transit_inbound_tag: '',
-        fallback_transit_inbound_tag: '',
-        transit_uuid: '',
-      },
+      MOCK_CHAINS[3]!.hops[0]!,
       {
         id: 42,
         hop_order: 1,
@@ -75,6 +63,7 @@ const STORY_PROBES: Record<number, Schemas['ChainProbeResultDTO']> = {
     ok: true,
     degraded: false,
     status: 'ok',
+    probed_at: '2026-12-02T14:58:00Z',
     hops: [
       {
         hop_order: 0,
@@ -102,36 +91,9 @@ const STORY_PROBES: Record<number, Schemas['ChainProbeResultDTO']> = {
       probed_at: '2026-12-02T14:58:00Z',
     },
   },
-  4: {
-    chain_id: 4,
-    ok: false,
-    degraded: false,
-    status: 'failed',
-    error: 'handshake timeout',
-    hops: [
-      {
-        hop_order: 0,
-        from_kind: 'node',
-        from_node_id: 20,
-        from_node_name: 'edge-ha-8443',
-        from_gateway_id: null,
-        from_gateway_name: null,
-        to_kind: 'node',
-        to_node_id: 1,
-        to_node_name: 'core-de-02',
-        to_gateway_id: null,
-        to_gateway_name: null,
-        transit_family: 'ipv4',
-        target: '192.0.2.10:8444',
-        ok: false,
-        rtt_ms: 0,
-        error: 'handshake timeout',
-      },
-    ],
-  },
 };
 
-const nodesById = new Map(ALL_STORY_NODES.map((n) => [n.id, n]));
+const nodesById = new Map(MOCK_NODES.map((n) => [n.id, n]));
 const gatewaysById = new Map(MOCK_GATEWAYS.map((g) => [g.id, g]));
 const subCountByChainId = new Map<number, number>([
   [1, 14],
@@ -201,13 +163,15 @@ const meta = preview.meta({
 export const Default = meta.story({
   render: () => <InteractiveChainsTableStory />,
   play: async ({ canvasElement }) => {
-    await expect(canvasElement.textContent).not.toMatch(/:Auto\b/i);
+    await expect(canvasElement.textContent).not.toMatch(/\b\d+\s+hops?\b/i);
+    await expect(canvasElement.textContent).toContain('Protocols');
     await expect(canvasElement.textContent).toContain('Hops');
-    await expect(canvasElement.textContent).not.toContain('ENTRY PORT');
-    await expect(canvasElement.textContent).toContain('1 hop');
-    await expect(canvasElement.textContent).toContain('2 hops');
+    await expect(canvasElement.textContent).not.toContain('Route');
+    await expect(canvasElement.textContent).not.toContain('Cores');
+    await expect(canvasElement.textContent).not.toContain('Egress');
     const firstRow = canvasElement.querySelector('tbody tr');
     await expect(firstRow).not.toBeNull();
+    await expect(firstRow?.querySelector('[data-testid="chain-hops-1"]')?.textContent?.trim()).toBe('2');
     await expect(firstRow?.querySelector('button[aria-label="Probe"]')).not.toBeNull();
     await expect(firstRow?.querySelector('button[aria-label="Delete"]')).not.toBeNull();
     await expect(firstRow?.querySelector('button[aria-label*="More actions"]')).toBeNull();
@@ -218,11 +182,11 @@ export const RussianLocale = meta.story({
   globals: { locale: 'ru' },
   render: () => <InteractiveChainsTableStory />,
   play: async ({ canvasElement }) => {
-    await expect(canvasElement.textContent).not.toMatch(/:Auto\b/i);
+    await expect(canvasElement.textContent).toContain('Протоколы');
     await expect(canvasElement.textContent).toContain('Хопы');
-    await expect(canvasElement.textContent).not.toContain('ПОРТ ВХОДА');
-    await expect(canvasElement.textContent).toContain('1 хоп');
-    await expect(canvasElement.textContent).toContain('2 хопа');
+    await expect(canvasElement.textContent).not.toContain('Маршрут');
+    await expect(canvasElement.textContent).not.toContain('Ядра');
+    await expect(canvasElement.textContent).not.toMatch(/\b\d+\s+хоп/i);
   },
 });
 
