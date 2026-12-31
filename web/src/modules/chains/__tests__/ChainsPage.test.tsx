@@ -565,4 +565,24 @@ describe('ChainsPage (redesigned inventory list, protocols, route, persisted Las
       restoreMedia();
     }
   });
+
+  it('keeps all non-action columns consistently left-aligned without text-center', async () => {
+    vi.spyOn(chainsApi, 'list').mockResolvedValue({ items: SAMPLE_CHAINS });
+    renderChainsPage('/chains');
+    await screen.findByText('Configured Chains (2)');
+    const table = screen.getByRole('table');
+    const headers = within(table).getAllByRole('columnheader');
+    for (const th of headers.slice(0, -1)) {
+      expect(th.className).not.toContain('text-center');
+      expect(th.className).not.toContain('text-right');
+    }
+    expect(headers.at(-1)?.className).toContain('text-right');
+
+    const firstRowCells = within(within(table).getAllByRole('row')[1]!).getAllByRole('cell');
+    for (const td of firstRowCells.slice(0, -1)) {
+      expect(td.className).not.toContain('text-center');
+      expect(td.className).not.toContain('text-right');
+    }
+    expect(firstRowCells.at(-1)?.className).toContain('text-right');
+  });
 });

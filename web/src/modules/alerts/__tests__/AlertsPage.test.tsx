@@ -690,4 +690,33 @@ describe('AlertsPage (S11)', () => {
       expect(within(dialog).getByRole('radio', { name: label })).toBeInTheDocument();
     }
   });
+
+  it('keeps non-action columns left-aligned in Alert Events and Alert Rules tables', async () => {
+    const eventsView = renderAlertsPage('/alerts?tab=events');
+    const eventsTable = await screen.findByRole('table');
+    const eventHeaders = within(eventsTable).getAllByRole('columnheader');
+    for (const th of eventHeaders.slice(0, -1)) {
+      expect(th.className).not.toContain('text-right');
+      expect(th.className).not.toContain('text-center');
+    }
+    const eventCells = within(within(eventsTable).getAllByRole('row')[1]!).getAllByRole('cell');
+    for (const td of eventCells.slice(0, -1)) {
+      expect(td.className).not.toContain('text-right');
+      expect(td.className).not.toContain('text-center');
+    }
+    eventsView.unmount();
+
+    renderAlertsPage('/alerts?tab=rules');
+    const rulesTable = await screen.findByRole('table');
+    const ruleHeaders = within(rulesTable).getAllByRole('columnheader');
+    for (const th of ruleHeaders.slice(0, -1)) {
+      expect(th.className).not.toContain('text-right');
+      expect(th.className).not.toContain('text-center');
+    }
+    const ruleCells = within(within(rulesTable).getAllByRole('row')[1]!).getAllByRole('cell');
+    for (const td of ruleCells.slice(0, -1)) {
+      expect(td.className).not.toContain('text-right');
+      expect(td.className).not.toContain('text-center');
+    }
+  });
 });

@@ -91,7 +91,7 @@ export function ChainsTable({
       key: 'name',
       header: t('chains.colName'),
       stickyFirst: true,
-      className: 'w-[23%] pr-2 first:pl-4 xl:first:pl-5',
+      className: 'pr-2 first:pl-4 xl:first:pl-5',
       renderCell: (chain) => (
         <TwoLineEntityCell
           title={chain.name}
@@ -103,7 +103,7 @@ export function ChainsTable({
     {
       key: 'status',
       header: t('chains.colStatus'),
-      className: 'w-[14%] px-2',
+      className: 'w-[13%] px-2',
       renderCell: (chain) => (
         <StatusBadge
           variant={chain.enabled ? 'active' : 'disabled'}
@@ -115,7 +115,7 @@ export function ChainsTable({
     {
       key: 'protocols',
       header: t('chains.colProtocols'),
-      className: 'w-[19%] px-2',
+      className: 'w-[20%] px-2',
       renderCell: (chain) => (
         <ChainProtocolBadges chain={chain} nodesById={nodesById} gatewaysById={gatewaysById} />
       ),
@@ -123,7 +123,7 @@ export function ChainsTable({
     {
       key: 'hops',
       header: t('chains.colHops'),
-      className: 'w-[10%] px-2 text-center',
+      className: 'w-[9%] px-2',
       renderCell: (chain) => (
         <ChainHopsCell chain={chain} nodesById={nodesById} gatewaysById={gatewaysById} />
       ),
@@ -145,7 +145,7 @@ export function ChainsTable({
     {
       key: 'subs',
       header: t('chains.colSubs'),
-      className: 'w-[9%] px-2 text-center',
+      className: 'w-[10%] px-2',
       renderCell: (chain) => (
         <span className="type-mono-sm inline-block whitespace-nowrap tabular-nums text-fg">
           {subsError ? '—' : (subCountByChainId.get(chain.id) ?? 0)}

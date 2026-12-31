@@ -177,8 +177,9 @@ export function AlertEventsTab({
     {
       key: 'value',
       header: t('alerts.events.colValue'),
-      align: 'right',
-      renderCell: (ev) => <span className="type-mono-sm text-fg">{ev.value}</span>,
+      renderCell: (ev) => (
+        <span className="type-mono-sm whitespace-nowrap tabular-nums text-fg">{ev.value}</span>
+      ),
     },
     {
       key: 'actions',

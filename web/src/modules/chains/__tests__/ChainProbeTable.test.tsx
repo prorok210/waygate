@@ -513,5 +513,13 @@ describe('ChainProbeTable', () => {
     expect(within(table).getByText('DEGRADED')).toBeInTheDocument();
     expect(within(table).getByText(/primary → ws-cdn/)).toBeInTheDocument();
     expect(within(table).getByText(/using backup transit ws-cdn/)).toBeInTheDocument();
+    for (const th of within(table).getAllByRole('columnheader')) {
+      expect(th.className).not.toContain('text-right');
+      expect(th.className).not.toContain('text-center');
+    }
+    for (const td of within(within(table).getAllByRole('row')[1]!).getAllByRole('cell')) {
+      expect(td.className).not.toContain('text-right');
+      expect(td.className).not.toContain('text-center');
+    }
   });
 });
