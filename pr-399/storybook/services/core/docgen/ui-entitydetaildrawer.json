@@ -1,0 +1,700 @@
+{
+  "components": {
+    "ui-entitydetaildrawer": {
+      "id": "ui-entitydetaildrawer",
+      "path": "./src/common/ui/EntityDetailDrawer.stories.tsx",
+      "name": "EntityDetailDrawer",
+      "description": "Standardized read-only slide-over inspector for Waygate entities.\nComposes Drawer with a consistent badge strip, optional status banner,\nscrollable sections body, and unified footer (quick actions + Close + Edit).",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "EntityDetailDrawer",
+        "exportName": "EntityDetailDrawer",
+        "filePath": "src/common/ui/index.ts",
+        "props": {
+          "open": {
+            "name": "open",
+            "required": true,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onOpenChange": {
+            "name": "onOpenChange",
+            "required": true,
+            "type": {
+              "name": "(open: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "width": {
+            "name": "width",
+            "required": false,
+            "type": {
+              "name": "enum",
+              "raw": "480 | 520 | 560",
+              "value": [
+                {
+                  "value": "480"
+                },
+                {
+                  "value": "520"
+                },
+                {
+                  "value": "560"
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "520"
+            },
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "title": {
+            "name": "title",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "subtitle": {
+            "name": "subtitle",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "headerActions": {
+            "name": "headerActions",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "badges": {
+            "name": "badges",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "banner": {
+            "name": "banner",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "leadingActions": {
+            "name": "leadingActions",
+            "required": false,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "Quick operational actions rendered on the left side of the footer.",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onEdit": {
+            "name": "onEdit",
+            "required": false,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "When provided, renders a standardized primary Edit action in the footer.",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "editLabel": {
+            "name": "editLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "editDisabled": {
+            "name": "editDisabled",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "editTestId": {
+            "name": "editTestId",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "closeLabel": {
+            "name": "closeLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "closeButtonLabel": {
+            "name": "closeButtonLabel",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "hideFooter": {
+            "name": "hideFooter",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "testId": {
+            "name": "testId",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "className": {
+            "name": "className",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "bodyClassName": {
+            "name": "bodyClassName",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          },
+          "children": {
+            "name": "children",
+            "required": true,
+            "type": {
+              "name": "ReactNode"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "EntityDetailDrawerProps",
+              "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "EntityDetailDrawerProps",
+                "fileName": "src/common/ui/EntityDetailDrawer.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "open": {
+          "name": "open",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            }
+          }
+        },
+        "onOpenChange": {
+          "name": "onOpenChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(open: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(open: boolean) => void"
+            }
+          }
+        },
+        "width": {
+          "name": "width",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "480 | 520 | 560",
+            "name": "enum",
+            "value": [
+              480,
+              520,
+              560
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "480 | 520 | 560"
+            },
+            "defaultValue": {
+              "summary": "520"
+            }
+          }
+        },
+        "title": {
+          "name": "title",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "subtitle": {
+          "name": "subtitle",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "headerActions": {
+          "name": "headerActions",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        },
+        "badges": {
+          "name": "badges",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        },
+        "banner": {
+          "name": "banner",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        },
+        "leadingActions": {
+          "name": "leadingActions",
+          "description": "Quick operational actions rendered on the left side of the footer.",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        },
+        "onEdit": {
+          "name": "onEdit",
+          "description": "When provided, renders a standardized primary Edit action in the footer.",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "editLabel": {
+          "name": "editLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "editDisabled": {
+          "name": "editDisabled",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "editTestId": {
+          "name": "editTestId",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "closeLabel": {
+          "name": "closeLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "closeButtonLabel": {
+          "name": "closeButtonLabel",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "hideFooter": {
+          "name": "hideFooter",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "testId": {
+          "name": "testId",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "className": {
+          "name": "className",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "bodyClassName": {
+          "name": "bodyClassName",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "children": {
+          "name": "children",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "ReactNode"
+          },
+          "table": {
+            "type": {
+              "summary": "ReactNode"
+            }
+          }
+        }
+      }
+    }
+  }
+}

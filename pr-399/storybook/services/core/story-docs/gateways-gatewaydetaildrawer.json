@@ -1,0 +1,435 @@
+{
+  "components": {
+    "gateways-gatewaydetaildrawer": {
+      "id": "gateways-gatewaydetaildrawer",
+      "name": "GatewayDetailDrawer",
+      "path": "./src/modules/gateways/ui/GatewayDetailDrawer.stories.tsx",
+      "import": "import { GatewayDetailDrawer } from './GatewayDetailDrawer';\nimport { MOCK_GATEWAYS, MOCK_CHAINS } from '@/app/mocks/fixtures';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "gateways-gatewaydetaildrawer--healthy": {
+          "id": "gateways-gatewaydetaildrawer--healthy",
+          "name": "Healthy",
+          "snippet": "const Healthy = () => (\n  <GatewayDetailDrawer\n    gateway={MOCK_GATEWAYS[0]}\n    linkedChains={[MOCK_CHAINS[0]!]}\n    canMutate\n    onClose={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const Healthy = () => (\n  <GatewayDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "gateway",
+              "text": "\n    gateway={MOCK_GATEWAYS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "linkedChains",
+              "text": "\n    linkedChains={[MOCK_CHAINS[0]!]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onProbe",
+              "text": "\n    onProbe={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "gateway",
+                "linkedChains",
+                "canMutate",
+                "onClose",
+                "onProbe",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "gateways-gatewaydetaildrawer--distinct-egress-ip": {
+          "id": "gateways-gatewaydetaildrawer--distinct-egress-ip",
+          "name": "Distinct Egress Ip",
+          "snippet": "const DistinctEgressIp = () => (\n  <GatewayDetailDrawer\n    gateway={{\n      ...MOCK_GATEWAYS[0]!,\n      last_probe_egress_ip: '198.51.100.77',\n    }}\n    linkedChains={[MOCK_CHAINS[0]!]}\n    canMutate\n    onClose={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const DistinctEgressIp = () => (\n  <GatewayDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "gateway",
+              "text": "\n    gateway={{\n      ...MOCK_GATEWAYS[0]!,\n      last_probe_egress_ip: '198.51.100.77',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "linkedChains",
+              "text": "\n    linkedChains={[MOCK_CHAINS[0]!]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onProbe",
+              "text": "\n    onProbe={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "gateway",
+                "linkedChains",
+                "canMutate",
+                "onClose",
+                "onProbe",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_GATEWAYS[0]!` could not be resolved statically."
+        },
+        "gateways-gatewaydetaildrawer--probe-failed": {
+          "id": "gateways-gatewaydetaildrawer--probe-failed",
+          "name": "Probe Failed",
+          "snippet": "const ProbeFailed = () => (\n  <GatewayDetailDrawer\n    gateway={{\n      ...MOCK_GATEWAYS[0]!,\n      last_probe_ok: false,\n      last_probe_error: 'tls handshake timeout',\n      last_probe_rtt_ms: 0,\n    }}\n    linkedChains={[]}\n    canMutate\n    onClose={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const ProbeFailed = () => (\n  <GatewayDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "gateway",
+              "text": "\n    gateway={{\n      ...MOCK_GATEWAYS[0]!,\n      last_probe_ok: false,\n      last_probe_error: 'tls handshake timeout',\n      last_probe_rtt_ms: 0,\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "linkedChains",
+              "text": "\n    linkedChains={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onProbe",
+              "text": "\n    onProbe={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "gateway",
+                "linkedChains",
+                "canMutate",
+                "onClose",
+                "onProbe",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ],
+          "warning": "Incomplete snippet: `...MOCK_GATEWAYS[0]!` could not be resolved statically."
+        },
+        "gateways-gatewaydetaildrawer--viewer-read-only": {
+          "id": "gateways-gatewaydetaildrawer--viewer-read-only",
+          "name": "Viewer Read Only",
+          "snippet": "const ViewerReadOnly = () => (\n  <GatewayDetailDrawer\n    gateway={MOCK_GATEWAYS[0]}\n    linkedChains={[MOCK_CHAINS[0]!]}\n    canMutate={false}\n    onClose={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const ViewerReadOnly = () => (\n  <GatewayDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "gateway",
+              "text": "\n    gateway={MOCK_GATEWAYS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "linkedChains",
+              "text": "\n    linkedChains={[MOCK_CHAINS[0]!]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onProbe",
+              "text": "\n    onProbe={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "gateway",
+                "linkedChains",
+                "canMutate",
+                "onClose",
+                "onProbe",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "gateways-gatewaydetaildrawer--russian-locale": {
+          "id": "gateways-gatewaydetaildrawer--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <GatewayDetailDrawer\n    gateway={MOCK_GATEWAYS[0]}\n    linkedChains={[MOCK_CHAINS[0]!]}\n    canMutate\n    onClose={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <GatewayDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "gateway",
+              "text": "\n    gateway={MOCK_GATEWAYS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "linkedChains",
+              "text": "\n    linkedChains={[MOCK_CHAINS[0]!]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onProbe",
+              "text": "\n    onProbe={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "gateway",
+                "linkedChains",
+                "canMutate",
+                "onClose",
+                "onProbe",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "gateways-gatewaydetaildrawer--light-theme": {
+          "id": "gateways-gatewaydetaildrawer--light-theme",
+          "name": "Light Theme",
+          "snippet": "const LightTheme = () => (\n  <GatewayDetailDrawer\n    gateway={MOCK_GATEWAYS[0]}\n    linkedChains={[MOCK_CHAINS[0]!]}\n    canMutate\n    onClose={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const LightTheme = () => (\n  <GatewayDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "gateway",
+              "text": "\n    gateway={MOCK_GATEWAYS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "linkedChains",
+              "text": "\n    linkedChains={[MOCK_CHAINS[0]!]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onProbe",
+              "text": "\n    onProbe={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "gateway",
+                "linkedChains",
+                "canMutate",
+                "onClose",
+                "onProbe",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "gateways-gatewaydetaildrawer--mobile-viewport": {
+          "id": "gateways-gatewaydetaildrawer--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => (\n  <GatewayDetailDrawer\n    gateway={MOCK_GATEWAYS[0]}\n    linkedChains={[MOCK_CHAINS[0]!]}\n    canMutate\n    onClose={fn()}\n    onProbe={fn()}\n    onEdit={fn()}\n  />\n);",
+          "template": [
+            "const MobileViewport = () => (\n  <GatewayDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "gateway",
+              "text": "\n    gateway={MOCK_GATEWAYS[0]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "linkedChains",
+              "text": "\n    linkedChains={[MOCK_CHAINS[0]!]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onProbe",
+              "text": "\n    onProbe={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onEdit",
+              "text": "\n    onEdit={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "gateway",
+                "linkedChains",
+                "canMutate",
+                "onClose",
+                "onProbe",
+                "onEdit"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

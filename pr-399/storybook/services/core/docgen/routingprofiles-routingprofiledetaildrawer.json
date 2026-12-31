@@ -1,0 +1,245 @@
+{
+  "components": {
+    "routingprofiles-routingprofiledetaildrawer": {
+      "id": "routingprofiles-routingprofiledetaildrawer",
+      "path": "./src/modules/routing-profiles/ui/RoutingProfileDetailDrawer.stories.tsx",
+      "name": "RoutingProfileDetailDrawer",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "RoutingProfileDetailDrawer",
+        "exportName": "RoutingProfileDetailDrawer",
+        "filePath": "src/modules/routing-profiles/ui/RoutingProfileDetailDrawer.tsx",
+        "props": {
+          "profile": {
+            "name": "profile",
+            "required": true,
+            "type": {
+              "name": "{ bound_nodes: number; core_type: \"xray\" | \"haproxy\" | \"singbox\"; created_at: string; description: string; enabled: boolean; id: number; name: string; rules: { action: \"direct\" | \"gateway\" | \"block\" | \"reject\" | \"rate_limit\" | \"backend\"; ... 13 more ...; source_cidrs?: string[] | undefined; }[]; updated_at: string; ..."
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "RoutingProfileDetailDrawerProps",
+              "fileName": "src/modules/routing-profiles/ui/RoutingProfileDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "RoutingProfileDetailDrawerProps",
+                "fileName": "src/modules/routing-profiles/ui/RoutingProfileDetailDrawer.tsx"
+              }
+            ]
+          },
+          "gateways": {
+            "name": "gateways",
+            "required": false,
+            "type": {
+              "name": "readonly { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]",
+              "element": {
+                "name": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "[]"
+            },
+            "parent": {
+              "name": "RoutingProfileDetailDrawerProps",
+              "fileName": "src/modules/routing-profiles/ui/RoutingProfileDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "RoutingProfileDetailDrawerProps",
+                "fileName": "src/modules/routing-profiles/ui/RoutingProfileDetailDrawer.tsx"
+              }
+            ]
+          },
+          "nodes": {
+            "name": "nodes",
+            "required": false,
+            "type": {
+              "name": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }[]",
+              "element": {
+                "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "[]"
+            },
+            "parent": {
+              "name": "RoutingProfileDetailDrawerProps",
+              "fileName": "src/modules/routing-profiles/ui/RoutingProfileDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "RoutingProfileDetailDrawerProps",
+                "fileName": "src/modules/routing-profiles/ui/RoutingProfileDetailDrawer.tsx"
+              }
+            ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "RoutingProfileDetailDrawerProps",
+              "fileName": "src/modules/routing-profiles/ui/RoutingProfileDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "RoutingProfileDetailDrawerProps",
+                "fileName": "src/modules/routing-profiles/ui/RoutingProfileDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onClose": {
+            "name": "onClose",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "RoutingProfileDetailDrawerProps",
+              "fileName": "src/modules/routing-profiles/ui/RoutingProfileDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "RoutingProfileDetailDrawerProps",
+                "fileName": "src/modules/routing-profiles/ui/RoutingProfileDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onEdit": {
+            "name": "onEdit",
+            "required": false,
+            "type": {
+              "name": "(profile: { bound_nodes: number; core_type: \"xray\" | \"haproxy\" | \"singbox\"; created_at: string; description: string; enabled: boolean; id: number; name: string; rules: { action: \"direct\" | \"gateway\" | \"block\" | \"reject\" | \"rate_limit\" | \"backend\"; ... 13 more ...; source_cidrs?: string[] | undefined; }[]; updated_at..."
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "RoutingProfileDetailDrawerProps",
+              "fileName": "src/modules/routing-profiles/ui/RoutingProfileDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "RoutingProfileDetailDrawerProps",
+                "fileName": "src/modules/routing-profiles/ui/RoutingProfileDetailDrawer.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "profile": {
+          "name": "profile",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ bound_nodes: number; core_type: \"xray\" | \"haproxy\" | \"singbox\"; created_at: string; description: string; enabled: boolean; id: number; name: string; rules: { action: \"direct\" | \"gateway\" | \"block\" | \"reject\" | \"rate_limit\" | \"backend\"; ... 13 more ...; source_cidrs?: string[] | undefined; }[]; updated_at: string; ..."
+          },
+          "table": {
+            "type": {
+              "summary": "{ bound_nodes: number; core_type: \"xray\" | \"haproxy\" | \"singbox\"; created_at: string; description: string; enabled: boolean; id: number; name: string; rules: { action: \"direct\" | \"gateway\" | \"block\" | \"reject\" | \"rate_limit\" | \"backend\"; ... 13 more ...; source_cidrs?: string[] | undefined; }[]; updated_at: string; ..."
+            }
+          }
+        },
+        "gateways": {
+          "name": "gateways",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { created_at: string; id: number; last_probe_at: string | null; last_probe_egress_ip: string; last_probe_error: string; last_probe_ok: boolean | null; last_probe_rtt_ms: number; name: string; protocol: \"vless\" | ... 5 more ... | \"http\"; summary: ({ ...; } & { ...; }) | null; updated_at: string; }[]"
+            },
+            "defaultValue": {
+              "summary": "[]"
+            }
+          }
+        },
+        "nodes": {
+          "name": "nodes",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }[]"
+            },
+            "defaultValue": {
+              "summary": "[]"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
+            }
+          }
+        },
+        "onClose": {
+          "name": "onClose",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onEdit": {
+          "name": "onEdit",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "(profile: { bound_nodes: number; core_type: \"xray\" | \"haproxy\" | \"singbox\"; created_at: string; description: string; enabled: boolean; id: number; name: string; rules: { action: \"direct\" | \"gateway\" | \"block\" | \"reject\" | \"rate_limit\" | \"backend\"; ... 13 more ...; source_cidrs?: string[] | undefined; }[]; updated_at..."
+          },
+          "table": {
+            "type": {
+              "summary": "(profile: { bound_nodes: number; core_type: \"xray\" | \"haproxy\" | \"singbox\"; created_at: string; description: string; enabled: boolean; id: number; name: string; rules: { action: \"direct\" | \"gateway\" | \"block\" | \"reject\" | \"rate_limit\" | \"backend\"; ... 13 more ...; source_cidrs?: string[] | undefined; }[]; updated_at..."
+            }
+          }
+        }
+      }
+    }
+  }
+}

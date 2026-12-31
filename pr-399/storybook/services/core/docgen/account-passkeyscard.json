@@ -1,0 +1,17 @@
+{
+  "components": {
+    "account-passkeyscard": {
+      "id": "account-passkeyscard",
+      "path": "./src/modules/account/ui/PasskeysCard.stories.tsx",
+      "name": "PasskeysCard",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "PasskeysCard",
+        "exportName": "PasskeysCard",
+        "filePath": "src/modules/account/ui/PasskeysCard.tsx",
+        "props": {}
+      },
+      "argTypes": {}
+    }
+  }
+}

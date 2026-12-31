@@ -1,0 +1,117 @@
+{
+  "components": {
+    "gateways-ingressprotocolbadge": {
+      "id": "gateways-ingressprotocolbadge",
+      "path": "./src/modules/gateways/ui/IngressProtocolBadge.stories.tsx",
+      "name": "IngressProtocolBadge",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "IngressProtocolBadge",
+        "exportName": "IngressProtocolBadge",
+        "filePath": "src/modules/gateways/ui/IngressProtocolBadge.tsx",
+        "props": {
+          "protocol": {
+            "name": "protocol",
+            "required": true,
+            "type": {
+              "name": "enum",
+              "raw": "\"http\" | \"shadowsocks\" | \"socks\" | \"trojan\" | \"vless\" | \"vmess\" | \"wireguard\"",
+              "value": [
+                {
+                  "value": "\"http\""
+                },
+                {
+                  "value": "\"shadowsocks\""
+                },
+                {
+                  "value": "\"socks\""
+                },
+                {
+                  "value": "\"trojan\""
+                },
+                {
+                  "value": "\"vless\""
+                },
+                {
+                  "value": "\"vmess\""
+                },
+                {
+                  "value": "\"wireguard\""
+                }
+              ]
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "IngressProtocolBadgeProps",
+              "fileName": "src/modules/gateways/ui/IngressProtocolBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "IngressProtocolBadgeProps",
+                "fileName": "src/modules/gateways/ui/IngressProtocolBadge.tsx"
+              }
+            ]
+          },
+          "className": {
+            "name": "className",
+            "required": false,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "IngressProtocolBadgeProps",
+              "fileName": "src/modules/gateways/ui/IngressProtocolBadge.tsx"
+            },
+            "declarations": [
+              {
+                "name": "IngressProtocolBadgeProps",
+                "fileName": "src/modules/gateways/ui/IngressProtocolBadge.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "protocol": {
+          "name": "protocol",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "\"http\" | \"shadowsocks\" | \"socks\" | \"trojan\" | \"vless\" | \"vmess\" | \"wireguard\"",
+            "name": "enum",
+            "value": [
+              "http",
+              "shadowsocks",
+              "socks",
+              "trojan",
+              "vless",
+              "vmess",
+              "wireguard"
+            ]
+          },
+          "table": {
+            "type": {
+              "summary": "\"http\" | \"shadowsocks\" | \"socks\" | \"trojan\" | \"vless\" | \"vmess\" | \"wireguard\""
+            }
+          }
+        },
+        "className": {
+          "name": "className",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        }
+      }
+    }
+  }
+}

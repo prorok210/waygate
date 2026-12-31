@@ -1,0 +1,130 @@
+{
+  "components": {
+    "modules-subscriptions-subscriptiondevicessection": {
+      "id": "modules-subscriptions-subscriptiondevicessection",
+      "name": "SubscriptionDevicesSection",
+      "path": "./src/modules/subscriptions/ui/SubscriptionDevicesSection.stories.tsx",
+      "import": "import { SubscriptionDevicesSection } from './SubscriptionDevicesSection';",
+      "stories": {
+        "modules-subscriptions-subscriptiondevicessection--default": {
+          "id": "modules-subscriptions-subscriptiondevicessection--default",
+          "name": "Default",
+          "snippet": "const Default = () => (\n  <SubscriptionDevicesSection subscriptionId={1} open canMutate />\n);",
+          "template": [
+            "const Default = () => (\n  <SubscriptionDevicesSection",
+            {
+              "kind": "attr",
+              "arg": "subscriptionId",
+              "text": " subscriptionId={1}",
+              "space": " "
+            },
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": " open",
+              "space": " "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": " canMutate",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "subscriptionId",
+                "open",
+                "canMutate"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ]
+        },
+        "modules-subscriptions-subscriptiondevicessection--empty": {
+          "id": "modules-subscriptions-subscriptiondevicessection--empty",
+          "name": "Empty",
+          "snippet": "const Empty = () => (\n  <SubscriptionDevicesSection subscriptionId={3} open canMutate />\n);",
+          "template": [
+            "const Empty = () => (\n  <SubscriptionDevicesSection",
+            {
+              "kind": "attr",
+              "arg": "subscriptionId",
+              "text": " subscriptionId={3}",
+              "space": " "
+            },
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": " open",
+              "space": " "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": " canMutate",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "subscriptionId",
+                "open",
+                "canMutate"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ]
+        },
+        "modules-subscriptions-subscriptiondevicessection--viewer-read-only": {
+          "id": "modules-subscriptions-subscriptiondevicessection--viewer-read-only",
+          "name": "Viewer Read Only",
+          "snippet": "const ViewerReadOnly = () => (\n  <SubscriptionDevicesSection subscriptionId={1} open canMutate={false} />\n);",
+          "template": [
+            "const ViewerReadOnly = () => (\n  <SubscriptionDevicesSection",
+            {
+              "kind": "attr",
+              "arg": "subscriptionId",
+              "text": " subscriptionId={1}",
+              "space": " "
+            },
+            {
+              "kind": "attr",
+              "arg": "open",
+              "text": " open",
+              "space": " "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": " canMutate={false}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "subscriptionId",
+                "open",
+                "canMutate"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

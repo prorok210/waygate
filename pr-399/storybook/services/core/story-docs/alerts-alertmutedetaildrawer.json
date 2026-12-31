@@ -1,0 +1,151 @@
+{
+  "components": {
+    "alerts-alertmutedetaildrawer": {
+      "id": "alerts-alertmutedetaildrawer",
+      "name": "AlertMuteDetailDrawer",
+      "path": "./src/modules/alerts/ui/AlertMuteDetailDrawer.stories.tsx",
+      "import": "import { AlertMuteDetailDrawer } from './AlertMuteDetailDrawer';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "alerts-alertmutedetaildrawer--duration-mute": {
+          "id": "alerts-alertmutedetaildrawer--duration-mute",
+          "name": "Duration Mute",
+          "snippet": "const DurationMute = () => (\n  <AlertMuteDetailDrawer\n    mute={{\n      id: 7,\n      rule_id: 4,\n      rule_name: 'High CPU Utilization',\n      node_id: 2,\n      node_name: 'edge-eu-01',\n      mode: 'duration',\n      muted_until: '2026-12-02T17:00:00Z',\n      reason: 'Planned HAProxy TLS benchmark window',\n      created_by: 'admin-ops',\n      created_at: '2026-12-02T14:00:00Z',\n    }}\n    canMutate\n    onClose={fn()}\n    onRequestUnmute={fn()}\n  />\n);",
+          "template": [
+            "const DurationMute = () => (\n  <AlertMuteDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "mute",
+              "text": "\n    mute={{\n      id: 7,\n      rule_id: 4,\n      rule_name: 'High CPU Utilization',\n      node_id: 2,\n      node_name: 'edge-eu-01',\n      mode: 'duration',\n      muted_until: '2026-12-02T17:00:00Z',\n      reason: 'Planned HAProxy TLS benchmark window',\n      created_by: 'admin-ops',\n      created_at: '2026-12-02T14:00:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRequestUnmute",
+              "text": "\n    onRequestUnmute={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "mute",
+                "canMutate",
+                "onClose",
+                "onRequestUnmute"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "alerts-alertmutedetaildrawer--until-resolved-viewer": {
+          "id": "alerts-alertmutedetaildrawer--until-resolved-viewer",
+          "name": "Until Resolved Viewer",
+          "snippet": "const UntilResolvedViewer = () => (\n  <AlertMuteDetailDrawer\n    mute={{\n      id: 7,\n      rule_id: 4,\n      rule_name: 'High CPU Utilization',\n      node_id: null,\n      node_name: '',\n      mode: 'until_resolved',\n      muted_until: null,\n      reason: 'Planned HAProxy TLS benchmark window',\n      created_by: 'admin-ops',\n      created_at: '2026-12-02T14:00:00Z',\n    }}\n    canMutate={false}\n    onClose={fn()}\n    onRequestUnmute={fn()}\n  />\n);",
+          "template": [
+            "const UntilResolvedViewer = () => (\n  <AlertMuteDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "mute",
+              "text": "\n    mute={{\n      id: 7,\n      rule_id: 4,\n      rule_name: 'High CPU Utilization',\n      node_id: null,\n      node_name: '',\n      mode: 'until_resolved',\n      muted_until: null,\n      reason: 'Planned HAProxy TLS benchmark window',\n      created_by: 'admin-ops',\n      created_at: '2026-12-02T14:00:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRequestUnmute",
+              "text": "\n    onRequestUnmute={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "mute",
+                "canMutate",
+                "onClose",
+                "onRequestUnmute"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "alerts-alertmutedetaildrawer--russian-locale": {
+          "id": "alerts-alertmutedetaildrawer--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <AlertMuteDetailDrawer\n    mute={{\n      id: 7,\n      rule_id: 4,\n      rule_name: 'High CPU Utilization',\n      node_id: 2,\n      node_name: 'edge-eu-01',\n      mode: 'duration',\n      muted_until: '2026-12-02T17:00:00Z',\n      reason: 'Planned HAProxy TLS benchmark window',\n      created_by: 'admin-ops',\n      created_at: '2026-12-02T14:00:00Z',\n    }}\n    canMutate\n    onClose={fn()}\n    onRequestUnmute={fn()}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <AlertMuteDetailDrawer",
+            {
+              "kind": "attr",
+              "arg": "mute",
+              "text": "\n    mute={{\n      id: 7,\n      rule_id: 4,\n      rule_name: 'High CPU Utilization',\n      node_id: 2,\n      node_name: 'edge-eu-01',\n      mode: 'duration',\n      muted_until: '2026-12-02T17:00:00Z',\n      reason: 'Planned HAProxy TLS benchmark window',\n      created_by: 'admin-ops',\n      created_at: '2026-12-02T14:00:00Z',\n    }}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "canMutate",
+              "text": "\n    canMutate",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClose",
+              "text": "\n    onClose={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRequestUnmute",
+              "text": "\n    onRequestUnmute={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "mute",
+                "canMutate",
+                "onClose",
+                "onRequestUnmute"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

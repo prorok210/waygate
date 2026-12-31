@@ -1,0 +1,81 @@
+{
+  "components": {
+    "settings-dnssettingstab": {
+      "id": "settings-dnssettingstab",
+      "name": "DnsSettingsTab",
+      "path": "./src/modules/settings/ui/DnsSettingsTab.stories.tsx",
+      "import": "import { DnsSettingsTab } from './DnsSettingsTab';",
+      "stories": {
+        "settings-dnssettingstab--populated": {
+          "id": "settings-dnssettingstab--populated",
+          "name": "Populated",
+          "snippet": "const Populated = () => <DnsSettingsTab />;",
+          "template": [
+            "const Populated = () => <DnsSettingsTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "settings-dnssettingstab--open-create-dialog": {
+          "id": "settings-dnssettingstab--open-create-dialog",
+          "name": "Open Create Dialog",
+          "snippet": "const OpenCreateDialog = () => <DnsSettingsTab />;",
+          "template": [
+            "const OpenCreateDialog = () => <DnsSettingsTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "settings-dnssettingstab--russian-locale": {
+          "id": "settings-dnssettingstab--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => <DnsSettingsTab />;",
+          "template": [
+            "const RussianLocale = () => <DnsSettingsTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "settings-dnssettingstab--mobile-viewport": {
+          "id": "settings-dnssettingstab--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => <DnsSettingsTab />;",
+          "template": [
+            "const MobileViewport = () => <DnsSettingsTab",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

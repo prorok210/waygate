@@ -1,0 +1,368 @@
+{
+  "components": {
+    "providers-providerdetaildrawer": {
+      "id": "providers-providerdetaildrawer",
+      "path": "./src/modules/providers/ui/ProviderDetailDrawer.stories.tsx",
+      "name": "ProviderDetailDrawer",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "ProviderDetailDrawer",
+        "exportName": "ProviderDetailDrawer",
+        "filePath": "src/modules/providers/ui/ProviderDetailDrawer.tsx",
+        "props": {
+          "provider": {
+            "name": "provider",
+            "required": true,
+            "type": {
+              "name": "{ category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; } | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderDetailDrawerProps",
+              "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderDetailDrawerProps",
+                "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+              }
+            ]
+          },
+          "descriptor": {
+            "name": "descriptor",
+            "required": false,
+            "type": {
+              "name": "{ capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: \"dns\"; description: string; display_name: string; fields: { advanced?: boolean | undefined; key: string; ... 5 more ...; type: \"text\" | ... 1 more ... | \"password\"; }[]; kind: string; node_fields?: { ...; }[] | undefined; s..."
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderDetailDrawerProps",
+              "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderDetailDrawerProps",
+                "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+              }
+            ]
+          },
+          "boundNodes": {
+            "name": "boundNodes",
+            "required": true,
+            "type": {
+              "name": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }[]",
+              "element": {
+                "name": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }"
+              }
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderDetailDrawerProps",
+              "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderDetailDrawerProps",
+                "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+              }
+            ]
+          },
+          "liveTestState": {
+            "name": "liveTestState",
+            "required": false,
+            "type": {
+              "name": "ProviderConnectionTestState | undefined"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderDetailDrawerProps",
+              "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderDetailDrawerProps",
+                "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+              }
+            ]
+          },
+          "testing": {
+            "name": "testing",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "ProviderDetailDrawerProps",
+              "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderDetailDrawerProps",
+                "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+              }
+            ]
+          },
+          "testSupported": {
+            "name": "testSupported",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "ProviderDetailDrawerProps",
+              "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderDetailDrawerProps",
+                "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+              }
+            ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "ProviderDetailDrawerProps",
+              "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderDetailDrawerProps",
+                "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onClose": {
+            "name": "onClose",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderDetailDrawerProps",
+              "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderDetailDrawerProps",
+                "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onTestConnection": {
+            "name": "onTestConnection",
+            "required": false,
+            "type": {
+              "name": "(provider: { category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderDetailDrawerProps",
+              "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderDetailDrawerProps",
+                "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onEdit": {
+            "name": "onEdit",
+            "required": false,
+            "type": {
+              "name": "(provider: { category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "ProviderDetailDrawerProps",
+              "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "ProviderDetailDrawerProps",
+                "fileName": "src/modules/providers/ui/ProviderDetailDrawer.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "provider": {
+          "name": "provider",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; } | null"
+          },
+          "table": {
+            "type": {
+              "summary": "{ category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; } | null"
+            }
+          }
+        },
+        "descriptor": {
+          "name": "descriptor",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "{ capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: \"dns\"; description: string; display_name: string; fields: { advanced?: boolean | undefined; key: string; ... 5 more ...; type: \"text\" | ... 1 more ... | \"password\"; }[]; kind: string; node_fields?: { ...; }[] | undefined; s..."
+          },
+          "table": {
+            "type": {
+              "summary": "{ capabilities: { can_manage_dns: boolean; can_manage_txt?: boolean | undefined; }; category: \"dns\"; description: string; display_name: string; fields: { advanced?: boolean | undefined; key: string; ... 5 more ...; type: \"text\" | ... 1 more ... | \"password\"; }[]; kind: string; node_fields?: { ...; }[] | undefined; s..."
+            }
+          }
+        },
+        "boundNodes": {
+          "name": "boundNodes",
+          "description": "",
+          "type": {
+            "required": true,
+            "raw": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }[]",
+            "name": "array",
+            "value": {
+              "name": "other",
+              "value": "{ agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly { agent_addr: string; agent_id?: string | undefined; agent_version?: string | undefined; behind_sni_mux: boolean; client_inbounds?: { accept_proxy_protocol?: boolean | null | undefined; ... 20 more ...; wire_tag_prefix: string; }[] | undefined; ... 47 more ...; wg_ip: string; }[]"
+            }
+          }
+        },
+        "liveTestState": {
+          "name": "liveTestState",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "other",
+            "value": "ProviderConnectionTestState | undefined"
+          },
+          "table": {
+            "type": {
+              "summary": "ProviderConnectionTestState | undefined"
+            }
+          }
+        },
+        "testing": {
+          "name": "testing",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "testSupported": {
+          "name": "testSupported",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
+            }
+          }
+        },
+        "onClose": {
+          "name": "onClose",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onTestConnection": {
+          "name": "onTestConnection",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(provider: { category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(provider: { category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+            }
+          }
+        },
+        "onEdit": {
+          "name": "onEdit",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(provider: { category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(provider: { category: \"dns\"; configured_keys: string[]; created_at: string; id: number; kind: string; last_test_at?: string | null | undefined; last_test_detail?: string | undefined; last_test_ok?: boolean | ... 1 more ... | undefined; name: string; public_config: { ...; }; updated_at: string; }) => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}

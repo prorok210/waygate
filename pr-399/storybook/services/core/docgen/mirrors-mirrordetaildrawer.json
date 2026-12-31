@@ -1,0 +1,291 @@
+{
+  "components": {
+    "mirrors-mirrordetaildrawer": {
+      "id": "mirrors-mirrordetaildrawer",
+      "path": "./src/modules/mirrors/ui/MirrorDetailDrawer.stories.tsx",
+      "name": "MirrorDetailDrawer",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "MirrorDetailDrawer",
+        "exportName": "MirrorDetailDrawer",
+        "filePath": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx",
+        "props": {
+          "mirror": {
+            "name": "mirror",
+            "required": true,
+            "type": {
+              "name": "{ acme_dns_provider?: string | undefined; acme_email?: string | undefined; acme_last_error?: string | undefined; acme_last_renew_at?: string | undefined; acme_provider?: string | undefined; ... 25 more ...; url: string; } | null"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "MirrorDetailDrawerProps",
+              "fileName": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "MirrorDetailDrawerProps",
+                "fileName": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx"
+              }
+            ]
+          },
+          "busy": {
+            "name": "busy",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "MirrorDetailDrawerProps",
+              "fileName": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "MirrorDetailDrawerProps",
+                "fileName": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx"
+              }
+            ]
+          },
+          "canMutate": {
+            "name": "canMutate",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "true"
+            },
+            "parent": {
+              "name": "MirrorDetailDrawerProps",
+              "fileName": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "MirrorDetailDrawerProps",
+                "fileName": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onClose": {
+            "name": "onClose",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "MirrorDetailDrawerProps",
+              "fileName": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "MirrorDetailDrawerProps",
+                "fileName": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onCheck": {
+            "name": "onCheck",
+            "required": false,
+            "type": {
+              "name": "(mirror: { acme_dns_provider?: string | undefined; acme_email?: string | undefined; acme_last_error?: string | undefined; acme_last_renew_at?: string | undefined; acme_provider?: string | undefined; ... 25 more ...; url: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "MirrorDetailDrawerProps",
+              "fileName": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "MirrorDetailDrawerProps",
+                "fileName": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onRenew": {
+            "name": "onRenew",
+            "required": false,
+            "type": {
+              "name": "(mirror: { acme_dns_provider?: string | undefined; acme_email?: string | undefined; acme_last_error?: string | undefined; acme_last_renew_at?: string | undefined; acme_provider?: string | undefined; ... 25 more ...; url: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "MirrorDetailDrawerProps",
+              "fileName": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "MirrorDetailDrawerProps",
+                "fileName": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onToggleEnabled": {
+            "name": "onToggleEnabled",
+            "required": false,
+            "type": {
+              "name": "(mirror: { acme_dns_provider?: string | undefined; acme_email?: string | undefined; acme_last_error?: string | undefined; acme_last_renew_at?: string | undefined; acme_provider?: string | undefined; ... 25 more ...; url: string; }, enabled: boolean) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "MirrorDetailDrawerProps",
+              "fileName": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "MirrorDetailDrawerProps",
+                "fileName": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx"
+              }
+            ]
+          },
+          "onEdit": {
+            "name": "onEdit",
+            "required": false,
+            "type": {
+              "name": "(mirror: { acme_dns_provider?: string | undefined; acme_email?: string | undefined; acme_last_error?: string | undefined; acme_last_renew_at?: string | undefined; acme_provider?: string | undefined; ... 25 more ...; url: string; }) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "MirrorDetailDrawerProps",
+              "fileName": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx"
+            },
+            "declarations": [
+              {
+                "name": "MirrorDetailDrawerProps",
+                "fileName": "src/modules/mirrors/ui/MirrorDetailDrawer.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "mirror": {
+          "name": "mirror",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "other",
+            "value": "{ acme_dns_provider?: string | undefined; acme_email?: string | undefined; acme_last_error?: string | undefined; acme_last_renew_at?: string | undefined; acme_provider?: string | undefined; ... 25 more ...; url: string; } | null"
+          },
+          "table": {
+            "type": {
+              "summary": "{ acme_dns_provider?: string | undefined; acme_email?: string | undefined; acme_last_error?: string | undefined; acme_last_renew_at?: string | undefined; acme_provider?: string | undefined; ... 25 more ...; url: string; } | null"
+            }
+          }
+        },
+        "busy": {
+          "name": "busy",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "canMutate": {
+          "name": "canMutate",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "true"
+            }
+          }
+        },
+        "onClose": {
+          "name": "onClose",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        },
+        "onCheck": {
+          "name": "onCheck",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(mirror: { acme_dns_provider?: string | undefined; acme_email?: string | undefined; acme_last_error?: string | undefined; acme_last_renew_at?: string | undefined; acme_provider?: string | undefined; ... 25 more ...; url: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(mirror: { acme_dns_provider?: string | undefined; acme_email?: string | undefined; acme_last_error?: string | undefined; acme_last_renew_at?: string | undefined; acme_provider?: string | undefined; ... 25 more ...; url: string; }) => void"
+            }
+          }
+        },
+        "onRenew": {
+          "name": "onRenew",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(mirror: { acme_dns_provider?: string | undefined; acme_email?: string | undefined; acme_last_error?: string | undefined; acme_last_renew_at?: string | undefined; acme_provider?: string | undefined; ... 25 more ...; url: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(mirror: { acme_dns_provider?: string | undefined; acme_email?: string | undefined; acme_last_error?: string | undefined; acme_last_renew_at?: string | undefined; acme_provider?: string | undefined; ... 25 more ...; url: string; }) => void"
+            }
+          }
+        },
+        "onToggleEnabled": {
+          "name": "onToggleEnabled",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(mirror: { acme_dns_provider?: string | undefined; acme_email?: string | undefined; acme_last_error?: string | undefined; acme_last_renew_at?: string | undefined; acme_provider?: string | undefined; ... 25 more ...; url: string; }, enabled: boolean) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(mirror: { acme_dns_provider?: string | undefined; acme_email?: string | undefined; acme_last_error?: string | undefined; acme_last_renew_at?: string | undefined; acme_provider?: string | undefined; ... 25 more ...; url: string; }, enabled: boolean) => void"
+            }
+          }
+        },
+        "onEdit": {
+          "name": "onEdit",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "function",
+            "value": "(mirror: { acme_dns_provider?: string | undefined; acme_email?: string | undefined; acme_last_error?: string | undefined; acme_last_renew_at?: string | undefined; acme_provider?: string | undefined; ... 25 more ...; url: string; }) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(mirror: { acme_dns_provider?: string | undefined; acme_email?: string | undefined; acme_last_error?: string | undefined; acme_last_renew_at?: string | undefined; acme_provider?: string | undefined; ... 25 more ...; url: string; }) => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}

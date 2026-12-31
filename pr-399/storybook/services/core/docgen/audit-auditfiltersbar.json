@@ -1,0 +1,470 @@
+{
+  "components": {
+    "audit-auditfiltersbar": {
+      "id": "audit-auditfiltersbar",
+      "path": "./src/modules/audit/ui/AuditFiltersBar.stories.tsx",
+      "name": "AuditFiltersBar",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "AuditFiltersBar",
+        "exportName": "AuditFiltersBar",
+        "filePath": "src/modules/audit/ui/AuditFiltersBar.tsx",
+        "props": {
+          "draftActor": {
+            "name": "draftActor",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AuditFiltersBarProps",
+              "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AuditFiltersBarProps",
+                "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+              }
+            ]
+          },
+          "draftAction": {
+            "name": "draftAction",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AuditFiltersBarProps",
+              "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AuditFiltersBarProps",
+                "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+              }
+            ]
+          },
+          "draftTargetKind": {
+            "name": "draftTargetKind",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AuditFiltersBarProps",
+              "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AuditFiltersBarProps",
+                "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+              }
+            ]
+          },
+          "draftTargetId": {
+            "name": "draftTargetId",
+            "required": true,
+            "type": {
+              "name": "string"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AuditFiltersBarProps",
+              "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AuditFiltersBarProps",
+                "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+              }
+            ]
+          },
+          "isFiltered": {
+            "name": "isFiltered",
+            "required": false,
+            "type": {
+              "name": "boolean"
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "false"
+            },
+            "parent": {
+              "name": "AuditFiltersBarProps",
+              "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AuditFiltersBarProps",
+                "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+              }
+            ]
+          },
+          "observedActions": {
+            "name": "observedActions",
+            "required": false,
+            "type": {
+              "name": "readonly string[]",
+              "element": {
+                "name": "string"
+              }
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "[]"
+            },
+            "parent": {
+              "name": "AuditFiltersBarProps",
+              "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AuditFiltersBarProps",
+                "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+              }
+            ]
+          },
+          "observedTargetKinds": {
+            "name": "observedTargetKinds",
+            "required": false,
+            "type": {
+              "name": "readonly string[]",
+              "element": {
+                "name": "string"
+              }
+            },
+            "description": "",
+            "defaultValue": {
+              "value": "[]"
+            },
+            "parent": {
+              "name": "AuditFiltersBarProps",
+              "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AuditFiltersBarProps",
+                "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+              }
+            ]
+          },
+          "onDraftActorChange": {
+            "name": "onDraftActorChange",
+            "required": true,
+            "type": {
+              "name": "(value: string) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AuditFiltersBarProps",
+              "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AuditFiltersBarProps",
+                "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+              }
+            ]
+          },
+          "onDraftActionChange": {
+            "name": "onDraftActionChange",
+            "required": true,
+            "type": {
+              "name": "(value: string) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AuditFiltersBarProps",
+              "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AuditFiltersBarProps",
+                "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+              }
+            ]
+          },
+          "onDraftTargetKindChange": {
+            "name": "onDraftTargetKindChange",
+            "required": true,
+            "type": {
+              "name": "(value: string) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AuditFiltersBarProps",
+              "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AuditFiltersBarProps",
+                "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+              }
+            ]
+          },
+          "onDraftTargetIdChange": {
+            "name": "onDraftTargetIdChange",
+            "required": true,
+            "type": {
+              "name": "(value: string) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AuditFiltersBarProps",
+              "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AuditFiltersBarProps",
+                "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+              }
+            ]
+          },
+          "onApply": {
+            "name": "onApply",
+            "required": true,
+            "type": {
+              "name": "(event: FormEvent<HTMLFormElement>) => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AuditFiltersBarProps",
+              "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AuditFiltersBarProps",
+                "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+              }
+            ]
+          },
+          "onClear": {
+            "name": "onClear",
+            "required": true,
+            "type": {
+              "name": "() => void"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "AuditFiltersBarProps",
+              "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+            },
+            "declarations": [
+              {
+                "name": "AuditFiltersBarProps",
+                "fileName": "src/modules/audit/ui/AuditFiltersBar.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "draftActor": {
+          "name": "draftActor",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "draftAction": {
+          "name": "draftAction",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "draftTargetKind": {
+          "name": "draftTargetKind",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "draftTargetId": {
+          "name": "draftTargetId",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "string"
+          },
+          "table": {
+            "type": {
+              "summary": "string"
+            }
+          }
+        },
+        "isFiltered": {
+          "name": "isFiltered",
+          "description": "",
+          "type": {
+            "required": false,
+            "name": "boolean"
+          },
+          "table": {
+            "type": {
+              "summary": "boolean"
+            },
+            "defaultValue": {
+              "summary": "false"
+            }
+          }
+        },
+        "observedActions": {
+          "name": "observedActions",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly string[]",
+            "name": "array",
+            "value": {
+              "name": "string"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly string[]"
+            },
+            "defaultValue": {
+              "summary": "[]"
+            }
+          }
+        },
+        "observedTargetKinds": {
+          "name": "observedTargetKinds",
+          "description": "",
+          "type": {
+            "required": false,
+            "raw": "readonly string[]",
+            "name": "array",
+            "value": {
+              "name": "string"
+            }
+          },
+          "table": {
+            "type": {
+              "summary": "readonly string[]"
+            },
+            "defaultValue": {
+              "summary": "[]"
+            }
+          }
+        },
+        "onDraftActorChange": {
+          "name": "onDraftActorChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(value: string) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(value: string) => void"
+            }
+          }
+        },
+        "onDraftActionChange": {
+          "name": "onDraftActionChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(value: string) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(value: string) => void"
+            }
+          }
+        },
+        "onDraftTargetKindChange": {
+          "name": "onDraftTargetKindChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(value: string) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(value: string) => void"
+            }
+          }
+        },
+        "onDraftTargetIdChange": {
+          "name": "onDraftTargetIdChange",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(value: string) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(value: string) => void"
+            }
+          }
+        },
+        "onApply": {
+          "name": "onApply",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "(event: FormEvent<HTMLFormElement>) => void"
+          },
+          "table": {
+            "type": {
+              "summary": "(event: FormEvent<HTMLFormElement>) => void"
+            }
+          }
+        },
+        "onClear": {
+          "name": "onClear",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "function",
+            "value": "() => void"
+          },
+          "table": {
+            "type": {
+              "summary": "() => void"
+            }
+          }
+        }
+      }
+    }
+  }
+}

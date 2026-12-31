@@ -1,0 +1,393 @@
+{
+  "components": {
+    "audit-auditfiltersbar": {
+      "id": "audit-auditfiltersbar",
+      "name": "AuditFiltersBar",
+      "path": "./src/modules/audit/ui/AuditFiltersBar.stories.tsx",
+      "import": "import { AuditFiltersBar } from './AuditFiltersBar';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "audit-auditfiltersbar--default-all": {
+          "id": "audit-auditfiltersbar--default-all",
+          "name": "Default All",
+          "snippet": "const DefaultAll = () => (\n  <AuditFiltersBar\n    draftActor=\"\"\n    draftAction=\"\"\n    draftTargetKind=\"\"\n    draftTargetId=\"\"\n    isFiltered={false}\n    onDraftActorChange={fn()}\n    onDraftActionChange={fn()}\n    onDraftTargetKindChange={fn()}\n    onDraftTargetIdChange={fn()}\n    onApply={fn((e) => e.preventDefault())}\n    onClear={fn()}\n  />\n);",
+          "template": [
+            "const DefaultAll = () => (\n  <AuditFiltersBar",
+            {
+              "kind": "attr",
+              "arg": "draftActor",
+              "text": "\n    draftActor=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "draftAction",
+              "text": "\n    draftAction=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "draftTargetKind",
+              "text": "\n    draftTargetKind=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "draftTargetId",
+              "text": "\n    draftTargetId=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isFiltered",
+              "text": "\n    isFiltered={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDraftActorChange",
+              "text": "\n    onDraftActorChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDraftActionChange",
+              "text": "\n    onDraftActionChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDraftTargetKindChange",
+              "text": "\n    onDraftTargetKindChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDraftTargetIdChange",
+              "text": "\n    onDraftTargetIdChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onApply",
+              "text": "\n    onApply={fn((e) => e.preventDefault())}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClear",
+              "text": "\n    onClear={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "draftActor",
+                "draftAction",
+                "draftTargetKind",
+                "draftTargetId",
+                "isFiltered",
+                "onDraftActorChange",
+                "onDraftActionChange",
+                "onDraftTargetKindChange",
+                "onDraftTargetIdChange",
+                "onApply",
+                "onClear"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "audit-auditfiltersbar--active-selection": {
+          "id": "audit-auditfiltersbar--active-selection",
+          "name": "Active Selection",
+          "snippet": "const ActiveSelection = () => (\n  <AuditFiltersBar\n    draftActor=\"admin-ops\"\n    draftAction=\"node.update\"\n    draftTargetKind=\"node\"\n    draftTargetId=\"1\"\n    isFiltered\n    onDraftActorChange={fn()}\n    onDraftActionChange={fn()}\n    onDraftTargetKindChange={fn()}\n    onDraftTargetIdChange={fn()}\n    onApply={fn((e) => e.preventDefault())}\n    onClear={fn()}\n  />\n);",
+          "template": [
+            "const ActiveSelection = () => (\n  <AuditFiltersBar",
+            {
+              "kind": "attr",
+              "arg": "draftActor",
+              "text": "\n    draftActor=\"admin-ops\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "draftAction",
+              "text": "\n    draftAction=\"node.update\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "draftTargetKind",
+              "text": "\n    draftTargetKind=\"node\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "draftTargetId",
+              "text": "\n    draftTargetId=\"1\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isFiltered",
+              "text": "\n    isFiltered",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDraftActorChange",
+              "text": "\n    onDraftActorChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDraftActionChange",
+              "text": "\n    onDraftActionChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDraftTargetKindChange",
+              "text": "\n    onDraftTargetKindChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDraftTargetIdChange",
+              "text": "\n    onDraftTargetIdChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onApply",
+              "text": "\n    onApply={fn((e) => e.preventDefault())}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClear",
+              "text": "\n    onClear={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "draftActor",
+                "draftAction",
+                "draftTargetKind",
+                "draftTargetId",
+                "isFiltered",
+                "onDraftActorChange",
+                "onDraftActionChange",
+                "onDraftTargetKindChange",
+                "onDraftTargetIdChange",
+                "onApply",
+                "onClear"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "audit-auditfiltersbar--russian-locale": {
+          "id": "audit-auditfiltersbar--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => (\n  <AuditFiltersBar\n    draftActor=\"\"\n    draftAction=\"\"\n    draftTargetKind=\"\"\n    draftTargetId=\"\"\n    isFiltered={false}\n    onDraftActorChange={fn()}\n    onDraftActionChange={fn()}\n    onDraftTargetKindChange={fn()}\n    onDraftTargetIdChange={fn()}\n    onApply={fn((e) => e.preventDefault())}\n    onClear={fn()}\n  />\n);",
+          "template": [
+            "const RussianLocale = () => (\n  <AuditFiltersBar",
+            {
+              "kind": "attr",
+              "arg": "draftActor",
+              "text": "\n    draftActor=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "draftAction",
+              "text": "\n    draftAction=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "draftTargetKind",
+              "text": "\n    draftTargetKind=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "draftTargetId",
+              "text": "\n    draftTargetId=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isFiltered",
+              "text": "\n    isFiltered={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDraftActorChange",
+              "text": "\n    onDraftActorChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDraftActionChange",
+              "text": "\n    onDraftActionChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDraftTargetKindChange",
+              "text": "\n    onDraftTargetKindChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDraftTargetIdChange",
+              "text": "\n    onDraftTargetIdChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onApply",
+              "text": "\n    onApply={fn((e) => e.preventDefault())}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClear",
+              "text": "\n    onClear={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "draftActor",
+                "draftAction",
+                "draftTargetKind",
+                "draftTargetId",
+                "isFiltered",
+                "onDraftActorChange",
+                "onDraftActionChange",
+                "onDraftTargetKindChange",
+                "onDraftTargetIdChange",
+                "onApply",
+                "onClear"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "audit-auditfiltersbar--mobile-viewport": {
+          "id": "audit-auditfiltersbar--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => (\n  <AuditFiltersBar\n    draftActor=\"\"\n    draftAction=\"\"\n    draftTargetKind=\"\"\n    draftTargetId=\"\"\n    isFiltered={false}\n    onDraftActorChange={fn()}\n    onDraftActionChange={fn()}\n    onDraftTargetKindChange={fn()}\n    onDraftTargetIdChange={fn()}\n    onApply={fn((e) => e.preventDefault())}\n    onClear={fn()}\n  />\n);",
+          "template": [
+            "const MobileViewport = () => (\n  <AuditFiltersBar",
+            {
+              "kind": "attr",
+              "arg": "draftActor",
+              "text": "\n    draftActor=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "draftAction",
+              "text": "\n    draftAction=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "draftTargetKind",
+              "text": "\n    draftTargetKind=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "draftTargetId",
+              "text": "\n    draftTargetId=\"\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "isFiltered",
+              "text": "\n    isFiltered={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDraftActorChange",
+              "text": "\n    onDraftActorChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDraftActionChange",
+              "text": "\n    onDraftActionChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDraftTargetKindChange",
+              "text": "\n    onDraftTargetKindChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onDraftTargetIdChange",
+              "text": "\n    onDraftTargetIdChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onApply",
+              "text": "\n    onApply={fn((e) => e.preventDefault())}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onClear",
+              "text": "\n    onClear={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "draftActor",
+                "draftAction",
+                "draftTargetKind",
+                "draftTargetId",
+                "isFiltered",
+                "onDraftActorChange",
+                "onDraftActionChange",
+                "onDraftTargetKindChange",
+                "onDraftTargetIdChange",
+                "onApply",
+                "onClear"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

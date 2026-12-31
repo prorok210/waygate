@@ -1,0 +1,81 @@
+{
+  "components": {
+    "account-totpsecuritycard": {
+      "id": "account-totpsecuritycard",
+      "name": "TotpSecurityCard",
+      "path": "./src/modules/account/ui/TotpSecurityCard.stories.tsx",
+      "import": "import { AuthProvider } from '@/modules/auth';\nimport { TotpSecurityCard } from './TotpSecurityCard';",
+      "stories": {
+        "account-totpsecuritycard--enabled-healthy": {
+          "id": "account-totpsecuritycard--enabled-healthy",
+          "name": "Enabled Healthy",
+          "snippet": "const EnabledHealthy = () => <TotpSecurityCard />;",
+          "template": [
+            "const EnabledHealthy = () => <TotpSecurityCard",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "account-totpsecuritycard--low-recovery-codes": {
+          "id": "account-totpsecuritycard--low-recovery-codes",
+          "name": "Low Recovery Codes",
+          "snippet": "const LowRecoveryCodes = () => <TotpSecurityCard />;",
+          "template": [
+            "const LowRecoveryCodes = () => <TotpSecurityCard",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "account-totpsecuritycard--empty-recovery-codes": {
+          "id": "account-totpsecuritycard--empty-recovery-codes",
+          "name": "Empty Recovery Codes",
+          "snippet": "const EmptyRecoveryCodes = () => <TotpSecurityCard />;",
+          "template": [
+            "const EmptyRecoveryCodes = () => <TotpSecurityCard",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        },
+        "account-totpsecuritycard--russian-locale": {
+          "id": "account-totpsecuritycard--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => <TotpSecurityCard />;",
+          "template": [
+            "const RussianLocale = () => <TotpSecurityCard",
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " />;"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

@@ -1,0 +1,29 @@
+{
+  "components": {
+    "ui-formfield": {
+      "id": "ui-formfield",
+      "name": "FormField",
+      "path": "./src/common/ui/FormField.stories.tsx",
+      "import": "import { FormField, SecretInput, Textarea, TextInput } from './index';",
+      "stories": {
+        "ui-formfield--states": {
+          "id": "ui-formfield--states",
+          "name": "States",
+          "snippet": "const States = () => (\n  <div className=\"flex max-w-md flex-col gap-4\">\n    <FormField\n      id=\"ff-agent\"\n      label=\"Agent Overlay Address\"\n      required\n      helperText=\"Loopback or RFC 1918 / ULA host:port on wg0.\"\n    >\n      <TextInput id=\"ff-agent\" monospace defaultValue=\"10.250.0.2:9223\" />\n    </FormField>\n    <FormField id=\"ff-sni\" label=\"Public Domain\" error=\"Must be a valid hostname (e.g. edge.example.com).\">\n      <TextInput id=\"ff-sni\" hasError defaultValue=\"invalid host\" />\n    </FormField>\n    <FormField id=\"ff-note\" label=\"Operator Note\" optional>\n      <Textarea id=\"ff-note\" rows={2} placeholder=\"Maintenance window or provider notes\" />\n    </FormField>\n  </div>\n);",
+          "template": [
+            "const States = () => (\n  <div className=\"flex max-w-md flex-col gap-4\">\n    <FormField\n      id=\"ff-agent\"\n      label=\"Agent Overlay Address\"\n      required\n      helperText=\"Loopback or RFC 1918 / ULA host:port on wg0.\"\n    >\n      <TextInput id=\"ff-agent\" monospace defaultValue=\"10.250.0.2:9223\" />\n    </FormField>\n    <FormField id=\"ff-sni\" label=\"Public Domain\" error=\"Must be a valid hostname (e.g. edge.example.com).\">\n      <TextInput id=\"ff-sni\" hasError defaultValue=\"invalid host\" />\n    </FormField>\n    <FormField id=\"ff-note\" label=\"Operator Note\" optional>\n      <Textarea id=\"ff-note\" rows={2} placeholder=\"Maintenance window or provider notes\" />\n    </FormField>\n  </div>\n);"
+          ]
+        },
+        "ui-formfield--secret-input-focused": {
+          "id": "ui-formfield--secret-input-focused",
+          "name": "Secret Input Focused",
+          "snippet": "const SecretInputFocused = () => <SecretInputDemo />;",
+          "template": [
+            "const SecretInputFocused = () => <SecretInputDemo />;"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

@@ -1,0 +1,551 @@
+{
+  "components": {
+    "nodes-nodetelemetrytab": {
+      "id": "nodes-nodetelemetrytab",
+      "name": "NodeTelemetryTab",
+      "path": "./src/modules/nodes/ui/NodeTelemetryTab.stories.tsx",
+      "import": "import { NodeTelemetryTab } from './NodeTelemetryTab';\nimport { buildMockNodeDetail } from '@/app/mocks/fixturesNodeDetail';\nimport { buildMockTimeseries } from '@/app/mocks/fixturesOps';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "nodes-nodetelemetrytab--xray-telemetry": {
+          "id": "nodes-nodetelemetrytab--xray-telemetry",
+          "name": "Xray Telemetry",
+          "snippet": "const XrayTelemetry = () => <NodeTelemetryTabDemo\n  detail={buildMockNodeDetail(1)}\n  points={buildMockTimeseries(1, '24h').points}\n  range=\"24h\"\n  onRangeChange={fn()}\n  loading={false}\n  error={null}\n  onRetry={fn()}\n/>;",
+          "template": [
+            "const XrayTelemetry = () => <NodeTelemetryTabDemo",
+            {
+              "kind": "attr",
+              "arg": "detail",
+              "text": "\n  detail={buildMockNodeDetail(1)}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "points",
+              "text": "\n  points={buildMockTimeseries(1, '24h').points}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n  range=\"24h\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n  onRangeChange={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n  loading={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n  error={null}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n  onRetry={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "detail",
+                "points",
+                "range",
+                "onRangeChange",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ]
+        },
+        "nodes-nodetelemetrytab--ha-proxy-telemetry": {
+          "id": "nodes-nodetelemetrytab--ha-proxy-telemetry",
+          "name": "HA Proxy Telemetry",
+          "snippet": "const HAProxyTelemetry = () => (\n  <NodeTelemetryTab\n    detail={buildMockNodeDetail(2)}\n    points={buildMockTimeseries(2, '24h').points}\n    range=\"24h\"\n    onRangeChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n  />\n);",
+          "template": [
+            "const HAProxyTelemetry = () => (\n  <NodeTelemetryTab",
+            {
+              "kind": "attr",
+              "arg": "detail",
+              "text": "\n    detail={buildMockNodeDetail(2)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "points",
+              "text": "\n    points={buildMockTimeseries(2, '24h').points}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"24h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n    onRangeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "detail",
+                "points",
+                "range",
+                "onRangeChange",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-nodetelemetrytab--singbox-telemetry": {
+          "id": "nodes-nodetelemetrytab--singbox-telemetry",
+          "name": "Singbox Telemetry",
+          "snippet": "const SingboxTelemetry = () => <NodeTelemetryTabDemo\n  detail={{\n    ...xrayDetail,\n    node: {\n      ...xrayDetail.node,\n      core_type: 'singbox',\n      core_configured: true,\n      core_running: true,\n      traffic_stats_mode: 'v2ray_api',\n      last_core_version: '1.12.0',\n      last_xray_version: '',\n      installed_cores: [\n        {\n          type: 'singbox',\n          available: true,\n          version: '1.12.0',\n          service_active: true,\n          managed: true,\n          build_tags: { known: true, has_v2ray_api: true, has_clash_api: true },\n        },\n      ],\n    },\n    xray_status: {\n      ...xrayDetail.xray_status,\n      xray_up: true,\n      last_xray_version: '',\n    },\n  }}\n  points={buildMockTimeseries(1, '24h').points}\n  range=\"24h\"\n  onRangeChange={fn()}\n  loading={false}\n  error={null}\n  onRetry={fn()}\n/>;",
+          "template": [
+            "const SingboxTelemetry = () => <NodeTelemetryTabDemo",
+            {
+              "kind": "attr",
+              "arg": "detail",
+              "text": "\n  detail={{\n    ...xrayDetail,\n    node: {\n      ...xrayDetail.node,\n      core_type: 'singbox',\n      core_configured: true,\n      core_running: true,\n      traffic_stats_mode: 'v2ray_api',\n      last_core_version: '1.12.0',\n      last_xray_version: '',\n      installed_cores: [\n        {\n          type: 'singbox',\n          available: true,\n          version: '1.12.0',\n          service_active: true,\n          managed: true,\n          build_tags: { known: true, has_v2ray_api: true, has_clash_api: true },\n        },\n      ],\n    },\n    xray_status: {\n      ...xrayDetail.xray_status,\n      xray_up: true,\n      last_xray_version: '',\n    },\n  }}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "points",
+              "text": "\n  points={buildMockTimeseries(1, '24h').points}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n  range=\"24h\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n  onRangeChange={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n  loading={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n  error={null}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n  onRetry={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "detail",
+                "points",
+                "range",
+                "onRangeChange",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ],
+          "warning": "Incomplete snippet: `...xrayDetail`, `xrayDetail` could not be resolved statically."
+        },
+        "nodes-nodetelemetrytab--singbox-official-build-telemetry": {
+          "id": "nodes-nodetelemetrytab--singbox-official-build-telemetry",
+          "name": "Singbox Official Build Telemetry",
+          "snippet": "const SingboxOfficialBuildTelemetry = () => <NodeTelemetryTabDemo\n  detail={{\n    ...xrayDetail,\n    node: {\n      ...xrayDetail.node,\n      core_type: 'singbox',\n      core_configured: true,\n      core_running: true,\n      traffic_stats_mode: 'clash_api',\n      last_core_version: '1.12.0',\n      last_xray_version: '',\n      installed_cores: [\n        {\n          type: 'singbox',\n          available: true,\n          version: '1.12.0',\n          service_active: true,\n          managed: true,\n          build_tags: { known: true, has_v2ray_api: false, has_clash_api: true },\n        },\n      ],\n    },\n    xray_status: {\n      ...xrayDetail.xray_status,\n      xray_up: true,\n      last_xray_version: '',\n    },\n  }}\n  points={buildMockTimeseries(1, '24h').points}\n  range=\"24h\"\n  onRangeChange={fn()}\n  loading={false}\n  error={null}\n  onRetry={fn()}\n/>;",
+          "template": [
+            "const SingboxOfficialBuildTelemetry = () => <NodeTelemetryTabDemo",
+            {
+              "kind": "attr",
+              "arg": "detail",
+              "text": "\n  detail={{\n    ...xrayDetail,\n    node: {\n      ...xrayDetail.node,\n      core_type: 'singbox',\n      core_configured: true,\n      core_running: true,\n      traffic_stats_mode: 'clash_api',\n      last_core_version: '1.12.0',\n      last_xray_version: '',\n      installed_cores: [\n        {\n          type: 'singbox',\n          available: true,\n          version: '1.12.0',\n          service_active: true,\n          managed: true,\n          build_tags: { known: true, has_v2ray_api: false, has_clash_api: true },\n        },\n      ],\n    },\n    xray_status: {\n      ...xrayDetail.xray_status,\n      xray_up: true,\n      last_xray_version: '',\n    },\n  }}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "points",
+              "text": "\n  points={buildMockTimeseries(1, '24h').points}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n  range=\"24h\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n  onRangeChange={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n  loading={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n  error={null}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n  onRetry={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "detail",
+                "points",
+                "range",
+                "onRangeChange",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ],
+          "warning": "Incomplete snippet: `...xrayDetail`, `xrayDetail` could not be resolved statically."
+        },
+        "nodes-nodetelemetrytab--loading-telemetry": {
+          "id": "nodes-nodetelemetrytab--loading-telemetry",
+          "name": "Loading Telemetry",
+          "snippet": "const LoadingTelemetry = () => (\n  <NodeTelemetryTab\n    detail={buildMockNodeDetail(1)}\n    points={[]}\n    range=\"24h\"\n    onRangeChange={fn()}\n    loading\n    error={null}\n    onRetry={fn()}\n  />\n);",
+          "template": [
+            "const LoadingTelemetry = () => (\n  <NodeTelemetryTab",
+            {
+              "kind": "attr",
+              "arg": "detail",
+              "text": "\n    detail={buildMockNodeDetail(1)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "points",
+              "text": "\n    points={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"24h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n    onRangeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "detail",
+                "points",
+                "range",
+                "onRangeChange",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-nodetelemetrytab--telemetry-error": {
+          "id": "nodes-nodetelemetrytab--telemetry-error",
+          "name": "Telemetry Error",
+          "snippet": "const TelemetryError = () => (\n  <NodeTelemetryTab\n    detail={buildMockNodeDetail(1)}\n    points={[]}\n    range=\"24h\"\n    onRangeChange={fn()}\n    loading={false}\n    error=\"Metrics database query failed (500 internal_error).\"\n    onRetry={fn()}\n  />\n);",
+          "template": [
+            "const TelemetryError = () => (\n  <NodeTelemetryTab",
+            {
+              "kind": "attr",
+              "arg": "detail",
+              "text": "\n    detail={buildMockNodeDetail(1)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "points",
+              "text": "\n    points={[]}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"24h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n    onRangeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error=\"Metrics database query failed (500 internal_error).\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "detail",
+                "points",
+                "range",
+                "onRangeChange",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n);"
+          ]
+        },
+        "nodes-nodetelemetrytab--mobile-viewport": {
+          "id": "nodes-nodetelemetrytab--mobile-viewport",
+          "name": "Mobile Viewport",
+          "snippet": "const MobileViewport = () => <div className=\"max-w-[358px]\">\n  <NodeTelemetryTabDemo\n    detail={buildMockNodeDetail(1)}\n    points={buildMockTimeseries(1, '24h').points}\n    range=\"24h\"\n    onRangeChange={fn()}\n    loading={false}\n    error={null}\n    onRetry={fn()}\n  />\n</div>;",
+          "template": [
+            "const MobileViewport = () => <div className=\"max-w-[358px]\">\n  <NodeTelemetryTabDemo",
+            {
+              "kind": "attr",
+              "arg": "detail",
+              "text": "\n    detail={buildMockNodeDetail(1)}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "points",
+              "text": "\n    points={buildMockTimeseries(1, '24h').points}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n    range=\"24h\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n    onRangeChange={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n    loading={false}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n    error={null}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n    onRetry={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "detail",
+                "points",
+                "range",
+                "onRangeChange",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  />\n</div>;"
+          ]
+        },
+        "nodes-nodetelemetrytab--russian-locale": {
+          "id": "nodes-nodetelemetrytab--russian-locale",
+          "name": "Russian Locale",
+          "snippet": "const RussianLocale = () => <NodeTelemetryTabDemo\n  detail={buildMockNodeDetail(1)}\n  points={buildMockTimeseries(1, '24h').points}\n  range=\"24h\"\n  onRangeChange={fn()}\n  loading={false}\n  error={null}\n  onRetry={fn()}\n/>;",
+          "template": [
+            "const RussianLocale = () => <NodeTelemetryTabDemo",
+            {
+              "kind": "attr",
+              "arg": "detail",
+              "text": "\n  detail={buildMockNodeDetail(1)}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "points",
+              "text": "\n  points={buildMockTimeseries(1, '24h').points}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "range",
+              "text": "\n  range=\"24h\"",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRangeChange",
+              "text": "\n  onRangeChange={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": "\n  loading={false}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "error",
+              "text": "\n  error={null}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attr",
+              "arg": "onRetry",
+              "text": "\n  onRetry={fn()}",
+              "space": "\n  "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "detail",
+                "points",
+                "range",
+                "onRangeChange",
+                "loading",
+                "error",
+                "onRetry"
+              ],
+              "separator": "\n  ",
+              "text": "",
+              "space": "\n  "
+            },
+            "\n/>;"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}

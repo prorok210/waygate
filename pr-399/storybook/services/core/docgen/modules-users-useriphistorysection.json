@@ -1,0 +1,51 @@
+{
+  "components": {
+    "modules-users-useriphistorysection": {
+      "id": "modules-users-useriphistorysection",
+      "path": "./src/modules/users/ui/UserIpHistorySection.stories.tsx",
+      "name": "UserIpHistorySection",
+      "jsDocTags": {},
+      "reactComponentMeta": {
+        "displayName": "UserIpHistorySection",
+        "exportName": "UserIpHistorySection",
+        "filePath": "src/modules/users/ui/UserIpHistorySection.tsx",
+        "props": {
+          "userId": {
+            "name": "userId",
+            "required": true,
+            "type": {
+              "name": "number"
+            },
+            "description": "",
+            "defaultValue": null,
+            "parent": {
+              "name": "UserIpHistorySectionProps",
+              "fileName": "src/modules/users/ui/UserIpHistorySection.tsx"
+            },
+            "declarations": [
+              {
+                "name": "UserIpHistorySectionProps",
+                "fileName": "src/modules/users/ui/UserIpHistorySection.tsx"
+              }
+            ]
+          }
+        }
+      },
+      "argTypes": {
+        "userId": {
+          "name": "userId",
+          "description": "",
+          "type": {
+            "required": true,
+            "name": "number"
+          },
+          "table": {
+            "type": {
+              "summary": "number"
+            }
+          }
+        }
+      }
+    }
+  }
+}

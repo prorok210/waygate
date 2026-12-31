@@ -1,0 +1,409 @@
+{
+  "components": {
+    "ui-button": {
+      "id": "ui-button",
+      "name": "Button",
+      "path": "./src/common/ui/Button.stories.tsx",
+      "import": "import { Button, CloseButton, CloseIcon, Plus, Refresh } from './index';\nimport { fn } from 'storybook/test';",
+      "stories": {
+        "ui-button--primary": {
+          "id": "ui-button--primary",
+          "name": "Primary",
+          "snippet": "const Primary = () => (\n  <Button onClick={fn()} variant=\"primary\" leftIcon={<Plus size={14} />}>\n    Add Node\n  </Button>\n);",
+          "template": [
+            "const Primary = () => (\n  <Button",
+            {
+              "kind": "attr",
+              "arg": "onClick",
+              "text": " onClick={fn()}",
+              "space": " "
+            },
+            {
+              "kind": "attr",
+              "arg": "variant",
+              "text": " variant=\"primary\"",
+              "space": " "
+            },
+            {
+              "kind": "attr",
+              "arg": "leftIcon",
+              "text": " leftIcon={<Plus size={14} />}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "onClick",
+                "variant",
+                "leftIcon",
+                "children"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            ">",
+            {
+              "kind": "text",
+              "arg": "children",
+              "text": "\n    Add Node",
+              "space": "\n    "
+            },
+            "\n  </Button>\n);"
+          ]
+        },
+        "ui-button--secondary": {
+          "id": "ui-button--secondary",
+          "name": "Secondary",
+          "snippet": "const Secondary = () => (\n  <Button onClick={fn()} variant=\"secondary\" leftIcon={<Refresh size={14} />}>\n    Sync Node\n  </Button>\n);",
+          "template": [
+            "const Secondary = () => (\n  <Button",
+            {
+              "kind": "attr",
+              "arg": "onClick",
+              "text": " onClick={fn()}",
+              "space": " "
+            },
+            {
+              "kind": "attr",
+              "arg": "variant",
+              "text": " variant=\"secondary\"",
+              "space": " "
+            },
+            {
+              "kind": "attr",
+              "arg": "leftIcon",
+              "text": " leftIcon={<Refresh size={14} />}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "onClick",
+                "variant",
+                "leftIcon",
+                "children"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            ">",
+            {
+              "kind": "text",
+              "arg": "children",
+              "text": "\n    Sync Node",
+              "space": "\n    "
+            },
+            "\n  </Button>\n);"
+          ]
+        },
+        "ui-button--ghost": {
+          "id": "ui-button--ghost",
+          "name": "Ghost",
+          "snippet": "const Ghost = () => (\n  <Button onClick={fn()} variant=\"ghost\">\n    Reset Filters\n  </Button>\n);",
+          "template": [
+            "const Ghost = () => (\n  <Button",
+            {
+              "kind": "attr",
+              "arg": "onClick",
+              "text": " onClick={fn()}",
+              "space": " "
+            },
+            {
+              "kind": "attr",
+              "arg": "variant",
+              "text": " variant=\"ghost\"",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "onClick",
+                "variant",
+                "children"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            ">",
+            {
+              "kind": "text",
+              "arg": "children",
+              "text": "\n    Reset Filters",
+              "space": "\n    "
+            },
+            "\n  </Button>\n);"
+          ]
+        },
+        "ui-button--danger": {
+          "id": "ui-button--danger",
+          "name": "Danger",
+          "snippet": "const Danger = () => (\n  <Button onClick={fn()} variant=\"danger\" leftIcon={<CloseIcon size={14} />}>\n    Delete Node\n  </Button>\n);",
+          "template": [
+            "const Danger = () => (\n  <Button",
+            {
+              "kind": "attr",
+              "arg": "onClick",
+              "text": " onClick={fn()}",
+              "space": " "
+            },
+            {
+              "kind": "attr",
+              "arg": "variant",
+              "text": " variant=\"danger\"",
+              "space": " "
+            },
+            {
+              "kind": "attr",
+              "arg": "leftIcon",
+              "text": " leftIcon={<CloseIcon size={14} />}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "onClick",
+                "variant",
+                "leftIcon",
+                "children"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            ">",
+            {
+              "kind": "text",
+              "arg": "children",
+              "text": "\n    Delete Node",
+              "space": "\n    "
+            },
+            "\n  </Button>\n);"
+          ]
+        },
+        "ui-button--danger-outline": {
+          "id": "ui-button--danger-outline",
+          "name": "Danger Outline",
+          "snippet": "const DangerOutline = () => (\n  <Button onClick={fn()} variant=\"danger-outline\">\n    Revoke Token\n  </Button>\n);",
+          "template": [
+            "const DangerOutline = () => (\n  <Button",
+            {
+              "kind": "attr",
+              "arg": "onClick",
+              "text": " onClick={fn()}",
+              "space": " "
+            },
+            {
+              "kind": "attr",
+              "arg": "variant",
+              "text": " variant=\"danger-outline\"",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "onClick",
+                "variant",
+                "children"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            ">",
+            {
+              "kind": "text",
+              "arg": "children",
+              "text": "\n    Revoke Token",
+              "space": "\n    "
+            },
+            "\n  </Button>\n);"
+          ]
+        },
+        "ui-button--danger-ghost": {
+          "id": "ui-button--danger-ghost",
+          "name": "Danger Ghost",
+          "snippet": "const DangerGhost = () => (\n  <Button\n    onClick={fn()}\n    variant=\"danger-ghost\"\n    size=\"sm\"\n    leftIcon={<CloseIcon size={14} />}\n  >\n    Remove\n  </Button>\n);",
+          "template": [
+            "const DangerGhost = () => (\n  <Button",
+            {
+              "kind": "attr",
+              "arg": "onClick",
+              "text": "\n    onClick={fn()}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "variant",
+              "text": "\n    variant=\"danger-ghost\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "size",
+              "text": "\n    size=\"sm\"",
+              "space": "\n    "
+            },
+            {
+              "kind": "attr",
+              "arg": "leftIcon",
+              "text": "\n    leftIcon={<CloseIcon size={14} />}",
+              "space": "\n    "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "onClick",
+                "variant",
+                "size",
+                "leftIcon",
+                "children"
+              ],
+              "separator": "\n    ",
+              "text": "",
+              "space": "\n    "
+            },
+            "\n  >",
+            {
+              "kind": "text",
+              "arg": "children",
+              "text": "\n    Remove",
+              "space": "\n    "
+            },
+            "\n  </Button>\n);"
+          ]
+        },
+        "ui-button--loading": {
+          "id": "ui-button--loading",
+          "name": "Loading",
+          "snippet": "const Loading = () => (\n  <Button onClick={fn()} variant=\"primary\" loading>\n    Applying Config\n  </Button>\n);",
+          "template": [
+            "const Loading = () => (\n  <Button",
+            {
+              "kind": "attr",
+              "arg": "onClick",
+              "text": " onClick={fn()}",
+              "space": " "
+            },
+            {
+              "kind": "attr",
+              "arg": "variant",
+              "text": " variant=\"primary\"",
+              "space": " "
+            },
+            {
+              "kind": "attr",
+              "arg": "loading",
+              "text": " loading",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "onClick",
+                "variant",
+                "loading",
+                "children"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            ">",
+            {
+              "kind": "text",
+              "arg": "children",
+              "text": "\n    Applying Config",
+              "space": "\n    "
+            },
+            "\n  </Button>\n);"
+          ]
+        },
+        "ui-button--sizes": {
+          "id": "ui-button--sizes",
+          "name": "Sizes",
+          "snippet": "const Sizes = () => <div className=\"flex flex-wrap items-center gap-3\">\n  <Button onClick={fn()} variant=\"primary\" size=\"md\">Sync Node</Button>\n  <Button onClick={fn()} variant=\"secondary\" size=\"sm\">Sync Node</Button>\n  <Button variant=\"icon-only\" size=\"md\" aria-label=\"Refresh fleet\" onClick={fn()}>\n    <Refresh size={16} />\n  </Button>\n  <CloseButton aria-label=\"Close panel\" onClick={fn()} />\n</div>;",
+          "template": [
+            "const Sizes = () => <div className=\"flex flex-wrap items-center gap-3\">\n  <Button",
+            {
+              "kind": "attr",
+              "arg": "onClick",
+              "text": " onClick={fn()}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "variant",
+                "size",
+                "onClick",
+                "children"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " variant=\"primary\" size=\"md\">",
+            {
+              "kind": "text",
+              "arg": "children",
+              "text": "Sync Node"
+            },
+            "</Button>\n  <Button",
+            {
+              "kind": "attr",
+              "arg": "onClick",
+              "text": " onClick={fn()}",
+              "space": " "
+            },
+            {
+              "kind": "attrs",
+              "spread": true,
+              "except": [
+                "variant",
+                "size",
+                "onClick",
+                "children"
+              ],
+              "separator": " ",
+              "text": "",
+              "space": " "
+            },
+            " variant=\"secondary\" size=\"sm\">",
+            {
+              "kind": "text",
+              "arg": "children",
+              "text": "Sync Node"
+            },
+            "</Button>\n  <Button variant=\"icon-only\" size=\"md\" aria-label=\"Refresh fleet\"",
+            {
+              "kind": "attr",
+              "arg": "onClick",
+              "text": " onClick={fn()}",
+              "space": " "
+            },
+            ">\n    <Refresh size={16} />\n  </Button>\n  <CloseButton aria-label=\"Close panel\"",
+            {
+              "kind": "attr",
+              "arg": "onClick",
+              "text": " onClick={fn()}",
+              "space": " "
+            },
+            " />\n</div>;"
+          ]
+        }
+      }
+    }
+  },
+  "nonManifestStories": {}
+}
